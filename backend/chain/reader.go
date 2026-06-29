@@ -287,6 +287,30 @@ func valueAsBigInt(value interface{}) *big.Int {
 	if typed, ok := value.(*big.Int); ok && typed != nil {
 		return new(big.Int).Set(typed)
 	}
+	switch typed := value.(type) {
+	case big.Int:
+		return new(big.Int).Set(&typed)
+	case uint8:
+		return new(big.Int).SetUint64(uint64(typed))
+	case uint16:
+		return new(big.Int).SetUint64(uint64(typed))
+	case uint32:
+		return new(big.Int).SetUint64(uint64(typed))
+	case uint64:
+		return new(big.Int).SetUint64(typed)
+	case int8:
+		return big.NewInt(int64(typed))
+	case int16:
+		return big.NewInt(int64(typed))
+	case int32:
+		return big.NewInt(int64(typed))
+	case int64:
+		return big.NewInt(typed)
+	case int:
+		return big.NewInt(int64(typed))
+	case uint:
+		return new(big.Int).SetUint64(uint64(typed))
+	}
 	return big.NewInt(0)
 }
 func valueAsAddress(value interface{}) common.Address {
