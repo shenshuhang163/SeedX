@@ -1,0 +1,80 @@
+package chain
+
+import (
+	"context"
+	"encoding/json"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ethereum/go-ethereum/ethclient"
+	"github.com/ethereum/go-ethereum/rpc"
+
+	"seedx-launchpad/backend/chainabi"
+)
+
+func TestBatchProjectViewsUsesSingleJSONRPCBatch(t *testing.T) {
+	parsedABI, err := chainabi.Project()
+	if err != nil {
+		t.Fatalf("parse ABI: %v", err)
+	}
+	requestCount := 0
+	itemCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		requestCount++
+		var calls []struct {
+			JSONRPC string            `json:"jsonrpc"`
+			ID      json.RawMessage   `json:"id"`
+			Method  string            `json:"method"`
+			Params  []json.RawMessage `json:"params"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&calls); err != nil {
+			t.Errorf("decode batch: %v", err)
+			return
+		}
+		itemCount = len(calls)
+		responses := make([]map[string]interface{}, 0, len(calls))
+		for _, call := range calls {
+			var callArg struct {
+				Data string `json:"data"`
+			}
+			_ = json.Unmarshal(call.Params[0], &callArg)
+			var output []byte
+			switch callArg.Data {
+			case hexutil.Encode(parsedABI.Methods["projectState"].ID):
+				output, _ = parsedABI.Methods["projectState"].Outputs.Pack(uint8(2))
+			case hexutil.Encode(parsedABI.Methods["currentPrice"].ID):
+				output, _ = parsedABI.Methods["currentPrice"].Outputs.Pack(big.NewInt(123))
+			default:
+				t.Errorf("unexpected calldata: %s", callArg.Data)
+			}
+			responses = append(responses, map[string]interface{}{
+				"jsonrpc": "2.0",
+				"id":      json.RawMessage(call.ID),
+				"result":  hexutil.Encode(output),
+			})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(responses)
+	}))
+	defer server.Close()
+
+	rpcClient, err := rpc.DialHTTP(server.URL)
+	if err != nil {
+		t.Fatalf("dial mock RPC: %v", err)
+	}
+	defer rpcClient.Close()
+	reader := &RPCProjectChainReader{client: ethclient.NewClient(rpcClient), chainID: 97, abi: parsedABI}
+	values, err := reader.batchProjectViews(context.Background(), "0x1111111111111111111111111111111111111111", 123, []string{"projectState", "currentPrice"})
+	if err != nil {
+		t.Fatalf("batch views: %v", err)
+	}
+	if requestCount != 1 || itemCount != 2 {
+		t.Fatalf("requests=%d items=%d, want one request with two calls", requestCount, itemCount)
+	}
+	if values["projectState"][0].(uint8) != 2 || values["currentPrice"][0].(*big.Int).Cmp(big.NewInt(123)) != 0 {
+		t.Fatalf("unexpected decoded values: %#v", values)
+	}
+}

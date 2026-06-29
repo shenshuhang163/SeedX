@@ -1,0 +1,59 @@
+# Copy this file to app.conf and provide real values through local or deployment secrets.
+
+appname = seedx-backend
+httpport = 8080
+httpaddr = 0.0.0.0
+runmode = prod
+copyrequestbody = true
+config_strict_startup = true
+
+# MySQL
+mysql_enabled = true
+mysql_dsn = user:password@tcp(127.0.0.1:3306)/seedx?charset=utf8mb4&parseTime=true&loc=Local
+
+# Chain
+chain_enabled = true
+chain_id = 97
+chain_rpc_url = https://your-rpc.example
+chain_rpc_urls = https://your-rpc-1.example,https://your-rpc-2.example
+chain_event_confirmations = 1
+chain_deployment_start_block = 0
+protocol_version = seedx_v1
+chain_testnet_deployer_private_key =
+chain_platform_contract =
+chain_stable_token =
+chain_project_addresses =
+
+# Indexer
+indexer_inline_enabled = false
+indexer_loop_interval_seconds = 2
+indexer_event_address_batch_size = 100
+indexer_state_concurrency = 8
+indexer_state_refresh_active_seconds = 30
+indexer_state_refresh_idle_seconds = 300
+indexer_state_refresh_limit = 200
+indexer_snapshot_min_interval_seconds = 300
+indexer_shard_count = 1
+indexer_shard_index = 0
+
+# Authentication and administration
+auth_domain = your-domain.example
+auth_uri = https://your-domain.example
+auth_statement = Sign in to SeedX.
+bootstrap_admin_address =
+platform_multisig_contract =
+admin_password_login_enabled = false
+admin_password_login_user =
+admin_password_login_password =
+
+# WalletConnect
+walletconnect_project_id =
+walletconnect_relay_url = wss://relay.walletconnect.com
+walletconnect_app_universal_link =
+
+# HTTP and logging
+cors_allowed_origins = https://your-domain.example
+upload_allow_svg = false
+rate_limit_per_minute = 100
+log_level = info
+enable_access_logs = true

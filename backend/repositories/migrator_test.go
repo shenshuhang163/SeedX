@@ -1,0 +1,106 @@
+package repositories
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestSplitSQLStatements(t *testing.T) {
+	input := `
+		-- create a table;
+		CREATE TABLE example (id INT, note VARCHAR(255));
+		INSERT INTO example (id, note) VALUES (1, 'keeps; semicolon');
+		/* ignored; block comment */
+		SET @stmt = 'ALTER TABLE example ADD COLUMN name VARCHAR(32)';
+		PREPARE stmt FROM @stmt;
+		EXECUTE stmt;
+	`
+	got := SplitSQLStatements(input)
+	want := []string{
+		"CREATE TABLE example (id INT, note VARCHAR(255))",
+		"INSERT INTO example (id, note) VALUES (1, 'keeps; semicolon')",
+		"SET @stmt = 'ALTER TABLE example ADD COLUMN name VARCHAR(32)'",
+		"PREPARE stmt FROM @stmt",
+		"EXECUTE stmt",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("statement count = %d, want %d: %#v", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("statement %d = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+func TestSplitSQLStatementsStripsUTF8BOMBeforeLeadingComment(t *testing.T) {
+	input := "\uFEFF-- baseline schema\nCREATE TABLE example (id INT);"
+
+	got := SplitSQLStatements(input)
+	if len(got) != 1 || got[0] != "CREATE TABLE example (id INT)" {
+		t.Fatalf("statements = %#v, want the CREATE TABLE statement without BOM or comment", got)
+	}
+}
+
+func TestLintMigrationFilesRejectsDuplicate010Prefix(t *testing.T) {
+	dir := t.TempDir()
+	writeMigration(t, dir, "010_alpha.sql", "CREATE TABLE IF NOT EXISTS alpha (id INT);")
+	writeMigration(t, dir, "010_beta.sql", "CREATE TABLE IF NOT EXISTS beta (id INT);")
+
+	report, err := LintMigrationFiles(dir, nil)
+	if err != nil {
+		t.Fatalf("lint migrations: %v", err)
+	}
+	if !report.HasErrors() {
+		t.Fatalf("expected duplicate 010 prefix to fail: %#v", report.Issues)
+	}
+	if len(report.Issues) != 1 || report.Issues[0].Severity != "error" || !strings.Contains(report.Issues[0].Message, "duplicate migration numeric prefix 010") {
+		t.Fatalf("unexpected lint issues: %#v", report.Issues)
+	}
+}
+
+func TestLintMigrationFilesRejectsNewDuplicatePrefix(t *testing.T) {
+	dir := t.TempDir()
+	writeMigration(t, dir, "020_alpha.sql", "CREATE TABLE IF NOT EXISTS alpha (id INT);")
+	writeMigration(t, dir, "020_beta.sql", "CREATE TABLE IF NOT EXISTS beta (id INT);")
+
+	report, err := LintMigrationFiles(dir, nil)
+	if err != nil {
+		t.Fatalf("lint migrations: %v", err)
+	}
+	if !report.HasErrors() {
+		t.Fatalf("expected duplicate non-historical prefix to fail: %#v", report.Issues)
+	}
+}
+
+func TestLintMigrationFilesRejectsDangerousSQL(t *testing.T) {
+	dir := t.TempDir()
+	writeMigration(t, dir, "020_bad.sql", "DELETE FROM users;")
+
+	report, err := LintMigrationFiles(dir, nil)
+	if err != nil {
+		t.Fatalf("lint migrations: %v", err)
+	}
+	if !report.HasErrors() {
+		t.Fatalf("expected delete without where to fail: %#v", report.Issues)
+	}
+}
+
+func TestRepositoryMigrationsLintWithoutErrors(t *testing.T) {
+	report, err := LintMigrationFiles(filepath.Join("..", "migrations"), nil)
+	if err != nil {
+		t.Fatalf("lint repository migrations: %v", err)
+	}
+	if report.HasErrors() {
+		t.Fatalf("expected repository migrations to have no errors: %#v", report.Issues)
+	}
+}
+
+func writeMigration(t *testing.T, dir, name, sql string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(sql), 0o600); err != nil {
+		t.Fatalf("write migration: %v", err)
+	}
+}

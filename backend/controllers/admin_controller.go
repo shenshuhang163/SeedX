@@ -1,0 +1,267 @@
+package controllers
+
+import (
+	"strconv"
+
+	"seedx-launchpad/backend/models"
+	"seedx-launchpad/backend/services"
+)
+
+type AdminController struct {
+	BaseController
+	adminService *services.AdminService
+}
+
+func (c *AdminController) Prepare() {
+	c.adminService = services.NewAdminService()
+}
+
+func (c *AdminController) ListConfigs() {
+	if _, ok := c.RequireAdminPermission("admin.read"); !ok {
+		return
+	}
+	resp, err := c.adminService.ListPlatformConfigs()
+	if err != nil {
+		c.JSONError(60001, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *AdminController) UpsertConfig() {
+	address, ok := c.RequireAdminPermission("admin.write")
+	if !ok {
+		return
+	}
+	var req models.UpsertPlatformConfigRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(60002, "invalid request body")
+		return
+	}
+	resp, err := c.adminService.UpsertPlatformConfig(req, address)
+	if err != nil {
+		c.JSONError(60003, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *AdminController) PublishPlatformAnnouncement() {
+	address, ok := c.RequireAdminPermission("admin.write")
+	if !ok {
+		return
+	}
+	var req models.PublishPlatformAnnouncementRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(60004, "invalid request body")
+		return
+	}
+	resp, err := c.adminService.PublishPlatformAnnouncement(req, address)
+	if err != nil {
+		c.JSONError(60005, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *AdminController) Multisig() {
+	if _, ok := c.RequireAdminPermission("admin.read"); !ok {
+		return
+	}
+	resp, err := c.adminService.GetMultisigOverview()
+	if err != nil {
+		c.JSONError(60007, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *AdminController) MultisigTxParams() {
+	if _, ok := c.RequireAdminPermission("admin.write"); !ok {
+		return
+	}
+	var req models.MultisigTxParamsRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(60020, "invalid request body")
+		return
+	}
+	resp, err := c.adminService.BuildMultisigTxParams(req)
+	if err != nil {
+		c.JSONError(60021, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *AdminController) Diagnostics() {
+	if _, ok := c.RequireAdminPermission("admin.read"); !ok {
+		return
+	}
+	resp, err := c.adminService.GetDiagnostics()
+	if err != nil {
+		c.JSONError(60006, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+// Graylist 灰名单管理
+func (c *AdminController) Graylist() {
+	if _, ok := c.RequireAdminPermission("project.read"); !ok {
+		return
+	}
+	level := c.GetString("level", "")
+	resp, err := c.adminService.ListGraylist(level)
+	if err != nil {
+		c.JSONError(60010, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *AdminController) UpsertGraylist() {
+	address, ok := c.RequireAdminPermission("admin.write")
+	if !ok {
+		return
+	}
+	var req models.GraylistUpsertRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(60011, "invalid request body")
+		return
+	}
+	if req.ProjectAddress == "" {
+		c.JSONError(60012, "projectAddress required")
+		return
+	}
+	if req.Level != "gray" && req.Level != "black" {
+		c.JSONError(60013, "level must be gray or black")
+		return
+	}
+	err := c.adminService.UpsertGraylist(req, address)
+	if err != nil {
+		c.JSONError(60014, err.Error())
+		return
+	}
+	c.JSONOK(map[string]string{"status": "ok"})
+}
+
+func (c *AdminController) RemoveGraylist() {
+	address, ok := c.RequireAdminPermission("admin.write")
+	if !ok {
+		return
+	}
+	projectAddress := c.Ctx.Input.Param(":address")
+	if projectAddress == "" {
+		c.JSONError(60015, "address required")
+		return
+	}
+	err := c.adminService.RemoveGraylist(projectAddress, address)
+	if err != nil {
+		c.JSONError(60016, err.Error())
+		return
+	}
+	c.JSONOK(map[string]string{"status": "ok"})
+}
+
+// ConfigAuditLogs 配置变更审计日志
+func (c *AdminController) ConfigAuditLogs() {
+	if _, ok := c.RequireAdminPermission("audit.read"); !ok {
+		return
+	}
+	paramKey := c.GetString("paramKey", "")
+	limitStr := c.GetString("limit", "50")
+	limit, _ := strconv.Atoi(limitStr)
+	resp, err := c.adminService.ListConfigAuditLogs(paramKey, limit)
+	if err != nil {
+		c.JSONError(60017, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *AdminController) AdminActionAuditLogs() {
+	if _, ok := c.RequireAdminPermission("audit.read"); !ok {
+		return
+	}
+	resp, err := c.adminService.ListAdminActionAuditLogs(c.GetString("actionType"), c.GetString("actor"), parseLimit(c.GetString("limit"), 50))
+	if err != nil {
+		c.JSONError(60022, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+// PublicGraylistRules 公开灰名单判定规则 (AC-10-6)
+func (c *AdminController) PublicGraylistRules() {
+	resp, err := c.adminService.GetPublicGraylistRules()
+	if err != nil {
+		c.JSONError(60018, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+// PublicMultisigMembers 公开多签成员名单 (AC-10-6)
+func (c *AdminController) PublicMultisigMembers() {
+	resp, err := c.adminService.GetPublicMultisigMembers()
+	if err != nil {
+		c.JSONError(60019, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *AdminController) AdminRoles() {
+	if _, ok := c.RequireAdminPermission("admin.read"); !ok {
+		return
+	}
+	resp, err := c.adminService.ListAdminRoles()
+	if err != nil {
+		c.JSONError(60023, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *AdminController) AdminRoleBindings() {
+	if _, ok := c.RequireAdminPermission("admin.read"); !ok {
+		return
+	}
+	resp, err := c.adminService.ListAdminRoleBindings(c.GetString("address"))
+	if err != nil {
+		c.JSONError(60024, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *AdminController) UpsertAdminRoleBinding() {
+	operator, ok := c.RequireAdminPermission("admin.write")
+	if !ok {
+		return
+	}
+	var req models.AdminRoleBindingRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(60025, "invalid request body")
+		return
+	}
+	resp, err := c.adminService.UpsertAdminRoleBinding(req, operator)
+	if err != nil {
+		c.JSONError(60026, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *AdminController) DeleteAdminRoleBinding() {
+	operator, ok := c.RequireAdminPermission("admin.write")
+	if !ok {
+		return
+	}
+	deleted, err := c.adminService.DeleteAdminRoleBinding(c.Ctx.Input.Param(":address"), c.Ctx.Input.Param(":role"), operator)
+	if err != nil {
+		c.JSONError(60027, err.Error())
+		return
+	}
+	c.JSONOK(map[string]interface{}{"deleted": deleted})
+}

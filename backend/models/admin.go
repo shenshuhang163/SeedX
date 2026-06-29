@@ -1,0 +1,162 @@
+package models
+
+type PlatformConfigItem struct {
+	ConfigKey       string `json:"configKey"`
+	ConfigValueJSON string `json:"configValueJson"`
+	Version         int    `json:"version"`
+	EffectiveAt     string `json:"effectiveAt"`
+	CreatedBy       string `json:"createdBy"`
+	CreatedAt       string `json:"createdAt"`
+}
+
+type UpsertPlatformConfigRequest struct {
+	ConfigKey       string `json:"configKey"`
+	ConfigValueJSON string `json:"configValueJson"`
+	EffectiveAt     string `json:"effectiveAt"`
+	CreatedBy       string `json:"createdBy"`
+}
+
+type PublishPlatformAnnouncementRequest struct {
+	Title       string `json:"title"`
+	Body        string `json:"body"`
+	PublishedBy string `json:"publishedBy"`
+}
+
+type PublishPlatformAnnouncementResponse struct {
+	Published bool        `json:"published"`
+	Message   MessageItem `json:"message"`
+}
+
+type AdminDiagnosticsResponse struct {
+	Storage             string                  `json:"storage"`
+	RuntimeChecks       []RuntimeConfigCheck    `json:"runtimeChecks"`
+	IndexerCheckpoints  []IndexerCheckpointItem `json:"indexerCheckpoints"`
+	WorkerStatusRows    []WorkerStatusItem      `json:"workerStatusRows"`
+	LatestEventBlock    uint64                  `json:"latestEventBlock"`
+	LatestSnapshotBlock uint64                  `json:"latestSnapshotBlock"`
+	IndustrialGate      IndustrialGateSummary   `json:"industrialGate"`
+	LatestWorkerRun     WorkerRunSummary        `json:"latestWorkerRun"`
+	LatestSmokeRun      SmokeRunSummary         `json:"latestSmokeRun"`
+	LatestRPCHealth     RPCHealthSummary        `json:"latestRpcHealth"`
+}
+
+type IndustrialGateSummary struct {
+	Status               string   `json:"status"`
+	LocalModeAvailable   bool     `json:"localModeAvailable"`
+	TestnetEvidenceReady bool     `json:"testnetEvidenceReady"`
+	VerifyAdminRequired  bool     `json:"verifyAdminRequired"`
+	LastIndexedBlock     uint64   `json:"lastIndexedBlock"`
+	LatestWorkerStatus   string   `json:"latestWorkerStatus"`
+	LatestSmokeStatus    string   `json:"latestSmokeStatus"`
+	LatestRPCStatus      string   `json:"latestRpcStatus"`
+	RecommendedAction    string   `json:"recommendedAction"`
+	RequiredAuditActions []string `json:"requiredAuditActions"`
+}
+
+type IndexerCheckpointItem struct {
+	IndexerName        string `json:"indexerName"`
+	ChainID            int64  `json:"chainId"`
+	ContractAddress    string `json:"contractAddress"`
+	LastScannedBlock   uint64 `json:"lastScannedBlock"`
+	LastFinalizedBlock uint64 `json:"lastFinalizedBlock"`
+	UpdatedAt          string `json:"updatedAt"`
+}
+
+type WorkerStatusItem struct {
+	WorkerName       string `json:"workerName"`
+	ChainID          int64  `json:"chainId"`
+	ContractAddress  string `json:"contractAddress"`
+	LatestSeenBlock  uint64 `json:"latestSeenBlock"`
+	LastScannedBlock uint64 `json:"lastScannedBlock"`
+	BlockLag         uint64 `json:"blockLag"`
+	LastRunAt        string `json:"lastRunAt"`
+	UpdatedAt        string `json:"updatedAt"`
+}
+
+type AdminActionAuditLog struct {
+	ID           uint64 `json:"id"`
+	ActorAddress string `json:"actorAddress"`
+	ActionType   string `json:"actionType"`
+	TargetType   string `json:"targetType"`
+	TargetID     string `json:"targetId"`
+	TxHash       string `json:"txHash"`
+	BeforeJSON   string `json:"beforeJson"`
+	AfterJSON    string `json:"afterJson"`
+	Reason       string `json:"reason"`
+	RequestID    string `json:"requestId"`
+	MetadataJSON string `json:"metadataJson"`
+	CreatedAt    string `json:"createdAt"`
+}
+
+type AdminPermissionItem struct {
+	PermissionKey string `json:"permissionKey"`
+	Description   string `json:"description"`
+}
+
+type AdminRoleItem struct {
+	RoleKey     string                `json:"roleKey"`
+	RoleName    string                `json:"roleName"`
+	Description string                `json:"description"`
+	Permissions []AdminPermissionItem `json:"permissions"`
+	CreatedAt   string                `json:"createdAt"`
+}
+
+type AdminRoleBindingItem struct {
+	AdminAddress string `json:"adminAddress"`
+	RoleKey      string `json:"roleKey"`
+	RoleName     string `json:"roleName"`
+	GrantedBy    string `json:"grantedBy"`
+	CreatedAt    string `json:"createdAt"`
+}
+
+type AdminRoleBindingRequest struct {
+	AdminAddress string `json:"adminAddress"`
+	RoleKey      string `json:"roleKey"`
+}
+
+type AdminRoleBindingResponse struct {
+	Binding AdminRoleBindingItem `json:"binding"`
+}
+
+type TreasuryIncomeRecord struct {
+	ID              uint64 `json:"id"`
+	IncomeID        string `json:"incomeId"`
+	ProjectAddress  string `json:"projectAddress"`
+	TokenAddress    string `json:"tokenAddress"`
+	Amount          string `json:"amount"`
+	Source          string `json:"source"`
+	IncomeReference string `json:"incomeReference"`
+	TxHash          string `json:"txHash"`
+	BlockNumber     uint64 `json:"blockNumber"`
+	BlockTime       string `json:"blockTime"`
+	CreatedAt       string `json:"createdAt"`
+}
+
+type ProjectReconcileResponse struct {
+	ProjectAddress    string            `json:"projectAddress"`
+	Status            string            `json:"status"`
+	DataSource        string            `json:"dataSource"`
+	Differences       []ReconcileDiff   `json:"differences"`
+	ChainState        map[string]string `json:"chainState"`
+	IndexedState      map[string]string `json:"indexedState"`
+	RecommendedAction string            `json:"recommendedAction"`
+}
+
+type ReconcileDiff struct {
+	Field        string `json:"field"`
+	ChainValue   string `json:"chainValue"`
+	IndexedValue string `json:"indexedValue"`
+	Severity     string `json:"severity"`
+}
+
+type AdminProjectFullView struct {
+	Runtime          ProjectRuntimeResponse   `json:"runtime"`
+	KlineHealth      KlineHealthResponse      `json:"klineHealth"`
+	Reconcile        ProjectReconcileResponse `json:"reconcile"`
+	Fees             ProjectFeesResponse      `json:"fees"`
+	FeeIncomeLedger  []FeeIncomeLedgerItem    `json:"feeIncomeLedger"`
+	OperationLedger  []OperationLedgerItem    `json:"operationLedger"`
+	IncomeRecords    []TreasuryIncomeRecord   `json:"incomeRecords"`
+	AuditLogs        []AdminActionAuditLog    `json:"auditLogs"`
+	OperationalFlags []string                 `json:"operationalFlags"`
+}

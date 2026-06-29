@@ -1,0 +1,292 @@
+package controllers
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/ethereum/go-ethereum/common"
+
+	"seedx-launchpad/backend/models"
+	"seedx-launchpad/backend/services"
+)
+
+type ProjectController struct {
+	BaseController
+	projectService *services.ProjectService
+}
+
+func (c *ProjectController) Prepare() {
+	c.projectService = services.NewProjectService()
+}
+
+func (c *ProjectController) Preview() {
+	var req models.ProjectPreviewRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(20001, "invalid request body")
+		return
+	}
+	resp, err := c.projectService.Preview(req)
+	if err != nil {
+		c.JSONError(20002, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *ProjectController) CreateTxParams() {
+	address, ok := c.RequireSession()
+	if !ok {
+		return
+	}
+	var req models.CreateTxParamsRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(20003, "invalid request body")
+		return
+	}
+	resp, err := c.projectService.BuildCreateTxParamsForUser(address, req)
+	if err != nil {
+		c.JSONError(20004, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *ProjectController) ActionTxParams() {
+	address, ok := c.RequireSession()
+	if !ok {
+		return
+	}
+	projectAddress := c.Ctx.Input.Param(":address")
+	var req models.ProjectActionTxParamsRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(20012, "invalid request body")
+		return
+	}
+	resp, err := c.projectService.BuildProjectActionTxParamsForUser(projectAddress, address, req)
+	if err != nil {
+		c.JSONError(20013, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *ProjectController) List() {
+	limit, _ := strconv.Atoi(c.GetString("limit", "100"))
+	offset, _ := strconv.Atoi(c.GetString("offset", "0"))
+	resp, err := c.projectService.ListProjectsPage(c.GetString("keyword"), c.GetString("status"), limit, offset)
+	if err != nil {
+		c.JSONError(20005, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *ProjectController) Detail() {
+	projectAddress := c.Ctx.Input.Param(":address")
+	if !common.IsHexAddress(projectAddress) {
+		c.JSONErrorStatus(404, 20006, "project not found")
+		return
+	}
+	resp, err := c.projectService.GetProject(projectAddress)
+	if err != nil {
+		c.JSONError(20006, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *ProjectController) Metrics() {
+	projectAddress := c.Ctx.Input.Param(":address")
+	resp, err := c.projectService.GetProjectMetrics(projectAddress)
+	if err != nil {
+		c.JSONError(20007, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *ProjectController) Curve() {
+	resp, err := services.NewQuoteService().ProjectCurve(c.Ctx.Input.Param(":address"))
+	if err != nil {
+		c.JSONError(40031, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *ProjectController) Fees() {
+	resp, err := services.NewQuoteService().ProjectFees(c.Ctx.Input.Param(":address"))
+	if err != nil {
+		c.JSONError(40032, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *ProjectController) UserPosition() {
+	projectAddress := c.Ctx.Input.Param(":address")
+	address := c.GetString("address")
+	resp, err := c.projectService.GetUserPosition(projectAddress, address)
+	if err != nil {
+		c.JSONError(20008, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *ProjectController) Portfolio() {
+	address := c.Ctx.Input.Param(":address")
+	resp, err := c.projectService.GetUserPortfolio(address)
+	if err != nil {
+		c.JSONError(20018, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *ProjectController) CreatedProjects() {
+	address := c.Ctx.Input.Param(":address")
+	resp, err := c.projectService.GetCreatedProjects(address)
+	if err != nil {
+		c.JSONError(20019, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *ProjectController) History() {
+	projectAddress := c.Ctx.Input.Param(":address")
+	resp, err := c.projectService.GetProjectHistory(projectAddress)
+	if err != nil {
+		c.JSONError(20009, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *ProjectController) PledgeHistory() {
+	projectAddress := c.Ctx.Input.Param(":address")
+	address := c.GetString("address")
+	query := models.PledgeHistoryQuery{
+		EventType: c.GetString("eventType", "all"),
+	}
+	if start := c.GetString("startBlock"); start != "" {
+		if v, err := parseUint64QueryParam(start); err == nil {
+			query.StartBlock = v
+		}
+	}
+	if end := c.GetString("endBlock"); end != "" {
+		if v, err := parseUint64QueryParam(end); err == nil {
+			query.EndBlock = v
+		}
+	}
+	if limit := c.GetString("limit"); limit != "" {
+		if v, err := parseIntQueryParam(limit); err == nil {
+			query.Limit = v
+		}
+	}
+	resp, err := c.projectService.GetUserPledgeHistory(projectAddress, address, query)
+	if err != nil {
+		c.JSONError(20015, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *ProjectController) Governance() {
+	projectAddress := c.Ctx.Input.Param(":address")
+	limit := 50
+	if rawLimit := c.GetString("limit"); rawLimit != "" {
+		if v, err := parseIntQueryParam(rawLimit); err == nil {
+			limit = v
+		}
+	}
+	resp, err := c.projectService.GetProjectGovernance(projectAddress, limit)
+	if err != nil {
+		c.JSONError(20019, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *ProjectController) OnChainState() {
+	projectAddress := c.Ctx.Input.Param(":address")
+	resp, err := c.projectService.GetOnChainState(projectAddress)
+	if err != nil {
+		c.JSONError(20010, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *ProjectController) IndexingStatus() {
+	projectAddress := c.Ctx.Input.Param(":address")
+	resp, err := c.projectService.GetProjectIndexingStatus(projectAddress)
+	if err != nil {
+		c.JSONError(20016, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *ProjectController) TransactionStatus() {
+	txHash := c.Ctx.Input.Param(":hash")
+	resp, err := c.projectService.GetTransactionStatus(txHash)
+	if err != nil {
+		c.JSONError(20014, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *ProjectController) SymbolAvailable() {
+	symbol := c.GetString("symbol")
+	available, err := c.projectService.IsSymbolAvailable(symbol)
+	if err != nil {
+		c.JSONError(20011, err.Error())
+		return
+	}
+	c.JSONOK(map[string]interface{}{
+		"symbol":    symbol,
+		"available": available,
+	})
+}
+
+func parseUint64QueryParam(value string) (uint64, error) {
+	return strconv.ParseUint(strings.TrimSpace(value), 10, 64)
+}
+
+func parseIntQueryParam(value string) (int, error) {
+	v, err := strconv.ParseInt(strings.TrimSpace(value), 10, 32)
+	return int(v), err
+}
+
+// UpdateMetadata 更新项目元信息 (Logo/Website/Twitter/Telegram/Description)
+// POST /api/projects/:address/metadata
+func (c *ProjectController) UpdateMetadata() {
+	projectAddress := c.Ctx.Input.Param(":address")
+	if projectAddress == "" {
+		c.JSONError(400, "project address is required")
+		return
+	}
+
+	// 验证登录 - 使用 projectAddress 作为预期地址
+	session, ok := c.RequireSession()
+	if !ok {
+		return
+	}
+	_ = session // session 已验证通过
+
+	var req models.UpdateProjectMetadataRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(400, "invalid request body")
+		return
+	}
+
+	resp, err := c.projectService.UpdateProjectMetadata(projectAddress, session, req)
+	if err != nil {
+		c.JSONError(500, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}

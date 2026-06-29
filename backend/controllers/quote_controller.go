@@ -1,0 +1,71 @@
+package controllers
+
+import (
+	"seedx-launchpad/backend/models"
+	"seedx-launchpad/backend/services"
+)
+
+type QuoteController struct {
+	BaseController
+	quoteService *services.QuoteService
+}
+
+func (c *QuoteController) Prepare() {
+	c.quoteService = services.NewQuoteService()
+}
+
+func (c *QuoteController) PreviewBuy() {
+	var req models.BuyQuoteRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(30001, "invalid request body")
+		return
+	}
+	resp, err := c.quoteService.PreviewBuy(req)
+	if err != nil {
+		c.JSONError(30002, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *QuoteController) PreviewSell() {
+	var req models.SellQuoteRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(30003, "invalid request body")
+		return
+	}
+	resp, err := c.quoteService.PreviewSell(req)
+	if err != nil {
+		c.JSONError(30004, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *QuoteController) PreviewPledge() {
+	var req models.PledgeQuoteRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(30007, "invalid request body")
+		return
+	}
+	resp, err := c.quoteService.PreviewPledge(req)
+	if err != nil {
+		c.JSONError(30008, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *QuoteController) PreviewUnpledge() {
+	var req models.UnpledgeQuoteRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(30009, "invalid request body")
+		return
+	}
+	resp, err := c.quoteService.PreviewUnpledge(req)
+	if err != nil {
+		c.JSONError(30010, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}

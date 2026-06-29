@@ -1,0 +1,91 @@
+package models
+
+import "time"
+
+// KlineInterval K线时间粒度
+type KlineInterval string
+
+const (
+	KlineInterval1m  KlineInterval = "1m"
+	KlineInterval5m  KlineInterval = "5m"
+	KlineInterval15m KlineInterval = "15m"
+	KlineInterval1h  KlineInterval = "1h"
+	KlineInterval4h  KlineInterval = "4h"
+	KlineInterval1d  KlineInterval = "1d"
+)
+
+// PriceCandle K线蜡烛数据
+type PriceCandle struct {
+	ID             int64     `json:"id"`
+	ProjectAddress string    `json:"projectAddress"`
+	IntervalType   string    `json:"intervalType"`
+	OpenTime       time.Time `json:"openTime"`
+	OpenPrice      string    `json:"open"`
+	HighPrice      string    `json:"high"`
+	LowPrice       string    `json:"low"`
+	ClosePrice     string    `json:"close"`
+	VolumeStable   string    `json:"volumeStable"`
+	VolumeToken    string    `json:"volumeToken"`
+	TradeCount     int       `json:"tradeCount"`
+}
+
+// PriceSnapshot 价格快照
+type PriceSnapshot struct {
+	ID             int64     `json:"id"`
+	ProjectAddress string    `json:"projectAddress"`
+	Price          string    `json:"price"`
+	FloorPrice     string    `json:"floorPrice"`
+	SupplyTotal    string    `json:"supplyTotal"`
+	ReserveCash    string    `json:"reserveCash"`
+	BlockNumber    int64     `json:"blockNumber"`
+	TxHash         string    `json:"txHash"`
+	CreatedAt      time.Time `json:"createdAt"`
+}
+
+// KlineQueryRequest K线查询请求
+type KlineQueryRequest struct {
+	ProjectAddress string `json:"projectAddress"`
+	Interval       string `json:"interval"`  // 1m, 5m, 15m, 1h, 4h, 1d
+	Limit          int    `json:"limit"`     // 最大返回条数
+	StartTime      *int64 `json:"startTime"` // 开始时间戳(毫秒)
+	EndTime        *int64 `json:"endTime"`   // 结束时间戳(毫秒)
+}
+
+// KlineQueryResponse K线查询响应
+type KlineQueryResponse struct {
+	ProjectAddress    string        `json:"projectAddress"`
+	Interval          string        `json:"interval"`
+	Candles           []PriceCandle `json:"candles"`
+	LastUpdate        time.Time     `json:"lastUpdate"`
+	Status            string        `json:"status"`
+	DataSource        string        `json:"dataSource"`
+	RecommendedAction string        `json:"recommendedAction"`
+}
+
+// TradeEvent 交易事件 (用于K线聚合)
+type TradeEvent struct {
+	ProjectAddress string
+	TxHash         string
+	LogIndex       int
+	BlockNumber    int64
+	BlockTime      time.Time
+	EventType      string // "buy" or "sell"
+	Price          string // 交易价格
+	AmountStable   string // Stable金额
+	AmountToken    string // Token数量
+}
+
+type KlineHealthResponse struct {
+	ProjectAddress    string `json:"projectAddress"`
+	Status            string `json:"status"`
+	DataSource        string `json:"dataSource"`
+	TradeEvents       int64  `json:"tradeEvents"`
+	CandleCount       int64  `json:"candleCount"`
+	DuplicateEvents   int64  `json:"duplicateEvents"`
+	LastTradeAt       string `json:"lastTradeAt"`
+	LastCandleAt      string `json:"lastCandleAt"`
+	LastTradeBlock    int64  `json:"lastTradeBlock"`
+	WorkerBlockLag    uint64 `json:"workerBlockLag"`
+	NeedsRebuild      bool   `json:"needsRebuild"`
+	RecommendedAction string `json:"recommendedAction"`
+}

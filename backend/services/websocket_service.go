@@ -1,0 +1,209 @@
+package services
+
+import (
+	"encoding/json"
+	"sync"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+// WebSocketMessage WebSocket message format
+type WebSocketMessage struct {
+	Type           string      `json:"type"`
+	Project        string      `json:"project,omitempty"`
+	ConversationID uint64      `json:"conversationId,omitempty"`
+	Data           interface{} `json:"data"`
+	Time           int64       `json:"time"`
+}
+
+// Client WebSocket client
+type Client struct {
+	Conn                 *websocket.Conn
+	Send                 chan []byte
+	Projects             map[string]bool
+	SupportConversations map[uint64]bool
+	Address              string
+	IsAdmin              bool
+	mu                   sync.RWMutex
+}
+
+// WebSocketHub WebSocket hub
+type WebSocketHub struct {
+	clients    map[*Client]bool
+	broadcast  chan *WebSocketMessage
+	register   chan *Client
+	unregister chan *Client
+	mu         sync.RWMutex
+}
+
+// NewWebSocketHub creates a new WebSocket hub
+func NewWebSocketHub() *WebSocketHub {
+	return &WebSocketHub{
+		clients:    make(map[*Client]bool),
+		broadcast:  make(chan *WebSocketMessage, 256),
+		register:   make(chan *Client),
+		unregister: make(chan *Client),
+	}
+}
+
+// Run runs the WebSocket hub
+func (h *WebSocketHub) Run() {
+	for {
+		select {
+		case client := <-h.register:
+			h.mu.Lock()
+			h.clients[client] = true
+			h.mu.Unlock()
+
+		case client := <-h.unregister:
+			h.mu.Lock()
+			if _, ok := h.clients[client]; ok {
+				delete(h.clients, client)
+				close(client.Send)
+			}
+			h.mu.Unlock()
+
+		case message := <-h.broadcast:
+			data, err := json.Marshal(message)
+			if err != nil {
+				continue
+			}
+
+			h.mu.RLock()
+			for client := range h.clients {
+				if message.Project != "" {
+					client.mu.RLock()
+					subscribed := client.Projects[message.Project]
+					client.mu.RUnlock()
+					if !subscribed {
+						continue
+					}
+				}
+				if message.ConversationID != 0 {
+					client.mu.RLock()
+					subscribed := client.SupportConversations[message.ConversationID] || client.IsAdmin
+					client.mu.RUnlock()
+					if !subscribed {
+						continue
+					}
+				}
+
+				select {
+				case client.Send <- data:
+				default:
+					close(client.Send)
+					delete(h.clients, client)
+				}
+			}
+			h.mu.RUnlock()
+		}
+	}
+}
+
+// BroadcastPriceUpdate broadcasts price update
+func (h *WebSocketHub) BroadcastPriceUpdate(projectAddress string, data interface{}) {
+	h.broadcast <- &WebSocketMessage{
+		Type:    "price_update",
+		Project: projectAddress,
+		Data:    data,
+		Time:    time.Now().UnixMilli(),
+	}
+}
+
+// BroadcastTradeEvent broadcasts trade event
+func (h *WebSocketHub) BroadcastTradeEvent(projectAddress string, data interface{}) {
+	h.broadcast <- &WebSocketMessage{
+		Type:    "trade_event",
+		Project: projectAddress,
+		Data:    data,
+		Time:    time.Now().UnixMilli(),
+	}
+}
+
+// BroadcastGovernanceEvent broadcasts governance event
+func (h *WebSocketHub) BroadcastGovernanceEvent(projectAddress string, data interface{}) {
+	h.broadcast <- &WebSocketMessage{
+		Type:    "governance_event",
+		Project: projectAddress,
+		Data:    data,
+		Time:    time.Now().UnixMilli(),
+	}
+}
+
+// BroadcastMessage broadcasts system message
+func (h *WebSocketHub) BroadcastMessage(data interface{}) {
+	h.broadcast <- &WebSocketMessage{
+		Type: "message",
+		Data: data,
+		Time: time.Now().UnixMilli(),
+	}
+}
+
+func (h *WebSocketHub) BroadcastSupportMessage(conversationID uint64, userAddress string, data interface{}) {
+	h.broadcast <- &WebSocketMessage{
+		Type:           "support_message",
+		ConversationID: conversationID,
+		Data: map[string]interface{}{
+			"userAddress": userAddress,
+			"message":     data,
+		},
+		Time: time.Now().UnixMilli(),
+	}
+}
+
+func (h *WebSocketHub) BroadcastSupportConversationUpdated(conversationID uint64, userAddress string, data interface{}) {
+	h.broadcast <- &WebSocketMessage{
+		Type:           "support_conversation_updated",
+		ConversationID: conversationID,
+		Data: map[string]interface{}{
+			"userAddress":  userAddress,
+			"conversation": data,
+		},
+		Time: time.Now().UnixMilli(),
+	}
+}
+
+// RegisterClient registers a client
+func (h *WebSocketHub) RegisterClient(client *Client) {
+	h.register <- client
+}
+
+// UnregisterClient unregisters a client
+func (h *WebSocketHub) UnregisterClient(client *Client) {
+	h.unregister <- client
+}
+
+// SubscribeProject subscribes to a project
+func (c *Client) SubscribeProject(projectAddress string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.Projects[projectAddress] = true
+}
+
+// UnsubscribeProject unsubscribes from a project
+func (c *Client) UnsubscribeProject(projectAddress string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.Projects, projectAddress)
+}
+
+func (c *Client) SubscribeSupportConversation(conversationID uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.SupportConversations[conversationID] = true
+}
+
+func (c *Client) UnsubscribeSupportConversation(conversationID uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.SupportConversations, conversationID)
+}
+
+// Global WebSocket hub instance
+var GlobalWebSocketHub *WebSocketHub
+
+func init() {
+	GlobalWebSocketHub = NewWebSocketHub()
+	go GlobalWebSocketHub.Run()
+}

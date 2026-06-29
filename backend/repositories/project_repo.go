@@ -1,0 +1,1660 @@
+package repositories
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"math/big"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/beego/beego/v2/server/web"
+
+	"seedx-launchpad/backend/models"
+)
+
+type ProjectRepository struct {
+	store *Store
+}
+
+type ProjectTradingConfig struct {
+	BuyFeeRate         string
+	SellFeeRate        string
+	ProfitTaxRate      string
+	MinSingleBuyStable string
+	MaxSingleBuyStable string
+}
+
+type ProjectFeeState struct {
+	FeeFloorBps      uint16
+	FeeNodeBps       uint16
+	FeeIssuerBps     uint16
+	FeePlatformBps   uint16
+	TaxFloorBps      uint16
+	TaxNodeBps       uint16
+	TaxIssuerBps     uint16
+	TaxPlatformBps   uint16
+	LPFeeNodeBps     uint16
+	LPFeeCreatorBps  uint16
+	LPFeePlatformBps uint16
+	PlatformPayout   string
+}
+
+func NewProjectRepository(store *Store) *ProjectRepository {
+	return &ProjectRepository{store: store}
+}
+
+func (r *ProjectRepository) IsAvailable() bool {
+	return r != nil && r.store != nil && r.store.Enabled()
+}
+
+func (r *ProjectRepository) GetProjectFeeState(projectAddress string) (*ProjectFeeState, error) {
+	if !r.IsAvailable() {
+		return nil, errors.New("mysql store unavailable")
+	}
+	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	state := &ProjectFeeState{}
+	err := r.store.DB().QueryRow(`
+		SELECT
+			fee_floor_bps,
+			fee_node_bps,
+			fee_issuer_bps,
+			fee_platform_bps,
+			tax_floor_bps,
+			tax_node_bps,
+			tax_issuer_bps,
+			tax_platform_bps,
+			lp_fee_node_bps,
+			lp_fee_creator_bps,
+			lp_fee_platform_bps,
+			platform_payout_addr
+		FROM projects
+		WHERE project_address = ?
+	`, projectAddress).Scan(
+		&state.FeeFloorBps,
+		&state.FeeNodeBps,
+		&state.FeeIssuerBps,
+		&state.FeePlatformBps,
+		&state.TaxFloorBps,
+		&state.TaxNodeBps,
+		&state.TaxIssuerBps,
+		&state.TaxPlatformBps,
+		&state.LPFeeNodeBps,
+		&state.LPFeeCreatorBps,
+		&state.LPFeePlatformBps,
+		&state.PlatformPayout,
+	)
+	if err != nil {
+		return nil, err
+	}
+	state.PlatformPayout = strings.ToLower(strings.TrimSpace(state.PlatformPayout))
+	return state, nil
+}
+
+func (r *ProjectRepository) ListProjects() ([]models.ProjectListItem, error) {
+	return r.ListProjectsFiltered("", "", 100)
+}
+
+func (r *ProjectRepository) ListProjectsFiltered(keyword string, status string, limit int) ([]models.ProjectListItem, error) {
+	page, err := r.ListProjectsPage(keyword, status, limit, 0)
+	if err != nil {
+		return nil, err
+	}
+	return page.Items, nil
+}
+
+func (r *ProjectRepository) ListProjectsPage(keyword string, status string, limit, offset int) (*models.ProjectListResponse, error) {
+	if !r.IsAvailable() {
+		return nil, errors.New("mysql store unavailable")
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	where := []string{"1=1"}
+	args := []interface{}{}
+	keyword = strings.TrimSpace(keyword)
+	if keyword != "" {
+		like := "%" + keyword + "%"
+		where = append(where, "(p.token_name LIKE ? OR p.token_symbol LIKE ? OR p.project_address LIKE ?)")
+		args = append(args, like, strings.ToUpper(like), strings.ToLower(like))
+	}
+	status = strings.ToLower(strings.TrimSpace(status))
+	if status != "" {
+		where = append(where, "LOWER(p.state) = ?")
+		args = append(args, status)
+	}
+	var total uint64
+	if err := r.store.DB().QueryRow(
+		`SELECT COUNT(1) FROM projects p WHERE `+strings.Join(where, " AND "),
+		args...,
+	).Scan(&total); err != nil {
+		return nil, err
+	}
+
+	queryArgs := append(append([]interface{}{}, args...), limit, offset)
+
+	rows, err := r.store.DB().Query(`
+		SELECT
+			p.project_address,
+			p.token_name,
+			p.token_symbol,
+			p.issuer_address,
+			p.scale_tier,
+			p.state,
+			pm.p,
+			pm.f,
+			pm.s_user_total,
+			p.node_price_stable * p.node_sold,
+			pm.circulating_market_cap,
+			pm.fdv,
+			p.node_sold,
+			p.node_count,
+			pm.node_progress_pct,
+			pm.updated_at,
+			COALESCE(p.logo_url, ''),
+			COALESCE(p.website, ''),
+			COALESCE(p.twitter, ''),
+			COALESCE(p.telegram, '')
+		FROM projects p
+		LEFT JOIN project_metrics pm ON pm.project_address = p.project_address
+		WHERE `+strings.Join(where, " AND ")+`
+		ORDER BY p.created_at DESC
+		LIMIT ? OFFSET ?
+	`, queryArgs...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]models.ProjectListItem, 0)
+	for rows.Next() {
+		var item models.ProjectListItem
+		var currentPrice, floorPrice, currentSupply sql.NullString
+		var nodeFundraise, circulatingMarketCap, fdv, nodeProgressPct sql.NullString
+		var nodeSold, nodeCount sql.NullInt64
+		var updatedAt sql.NullTime
+
+		if err := rows.Scan(
+			&item.ProjectAddress,
+			&item.TokenName,
+			&item.TokenSymbol,
+			&item.IssuerAddress,
+			&item.ScaleTier,
+			&item.State,
+			&currentPrice,
+			&floorPrice,
+			&currentSupply,
+			&nodeFundraise,
+			&circulatingMarketCap,
+			&fdv,
+			&nodeSold,
+			&nodeCount,
+			&nodeProgressPct,
+			&updatedAt,
+			&item.LogoURL,
+			&item.Website,
+			&item.Twitter,
+			&item.Telegram,
+		); err != nil {
+			return nil, err
+		}
+
+		item.CurrentPrice = nullString(currentPrice)
+		item.FloorPrice = nullString(floorPrice)
+		item.CurrentSupply = nullString(currentSupply)
+		item.NodeFundraiseStable = nullString(nodeFundraise)
+		item.CirculatingMarketCap = nullString(circulatingMarketCap)
+		item.FDV = nullString(fdv)
+		if nodeSold.Valid {
+			item.NodeSold = nodeSold.Int64
+		}
+		if nodeCount.Valid {
+			item.NodeCount = nodeCount.Int64
+		}
+		item.NodeProgressPct = nullString(nodeProgressPct)
+		if updatedAt.Valid {
+			item.UpdatedAt = updatedAt.Time.Format(timeLayout)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return &models.ProjectListResponse{Items: items, Total: total, Limit: limit, Offset: offset}, nil
+}
+
+func (r *ProjectRepository) IsSymbolAvailable(symbol string) (bool, error) {
+	if !r.IsAvailable() {
+		return false, errors.New("mysql store unavailable")
+	}
+
+	var count int
+	err := r.store.DB().QueryRow(
+		`SELECT COUNT(1) FROM projects WHERE token_symbol = ?`,
+		strings.ToUpper(strings.TrimSpace(symbol)),
+	).Scan(&count)
+	return count == 0, err
+}
+
+func (r *ProjectRepository) SavePendingCreateMetadata(issuerAddress string, req models.ProjectPreviewRequest) error {
+	if !r.IsAvailable() {
+		return nil
+	}
+	issuerAddress = strings.ToLower(strings.TrimSpace(issuerAddress))
+	tokenSymbol := strings.ToUpper(strings.TrimSpace(req.TokenSymbol))
+	tokenName := strings.TrimSpace(req.TokenName)
+	logoURL := strings.TrimSpace(req.LogoURL)
+	website := strings.TrimSpace(req.Website)
+	twitter := strings.TrimSpace(req.Twitter)
+	telegram := strings.TrimSpace(req.Telegram)
+	description := strings.TrimSpace(req.Description)
+	if logoURL == "" && website == "" && twitter == "" && telegram == "" && description == "" {
+		return nil
+	}
+	_, err := r.store.DB().Exec(`
+		INSERT INTO project_pending_metadata (
+			issuer_address, token_symbol, token_name, logo_url, website, twitter, telegram, description
+		)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	`, issuerAddress, tokenSymbol, tokenName, logoURL, website, twitter, telegram, nullableString(description))
+	if isMissingDiagnosticTable(err) {
+		return nil
+	}
+	return err
+}
+
+func (r *ProjectRepository) GetProject(projectAddress string) (*models.ProjectDetail, error) {
+	if !r.IsAvailable() {
+		return nil, errors.New("mysql store unavailable")
+	}
+
+	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	project := &models.ProjectDetail{}
+	var createdAt sql.NullTime
+	err := r.store.DB().QueryRow(`
+		SELECT project_address, token_name, token_symbol, issuer_address, scale_tier, state,
+		       COALESCE(description, ''), platform_payout_addr, COALESCE(alt_token_address, ''), alt_token_per_node,
+		       node_count, node_sold, node_price_stable, max_node_purchase_bps, buy_fee_rate, sell_fee_rate, profit_tax_rate,
+		       min_single_buy_stable, max_single_buy_stable, created_at,
+		       COALESCE(logo_url, ''), COALESCE(website, ''), COALESCE(twitter, ''), COALESCE(telegram, '')
+		FROM projects
+		WHERE project_address = ?
+	`, projectAddress).Scan(
+		&project.ProjectAddress,
+		&project.TokenName,
+		&project.TokenSymbol,
+		&project.IssuerAddress,
+		&project.ScaleTier,
+		&project.State,
+		&project.Description,
+		&project.PlatformPayoutAddr,
+		&project.AltTokenAddress,
+		&project.AltTokenPerNode,
+		&project.NodeCount,
+		&project.NodeSold,
+		&project.NodePriceStable,
+		&project.MaxNodePurchaseBps,
+		&project.BuyFeeRate,
+		&project.SellFeeRate,
+		&project.ProfitTaxRate,
+		&project.MinSingleBuyStable,
+		&project.MaxSingleBuyStable,
+		&createdAt,
+		&project.LogoURL,
+		&project.Website,
+		&project.Twitter,
+		&project.Telegram,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if createdAt.Valid {
+		project.CreatedAt = createdAt.Time.Format(timeLayout)
+	}
+
+	project.Metrics, _ = r.GetProjectMetrics(projectAddress)
+	project.OnChainState, _ = r.GetOnChainState(projectAddress)
+	project.ScaleTierSnapshot = r.getScaleTierSnapshot(project.ScaleTier)
+
+	return project, nil
+}
+
+func (r *ProjectRepository) GetProjectTradingConfig(projectAddress string) (*ProjectTradingConfig, error) {
+	if !r.IsAvailable() {
+		return nil, errors.New("mysql store unavailable")
+	}
+	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	cfg := &ProjectTradingConfig{}
+	err := r.store.DB().QueryRow(`
+		SELECT buy_fee_rate, sell_fee_rate, profit_tax_rate, min_single_buy_stable, max_single_buy_stable
+		FROM projects
+		WHERE project_address = ?
+	`, projectAddress).Scan(
+		&cfg.BuyFeeRate,
+		&cfg.SellFeeRate,
+		&cfg.ProfitTaxRate,
+		&cfg.MinSingleBuyStable,
+		&cfg.MaxSingleBuyStable,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+func (r *ProjectRepository) GetProjectMetrics(projectAddress string) (models.ProjectMetrics, error) {
+	var metrics models.ProjectMetrics
+	if !r.IsAvailable() {
+		return metrics, errors.New("mysql store unavailable")
+	}
+
+	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	var updatedAt sql.NullTime
+	err := r.store.DB().QueryRow(`
+		SELECT pm.project_address, pm.p, pm.f, pm.s_total, pm.s_user_total, pm.s_node, pm.s_pledged,
+		       pm.floor_pool, pm.market_pool, pm.r_cash, pm.circulating_market_cap, pm.fdv,
+		       COALESCE(p.node_sold, 0), COALESCE(p.node_count, 0), pm.node_progress_pct, pm.updated_at
+		FROM project_metrics pm
+		LEFT JOIN projects p ON p.project_address = pm.project_address
+		WHERE pm.project_address = ?
+	`, projectAddress).Scan(
+		&metrics.ProjectAddress,
+		&metrics.CurrentPrice,
+		&metrics.FloorPrice,
+		&metrics.SupplyTotal,
+		&metrics.SupplyUserTotal,
+		&metrics.SupplyNode,
+		&metrics.SupplyPledged,
+		&metrics.FloorPool,
+		&metrics.MarketPool,
+		&metrics.ReserveCash,
+		&metrics.CirculatingMarketCap,
+		&metrics.FDV,
+		&metrics.NodeSold,
+		&metrics.NodeCount,
+		&metrics.NodeProgressPct,
+		&updatedAt,
+	)
+	if updatedAt.Valid {
+		metrics.LastUpdatedAt = updatedAt.Time.Format(timeLayout)
+	}
+	return metrics, err
+}
+
+func (r *ProjectRepository) GetOnChainState(projectAddress string) (models.OnChainProjectState, error) {
+	var state models.OnChainProjectState
+	if !r.IsAvailable() {
+		return state, errors.New("mysql store unavailable")
+	}
+
+	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	var syncedAt sql.NullTime
+	err := r.store.DB().QueryRow(`
+		SELECT project_address, block_number, project_state, current_price, floor_price,
+		       supply_total, supply_user_total, supply_node, supply_pledged, floor_pool,
+		       market_pool, reserve_cash, ratchet_threshold, synced_at
+		FROM project_onchain_snapshots
+		WHERE project_address = ?
+		ORDER BY block_number DESC
+		LIMIT 1
+	`, projectAddress).Scan(
+		&state.ProjectAddress,
+		&state.BlockNumber,
+		&state.ProjectState,
+		&state.CurrentPrice,
+		&state.FloorPrice,
+		&state.SupplyTotal,
+		&state.SupplyUserTotal,
+		&state.SupplyNode,
+		&state.SupplyPledged,
+		&state.FloorPool,
+		&state.MarketPool,
+		&state.ReserveCash,
+		&state.RatchetThreshold,
+		&syncedAt,
+	)
+	if err != nil {
+		return state, err
+	}
+	if chainID, err := strconv.ParseInt(strings.TrimSpace(web.AppConfig.DefaultString("chain_id", "56")), 10, 64); err == nil && chainID > 0 {
+		state.ChainID = chainID
+	} else {
+		state.ChainID = 56
+	}
+	state.CurveSupply = state.SupplyUserTotal
+	state.DataSource = "mysql-snapshot"
+	if syncedAt.Valid {
+		state.LastSyncedAt = syncedAt.Time.Format(timeLayout)
+	}
+	return state, nil
+}
+
+func (r *ProjectRepository) GetUserPosition(projectAddress, address string) (*models.UserPosition, error) {
+	if !r.IsAvailable() {
+		return nil, errors.New("mysql store unavailable")
+	}
+	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	address = strings.ToLower(strings.TrimSpace(address))
+
+	position := &models.UserPosition{}
+	var altTokenLocked sql.NullString
+	var altTokenClaimed sql.NullString
+	var nodeLockedTotal sql.NullString
+	var nodeTokenUnit sql.NullString
+	var referrerAddress sql.NullString
+	var nodeStartedAt sql.NullTime
+	err := r.store.DB().QueryRow(`
+		SELECT upp.address, upp.token_balance, upp.cost_basis_stable, upp.node_token_amount, upp.node_count, upp.pledged_amount,
+		       upp.pledge_debt_stable, upp.claimable_fee_stable, upp.claimable_tax_stable, upp.claimable_unlocked_token,
+		       upp.alt_token_locked, upp.alt_token_claimed, COALESCE(users.referrer_address, ''),
+		       upp.node_locked_total, upp.node_started_at,
+		       COALESCE(
+		           projects.node_price_stable / NULLIF((
+		               SELECT st.f_open
+		               FROM scale_tier_configs st
+		               WHERE st.tier_id = projects.scale_tier AND st.enabled = 1
+		               ORDER BY st.version DESC
+		               LIMIT 1
+		           ), 0),
+		           0
+		       ) AS node_token_unit
+		FROM user_project_positions upp
+		INNER JOIN projects ON projects.project_address = upp.project_address
+		LEFT JOIN users ON users.address = upp.address
+		WHERE upp.project_address = ? AND upp.address = ?
+	`, projectAddress, address).Scan(
+		&position.Address,
+		&position.TokenBalance,
+		&position.CostBasisStable,
+		&position.NodeTokenAmount,
+		&position.NodeCount,
+		&position.PledgedAmount,
+		&position.PledgeDebtStable,
+		&position.ClaimableFeeStable,
+		&position.ClaimableTaxStable,
+		&position.ClaimableUnlockedToken,
+		&altTokenLocked,
+		&altTokenClaimed,
+		&referrerAddress,
+		&nodeLockedTotal,
+		&nodeStartedAt,
+		&nodeTokenUnit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if altTokenLocked.Valid && altTokenClaimed.Valid {
+		position.AltTokenLocked = nullString(altTokenLocked)
+		position.AltTokenClaimed = nullString(altTokenClaimed)
+		position.ClaimableAltToken = decimalSub(nullString(altTokenLocked), nullString(altTokenClaimed))
+	} else {
+		position.AltTokenLocked = "0"
+		position.AltTokenClaimed = "0"
+		position.ClaimableAltToken = "0"
+	}
+	if position.ClaimableAltToken != "" && strings.HasPrefix(position.ClaimableAltToken, "-") {
+		position.ClaimableAltToken = "0"
+	}
+	position.NodeLockedTotal = nullString(nodeLockedTotal)
+	position.VotingPower = formatGovernanceVotesDisplayWithUnit(position.NodeTokenAmount, nullString(nodeTokenUnit))
+	position.ReferrerAddress = nullString(referrerAddress)
+	if nodeStartedAt.Valid {
+		position.NodeStartedAt = nodeStartedAt.Time.Format(timeLayout)
+	}
+	applyNodeReleaseView(position, nullString(nodeTokenUnit))
+
+	_ = r.store.DB().QueryRow(`
+		SELECT COALESCE(SUM(points), 0)
+		FROM points_ledger
+		WHERE project_address = ? AND address = ?
+	`, projectAddress, address).Scan(&position.Points)
+	return position, nil
+}
+
+func (r *ProjectRepository) GetUserPortfolio(address string) (*models.UserPortfolioSummary, error) {
+	if !r.IsAvailable() {
+		return nil, errors.New("mysql store unavailable")
+	}
+
+	address = strings.ToLower(strings.TrimSpace(address))
+	summary := &models.UserPortfolioSummary{Address: address}
+
+	var projectCount sql.NullInt64
+	if err := r.store.DB().QueryRow(`
+		SELECT COUNT(1)
+		FROM user_project_positions
+		WHERE address = ?
+	`, address).Scan(&projectCount); err != nil {
+		return nil, err
+	}
+	summary.ProjectCount = int(projectCount.Int64)
+
+	var totalBalance, totalCostBasis, totalVotingPower, totalPledged, totalDebt sql.NullString
+	var totalClaimable, totalClaimableFees, totalClaimableTaxes, totalClaimableUnlocked, totalAltClaimable sql.NullString
+	if err := r.store.DB().QueryRow(`
+		SELECT
+			COALESCE(SUM(token_balance), 0),
+			COALESCE(SUM(cost_basis_stable), 0),
+			COALESCE(SUM(node_count), 0),
+			COALESCE(SUM(node_token_amount), 0),
+			COALESCE(SUM(pledged_amount), 0),
+			COALESCE(SUM(pledge_debt_stable), 0),
+			COALESCE(SUM(claimable_fee_stable + claimable_tax_stable), 0),
+			COALESCE(SUM(claimable_fee_stable), 0),
+			COALESCE(SUM(claimable_tax_stable), 0),
+			COALESCE(SUM(claimable_unlocked_token), 0),
+			COALESCE(SUM(CASE WHEN alt_token_locked > alt_token_claimed THEN alt_token_locked - alt_token_claimed ELSE 0 END), 0)
+		FROM user_project_positions
+		WHERE address = ?
+	`, address).Scan(
+		&totalBalance,
+		&totalCostBasis,
+		&summary.TotalNodeCount,
+		&totalVotingPower,
+		&totalPledged,
+		&totalDebt,
+		&totalClaimable,
+		&totalClaimableFees,
+		&totalClaimableTaxes,
+		&totalClaimableUnlocked,
+		&totalAltClaimable,
+	); err != nil {
+		return nil, err
+	}
+	summary.TotalBalance = nullString(totalBalance)
+	summary.TotalCostBasis = nullString(totalCostBasis)
+	summary.TotalVotingPower = nullString(totalVotingPower)
+	summary.TotalPledged = nullString(totalPledged)
+	summary.TotalDebtStable = nullString(totalDebt)
+	summary.TotalClaimable = nullString(totalClaimable)
+	summary.TotalClaimableFeesStable = nullString(totalClaimableFees)
+	summary.TotalClaimableTaxesStable = nullString(totalClaimableTaxes)
+	summary.TotalClaimableUnlockedToken = nullString(totalClaimableUnlocked)
+	summary.TotalAltClaimable = nullString(totalAltClaimable)
+
+	rows, err := r.store.DB().Query(`
+		SELECT upp.project_address, p.token_name, p.token_symbol, p.state, upp.token_balance, upp.cost_basis_stable,
+		       upp.node_token_amount, upp.node_count, upp.pledged_amount, upp.pledge_debt_stable,
+		       upp.claimable_fee_stable, upp.claimable_tax_stable, upp.claimable_unlocked_token,
+		       upp.alt_token_locked, upp.alt_token_claimed, upp.node_locked_total, upp.node_started_at, upp.updated_at,
+		       COALESCE(
+		           p.node_price_stable / NULLIF((
+		               SELECT st.f_open
+		               FROM scale_tier_configs st
+		               WHERE st.tier_id = p.scale_tier AND st.enabled = 1
+		               ORDER BY st.version DESC
+		               LIMIT 1
+		           ), 0),
+		           0
+		       ) AS node_token_unit
+		FROM user_project_positions upp
+		INNER JOIN projects p ON p.project_address = upp.project_address
+		WHERE upp.address = ?
+		ORDER BY upp.updated_at DESC, upp.project_address ASC
+	`, address)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var item models.PortfolioItem
+		var updatedAt sql.NullTime
+		var nodeLockedTotal sql.NullString
+		var nodeTokenUnit sql.NullString
+		var nodeStartedAt sql.NullTime
+		if err := rows.Scan(
+			&item.ProjectAddress,
+			&item.TokenName,
+			&item.TokenSymbol,
+			&item.State,
+			&item.TokenBalance,
+			&item.CostBasisStable,
+			&item.NodeTokenAmount,
+			&item.NodeCount,
+			&item.PledgedAmount,
+			&item.PledgeDebtStable,
+			&item.ClaimableFeeStable,
+			&item.ClaimableTaxStable,
+			&item.ClaimableUnlockedToken,
+			&item.AltTokenLocked,
+			&item.AltTokenClaimed,
+			&nodeLockedTotal,
+			&nodeStartedAt,
+			&updatedAt,
+			&nodeTokenUnit,
+		); err != nil {
+			return nil, err
+		}
+		item.ClaimableAltToken = decimalSub(item.AltTokenLocked, item.AltTokenClaimed)
+		if item.ClaimableAltToken != "" && strings.HasPrefix(item.ClaimableAltToken, "-") {
+			item.ClaimableAltToken = "0"
+		}
+		item.NodeLockedTotal = nullString(nodeLockedTotal)
+		item.VotingPower = formatGovernanceVotesDisplayWithUnit(item.NodeTokenAmount, nullString(nodeTokenUnit))
+		if nodeStartedAt.Valid {
+			item.NodeStartedAt = nodeStartedAt.Time.Format(timeLayout)
+		}
+		applyPortfolioNodeReleaseView(&item, nullString(nodeTokenUnit))
+		if updatedAt.Valid {
+			item.UpdatedAt = updatedAt.Time.Format(timeLayout)
+		}
+		summary.Positions = append(summary.Positions, item)
+	}
+	return summary, rows.Err()
+}
+
+func (r *ProjectRepository) GetCreatedProjects(address string) (*models.CreatedProjectsSummary, error) {
+	if !r.IsAvailable() {
+		return nil, errors.New("mysql store unavailable")
+	}
+
+	address = strings.ToLower(strings.TrimSpace(address))
+	summary := &models.CreatedProjectsSummary{
+		Address: address,
+		Items:   []models.CreatedProjectItem{},
+	}
+
+	var totalClaimableFee, totalClaimableTax, totalClaimedFee, totalClaimedTax, totalCreatorLP sql.NullString
+	if err := r.store.DB().QueryRow(`
+		SELECT
+			COALESCE((
+				SELECT SUM(COALESCE(upp.claimable_fee_stable, 0))
+				FROM projects p
+				LEFT JOIN user_project_positions upp
+					ON upp.project_address = p.project_address AND upp.address = p.issuer_address
+				WHERE p.issuer_address = ?
+			), 0),
+			COALESCE((
+				SELECT SUM(COALESCE(upp.claimable_tax_stable, 0))
+				FROM projects p
+				LEFT JOIN user_project_positions upp
+					ON upp.project_address = p.project_address AND upp.address = p.issuer_address
+				WHERE p.issuer_address = ?
+			), 0),
+			COALESCE((
+				SELECT SUM(CASE WHEN ce.event_name = 'FeesClaimed' THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(ce.raw_json, '$.amount')) AS DECIMAL(65,18)) ELSE 0 END)
+				FROM projects p
+				LEFT JOIN chain_events ce
+					ON ce.project_address = p.project_address
+					AND ce.user_address = p.issuer_address
+					AND ce.event_name = 'FeesClaimed'
+				WHERE p.issuer_address = ?
+			), 0),
+			COALESCE((
+				SELECT SUM(CASE WHEN ce.event_name = 'TaxesClaimed' THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(ce.raw_json, '$.amount')) AS DECIMAL(65,18)) ELSE 0 END)
+				FROM projects p
+				LEFT JOIN chain_events ce
+					ON ce.project_address = p.project_address
+					AND ce.user_address = p.issuer_address
+					AND ce.event_name = 'TaxesClaimed'
+				WHERE p.issuer_address = ?
+			), 0),
+			COALESCE((
+				SELECT SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(ce.raw_json, '$.creatorPart')) AS DECIMAL(65,18)))
+				FROM projects p
+				LEFT JOIN chain_events ce
+					ON ce.project_address = p.project_address
+					AND ce.event_name = 'LPFeeDistributed'
+				WHERE p.issuer_address = ?
+			), 0)
+	`, address, address, address, address, address).Scan(&totalClaimableFee, &totalClaimableTax, &totalClaimedFee, &totalClaimedTax, &totalCreatorLP); err != nil {
+		return nil, err
+	}
+
+	summary.TotalClaimableFeeStable = nullString(totalClaimableFee)
+	summary.TotalClaimableTaxStable = nullString(totalClaimableTax)
+	summary.TotalClaimableStable = decimalAdd(summary.TotalClaimableFeeStable, summary.TotalClaimableTaxStable)
+	summary.TotalClaimedFeeStable = nullString(totalClaimedFee)
+	summary.TotalClaimedTaxStable = nullString(totalClaimedTax)
+	summary.TotalClaimedStable = decimalAdd(summary.TotalClaimedFeeStable, summary.TotalClaimedTaxStable)
+	summary.TotalEarnedFeeStable = decimalAdd(summary.TotalClaimableFeeStable, summary.TotalClaimedFeeStable)
+	summary.TotalEarnedTaxStable = decimalAdd(summary.TotalClaimableTaxStable, summary.TotalClaimedTaxStable)
+	summary.TotalEarnedStable = decimalAdd(summary.TotalEarnedFeeStable, summary.TotalEarnedTaxStable)
+	summary.TotalCreatorLPFeeDistributedStable = nullString(totalCreatorLP)
+
+	rows, err := r.store.DB().Query(`
+		SELECT
+			p.project_address,
+			p.token_name,
+			p.token_symbol,
+			p.state,
+			p.scale_tier,
+			COALESCE(p.logo_url, ''),
+			p.created_at,
+			p.updated_at,
+			COALESCE(pm.p, '0'),
+			COALESCE(pm.f, '0'),
+			COALESCE(pm.s_total, '0'),
+			COALESCE(p.node_sold, 0),
+			COALESCE(p.node_count, 0),
+			COALESCE(pm.node_progress_pct, '0'),
+			COALESCE(upp.claimable_fee_stable, 0),
+			COALESCE(upp.claimable_tax_stable, 0),
+			COALESCE(claims.claimed_fee_stable, 0),
+			COALESCE(claims.claimed_tax_stable, 0),
+			COALESCE(lp.creator_lp_fee_distributed_stable, 0)
+		FROM projects p
+		LEFT JOIN user_project_positions upp
+			ON upp.project_address = p.project_address AND upp.address = p.issuer_address
+		LEFT JOIN project_metrics pm
+			ON pm.project_address = p.project_address
+		LEFT JOIN (
+			SELECT
+				project_address,
+				SUM(CASE WHEN event_name = 'FeesClaimed' THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(raw_json, '$.amount')) AS DECIMAL(65,18)) ELSE 0 END) AS claimed_fee_stable,
+				SUM(CASE WHEN event_name = 'TaxesClaimed' THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(raw_json, '$.amount')) AS DECIMAL(65,18)) ELSE 0 END) AS claimed_tax_stable
+			FROM chain_events
+			WHERE user_address = ?
+				AND event_name IN ('FeesClaimed', 'TaxesClaimed')
+			GROUP BY project_address
+		) claims ON claims.project_address = p.project_address
+		LEFT JOIN (
+			SELECT
+				project_address,
+				SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(raw_json, '$.creatorPart')) AS DECIMAL(65,18))) AS creator_lp_fee_distributed_stable
+			FROM chain_events
+			WHERE event_name = 'LPFeeDistributed'
+			GROUP BY project_address
+		) lp ON lp.project_address = p.project_address
+		WHERE p.issuer_address = ?
+		ORDER BY p.created_at DESC, p.project_address ASC
+	`, address, address)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var item models.CreatedProjectItem
+		var createdAt sql.NullTime
+		var updatedAt sql.NullTime
+		if err := rows.Scan(
+			&item.ProjectAddress,
+			&item.TokenName,
+			&item.TokenSymbol,
+			&item.State,
+			&item.ScaleTier,
+			&item.LogoURL,
+			&createdAt,
+			&updatedAt,
+			&item.CurrentPrice,
+			&item.FloorPrice,
+			&item.CurrentSupply,
+			&item.NodeSold,
+			&item.NodeCount,
+			&item.NodeProgressPct,
+			&item.ClaimableFeeStable,
+			&item.ClaimableTaxStable,
+			&item.ClaimedFeeStable,
+			&item.ClaimedTaxStable,
+			&item.TotalCreatorLPFeeDistributed,
+		); err != nil {
+			return nil, err
+		}
+		if createdAt.Valid {
+			item.CreatedAt = createdAt.Time.Format(timeLayout)
+		}
+		if updatedAt.Valid {
+			item.UpdatedAt = updatedAt.Time.Format(timeLayout)
+		}
+		item.ClaimableTotalStable = decimalAdd(item.ClaimableFeeStable, item.ClaimableTaxStable)
+		item.ClaimedTotalStable = decimalAdd(item.ClaimedFeeStable, item.ClaimedTaxStable)
+		item.TotalEarnedFeeStable = decimalAdd(item.ClaimableFeeStable, item.ClaimedFeeStable)
+		item.TotalEarnedTaxStable = decimalAdd(item.ClaimableTaxStable, item.ClaimedTaxStable)
+		item.TotalEarnedStable = decimalAdd(item.TotalEarnedFeeStable, item.TotalEarnedTaxStable)
+		summary.Items = append(summary.Items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	summary.ProjectCount = len(summary.Items)
+	return summary, nil
+}
+
+func (r *ProjectRepository) GetProjectHistory(projectAddress string) ([]models.ProjectHistoryItem, error) {
+	if !r.IsAvailable() {
+		return nil, errors.New("mysql store unavailable")
+	}
+	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	rows, err := r.store.DB().Query(`
+		SELECT event_name, tx_hash, block_number, block_time, COALESCE(user_address, ''), CAST(raw_json AS CHAR)
+		FROM chain_events
+		WHERE project_address = ?
+		ORDER BY block_number DESC, log_index DESC
+		LIMIT 50
+	`, projectAddress)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var items []models.ProjectHistoryItem
+	for rows.Next() {
+		var item models.ProjectHistoryItem
+		var blockTime sql.NullTime
+		var rawJSON string
+		if err := rows.Scan(
+			&item.EventType,
+			&item.TxHash,
+			&item.BlockNumber,
+			&blockTime,
+			&item.ActorAddress,
+			&rawJSON,
+		); err != nil {
+			return nil, err
+		}
+		if blockTime.Valid {
+			item.BlockTime = blockTime.Time.Format(timeLayout)
+		}
+		item.Summary = summarizeProjectHistoryEvent(item.EventType, rawJSON)
+		item.AmountStable, item.AmountToken = projectHistoryAmounts(item.EventType, rawJSON)
+		item.Price, item.PriceSource = historicalTradePrice(item.EventType, rawJSON, item.AmountStable, item.AmountToken)
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func (r *ProjectRepository) GetUserPledgeHistory(projectAddress string, address string, query models.PledgeHistoryQuery) ([]models.PledgeHistoryItem, error) {
+	if !r.IsAvailable() {
+		return nil, errors.New("mysql store unavailable")
+	}
+	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	address = strings.ToLower(strings.TrimSpace(address))
+
+	limit := query.Limit
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+
+	querySQL, args := buildPledgeHistoryQuery(projectAddress, address, query, limit)
+	rows, err := r.store.DB().Query(querySQL, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var items []models.PledgeHistoryItem
+	for rows.Next() {
+		var item models.PledgeHistoryItem
+		var rawJSON string
+		var blockTime sql.NullTime
+		if err := rows.Scan(
+			&item.EventType,
+			&item.TxHash,
+			&item.BlockNumber,
+			&blockTime,
+			&item.Address,
+			&rawJSON,
+		); err != nil {
+			return nil, err
+		}
+		item.Address = strings.ToLower(item.Address)
+		if blockTime.Valid {
+			item.BlockTime = blockTime.Time.Format(timeLayout)
+		}
+		switch item.EventType {
+		case "PledgeCreated":
+			item.TokenAmount = decimalFromWeiString(stringFromPayload(rawJSON, "pledgedToken"))
+			item.BorrowedStable = decimalFromWeiString(stringFromPayload(rawJSON, "borrowed"))
+			item.UserPayStable = decimalFromWeiString(stringFromPayload(rawJSON, "userPay"))
+			item.Summary = "已发起质押买入：质押代币已转入项目合约，并同步记录本次稳定币债务。"
+		case "Unpledged":
+			item.TokenAmount = decimalFromWeiString(stringFromPayload(rawJSON, "tokenAmount"))
+			item.UnlockCostStable = decimalFromWeiString(stringFromPayload(rawJSON, "unlockCost"))
+			item.Summary = "已解除部分质押：按比例偿还稳定币债务后，对应质押代币已解锁。"
+		default:
+			item.Summary = item.EventType
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func (r *ProjectRepository) GetProjectGovernance(projectAddress string, limit int) (*models.ProjectGovernanceResponse, error) {
+	if !r.IsAvailable() {
+		return nil, errors.New("mysql store unavailable")
+	}
+	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+
+	var nodeTokenUnitStr string
+	_ = r.store.DB().QueryRow(`
+		SELECT COALESCE(
+		    projects.node_price_stable / NULLIF((
+		        SELECT st.f_open
+		        FROM scale_tier_configs st
+		        WHERE st.tier_id = projects.scale_tier AND st.enabled = 1
+		        ORDER BY st.version DESC
+		        LIMIT 1
+		    ), 0),
+		    0
+		) AS node_token_unit
+		FROM projects
+		WHERE project_address = ?
+	`, projectAddress).Scan(&nodeTokenUnitStr)
+	if nodeTokenUnitStr == "" {
+		nodeTokenUnitStr = "0"
+	}
+
+	rows, err := r.store.DB().Query(`
+		SELECT proposal_id, project_address, proposer_address, action, param_id, param_key, param_label,
+		       value_unit, old_value, new_value, old_value_display, new_value_display, change_summary, metadata_uri,
+		       vote_start_time, vote_end_time, queued_time, for_votes, against_votes, status, created_tx_hash,
+		       COALESCE(executed_tx_hash, ''), created_at, executed_at
+		FROM project_governance_proposals
+		WHERE project_address = ?
+		ORDER BY proposal_id DESC
+		LIMIT ?
+	`, projectAddress, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	resp := &models.ProjectGovernanceResponse{
+		ProjectAddress: projectAddress,
+		NodeTokenUnit:  nodeTokenUnitStr,
+	}
+	for rows.Next() {
+		var item models.GovernanceProposalItem
+		var createdAt sql.NullTime
+		var executedAt sql.NullTime
+		if err := rows.Scan(
+			&item.ProposalID,
+			&item.ProjectAddress,
+			&item.ProposerAddress,
+			&item.Action,
+			&item.ParamID,
+			&item.ParamKey,
+			&item.ParamLabel,
+			&item.ValueUnit,
+			&item.OldValue,
+			&item.NewValue,
+			&item.OldValueDisplay,
+			&item.NewValueDisplay,
+			&item.ChangeSummary,
+			&item.MetadataURI,
+			&item.VoteStartTime,
+			&item.VoteEndTime,
+			&item.QueuedTime,
+			&item.ForVotes,
+			&item.AgainstVotes,
+			&item.Status,
+			&item.CreatedTxHash,
+			&item.ExecutedTxHash,
+			&createdAt,
+			&executedAt,
+		); err != nil {
+			return nil, err
+		}
+		item.ProjectAddress = strings.ToLower(item.ProjectAddress)
+		item.ProposerAddress = strings.ToLower(item.ProposerAddress)
+		item.CreatedTxHash = strings.ToLower(item.CreatedTxHash)
+		item.ExecutedTxHash = strings.ToLower(item.ExecutedTxHash)
+		item.Status = deriveGovernanceProposalStatus(item.Status, item.VoteEndTime)
+		item.ForVotesDisplay = formatGovernanceVotesDisplayWithUnit(item.ForVotes, nodeTokenUnitStr)
+		item.AgainstVotesDisplay = formatGovernanceVotesDisplayWithUnit(item.AgainstVotes, nodeTokenUnitStr)
+		item.ForVotes = item.ForVotesDisplay
+		item.AgainstVotes = item.AgainstVotesDisplay
+		if createdAt.Valid {
+			item.CreatedAt = createdAt.Time.Format(timeLayout)
+		}
+		if executedAt.Valid {
+			item.ExecutedAt = executedAt.Time.Format(timeLayout)
+		}
+		item.Votes, _ = r.listGovernanceVotes(projectAddress, item.ProposalID, nodeTokenUnitStr)
+		resp.Proposals = append(resp.Proposals, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	resp.ProposalCount = len(resp.Proposals)
+	return resp, nil
+}
+
+func (r *ProjectRepository) listGovernanceVotes(projectAddress string, proposalID uint64, nodeTokenUnit string) ([]models.GovernanceVoteItem, error) {
+	rows, err := r.store.DB().Query(`
+		SELECT proposal_id, project_address, voter_address, support, weight, tx_hash, block_number, block_time
+		FROM project_governance_votes
+		WHERE project_address = ? AND proposal_id = ?
+		ORDER BY block_number ASC, id ASC
+	`, strings.ToLower(strings.TrimSpace(projectAddress)), proposalID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	votes := []models.GovernanceVoteItem{}
+	for rows.Next() {
+		var item models.GovernanceVoteItem
+		var blockTime sql.NullTime
+		if err := rows.Scan(
+			&item.ProposalID,
+			&item.ProjectAddress,
+			&item.VoterAddress,
+			&item.Support,
+			&item.Weight,
+			&item.TxHash,
+			&item.BlockNumber,
+			&blockTime,
+		); err != nil {
+			return nil, err
+		}
+		item.ProjectAddress = strings.ToLower(item.ProjectAddress)
+		item.VoterAddress = strings.ToLower(item.VoterAddress)
+		item.TxHash = strings.ToLower(item.TxHash)
+		item.WeightDisplay = formatGovernanceVotesDisplayWithUnit(item.Weight, nodeTokenUnit)
+		item.Weight = item.WeightDisplay
+		if blockTime.Valid {
+			item.BlockTime = blockTime.Time.Format(timeLayout)
+		}
+		votes = append(votes, item)
+	}
+	return votes, rows.Err()
+}
+
+func formatGovernanceVotesDisplay(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "0"
+	}
+	if strings.Contains(raw, ".") {
+		raw = strings.TrimRight(strings.TrimRight(raw, "0"), ".")
+	}
+	if raw == "" {
+		return "0"
+	}
+	return raw
+}
+
+func deriveGovernanceProposalStatus(status string, endTime uint64) string {
+	status = strings.ToLower(strings.TrimSpace(status))
+	if status == "active" && endTime > 0 && uint64(time.Now().Unix()) >= endTime {
+		return "pending_tally"
+	}
+	return status
+}
+
+func formatGovernanceVotesDisplayWithUnit(raw string, nodeTokenUnit string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "0"
+	}
+	unitVal := strings.TrimSpace(nodeTokenUnit)
+	if unitVal == "" || unitVal == "0" {
+		return formatGovernanceVotesDisplay(raw)
+	}
+	unitRat, ok := new(big.Rat).SetString(normalizeDecimal(unitVal))
+	if !ok || unitRat.Sign() <= 0 {
+		return formatGovernanceVotesDisplay(raw)
+	}
+	valRat, ok := new(big.Rat).SetString(normalizeDecimal(raw))
+	if !ok {
+		return "0"
+	}
+	res := new(big.Rat).Quo(valRat, unitRat)
+	return trimDecimal(res.FloatString(4))
+}
+
+func (r *ProjectRepository) GetProjectIndexingStatus(projectAddress string, chainID int64, platformAddress string) (*models.ProjectIndexingStatus, error) {
+	if !r.IsAvailable() {
+		return nil, errors.New("mysql store unavailable")
+	}
+	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	platformAddress = strings.ToLower(strings.TrimSpace(platformAddress))
+
+	status := &models.ProjectIndexingStatus{
+		ProjectAddress: projectAddress,
+		ChainID:        chainID,
+		Status:         "not_started",
+		DataSource:     "mysql-indexer",
+	}
+
+	var eventsIndexed sql.NullInt64
+	var lastEventBlock sql.NullInt64
+	var lastEventAt sql.NullTime
+	_ = r.store.DB().QueryRow(`
+		SELECT COUNT(1), MAX(block_number), MAX(block_time)
+		FROM chain_events
+		WHERE project_address = ?
+	`, projectAddress).Scan(&eventsIndexed, &lastEventBlock, &lastEventAt)
+	if eventsIndexed.Valid && eventsIndexed.Int64 > 0 {
+		status.EventsIndexed = uint64(eventsIndexed.Int64)
+	}
+	if lastEventBlock.Valid && lastEventBlock.Int64 > 0 {
+		status.LastEventBlock = uint64(lastEventBlock.Int64)
+	}
+	if lastEventAt.Valid {
+		status.LastEventAt = lastEventAt.Time.Format(timeLayout)
+	}
+
+	var snapshotBlock sql.NullInt64
+	var snapshotAt sql.NullTime
+	_ = r.store.DB().QueryRow(`
+		SELECT block_number, synced_at
+		FROM project_onchain_snapshots
+		WHERE project_address = ?
+		ORDER BY block_number DESC
+		LIMIT 1
+	`, projectAddress).Scan(&snapshotBlock, &snapshotAt)
+	if snapshotBlock.Valid && snapshotBlock.Int64 > 0 {
+		status.LastSnapshotBlock = uint64(snapshotBlock.Int64)
+	}
+	if snapshotAt.Valid {
+		status.LastSnapshotAt = snapshotAt.Time.Format(timeLayout)
+	}
+
+	var metricsBlock sql.NullInt64
+	var metricsUpdatedAt sql.NullTime
+	_ = r.store.DB().QueryRow(`
+		SELECT block_number, updated_at
+		FROM project_metrics
+		WHERE project_address = ?
+	`, projectAddress).Scan(&metricsBlock, &metricsUpdatedAt)
+	if metricsBlock.Valid && metricsBlock.Int64 > 0 {
+		status.MetricsBlock = uint64(metricsBlock.Int64)
+	}
+	if metricsUpdatedAt.Valid {
+		status.MetricsUpdatedAt = metricsUpdatedAt.Time.Format(timeLayout)
+	}
+
+	status.ProjectCheckpoint = r.checkpointFor(chainID, projectAddress)
+	if platformAddress != "" {
+		status.PlatformCheckpoint = r.checkpointFor(chainID, platformAddress)
+	}
+
+	if status.LastEventBlock > status.MetricsBlock {
+		status.UnappliedEventLag = status.LastEventBlock - status.MetricsBlock
+	}
+	if status.LastEventBlock > status.LastSnapshotBlock {
+		status.SnapshotLag = status.LastEventBlock - status.LastSnapshotBlock
+	}
+	if status.LastEventBlock > status.ProjectCheckpoint {
+		status.CheckpointLag = status.LastEventBlock - status.ProjectCheckpoint
+	}
+
+	status.NeedsReconcile = status.UnappliedEventLag > 0 || status.SnapshotLag > 0
+	switch {
+	case status.EventsIndexed == 0 && status.LastSnapshotBlock == 0:
+		status.Status = "not_started"
+		status.RecommendedAction = "run worker with this project address and verify RPC/project configuration"
+	case status.CheckpointLag > 0:
+		status.Status = "syncing"
+		status.RecommendedAction = "run worker until checkpoint reaches the latest project event block"
+	case status.NeedsReconcile:
+		status.Status = "stalled"
+		status.RecommendedAction = "run go run ./cmd/reconcile -apply for this project, then run worker once"
+	default:
+		status.Status = "healthy"
+		status.RecommendedAction = "none"
+	}
+
+	return status, nil
+}
+
+func (r *ProjectRepository) checkpointFor(chainID int64, contractAddress string) uint64 {
+	contractAddress = strings.ToLower(strings.TrimSpace(contractAddress))
+	if contractAddress == "" {
+		return 0
+	}
+	var checkpoint sql.NullInt64
+	_ = r.store.DB().QueryRow(`
+		SELECT MAX(last_scanned_block)
+		FROM indexer_checkpoints
+		WHERE chain_id = ? AND contract_address = ?
+	`, chainID, contractAddress).Scan(&checkpoint)
+	if checkpoint.Valid && checkpoint.Int64 > 0 {
+		return uint64(checkpoint.Int64)
+	}
+	return 0
+}
+
+func (r *ProjectRepository) GetTransactionIndexStatus(txHash string, chainID int64) (*models.TransactionStatusResponse, error) {
+	if !r.IsAvailable() {
+		return nil, errors.New("mysql store unavailable")
+	}
+
+	txHash = strings.ToLower(strings.TrimSpace(txHash))
+	resp := &models.TransactionStatusResponse{
+		TxHash:     txHash,
+		ChainID:    chainID,
+		Status:     "not_indexed",
+		DataSource: "mysql-indexer",
+		Events:     []models.TransactionIndexedEvent{},
+	}
+
+	rows, err := r.store.DB().Query(`
+		SELECT event_name, COALESCE(project_address, ''), COALESCE(user_address, ''),
+		       log_index, block_number, block_time
+		FROM chain_events
+		WHERE tx_hash = ?
+		ORDER BY log_index ASC
+	`, txHash)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var event models.TransactionIndexedEvent
+		var blockTime sql.NullTime
+		if err := rows.Scan(
+			&event.EventName,
+			&event.ProjectAddress,
+			&event.UserAddress,
+			&event.LogIndex,
+			&event.BlockNumber,
+			&blockTime,
+		); err != nil {
+			return nil, err
+		}
+		event.ProjectAddress = strings.ToLower(event.ProjectAddress)
+		event.UserAddress = strings.ToLower(event.UserAddress)
+		if blockTime.Valid {
+			event.BlockTime = blockTime.Time.Format(timeLayout)
+		}
+		if resp.IndexedBlockNumber == 0 || event.BlockNumber < resp.IndexedBlockNumber {
+			resp.IndexedBlockNumber = event.BlockNumber
+		}
+		if resp.IndexedAt == "" {
+			resp.IndexedAt = event.BlockTime
+		}
+		resp.Events = append(resp.Events, event)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	resp.Indexed = len(resp.Events) > 0
+	if resp.Indexed {
+		resp.Status = "indexed"
+		resp.BlockNumber = resp.IndexedBlockNumber
+	}
+
+	var checkpoint sql.NullInt64
+	_ = r.store.DB().QueryRow(`
+		SELECT MAX(last_scanned_block)
+		FROM indexer_checkpoints
+		WHERE chain_id = ?
+	`, chainID).Scan(&checkpoint)
+	if checkpoint.Valid && checkpoint.Int64 > 0 {
+		resp.CheckpointBlock = uint64(checkpoint.Int64)
+		if resp.BlockNumber > 0 && resp.CheckpointBlock >= resp.BlockNumber {
+			resp.CheckpointLag = resp.CheckpointBlock - resp.BlockNumber
+		}
+	}
+
+	return resp, nil
+}
+
+func (r *ProjectRepository) getScaleTierSnapshot(scaleTier string) models.ScaleTierSnapshot {
+	snapshot := models.ScaleTierSnapshot{ScaleTier: scaleTier}
+	if !r.IsAvailable() {
+		return snapshot
+	}
+
+	_ = r.store.DB().QueryRow(`
+		SELECT tier_id, curve_table_address, graduation_adapter, f_open,
+		       min_node_count, default_node_count, max_node_count,
+		       min_node_price, default_node_price, max_node_price, max_node_purchase_bps,
+		       governance_voting_period, governance_timelock, graduation_min_trading_duration, graduation_notice, graduation_volume_window,
+		       curve_params_hash, enabled
+		FROM scale_tier_configs
+		WHERE tier_id = ? AND enabled = 1
+		LIMIT 1
+	`, scaleTier).Scan(
+		&snapshot.ScaleTier,
+		&snapshot.CurveTableAddress,
+		&snapshot.GraduationAdapter,
+		&snapshot.FOpen,
+		&snapshot.MinNodeCount,
+		&snapshot.DefaultNodeCount,
+		&snapshot.MaxNodeCount,
+		&snapshot.MinNodePrice,
+		&snapshot.DefaultNodePrice,
+		&snapshot.MaxNodePrice,
+		&snapshot.MaxNodePurchaseBps,
+		&snapshot.GovernanceVotingPeriod,
+		&snapshot.GovernanceTimelock,
+		&snapshot.GraduationMinTradingDuration,
+		&snapshot.GraduationNotice,
+		&snapshot.GraduationVolumeWindow,
+		&snapshot.CurveParamsHash,
+		&snapshot.Enabled,
+	)
+	return snapshot
+}
+
+const timeLayout = "2006-01-02T15:04:05-07:00"
+
+func buildPledgeHistoryQuery(projectAddress, address string, query models.PledgeHistoryQuery, limit int) (string, []interface{}) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	args := []interface{}{projectAddress, address}
+	where := `
+		SELECT event_name, tx_hash, block_number, block_time, COALESCE(user_address, ''), raw_json
+		FROM chain_events
+		WHERE project_address = ?
+		  AND user_address = ?`
+	if et := strings.TrimSpace(query.EventType); et != "" && et != "all" {
+		where += " AND event_name = ?"
+		args = append(args, et)
+	}
+	if query.StartBlock > 0 {
+		where += " AND block_number >= ?"
+		args = append(args, query.StartBlock)
+	}
+	if query.EndBlock > 0 {
+		where += " AND block_number <= ?"
+		args = append(args, query.EndBlock)
+	}
+	where += " AND event_name IN ('PledgeCreated', 'Unpledged')"
+	where += " ORDER BY block_number DESC, log_index DESC LIMIT ?"
+	args = append(args, limit)
+	return where, args
+}
+
+func nullString(value sql.NullString) string {
+	if value.Valid {
+		return value.String
+	}
+	return ""
+}
+
+func applyNodeReleaseView(position *models.UserPosition, nodeTokenUnit string) {
+	if position == nil {
+		return
+	}
+	position.UnreleasedNodeToken = decimalPositiveSub(position.NodeTokenAmount, position.ClaimableUnlockedToken)
+	position.NodeReleaseProgressPct = decimalPercentComplete(position.NodeLockedTotal, position.UnreleasedNodeToken)
+	position.IsFullNode = decimalGte(position.UnreleasedNodeToken, nodeTokenUnit)
+}
+
+func applyPortfolioNodeReleaseView(item *models.PortfolioItem, nodeTokenUnit string) {
+	if item == nil {
+		return
+	}
+	item.UnreleasedNodeToken = decimalPositiveSub(item.NodeTokenAmount, item.ClaimableUnlockedToken)
+	item.NodeReleaseProgressPct = decimalPercentComplete(item.NodeLockedTotal, item.UnreleasedNodeToken)
+	item.IsFullNode = decimalGte(item.UnreleasedNodeToken, nodeTokenUnit)
+}
+
+func decimalPositiveSub(left string, right string) string {
+	value := decimalSub(left, right)
+	if strings.HasPrefix(value, "-") {
+		return "0"
+	}
+	return value
+}
+
+func decimalPercentComplete(total string, unreleased string) string {
+	totalRat, ok := new(big.Rat).SetString(normalizeDecimal(total))
+	if !ok || totalRat.Sign() <= 0 {
+		return "0"
+	}
+	unreleasedRat, ok := new(big.Rat).SetString(normalizeDecimal(unreleased))
+	if !ok || unreleasedRat.Sign() < 0 {
+		unreleasedRat = new(big.Rat)
+	}
+	vestedRat := new(big.Rat).Sub(totalRat, unreleasedRat)
+	if vestedRat.Sign() < 0 {
+		vestedRat = new(big.Rat)
+	}
+	vestedRat.Mul(vestedRat, big.NewRat(100, 1))
+	vestedRat.Quo(vestedRat, totalRat)
+	return trimDecimal(vestedRat.FloatString(6))
+}
+
+func decimalGte(left string, right string) bool {
+	leftRat, ok := new(big.Rat).SetString(normalizeDecimal(left))
+	if !ok {
+		leftRat = new(big.Rat)
+	}
+	rightRat, ok := new(big.Rat).SetString(normalizeDecimal(right))
+	if !ok || rightRat.Sign() <= 0 {
+		return leftRat.Sign() > 0
+	}
+	return leftRat.Cmp(rightRat) >= 0
+}
+
+func decimalAdd(left string, right string) string {
+	l, ok := new(big.Rat).SetString(normalizeDecimal(left))
+	if !ok {
+		l = new(big.Rat)
+	}
+	r, ok := new(big.Rat).SetString(normalizeDecimal(right))
+	if !ok {
+		r = new(big.Rat)
+	}
+	return trimDecimal(new(big.Rat).Add(l, r).FloatString(18))
+}
+
+func decimalBps(numerator string, denominator string) uint64 {
+	n, ok := new(big.Rat).SetString(normalizeDecimal(numerator))
+	if !ok || n.Sign() <= 0 {
+		return 0
+	}
+	d, ok := new(big.Rat).SetString(normalizeDecimal(denominator))
+	if !ok || d.Sign() <= 0 {
+		return 0
+	}
+	n.Mul(n, big.NewRat(10000, 1))
+	n.Quo(n, d)
+	out, _ := n.Float64()
+	if out < 0 {
+		return 0
+	}
+	return uint64(out)
+}
+
+func summarizeProjectHistoryEvent(eventName string, rawJSON string) string {
+	switch eventName {
+	case "ProjectCreated":
+		return "项目已创建，进入节点认购阶段。"
+	case "NodeSubscribed":
+		nodes := intFromPayload(rawJSON, "nodes")
+		if nodes > 0 {
+			return "已记录节点认购，认购数量为 " + strconv.FormatInt(nodes, 10) + " 个节点名额。"
+		}
+		return "已记录节点认购。"
+	case "TradingStarted":
+		return "节点认购结束，曲线交易已开启。"
+	case "Buy":
+		return "钱包已通过 SeedX 曲线买入项目代币。"
+	case "Sell":
+		return "钱包已将项目代币卖回 SeedX 储备池。"
+	case "PledgeCreated":
+		return "已发起质押买入，并生成对应稳定币债务。"
+	case "Unpledged":
+		return "已偿还对应债务并解除质押代币。"
+	case "NodeLocked":
+		return "钱包已锁定代币，成为有效节点。"
+	case "UnlockedClaimed":
+		return "已领取解锁后的节点代币。"
+	case "AltTokensClaimed":
+		return "已领取托管中的附加代币。"
+	case "FeesClaimed":
+		return "已领取可提取的手续费收益。"
+	case "TaxesClaimed":
+		return "已领取可提取的税费收益。"
+	case "ProposalCreated":
+		return "治理提案已创建，进入投票阶段。"
+	case "VoteCast":
+		return "已完成一次治理投票。"
+	case "ProposalExecuted":
+		return "治理提案已执行完成。"
+	case "ProposalTallied":
+		return "治理提案已完成计票。"
+	case "GraduationExecuted":
+		return "项目已完成毕业迁移。"
+	case "FloorRatchet":
+		return "地板价已上调。"
+	case "Transfer":
+		return "已记录一笔代币转账。"
+	default:
+		return eventName
+	}
+}
+
+func projectHistoryAmounts(eventName string, rawJSON string) (string, string) {
+	switch eventName {
+	case "NodeSubscribed":
+		return decimalFromWeiString(stringFromPayload(rawJSON, "usdtAmount")), decimalFromWeiString(stringFromPayload(rawJSON, "tokenAmount"))
+	case "Buy":
+		return decimalFromWeiString(stringFromPayload(rawJSON, "cashIn")), decimalFromWeiString(stringFromPayload(rawJSON, "tokenOut"))
+	case "Sell":
+		return decimalFromWeiString(stringFromPayload(rawJSON, "cashOut")), decimalFromWeiString(stringFromPayload(rawJSON, "tokenIn"))
+	case "PledgeCreated":
+		return decimalFromWeiString(stringFromPayload(rawJSON, "borrowed")), decimalFromWeiString(stringFromPayload(rawJSON, "pledgedToken"))
+	case "Unpledged":
+		return decimalFromWeiString(stringFromPayload(rawJSON, "unlockCost")), decimalFromWeiString(stringFromPayload(rawJSON, "tokenAmount"))
+	case "NodeLocked", "UnlockedClaimed", "Transfer":
+		return "", decimalFromWeiString(firstNonEmptyPayload(rawJSON, "tokenAmount", "amount", "value"))
+	case "FeesClaimed", "TaxesClaimed":
+		return decimalFromWeiString(stringFromPayload(rawJSON, "amount")), ""
+	default:
+		return "", ""
+	}
+}
+
+func historicalTradePrice(eventName string, rawJSON string, amountStable string, amountToken string) (string, string) {
+	switch eventName {
+	case "Buy", "Sell", "PledgeCreated", "Unpledged":
+	default:
+		return "", ""
+	}
+	rawPrice := decimalFromWeiString(stringFromPayload(rawJSON, "currentPrice"))
+	if normalizeDecimal(rawPrice) != "0" {
+		return rawPrice, "event.currentPrice"
+	}
+	if normalizeDecimal(amountStable) == "0" || normalizeDecimal(amountToken) == "0" {
+		return "", ""
+	}
+	stable := parseFloatOrZero(amountStable)
+	token := parseFloatOrZero(amountToken)
+	if stable <= 0 || token <= 0 {
+		return "", ""
+	}
+	return fmt.Sprintf("%.18f", stable/token), "derived.amounts"
+}
+
+func firstNonEmptyPayload(rawJSON string, keys ...string) string {
+	for _, key := range keys {
+		if value := stringFromPayload(rawJSON, key); strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func (r *ProjectRepository) BackfillGovernanceProposals() error {
+	if !r.IsAvailable() {
+		return errors.New("mysql store unavailable")
+	}
+
+	rows, err := r.store.DB().Query(`
+		SELECT proposal_id, project_address, param_id, new_value, old_value
+		FROM project_governance_proposals
+	`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	type proposalInfo struct {
+		proposalID     uint64
+		projectAddress string
+		paramID        uint8
+		newValue       string
+		oldValue       string
+	}
+	var list []proposalInfo
+	for rows.Next() {
+		var item proposalInfo
+		if err := rows.Scan(&item.proposalID, &item.projectAddress, &item.paramID, &item.newValue, &item.oldValue); err != nil {
+			return err
+		}
+		list = append(list, item)
+	}
+
+	for _, item := range list {
+		paramKey, paramLabel, valueUnit := governanceParamMeta(uint64(item.paramID))
+		oldVal := item.oldValue
+		if oldVal == "" {
+			column := ""
+			switch item.paramID {
+			case 1:
+				column = "buy_fee_rate"
+			case 2:
+				column = "sell_fee_rate"
+			case 3:
+				column = "profit_tax_rate"
+			case 4:
+				column = "fee_floor_bps"
+			case 5:
+				column = "fee_issuer_bps"
+			case 6:
+				column = "fee_platform_bps"
+			case 7:
+				column = "tax_floor_bps"
+			case 8:
+				column = "tax_issuer_bps"
+			case 9:
+				column = "tax_platform_bps"
+			case 10:
+				column = "lp_fee_creator_bps"
+			case 11:
+				column = "lp_fee_platform_bps"
+			}
+			if column != "" {
+				_ = r.store.DB().QueryRow(
+					fmt.Sprintf("SELECT COALESCE(%s, '') FROM projects WHERE project_address = ?", column),
+					strings.ToLower(item.projectAddress),
+				).Scan(&oldVal)
+			}
+		}
+
+		oldDisplay := governanceParamDisplay(uint64(item.paramID), oldVal)
+		newDisplay := governanceParamDisplay(uint64(item.paramID), item.newValue)
+		changeSummary := governanceChangeSummary(paramLabel, oldDisplay, newDisplay)
+
+		_, _ = r.store.DB().Exec(`
+			UPDATE project_governance_proposals
+			SET param_key = ?,
+			    param_label = ?,
+			    value_unit = ?,
+			    old_value = ?,
+			    old_value_display = ?,
+			    new_value_display = ?,
+			    change_summary = ?,
+			    updated_at = CURRENT_TIMESTAMP(3)
+			WHERE project_address = ? AND proposal_id = ?
+		`, paramKey, paramLabel, valueUnit, oldVal, oldDisplay, newDisplay, changeSummary, item.projectAddress, item.proposalID)
+	}
+
+	return nil
+}
+
+func (r *ProjectRepository) HasOpenProposalForParam(projectAddress string, paramID uint8) (bool, error) {
+	if !r.IsAvailable() {
+		return false, errors.New("mysql store unavailable")
+	}
+	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	var count int
+	err := r.store.DB().QueryRow(`
+		SELECT COUNT(1)
+		FROM project_governance_proposals
+		WHERE project_address = ?
+		  AND param_id = ?
+		  AND status IN ('active', 'pending_tally', 'passed')
+	`, projectAddress, paramID).Scan(&count)
+	return count > 0, err
+}

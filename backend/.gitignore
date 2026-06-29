@@ -1,0 +1,17 @@
+# Local configuration and secrets
+conf/app.conf
+conf/app.conf.production
+.env
+.env.*
+*.pem
+*.key
+
+# Runtime output
+*.log
+*.exe
+bin/
+uploads/
+scratch/
+.codex-run/
+coverage.out
+

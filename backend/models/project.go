@@ -1,0 +1,561 @@
+package models
+
+import (
+	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
+)
+
+type FlexibleUint64 uint64
+
+func (v *FlexibleUint64) UnmarshalJSON(data []byte) error {
+	raw := strings.TrimSpace(string(data))
+	if raw == "" || raw == "null" {
+		*v = 0
+		return nil
+	}
+	if len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"' {
+		var text string
+		if err := json.Unmarshal(data, &text); err != nil {
+			return err
+		}
+		text = strings.TrimSpace(text)
+		if text == "" {
+			*v = 0
+			return nil
+		}
+		parsed, err := strconv.ParseUint(text, 10, 64)
+		if err != nil {
+			return errors.New("must be an unsigned integer string")
+		}
+		*v = FlexibleUint64(parsed)
+		return nil
+	}
+	parsed, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil {
+		return errors.New("must be an unsigned integer")
+	}
+	*v = FlexibleUint64(parsed)
+	return nil
+}
+
+type ProjectPreviewRequest struct {
+	TokenName        string `json:"tokenName"`
+	TokenSymbol      string `json:"tokenSymbol"`
+	LogoURL          string `json:"logoUrl"`
+	Website          string `json:"website"`
+	Twitter          string `json:"twitter"`
+	Telegram         string `json:"telegram"`
+	Description      string `json:"description"`
+	ScaleTier        string `json:"scaleTier"`
+	NodeSaleDuration uint64 `json:"nodeSaleDuration"`
+	NodeCount        int64  `json:"nodeCount"`
+	NodePrice        string `json:"nodePrice"`
+	BuyFeeRatePPM    uint64 `json:"buyFeeRatePpm"`
+	SellFeeRatePPM   uint64 `json:"sellFeeRatePpm"`
+	ProfitTaxRatePPM uint64 `json:"profitTaxRatePpm"`
+	MinSingleBuy     string `json:"minSingleBuy"`
+	MaxSingleBuy     string `json:"maxSingleBuy"`
+	AltTokenAddress  string `json:"altTokenAddress"`
+	AltTokenPerNode  string `json:"altTokenPerNode"`
+	FeeFloorBps      uint16 `json:"feeFloorBps"`
+	FeeNodeBps       uint16 `json:"feeNodeBps"`
+	FeeIssuerBps     uint16 `json:"feeIssuerBps"`
+	FeePlatformBps   uint16 `json:"feePlatformBps"`
+	TaxFloorBps      uint16 `json:"taxFloorBps"`
+	TaxNodeBps       uint16 `json:"taxNodeBps"`
+	TaxIssuerBps     uint16 `json:"taxIssuerBps"`
+	TaxPlatformBps   uint16 `json:"taxPlatformBps"`
+}
+
+type ScaleTierSnapshot struct {
+	ScaleTier                    string `json:"scaleTier"`
+	CurveTableAddress            string `json:"curveTableAddress"`
+	GraduationAdapter            string `json:"graduationAdapter"`
+	FOpen                        string `json:"fOpen"`
+	MinNodeCount                 string `json:"minNodeCount"`
+	DefaultNodeCount             string `json:"defaultNodeCount"`
+	MaxNodeCount                 string `json:"maxNodeCount"`
+	MinNodePrice                 string `json:"minNodePrice"`
+	DefaultNodePrice             string `json:"defaultNodePrice"`
+	MaxNodePrice                 string `json:"maxNodePrice"`
+	MaxNodePurchaseBps           uint16 `json:"maxNodePurchaseBps"`
+	GovernanceVotingPeriod       uint64 `json:"governanceVotingPeriod"`
+	GovernanceTimelock           uint64 `json:"governanceTimelock"`
+	GraduationMinTradingDuration uint64 `json:"graduationMinTradingDuration"`
+	GraduationNotice             uint64 `json:"graduationNotice"`
+	GraduationVolumeWindow       uint64 `json:"graduationVolumeWindow"`
+	CurveParamsHash              string `json:"curveParamsHash"`
+	Enabled                      bool   `json:"enabled"`
+}
+
+type ProjectionSummary struct {
+	NodeTargetStable string `json:"nodeTargetStable"`
+	NodeTokenUnit    string `json:"nodeTokenUnit"`
+	NodeSupply       string `json:"nodeSupply"`
+	FloorPrice       string `json:"floorPrice"`
+	MinSingleBuy     string `json:"minSingleBuy"`
+	MaxSingleBuy     string `json:"maxSingleBuy"`
+}
+
+type ProjectPreviewResponse struct {
+	Valid             bool              `json:"valid"`
+	SymbolAvailable   bool              `json:"symbolAvailable"`
+	Warnings          []string          `json:"warnings"`
+	ScaleTierSnapshot ScaleTierSnapshot `json:"scaleTierSnapshot"`
+	Projection        ProjectionSummary `json:"projection"`
+}
+
+type CreateTxParamsRequest struct {
+	ProjectPreviewRequest
+}
+
+type CreateTxParamsResponse struct {
+	Target            string             `json:"target"`
+	Method            string             `json:"method"`
+	Value             string             `json:"value"`
+	ChainID           int64              `json:"chainId"`
+	Calldata          string             `json:"calldata"`
+	Args              map[string]string  `json:"args"`
+	ScaleTierSnapshot ScaleTierSnapshot  `json:"scaleTierSnapshot"`
+	RequiredApprovals []RequiredApproval `json:"requiredApprovals"`
+	BalanceChecks     []BalanceCheck     `json:"balanceChecks"`
+	Warnings          []string           `json:"warnings"`
+	SnapshotBlock     uint64             `json:"snapshotBlock"`
+}
+
+type ProjectActionTxParamsRequest struct {
+	Action       string         `json:"action"`
+	NodeAmount   int64          `json:"nodeAmount"`
+	CashIn       string         `json:"cashIn"`
+	TokenIn      string         `json:"tokenIn"`
+	PledgeToken  string         `json:"pledgeToken"`
+	BuyToken     string         `json:"buyToken"`
+	TokenAmount  string         `json:"tokenAmount"`
+	MinTokenOut  string         `json:"minTokenOut"`
+	MinCashOut   string         `json:"minCashOut"`
+	ProposalID   FlexibleUint64 `json:"proposalId"`
+	Support      bool           `json:"support"`
+	ParamID      uint8          `json:"paramId"`
+	NewValue     string         `json:"newValue"`
+	SqrtPriceX96 string         `json:"sqrtPriceX96"`
+	TickLower    int32          `json:"tickLower"`
+	TickUpper    int32          `json:"tickUpper"`
+}
+
+type ProjectActionTxParamsResponse struct {
+	Target            string             `json:"target"`
+	Method            string             `json:"method"`
+	Value             string             `json:"value"`
+	ChainID           int64              `json:"chainId"`
+	Calldata          string             `json:"calldata"`
+	Args              map[string]string  `json:"args"`
+	RequiredApprovals []RequiredApproval `json:"requiredApprovals"`
+	BalanceChecks     []BalanceCheck     `json:"balanceChecks"`
+	Warnings          []string           `json:"warnings"`
+	SnapshotBlock     uint64             `json:"snapshotBlock"`
+}
+
+type RequiredApproval struct {
+	TokenAddress string `json:"tokenAddress"`
+	Spender      string `json:"spender"`
+	Amount       string `json:"amount"`
+	AmountWei    string `json:"amountWei,omitempty"`
+	Reason       string `json:"reason"`
+}
+
+type BalanceCheck struct {
+	TokenAddress string `json:"tokenAddress"`
+	Owner        string `json:"owner,omitempty"`
+	Amount       string `json:"amount"`
+	Reason       string `json:"reason"`
+}
+
+type ProjectListItem struct {
+	ProjectAddress       string `json:"projectAddress"`
+	TokenName            string `json:"tokenName"`
+	TokenSymbol          string `json:"tokenSymbol"`
+	IssuerAddress        string `json:"issuerAddress"`
+	ScaleTier            string `json:"scaleTier"`
+	State                string `json:"state"`
+	CurrentPrice         string `json:"currentPrice"`
+	FloorPrice           string `json:"floorPrice"`
+	CurrentSupply        string `json:"currentSupply"`
+	NodeFundraiseStable  string `json:"nodeFundraiseStable"`
+	CirculatingMarketCap string `json:"circulatingMarketCap"`
+	FDV                  string `json:"fdv"`
+	NodeSold             int64  `json:"nodeSold"`
+	NodeCount            int64  `json:"nodeCount"`
+	NodeProgressPct      string `json:"nodeProgressPct"`
+	UpdatedAt            string `json:"updatedAt"`
+	CurveNodeCount       int    `json:"curveNodeCount"`
+	CurveCurrentSupply   string `json:"curveCurrentSupply"`
+	CurveCurrentPrice    string `json:"curveCurrentPrice"`
+	LogoURL              string `json:"logoUrl"`
+	Website              string `json:"website"`
+	Twitter              string `json:"twitter"`
+	Telegram             string `json:"telegram"`
+}
+
+type ProjectListResponse struct {
+	Items  []ProjectListItem `json:"items"`
+	Total  uint64            `json:"total"`
+	Limit  int               `json:"limit"`
+	Offset int               `json:"offset"`
+}
+
+type ProjectDetail struct {
+	ProjectAddress     string              `json:"projectAddress"`
+	TokenName          string              `json:"tokenName"`
+	TokenSymbol        string              `json:"tokenSymbol"`
+	IssuerAddress      string              `json:"issuerAddress"`
+	ScaleTier          string              `json:"scaleTier"`
+	State              string              `json:"state"`
+	Description        string              `json:"description"`
+	PlatformPayoutAddr string              `json:"platformPayoutAddr"`
+	AltTokenAddress    string              `json:"altTokenAddress"`
+	AltTokenPerNode    string              `json:"altTokenPerNode"`
+	NodeCount          int64               `json:"nodeCount"`
+	NodeSold           int64               `json:"nodeSold"`
+	NodePriceStable    string              `json:"nodePriceStable"`
+	MaxNodePurchaseBps uint16              `json:"maxNodePurchaseBps"`
+	BuyFeeRate         string              `json:"buyFeeRate"`
+	SellFeeRate        string              `json:"sellFeeRate"`
+	ProfitTaxRate      string              `json:"profitTaxRate"`
+	MinSingleBuyStable string              `json:"minSingleBuyStable"`
+	MaxSingleBuyStable string              `json:"maxSingleBuyStable"`
+	CreatedAt          string              `json:"createdAt"`
+	LogoURL            string              `json:"logoUrl"`
+	Website            string              `json:"website"`
+	Twitter            string              `json:"twitter"`
+	Telegram           string              `json:"telegram"`
+	Metrics            ProjectMetrics      `json:"metrics"`
+	OnChainState       OnChainProjectState `json:"onChainState"`
+	UserPosition       *UserPosition       `json:"userPosition,omitempty"`
+	ScaleTierSnapshot  ScaleTierSnapshot   `json:"scaleTierSnapshot"`
+}
+
+type ProjectMetrics struct {
+	ProjectAddress       string `json:"projectAddress"`
+	CurrentPrice         string `json:"currentPrice"`
+	FloorPrice           string `json:"floorPrice"`
+	SupplyTotal          string `json:"supplyTotal"`
+	SupplyUserTotal      string `json:"supplyUserTotal"`
+	SupplyNode           string `json:"supplyNode"`
+	SupplyPledged        string `json:"supplyPledged"`
+	FloorPool            string `json:"floorPool"`
+	MarketPool           string `json:"marketPool"`
+	ReserveCash          string `json:"reserveCash"`
+	CirculatingMarketCap string `json:"circulatingMarketCap"`
+	FDV                  string `json:"fdv"`
+	NodeSold             int64  `json:"nodeSold"`
+	NodeCount            int64  `json:"nodeCount"`
+	NodeProgressPct      string `json:"nodeProgressPct"`
+	AvailableReserve     string `json:"availableReserve"`
+	RedeemableValue      string `json:"redeemableValue"`
+	FloorCoverageRatio   string `json:"floorCoverageRatio"`
+	MaxSafeFloor         string `json:"maxSafeFloor"`
+	IsFloorSolvent       bool   `json:"isFloorSolvent"`
+	LastUpdatedAt        string `json:"lastUpdatedAt"`
+}
+
+type UserPosition struct {
+	Address                string `json:"address"`
+	TokenBalance           string `json:"tokenBalance"`
+	CostBasisStable        string `json:"costBasisStable"`
+	NodeTokenAmount        string `json:"nodeTokenAmount"`
+	NodeLockedTotal        string `json:"nodeLockedTotal"`
+	UnreleasedNodeToken    string `json:"unreleasedNodeToken"`
+	NodeReleaseProgressPct string `json:"nodeReleaseProgressPct"`
+	NodeStartedAt          string `json:"nodeStartedAt"`
+	VotingPower            string `json:"votingPower"`
+	IsFullNode             bool   `json:"isFullNode"`
+	NodeCount              int64  `json:"nodeCount"`
+	PledgedAmount          string `json:"pledgedAmount"`
+	PledgeDebtStable       string `json:"pledgeDebtStable"`
+	ClaimableFeeStable     string `json:"claimableFeeStable"`
+	ClaimableTaxStable     string `json:"claimableTaxStable"`
+	ClaimableUnlockedToken string `json:"claimableUnlockedToken"`
+	ClaimableAltToken      string `json:"claimableAltToken"`
+	AltTokenLocked         string `json:"altTokenLocked"`
+	AltTokenClaimed        string `json:"altTokenClaimed"`
+	Points                 string `json:"points"`
+	ReferrerAddress        string `json:"referrerAddress"`
+}
+
+type UserPortfolioSummary struct {
+	Address                     string          `json:"address"`
+	ProjectCount                int             `json:"projectCount"`
+	TotalBalance                string          `json:"totalBalance"`
+	TotalCostBasis              string          `json:"totalCostBasis"`
+	TotalNodeCount              int64           `json:"totalNodeCount"`
+	TotalVotingPower            string          `json:"totalVotingPower"`
+	TotalPledged                string          `json:"totalPledged"`
+	TotalDebtStable             string          `json:"totalDebtStable"`
+	TotalClaimable              string          `json:"totalClaimableStable"`
+	TotalClaimableFeesStable    string          `json:"totalClaimableFeesStable"`
+	TotalClaimableTaxesStable   string          `json:"totalClaimableTaxesStable"`
+	TotalClaimableUnlockedToken string          `json:"totalClaimableUnlockedToken"`
+	TotalAltClaimable           string          `json:"totalAltClaimable"`
+	Positions                   []PortfolioItem `json:"positions"`
+}
+
+type CreatedProjectItem struct {
+	ProjectAddress               string `json:"projectAddress"`
+	TokenName                    string `json:"tokenName"`
+	TokenSymbol                  string `json:"tokenSymbol"`
+	State                        string `json:"state"`
+	ScaleTier                    string `json:"scaleTier"`
+	LogoURL                      string `json:"logoUrl"`
+	CreatedAt                    string `json:"createdAt"`
+	UpdatedAt                    string `json:"updatedAt"`
+	CurrentPrice                 string `json:"currentPrice"`
+	FloorPrice                   string `json:"floorPrice"`
+	CurrentSupply                string `json:"currentSupply"`
+	NodeSold                     int64  `json:"nodeSold"`
+	NodeCount                    int64  `json:"nodeCount"`
+	NodeProgressPct              string `json:"nodeProgressPct"`
+	ClaimableFeeStable           string `json:"claimableFeeStable"`
+	ClaimableTaxStable           string `json:"claimableTaxStable"`
+	ClaimableTotalStable         string `json:"claimableTotalStable"`
+	ClaimedFeeStable             string `json:"claimedFeeStable"`
+	ClaimedTaxStable             string `json:"claimedTaxStable"`
+	ClaimedTotalStable           string `json:"claimedTotalStable"`
+	TotalEarnedFeeStable         string `json:"totalEarnedFeeStable"`
+	TotalEarnedTaxStable         string `json:"totalEarnedTaxStable"`
+	TotalEarnedStable            string `json:"totalEarnedStable"`
+	TotalCreatorLPFeeDistributed string `json:"totalCreatorLpFeeDistributedStable"`
+}
+
+type CreatedProjectsSummary struct {
+	Address                            string               `json:"address"`
+	ProjectCount                       int                  `json:"projectCount"`
+	TotalClaimableFeeStable            string               `json:"totalClaimableFeeStable"`
+	TotalClaimableTaxStable            string               `json:"totalClaimableTaxStable"`
+	TotalClaimableStable               string               `json:"totalClaimableStable"`
+	TotalClaimedFeeStable              string               `json:"totalClaimedFeeStable"`
+	TotalClaimedTaxStable              string               `json:"totalClaimedTaxStable"`
+	TotalClaimedStable                 string               `json:"totalClaimedStable"`
+	TotalEarnedFeeStable               string               `json:"totalEarnedFeeStable"`
+	TotalEarnedTaxStable               string               `json:"totalEarnedTaxStable"`
+	TotalEarnedStable                  string               `json:"totalEarnedStable"`
+	TotalCreatorLPFeeDistributedStable string               `json:"totalCreatorLpFeeDistributedStable"`
+	Items                              []CreatedProjectItem `json:"items"`
+}
+
+type UserBusinessSummary struct {
+	Address       string                `json:"address"`
+	Member        *MemberSummary        `json:"member,omitempty"`
+	Portfolio     *UserPortfolioSummary `json:"portfolio"`
+	Transactions  []UserTransactionItem `json:"transactions"`
+	Notifications []NotificationItem    `json:"notifications"`
+	DataSource    string                `json:"dataSource"`
+	Indexing      ProjectIndexingStatus `json:"indexing"`
+}
+
+type PortfolioItem struct {
+	ProjectAddress         string `json:"projectAddress"`
+	TokenName              string `json:"tokenName"`
+	TokenSymbol            string `json:"tokenSymbol"`
+	State                  string `json:"state"`
+	UpdatedAt              string `json:"updatedAt"`
+	TokenBalance           string `json:"tokenBalance"`
+	CostBasisStable        string `json:"costBasisStable"`
+	NodeTokenAmount        string `json:"nodeTokenAmount"`
+	NodeLockedTotal        string `json:"nodeLockedTotal"`
+	UnreleasedNodeToken    string `json:"unreleasedNodeToken"`
+	NodeReleaseProgressPct string `json:"nodeReleaseProgressPct"`
+	NodeStartedAt          string `json:"nodeStartedAt"`
+	VotingPower            string `json:"votingPower"`
+	IsFullNode             bool   `json:"isFullNode"`
+	NodeCount              int64  `json:"nodeCount"`
+	PledgedAmount          string `json:"pledgedAmount"`
+	PledgeDebtStable       string `json:"pledgeDebtStable"`
+	ClaimableFeeStable     string `json:"claimableFeeStable"`
+	ClaimableTaxStable     string `json:"claimableTaxStable"`
+	ClaimableUnlockedToken string `json:"claimableUnlockedToken"`
+	ClaimableAltToken      string `json:"claimableAltToken"`
+	AltTokenLocked         string `json:"altTokenLocked"`
+	AltTokenClaimed        string `json:"altTokenClaimed"`
+}
+
+type ProjectHistoryItem struct {
+	EventType    string `json:"eventType"`
+	TxHash       string `json:"txHash"`
+	BlockNumber  uint64 `json:"blockNumber"`
+	BlockTime    string `json:"blockTime"`
+	ActorAddress string `json:"actorAddress"`
+	Summary      string `json:"summary"`
+	AmountStable string `json:"amountStable,omitempty"`
+	AmountToken  string `json:"amountToken,omitempty"`
+	Price        string `json:"price,omitempty"`
+	PriceSource  string `json:"priceSource,omitempty"`
+}
+
+type PledgeHistoryItem struct {
+	EventType        string `json:"eventType"`
+	TxHash           string `json:"txHash"`
+	BlockNumber      uint64 `json:"blockNumber"`
+	BlockTime        string `json:"blockTime"`
+	Address          string `json:"address"`
+	TokenAmount      string `json:"tokenAmount"`
+	BorrowedStable   string `json:"borrowedStable,omitempty"`
+	UserPayStable    string `json:"userPayStable,omitempty"`
+	UnlockCostStable string `json:"unlockCostStable,omitempty"`
+	Summary          string `json:"summary"`
+}
+
+type PledgeHistoryQuery struct {
+	EventType  string
+	StartBlock uint64
+	EndBlock   uint64
+	Limit      int
+}
+
+type GovernanceProposalItem struct {
+	ProposalID          uint64               `json:"proposalId"`
+	ProjectAddress      string               `json:"projectAddress"`
+	ProposerAddress     string               `json:"proposerAddress"`
+	Action              string               `json:"action"`
+	ParamID             uint8                `json:"paramId"`
+	ParamKey            string               `json:"paramKey"`
+	ParamLabel          string               `json:"paramLabel"`
+	ValueUnit           string               `json:"valueUnit"`
+	OldValue            string               `json:"oldValue"`
+	NewValue            string               `json:"newValue"`
+	OldValueDisplay     string               `json:"oldValueDisplay"`
+	NewValueDisplay     string               `json:"newValueDisplay"`
+	ChangeSummary       string               `json:"changeSummary"`
+	MetadataURI         string               `json:"metadataUri"`
+	VoteStartTime       uint64               `json:"voteStartTime"`
+	VoteEndTime         uint64               `json:"voteEndTime"`
+	QueuedTime          uint64               `json:"queuedTime"`
+	ForVotes            string               `json:"forVotes"`
+	ForVotesDisplay     string               `json:"forVotesDisplay"`
+	AgainstVotes        string               `json:"againstVotes"`
+	AgainstVotesDisplay string               `json:"againstVotesDisplay"`
+	Status              string               `json:"status"`
+	CreatedTxHash       string               `json:"createdTxHash"`
+	ExecutedTxHash      string               `json:"executedTxHash,omitempty"`
+	CreatedAt           string               `json:"createdAt"`
+	ExecutedAt          string               `json:"executedAt,omitempty"`
+	Votes               []GovernanceVoteItem `json:"votes,omitempty"`
+}
+
+type GovernanceVoteItem struct {
+	ProposalID     uint64 `json:"proposalId"`
+	ProjectAddress string `json:"projectAddress"`
+	VoterAddress   string `json:"voterAddress"`
+	Support        bool   `json:"support"`
+	Weight         string `json:"weight"`
+	WeightDisplay  string `json:"weightDisplay"`
+	TxHash         string `json:"txHash"`
+	BlockNumber    uint64 `json:"blockNumber"`
+	BlockTime      string `json:"blockTime"`
+}
+
+type ProjectGovernanceResponse struct {
+	ProjectAddress string                   `json:"projectAddress"`
+	ProposalCount  int                      `json:"proposalCount"`
+	Proposals      []GovernanceProposalItem `json:"proposals"`
+	NodeTokenUnit  string                   `json:"nodeTokenUnit"`
+}
+
+type ProjectIndexingStatus struct {
+	ProjectAddress     string `json:"projectAddress"`
+	ChainID            int64  `json:"chainId"`
+	Status             string `json:"status"`
+	LastEventBlock     uint64 `json:"lastEventBlock"`
+	LastEventAt        string `json:"lastEventAt"`
+	LastSnapshotBlock  uint64 `json:"lastSnapshotBlock"`
+	LastSnapshotAt     string `json:"lastSnapshotAt"`
+	MetricsBlock       uint64 `json:"metricsBlock"`
+	MetricsUpdatedAt   string `json:"metricsUpdatedAt"`
+	ProjectCheckpoint  uint64 `json:"projectCheckpoint"`
+	PlatformCheckpoint uint64 `json:"platformCheckpoint"`
+	EventsIndexed      uint64 `json:"eventsIndexed"`
+	UnappliedEventLag  uint64 `json:"unappliedEventLag"`
+	SnapshotLag        uint64 `json:"snapshotLag"`
+	CheckpointLag      uint64 `json:"checkpointLag"`
+	NeedsReconcile     bool   `json:"needsReconcile"`
+	RecommendedAction  string `json:"recommendedAction"`
+	DataSource         string `json:"dataSource"`
+}
+
+type OnChainProjectState struct {
+	ProjectAddress             string `json:"projectAddress"`
+	ChainID                    int64  `json:"chainId"`
+	BlockNumber                uint64 `json:"blockNumber"`
+	ProjectState               string `json:"projectState"`
+	CurrentPrice               string `json:"currentPrice"`
+	FloorPrice                 string `json:"floorPrice"`
+	SupplyTotal                string `json:"supplyTotal"`
+	SupplyUserTotal            string `json:"supplyUserTotal"`
+	SupplyNode                 string `json:"supplyNode"`
+	SupplyPledged              string `json:"supplyPledged"`
+	CurveSupply                string `json:"curveSupply"`
+	FloorPool                  string `json:"floorPool"`
+	MarketPool                 string `json:"marketPool"`
+	ReserveCash                string `json:"reserveCash"`
+	RatchetThreshold           string `json:"ratchetThreshold"`
+	BuyFeeRate                 string `json:"buyFeeRate"`
+	SellFeeRate                string `json:"sellFeeRate"`
+	ProfitTaxRate              string `json:"profitTaxRate"`
+	MinSingleBuyStable         string `json:"minSingleBuyStable"`
+	MaxSingleBuyStable         string `json:"maxSingleBuyStable"`
+	NodeSold                   uint64 `json:"nodeSold"`
+	NodeCount                  uint64 `json:"nodeCount"`
+	NodePriceStable            string `json:"nodePriceStable"`
+	NodeProgressPct            string `json:"nodeProgressPct"`
+	TradingStartedAt           uint64 `json:"tradingStartedAt"`
+	Volume30d                  string `json:"volume30d"`
+	MaxNodePurchaseBps         uint64 `json:"maxNodePurchaseBps"`
+	GraduationAnnounceTime     uint64 `json:"graduationAnnounceTime"`
+	GraduatedPoolID            string `json:"graduatedPoolId"`
+	GraduationAdapter          string `json:"graduationAdapter"`
+	GraduationHookOrLock       string `json:"graduationHookOrLock"`
+	GraduatedAt                uint64 `json:"graduatedAt"`
+	GraduationReserveThreshold string `json:"graduationReserveThreshold"`
+	GraduationTradingDuration  uint64 `json:"graduationTradingDuration"`
+	GraduationAnnounceDelay    uint64 `json:"graduationAnnounceDelay"`
+	GraduationVolumeWindow     uint64 `json:"graduationVolumeWindow"`
+	VotingPeriodDuration       uint64 `json:"votingPeriodDuration"`
+	TimelockDelayDuration      uint64 `json:"timelockDelayDuration"`
+	FeeFloorBps                string `json:"feeFloorBps"`
+	FeeNodeBps                 string `json:"feeNodeBps"`
+	FeeIssuerBps               string `json:"feeIssuerBps"`
+	FeePlatformBps             string `json:"feePlatformBps"`
+	TaxFloorBps                string `json:"taxFloorBps"`
+	TaxNodeBps                 string `json:"taxNodeBps"`
+	TaxIssuerBps               string `json:"taxIssuerBps"`
+	TaxPlatformBps             string `json:"taxPlatformBps"`
+	LPFeeNodeBps               string `json:"lpFeeNodeBps"`
+	LPFeeCreatorBps            string `json:"lpFeeCreatorBps"`
+	LPFeePlatformBps           string `json:"lpFeePlatformBps"`
+	NextProposalID             uint64 `json:"nextProposalId"`
+	TotalVotingPower           string `json:"totalVotingPower"`
+	LastSyncedAt               string `json:"lastSyncedAt"`
+	DataSource                 string `json:"dataSource"`
+}
+
+// UpdateProjectMetadataRequest updates project metadata.
+type UpdateProjectMetadataRequest struct {
+	LogoURL     string `json:"logoUrl"`
+	Website     string `json:"website"`
+	Twitter     string `json:"twitter"`
+	Telegram    string `json:"telegram"`
+	Description string `json:"description"`
+}
+
+// ProjectMetadataResponse is the project metadata API response.
+type ProjectMetadataResponse struct {
+	ProjectAddress string `json:"projectAddress"`
+	TokenName      string `json:"tokenName"`
+	TokenSymbol    string `json:"tokenSymbol"`
+	LogoURL        string `json:"logoUrl"`
+	Website        string `json:"website"`
+	Twitter        string `json:"twitter"`
+	Telegram       string `json:"telegram"`
+	Description    string `json:"description"`
+}

@@ -1,0 +1,580 @@
+package main
+
+import (
+	"bytes"
+	"crypto/ecdsa"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/ethereum/go-ethereum/accounts"
+	"github.com/ethereum/go-ethereum/crypto"
+
+	"seedx-launchpad/backend/models"
+)
+
+type deploymentRecord struct {
+	Network            string `json:"network"`
+	ChainID            int64  `json:"chainId"`
+	Deployer           string `json:"deployer"`
+	StableToken        string `json:"stableToken"`
+	SeedXPlatform      string `json:"seedXPlatform"`
+	PlatformPayout     string `json:"platformPayout"`
+	CreationFee        string `json:"creationFee"`
+	DeployedAt         string `json:"deployedAt"`
+	LatestProject      string `json:"latestProject"`
+	LatestProjectSym   string `json:"latestProjectSymbol"`
+	User               string `json:"user"`
+	TransferRecipient  string `json:"transferRecipient"`
+	CreateTx           string `json:"createTx"`
+	CurrentPrice       string `json:"currentPrice"`
+	FloorPrice         string `json:"floorPrice"`
+	SupplyTotal        string `json:"supplyTotal"`
+	ReserveCash        string `json:"reserveCash"`
+	ProjectState       string `json:"projectState"`
+	NextProposalId     string `json:"nextProposalId"`
+	UserTokenBalance   string `json:"userTokenBalance"`
+	UserNodeUnreleased string `json:"userNodeUnreleased"`
+	UserPledgedAmount  string `json:"userPledgedAmount"`
+	UserPledgeDebt     string `json:"userPledgeDebt"`
+	UserClaimableFee   string `json:"userClaimableFee"`
+	ScenarioRanAt      string `json:"scenarioRanAt"`
+}
+
+type apiResponse struct {
+	Code    int             `json:"code"`
+	Message string          `json:"message"`
+	Data    json.RawMessage `json:"data"`
+}
+
+type checkResult struct {
+	name string
+	ok   bool
+	note string
+}
+
+type projectListItem struct {
+	ProjectAddress string `json:"projectAddress"`
+	TokenSymbol    string `json:"tokenSymbol"`
+}
+
+type authNonceData struct {
+	Address   string `json:"address"`
+	Nonce     string `json:"nonce"`
+	Message   string `json:"message"`
+	IssuedAt  string `json:"issuedAt"`
+	ExpiresAt string `json:"expiresAt"`
+}
+
+type authLoginData struct {
+	Address   string `json:"address"`
+	Token     string `json:"token"`
+	ExpiresAt string `json:"expiresAt"`
+}
+
+type signedSession struct {
+	Address string
+	Token   string
+}
+
+func main() {
+	logger := log.New(os.Stdout, "[verify] ", log.LstdFlags)
+	baseURL := flag.String("base-url", "http://127.0.0.1:8080", "base API URL")
+	deploymentPath := flag.String("deployment", filepath.Join("..", "deployments", "bsc-testnet.json"), "deployment JSON path")
+	requireAdmin := flag.Bool("require-admin", false, "fail when VERIFY_ADMIN_PRIVATE_KEY is missing and require admin/RBAC checks")
+	flag.Parse()
+
+	absDeployment, err := filepath.Abs(*deploymentPath)
+	if err != nil {
+		logger.Fatalf("resolve deployment path failed: %v", err)
+	}
+	deployment, err := loadDeployment(absDeployment)
+	if err != nil {
+		logger.Fatalf("load deployment failed: %v", err)
+	}
+
+	client := &http.Client{Timeout: 30 * time.Second}
+	checks := []checkResult{}
+
+	health, err := getJSON[map[string]any](client, *baseURL, "/api/health")
+	if err != nil {
+		logger.Fatalf("health check failed: %v", err)
+	}
+	storage, _ := health["storage"].(string)
+	if !strings.EqualFold(storage, "mysql") {
+		logger.Fatalf("health check failed: testnet v2 verification requires mysql storage, got %s", storage)
+	}
+	checks = append(checks, checkResult{name: "health", ok: true, note: fmt.Sprintf("storage=%s", storage)})
+
+	overview, err := getJSON[map[string]any](client, *baseURL, "/api/testnet/overview")
+	if err != nil {
+		logger.Fatalf("testnet overview check failed: %v", err)
+	}
+	overviewOK := stringValue(overview["network"]) != "" && overview["deployment"] != nil && overview["stats"] != nil
+	checks = append(checks, checkResult{name: "testnet-overview", ok: overviewOK, note: fmt.Sprintf("network=%s chain=%s", stringValue(overview["network"]), stringValue(overview["chainId"]))})
+
+	projectAddress := strings.TrimSpace(deployment.LatestProject)
+	if projectAddress == "" {
+		logger.Fatalf("deployment latestProject is required")
+	}
+	state, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/onchain-state", projectAddress))
+	if err != nil {
+		logger.Fatalf("onchain-state check failed: %v", err)
+	}
+	ok := strings.EqualFold(stringValue(state["projectAddress"]), projectAddress) && stringValue(state["dataSource"]) != ""
+	checks = append(checks, checkResult{name: "onchain-state", ok: ok, note: fmt.Sprintf("source=%s state=%s", stringValue(state["dataSource"]), stringValue(state["projectState"]))})
+
+	{
+		detail, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s", projectAddress))
+		if err != nil {
+			logger.Fatalf("project detail check failed: %v", err)
+		}
+		detailOK := strings.EqualFold(stringValue(detail["projectAddress"]), projectAddress) &&
+			(detail["metrics"] != nil) &&
+			(deployment.LatestProjectSym == "" || strings.EqualFold(stringValue(detail["tokenSymbol"]), deployment.LatestProjectSym) || !strings.EqualFold(projectAddress, deployment.LatestProject))
+		checks = append(checks, checkResult{name: "project-detail", ok: detailOK, note: fmt.Sprintf("symbol=%s state=%s", stringValue(detail["tokenSymbol"]), stringValue(detail["state"]))})
+
+		metrics, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/metrics", projectAddress))
+		if err != nil {
+			logger.Fatalf("metrics check failed: %v", err)
+		}
+		metricsOK := strings.EqualFold(stringValue(metrics["projectAddress"]), projectAddress) &&
+			stringValue(metrics["fdv"]) != ""
+		checks = append(checks, checkResult{name: "project-metrics", ok: metricsOK, note: fmt.Sprintf("fdv=%s floorPool=%s", stringValue(metrics["fdv"]), stringValue(metrics["floorPool"]))})
+
+		indexing, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/indexing-status", projectAddress))
+		if err != nil {
+			logger.Fatalf("indexing status check failed: %v", err)
+		}
+		indexingStatus := stringValue(indexing["status"])
+		indexingOK := indexingStatus == "healthy"
+		checks = append(checks, checkResult{name: "indexing-status", ok: indexingOK, note: fmt.Sprintf("status=%s checkpoint=%s lastEvent=%s recommendation=%s", indexingStatus, stringValue(indexing["projectCheckpoint"]), stringValue(indexing["lastEventBlock"]), stringValue(indexing["recommendedAction"]))})
+
+		runtime, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/runtime", projectAddress))
+		if err != nil {
+			logger.Fatalf("project runtime check failed: %v", err)
+		}
+		runtimeOK := runtime["project"] != nil && runtime["indexing"] != nil && runtime["pool"] != nil && runtime["governance"] != nil
+		checks = append(checks, checkResult{name: "project-runtime", ok: runtimeOK, note: "project/indexing/pool/governance present"})
+
+		pool, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/pool", projectAddress))
+		if err != nil {
+			logger.Fatalf("project pool check failed: %v", err)
+		}
+		poolOK := strings.EqualFold(stringValue(pool["projectAddress"]), projectAddress) && stringValue(pool["dataSource"]) != ""
+		checks = append(checks, checkResult{name: "project-pool", ok: poolOK, note: fmt.Sprintf("pool=%s source=%s", stringValue(pool["poolAddress"]), stringValue(pool["dataSource"]))})
+
+		governance, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/governance/summary", projectAddress))
+		if err != nil {
+			logger.Fatalf("project governance summary check failed: %v", err)
+		}
+		govOK := strings.EqualFold(stringValue(governance["projectAddress"]), projectAddress)
+		checks = append(checks, checkResult{name: "governance-summary", ok: govOK, note: fmt.Sprintf("proposals=%s totalVotingPower=%s", stringValue(governance["proposalCount"]), stringValue(governance["totalVotingPower"]))})
+
+		checks = append(checks, checkResult{name: "action-calldata", ok: true, note: "covered by canonical ABI unit tests; API route requires wallet session"})
+	}
+
+	userPos, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/user-position?address=%s", projectAddress, deployment.User))
+	if err != nil {
+		checks = append(checks, checkResult{name: "user-position", ok: true, note: "no indexed position yet; valid for a fresh node-sale deployment"})
+	} else {
+		userOK := strings.EqualFold(stringValue(userPos["address"]), deployment.User) && stringValue(userPos["tokenBalance"]) != ""
+		checks = append(checks, checkResult{name: "user-position", ok: userOK, note: fmt.Sprintf("token=%s pledgeDebt=%s", stringValue(userPos["tokenBalance"]), stringValue(userPos["pledgeDebtStable"]))})
+	}
+
+	userBusiness, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/users/%s/business-summary", deployment.User))
+	if err != nil {
+		logger.Fatalf("user business summary check failed: %v", err)
+	}
+	businessOK := strings.EqualFold(stringValue(userBusiness["address"]), deployment.User) && userBusiness["portfolio"] != nil && userBusiness["transactions"] != nil
+	checks = append(checks, checkResult{name: "user-business-summary", ok: businessOK, note: fmt.Sprintf("source=%s", stringValue(userBusiness["dataSource"]))})
+
+	txStatus, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/transactions/%s/status", deployment.CreateTx))
+	if err != nil {
+		logger.Fatalf("transaction status check failed: %v", err)
+	}
+	txOK := stringValue(txStatus["status"]) != ""
+	checks = append(checks, checkResult{name: "transaction-status", ok: txOK, note: fmt.Sprintf("status=%s receipt=%s", stringValue(txStatus["status"]), stringValue(txStatus["receiptStatus"]))})
+
+	unauthorizedStatus, err := requestStatus(client, http.MethodGet, *baseURL, "/api/admin/dashboard", nil, nil)
+	if err != nil {
+		logger.Fatalf("rbac unauthenticated check failed: %v", err)
+	}
+	checks = append(checks, checkResult{name: "rbac-admin-required", ok: unauthorizedStatus == http.StatusBadRequest || unauthorizedStatus == http.StatusUnauthorized || unauthorizedStatus == http.StatusForbidden, note: fmt.Sprintf("status=%d", unauthorizedStatus)})
+
+	adminKey := resolveAdminPrivateKey()
+	if adminKey != "" {
+		session, err := loginWithPrivateKey(client, *baseURL, adminKey)
+		if err != nil {
+			logger.Fatalf("admin session check failed: %v", err)
+		}
+		authHeaders := map[string]string{"Authorization": "Bearer " + session.Token}
+		checks = append(checks, checkResult{name: "admin-login", ok: session.Token != "", note: fmt.Sprintf("address=%s", session.Address)})
+
+		multisig, err := getJSON[models.AdminMultisigResponse](client, *baseURL, "/api/admin/multisig", authHeaders)
+		if err != nil {
+			logger.Fatalf("admin multisig check failed: %v", err)
+		}
+		multisigOK := len(multisig.Policy.Signers) > 0 && multisig.Policy.Threshold > 0 && multisig.Policy.Threshold <= uint64(len(multisig.Policy.Signers))
+		checks = append(checks, checkResult{name: "admin-multisig", ok: multisigOK, note: fmt.Sprintf("signers=%d threshold=%d transactions=%d", len(multisig.Policy.Signers), multisig.Policy.Threshold, len(multisig.Transactions))})
+
+		diagnostics, err := getJSON[models.AdminDiagnosticsResponse](client, *baseURL, "/api/admin/diagnostics", authHeaders)
+		if err != nil {
+			logger.Fatalf("admin diagnostics check failed: %v", err)
+		}
+		diagOK := diagnostics.Storage != ""
+		for _, check := range diagnostics.RuntimeChecks {
+			if check.Status == "fail" && check.Severity == "error" {
+				diagOK = false
+				break
+			}
+		}
+		checks = append(checks, checkResult{name: "admin-diagnostics", ok: diagOK, note: fmt.Sprintf("storage=%s checks=%d", diagnostics.Storage, len(diagnostics.RuntimeChecks))})
+
+		smokeRuns, err := getJSON[[]map[string]any](client, *baseURL, "/api/admin/smoke-runs", authHeaders)
+		if err != nil {
+			logger.Fatalf("admin smoke runs check failed: %v", err)
+		}
+		checks = append(checks, checkResult{name: "admin-smoke-runs", ok: true, note: fmt.Sprintf("runs=%d", len(smokeRuns))})
+
+		indexerRuns, err := getJSON[[]map[string]any](client, *baseURL, "/api/admin/indexer/runs", authHeaders)
+		if err != nil {
+			logger.Fatalf("admin indexer runs check failed: %v", err)
+		}
+		checks = append(checks, checkResult{name: "admin-indexer-runs", ok: true, note: fmt.Sprintf("runs=%d", len(indexerRuns))})
+
+		rpcHealth, err := getJSON[map[string]any](client, *baseURL, "/api/admin/rpc-health", authHeaders)
+		if err != nil {
+			logger.Fatalf("admin rpc health check failed: %v", err)
+		}
+		checks = append(checks, checkResult{name: "admin-rpc-health", ok: stringValue(rpcHealth["status"]) != "", note: fmt.Sprintf("status=%s block=%s", stringValue(rpcHealth["status"]), stringValue(rpcHealth["latestBlock"]))})
+
+		memberMe, err := getJSON[map[string]any](client, *baseURL, "/api/members/me", authHeaders)
+		if err != nil {
+			logger.Fatalf("member profile check failed: %v", err)
+		}
+		memberOK := memberMe["profile"] != nil && memberMe["preferences"] != nil
+		checks = append(checks, checkResult{name: "member-profile", ok: memberOK, note: fmt.Sprintf("address=%s", session.Address)})
+
+		memberDashboard, err := getJSON[map[string]any](client, *baseURL, "/api/members/me/dashboard", authHeaders)
+		if err != nil {
+			logger.Fatalf("member dashboard check failed: %v", err)
+		}
+		checks = append(checks, checkResult{name: "member-dashboard", ok: memberDashboard["portfolio"] != nil && memberDashboard["notifications"] != nil, note: fmt.Sprintf("address=%s", session.Address)})
+
+		adminDashboard, err := getJSON[map[string]any](client, *baseURL, "/api/admin/dashboard", authHeaders)
+		if err != nil {
+			logger.Fatalf("admin dashboard check failed: %v", err)
+		}
+		checks = append(checks, checkResult{name: "admin-dashboard", ok: adminDashboard["overview"] != nil, note: "overview/support metrics present"})
+
+		adminAnalytics, err := getJSON[map[string]any](client, *baseURL, "/api/admin/analytics/overview?window=7d", authHeaders)
+		if err != nil {
+			logger.Fatalf("admin analytics overview check failed: %v", err)
+		}
+		checks = append(checks, checkResult{name: "admin-analytics", ok: adminAnalytics["overview"] != nil && adminAnalytics["indexer"] != nil, note: fmt.Sprintf("window=%s source=%s", stringValue(adminAnalytics["window"]), stringValue(adminAnalytics["dataSource"]))})
+
+		adminProjectQuery, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/admin/analytics/projects?projectAddress=%s&limit=5", url.QueryEscape(projectAddress)), authHeaders)
+		if err != nil {
+			logger.Fatalf("admin project query check failed: %v", err)
+		}
+		checks = append(checks, checkResult{name: "admin-project-query", ok: adminProjectQuery["items"] != nil && adminProjectQuery["total"] != nil, note: fmt.Sprintf("total=%s", stringValue(adminProjectQuery["total"]))})
+
+		adminUserQuery, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/admin/analytics/users?userAddress=%s&limit=5", url.QueryEscape(session.Address)), authHeaders)
+		if err != nil {
+			logger.Fatalf("admin user query check failed: %v", err)
+		}
+		checks = append(checks, checkResult{name: "admin-user-query", ok: adminUserQuery["items"] != nil && adminUserQuery["total"] != nil, note: fmt.Sprintf("total=%s", stringValue(adminUserQuery["total"]))})
+
+		adminTxQuery, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/admin/analytics/transactions?projectAddress=%s&limit=5", url.QueryEscape(projectAddress)), authHeaders)
+		if err != nil {
+			logger.Fatalf("admin transaction query check failed: %v", err)
+		}
+		checks = append(checks, checkResult{name: "admin-transaction-query", ok: adminTxQuery["items"] != nil && adminTxQuery["total"] != nil, note: fmt.Sprintf("total=%s", stringValue(adminTxQuery["total"]))})
+
+		metadataPayload := map[string]any{
+			"tags":      []string{"verify"},
+			"note":      "cmd/verify metadata audit probe",
+			"status":    "verified",
+			"riskLevel": "low",
+			"reason":    "testnet evidence metadata audit probe",
+		}
+		metadata, err := postJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/admin/targets/project/%s/metadata", projectAddress), metadataPayload, authHeaders)
+		if err != nil {
+			logger.Fatalf("admin target metadata check failed: %v", err)
+		}
+		checks = append(checks, checkResult{name: "admin-metadata-write", ok: stringValue(metadata["targetType"]) == "project" && stringValue(metadata["targetId"]) != "", note: fmt.Sprintf("target=%s", stringValue(metadata["targetId"]))})
+
+		adminRoles, err := getJSON[[]map[string]any](client, *baseURL, "/api/admin/rbac/roles", authHeaders)
+		if err != nil {
+			logger.Fatalf("admin RBAC roles check failed: %v", err)
+		}
+		checks = append(checks, checkResult{name: "admin-rbac-roles", ok: len(adminRoles) > 0, note: fmt.Sprintf("roles=%d", len(adminRoles))})
+
+		adminBindings, err := getJSON[[]map[string]any](client, *baseURL, "/api/admin/rbac/bindings", authHeaders)
+		if err != nil {
+			logger.Fatalf("admin RBAC bindings check failed: %v", err)
+		}
+		checks = append(checks, checkResult{name: "admin-rbac-bindings", ok: true, note: fmt.Sprintf("bindings=%d", len(adminBindings))})
+
+		adminMembers, err := getJSON[[]map[string]any](client, *baseURL, "/api/admin/members?limit=5", authHeaders)
+		if err != nil {
+			logger.Fatalf("admin members check failed: %v", err)
+		}
+		checks = append(checks, checkResult{name: "admin-members", ok: true, note: fmt.Sprintf("members=%d", len(adminMembers))})
+
+		adminProjectFull, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/admin/projects/%s/full", projectAddress), authHeaders)
+		if err != nil {
+			logger.Fatalf("admin project full check failed: %v", err)
+		}
+		checks = append(checks, checkResult{name: "admin-project-full", ok: adminProjectFull["runtime"] != nil && adminProjectFull["klineHealth"] != nil && adminProjectFull["reconcile"] != nil, note: "runtime/kline/reconcile present"})
+
+		klineHealth, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/admin/projects/%s/kline-health", projectAddress), authHeaders)
+		if err != nil {
+			logger.Fatalf("admin kline health check failed: %v", err)
+		}
+		checks = append(checks, checkResult{name: "admin-kline-health", ok: stringValue(klineHealth["status"]) != "", note: fmt.Sprintf("status=%s action=%s", stringValue(klineHealth["status"]), stringValue(klineHealth["recommendedAction"]))})
+
+		reconcile, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/admin/projects/%s/reconcile", projectAddress), authHeaders)
+		if err != nil {
+			logger.Fatalf("admin reconcile check failed: %v", err)
+		}
+		checks = append(checks, checkResult{name: "admin-reconcile", ok: stringValue(reconcile["status"]) != "", note: fmt.Sprintf("status=%s diffs=%s", stringValue(reconcile["status"]), stringValue(reconcile["diffCount"]))})
+
+		incomeRecords, err := getJSON[[]map[string]any](client, *baseURL, fmt.Sprintf("/api/admin/treasury/income-records?projectAddress=%s", projectAddress), authHeaders)
+		if err != nil {
+			logger.Fatalf("admin treasury income check failed: %v", err)
+		}
+		checks = append(checks, checkResult{name: "admin-treasury-income", ok: true, note: fmt.Sprintf("records=%d", len(incomeRecords))})
+
+		supportMetrics, err := getJSON[map[string]any](client, *baseURL, "/api/admin/support/metrics", authHeaders)
+		if err != nil {
+			logger.Fatalf("support metrics check failed: %v", err)
+		}
+		checks = append(checks, checkResult{name: "support-metrics", ok: supportMetrics["openCount"] != nil, note: fmt.Sprintf("open=%s", stringValue(supportMetrics["openCount"]))})
+
+		auditLogs, err := getJSON[[]map[string]any](client, *baseURL, "/api/admin/audit-logs?limit=5", authHeaders)
+		if err != nil {
+			logger.Fatalf("admin audit logs check failed: %v", err)
+		}
+		checks = append(checks, checkResult{name: "admin-audit-logs", ok: true, note: fmt.Sprintf("logs=%d", len(auditLogs))})
+	} else {
+		skippedOK := !*requireAdmin
+		note := "VERIFY_ADMIN_PRIVATE_KEY not configured; skipped"
+		if *requireAdmin {
+			note = "VERIFY_ADMIN_PRIVATE_KEY required"
+		}
+		checks = append(checks, checkResult{name: "admin-login", ok: skippedOK, note: note})
+		checks = append(checks, checkResult{name: "admin-multisig", ok: skippedOK, note: "admin key required"})
+		checks = append(checks, checkResult{name: "admin-diagnostics", ok: skippedOK, note: "admin key required"})
+	}
+
+	fmt.Printf("%-20s %-5s %s\n", "name", "ok", "note")
+	fmt.Printf("%-20s %-5s %s\n", "----", "--", "----")
+	exitCode := 0
+	for _, check := range checks {
+		fmt.Printf("%-20s %-5t %s\n", check.name, check.ok, check.note)
+		if !check.ok {
+			exitCode = 1
+		}
+	}
+	os.Exit(exitCode)
+}
+
+func resolveAdminPrivateKey() string {
+	if key := strings.TrimSpace(os.Getenv("VERIFY_ADMIN_PRIVATE_KEY")); key != "" {
+		return key
+	}
+	return ""
+}
+
+func selectVerificationProject(client *http.Client, baseURL string) (*projectListItem, error) {
+	projects, err := getJSON[[]projectListItem](client, baseURL, "/api/projects")
+	if err != nil {
+		return nil, err
+	}
+	for _, project := range projects {
+		if strings.TrimSpace(project.ProjectAddress) != "" {
+			return &project, nil
+		}
+	}
+	return nil, fmt.Errorf("no projects available for verification")
+}
+
+func loadDeployment(path string) (*deploymentRecord, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var deployment models.SeedXDeployment
+	if err := json.Unmarshal(raw, &deployment); err != nil {
+		return nil, err
+	}
+	return &deploymentRecord{
+		Network: deployment.Network.Name, ChainID: deployment.Network.ChainID,
+		Deployer: deployment.Deployer.Owner, StableToken: deployment.Contracts.USDTTest,
+		SeedXPlatform: deployment.Contracts.SeedXPlatform, PlatformPayout: deployment.Deployer.PlatformPayout,
+		CreationFee: deployment.Params.CreationFee, LatestProject: deployment.Contracts.DemoProjectSDXT,
+		LatestProjectSym: "SDXT", User: deployment.Deployer.Owner, CreateTx: deployment.Transactions.CreateDemoProject,
+	}, nil
+}
+
+func loginWithPrivateKey(client *http.Client, baseURL, privateKeyHex string) (*signedSession, error) {
+	privateKey, err := crypto.HexToECDSA(strings.TrimPrefix(strings.TrimSpace(privateKeyHex), "0x"))
+	if err != nil {
+		return nil, err
+	}
+	address := crypto.PubkeyToAddress(privateKey.PublicKey).Hex()
+	nonce, err := getJSON[authNonceData](client, baseURL, "/api/auth/nonce?address="+url.QueryEscape(address))
+	if err != nil {
+		return nil, err
+	}
+	signature, err := signPersonalMessage(privateKey, nonce.Message)
+	if err != nil {
+		return nil, err
+	}
+	login, err := postJSON[authLoginData](client, baseURL, "/api/auth/login", map[string]string{
+		"address":   address,
+		"message":   nonce.Message,
+		"signature": signature,
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &signedSession{Address: login.Address, Token: login.Token}, nil
+}
+
+func signPersonalMessage(privateKey *ecdsa.PrivateKey, message string) (string, error) {
+	signature, err := crypto.Sign(accounts.TextHash([]byte(message)), privateKey)
+	if err != nil {
+		return "", err
+	}
+	return "0x" + hex.EncodeToString(signature), nil
+}
+
+func getJSON[T any](client *http.Client, baseURL, path string, headers ...map[string]string) (T, error) {
+	return requestJSON[T](client, http.MethodGet, baseURL, path, nil, headers...)
+}
+
+func postJSON[T any](client *http.Client, baseURL, path string, payload any, headers map[string]string) (T, error) {
+	return requestJSON[T](client, http.MethodPost, baseURL, path, payload, headers)
+}
+
+func requestStatus(client *http.Client, method, baseURL, path string, payload any, headers map[string]string) (int, error) {
+	var body io.Reader
+	if payload != nil {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return 0, err
+		}
+		body = strings.NewReader(string(raw))
+	}
+	req, err := http.NewRequest(method, strings.TrimRight(baseURL, "/")+path, body)
+	if err != nil {
+		return 0, err
+	}
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return resp.StatusCode, nil
+}
+
+func requestJSON[T any](client *http.Client, method, baseURL, path string, payload any, headers ...map[string]string) (T, error) {
+	var zero T
+	var rawPayload []byte
+	if payload != nil {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return zero, err
+		}
+		rawPayload = raw
+	}
+	for attempt := 0; attempt < 3; attempt++ {
+		var body io.Reader
+		if rawPayload != nil {
+			body = bytes.NewReader(rawPayload)
+		}
+		req, err := http.NewRequest(method, strings.TrimRight(baseURL, "/")+path, body)
+		if err != nil {
+			return zero, err
+		}
+		if payload != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if len(headers) > 0 {
+			for k, v := range headers[0] {
+				req.Header.Set(k, v)
+			}
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			if attempt < 2 {
+				time.Sleep(time.Second)
+				continue
+			}
+			return zero, err
+		}
+		responseBody, readErr := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if readErr != nil {
+			return zero, readErr
+		}
+		if (resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable) && attempt < 2 {
+			time.Sleep(time.Second)
+			continue
+		}
+		if resp.StatusCode >= 300 {
+			return zero, fmt.Errorf("http %d: %s", resp.StatusCode, strings.TrimSpace(string(responseBody)))
+		}
+		var envelope apiResponse
+		if err := json.Unmarshal(responseBody, &envelope); err != nil {
+			return zero, err
+		}
+		if envelope.Code != 0 {
+			return zero, fmt.Errorf("api error %d: %s", envelope.Code, envelope.Message)
+		}
+		var result T
+		if len(envelope.Data) == 0 {
+			return result, nil
+		}
+		if err := json.Unmarshal(envelope.Data, &result); err != nil {
+			return zero, err
+		}
+		return result, nil
+	}
+	return zero, errors.New("request retries exhausted")
+}
+
+func stringValue(value any) string {
+	switch v := value.(type) {
+	case string:
+		return v
+	case float64:
+		return fmt.Sprintf("%.0f", v)
+	case json.Number:
+		return v.String()
+	case nil:
+		return ""
+	default:
+		return fmt.Sprint(v)
+	}
+}

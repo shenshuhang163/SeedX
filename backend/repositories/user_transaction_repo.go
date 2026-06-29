@@ -1,0 +1,215 @@
+package repositories
+
+import (
+	"database/sql"
+	"errors"
+	"strconv"
+	"strings"
+
+	"seedx-launchpad/backend/models"
+)
+
+type UserTransactionRepository struct {
+	store *Store
+}
+
+func NewUserTransactionRepository(store *Store) *UserTransactionRepository {
+	return &UserTransactionRepository{store: store}
+}
+
+func (r *UserTransactionRepository) IsAvailable() bool {
+	return r != nil && r.store != nil && r.store.Enabled()
+}
+
+// ListUserTransactions 查询用户个人交易历史
+func (r *UserTransactionRepository) ListUserTransactions(address string, query models.UserTransactionQuery) (*models.UserTransactionHistoryResponse, error) {
+	if !r.IsAvailable() {
+		return nil, errors.New("mysql store unavailable")
+	}
+
+	address = strings.ToLower(strings.TrimSpace(address))
+	limit := query.Limit
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	offset := query.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	where := `SELECT ut.tx_hash, ut.tx_type, ut.project_address, COALESCE(p.token_symbol, ''),
+		ut.amount_stable, ut.amount_token, COALESCE(ut.counterparty, ''),
+		ut.block_number, ut.block_time, CAST(COALESCE(ut.raw_json, '{}') AS CHAR)
+		FROM user_transactions ut
+		LEFT JOIN projects p ON p.project_address = ut.project_address
+		WHERE ut.address = ?`
+	args := []interface{}{address}
+
+	if projectAddr := strings.TrimSpace(query.ProjectAddress); projectAddr != "" {
+		where += " AND ut.project_address = ?"
+		args = append(args, strings.ToLower(projectAddr))
+	}
+	if txType := strings.TrimSpace(query.TxType); txType != "" && txType != "all" {
+		where += " AND ut.tx_type = ?"
+		args = append(args, txType)
+	}
+	if query.StartBlock > 0 {
+		where += " AND ut.block_number >= ?"
+		args = append(args, query.StartBlock)
+	}
+	if query.EndBlock > 0 {
+		where += " AND ut.block_number <= ?"
+		args = append(args, query.EndBlock)
+	}
+	where += " ORDER BY ut.block_number DESC, ut.id DESC LIMIT ? OFFSET ?"
+	args = append(args, limit, offset)
+
+	rows, err := r.store.DB().Query(where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	resp := &models.UserTransactionHistoryResponse{
+		Items:  []models.UserTransactionItem{},
+		Limit:  limit,
+		Offset: offset,
+	}
+	for rows.Next() {
+		var item models.UserTransactionItem
+		var amountStable, amountToken sql.NullString
+		var blockTime sql.NullTime
+		var rawJSON string
+		if err := rows.Scan(
+			&item.TxHash, &item.TxType, &item.ProjectAddress, &item.TokenSymbol,
+			&amountStable, &amountToken, &item.Counterparty,
+			&item.BlockNumber, &blockTime, &rawJSON,
+		); err != nil {
+			return nil, err
+		}
+		item.AmountStable = nullString(amountStable)
+		item.AmountToken = nullString(amountToken)
+		item.TxHash = strings.ToLower(item.TxHash)
+		item.ProjectAddress = strings.ToLower(item.ProjectAddress)
+		if item.Counterparty != "" {
+			item.Counterparty = strings.ToLower(item.Counterparty)
+		}
+		if blockTime.Valid {
+			item.BlockTime = blockTime.Time.Format(timeLayout)
+		}
+		item.Summary = summarizeUserTransaction(item.TxType, item.AmountStable, item.AmountToken, item.TokenSymbol)
+		item.Price, item.PriceSource = historicalTransactionPrice(item.TxType, rawJSON, item.AmountStable, item.AmountToken)
+		resp.Items = append(resp.Items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// 统计总数
+	var total sql.NullInt64
+	countSQL := `SELECT COUNT(1) FROM user_transactions WHERE address = ?`
+	countArgs := []interface{}{address}
+	if projectAddr := strings.TrimSpace(query.ProjectAddress); projectAddr != "" {
+		countSQL += " AND project_address = ?"
+		countArgs = append(countArgs, strings.ToLower(projectAddr))
+	}
+	if txType := strings.TrimSpace(query.TxType); txType != "" && txType != "all" {
+		countSQL += " AND tx_type = ?"
+		countArgs = append(countArgs, txType)
+	}
+	if query.StartBlock > 0 {
+		countSQL += " AND block_number >= ?"
+		countArgs = append(countArgs, query.StartBlock)
+	}
+	if query.EndBlock > 0 {
+		countSQL += " AND block_number <= ?"
+		countArgs = append(countArgs, query.EndBlock)
+	}
+	_ = r.store.DB().QueryRow(countSQL, countArgs...).Scan(&total)
+	if total.Valid {
+		resp.Total = uint64(total.Int64)
+	}
+
+	return resp, nil
+}
+
+// InsertUserTransaction 写入用户交易记录（由事件索引器调用）
+func (r *UserTransactionRepository) InsertUserTransaction(address, projectAddress, txHash, txType string, amountStable, amountToken *string, counterparty *string, blockNumber uint64, blockTime string, rawJSON *string) error {
+	if !r.IsAvailable() {
+		return errors.New("mysql store unavailable")
+	}
+
+	address = strings.ToLower(strings.TrimSpace(address))
+	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	txHash = strings.ToLower(strings.TrimSpace(txHash))
+
+	_, err := r.store.DB().Exec(`
+		INSERT IGNORE INTO user_transactions (address, project_address, tx_hash, tx_type, amount_stable, amount_token, counterparty, block_number, block_time, raw_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, address, projectAddress, txHash, txType, amountStable, amountToken, counterparty, blockTime, rawJSON)
+	return err
+}
+
+func summarizeUserTransaction(txType, amountStable, amountToken, tokenSymbol string) string {
+	symbol := strings.TrimSpace(tokenSymbol)
+	if symbol == "" {
+		symbol = "Token"
+	}
+	switch txType {
+	case "buy":
+		return "买入 " + symbol + "，花费 " + defaultZero(amountStable) + " Stable"
+	case "sell":
+		return "卖出 " + amountToken + " " + symbol + "，获得 " + defaultZero(amountStable) + " Stable"
+	case "pledge_buy":
+		return "质押加仓 " + symbol + "，自付 " + defaultZero(amountStable) + " Stable"
+	case "unpledge":
+		return "解除质押 " + amountToken + " " + symbol + "，还款 " + defaultZero(amountStable) + " Stable"
+	case "subscribe_node":
+		return "认购节点，支付 " + defaultZero(amountStable) + " Stable"
+	case "lock_node":
+		return "主动锁定节点 " + amountToken + " " + symbol
+	case "claim_unlocked":
+		return "领取释放节点 Token " + amountToken + " " + symbol
+	case "claim_fees":
+		return "领取手续费分润 " + defaultZero(amountStable) + " Stable"
+	case "claim_taxes":
+		return "领取盈利税分润 " + defaultZero(amountStable) + " Stable"
+	case "transfer_in":
+		return "收到转账 " + amountToken + " " + symbol
+	case "transfer_out":
+		return "转出 " + amountToken + " " + symbol
+	default:
+		return txType
+	}
+}
+
+func defaultZero(value string) string {
+	if strings.TrimSpace(value) == "" || value == "0" {
+		return "0"
+	}
+	return value
+}
+
+func historicalTransactionPrice(txType string, rawJSON string, amountStable string, amountToken string) (string, string) {
+	switch txType {
+	case "buy", "sell", "pledge_buy", "unpledge":
+	default:
+		return "", ""
+	}
+	rawPrice := decimalFromWeiString(stringFromPayload(rawJSON, "currentPrice"))
+	if normalizeDecimal(rawPrice) != "0" {
+		return rawPrice, "event.currentPrice"
+	}
+	if normalizeDecimal(amountStable) == "0" || normalizeDecimal(amountToken) == "0" {
+		return "", ""
+	}
+	stable := parseFloatOrZero(amountStable)
+	token := parseFloatOrZero(amountToken)
+	if stable <= 0 || token <= 0 {
+		return "", ""
+	}
+	return formatPriceRatio(stable / token), "derived.amounts"
+}
+
+func formatPriceRatio(value float64) string {
+	return strings.TrimRight(strings.TrimRight(strconv.FormatFloat(value, 'f', 18, 64), "0"), ".")
+}

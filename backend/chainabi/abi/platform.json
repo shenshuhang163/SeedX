@@ -1,0 +1,771 @@
+[
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "stableToken_",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "platformPayout_",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "platformAdmin_",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "projectImplementation_",
+        "type": "address"
+      },
+      {
+        "internalType": "uint256",
+        "name": "creationFee_",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable",
+    "type": "constructor"
+  },
+  {
+    "inputs": [],
+    "name": "ContractCaller",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "FailedDeployment",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "balance",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "needed",
+        "type": "uint256"
+      }
+    ],
+    "name": "InsufficientBalance",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidConfig",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidSymbol",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "LaunchNotFeasible",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "token",
+        "type": "address"
+      }
+    ],
+    "name": "SafeERC20FailedOperation",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "ScaleTierNotEnabled",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "SymbolAlreadyUsed",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "Unauthorized",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "ZeroAddress",
+    "type": "error"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "oldFee",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "newFee",
+        "type": "uint256"
+      }
+    ],
+    "name": "CreationFeeUpdated",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint8",
+        "name": "source",
+        "type": "uint8"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "project",
+        "type": "address"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "payer",
+        "type": "address"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "amount",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "address",
+        "name": "payout",
+        "type": "address"
+      }
+    ],
+    "name": "PlatformIncomeRecorded",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "project",
+        "type": "address"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "issuer",
+        "type": "address"
+      },
+      {
+        "indexed": false,
+        "internalType": "string",
+        "name": "tokenName",
+        "type": "string"
+      },
+      {
+        "indexed": false,
+        "internalType": "string",
+        "name": "tokenSymbol",
+        "type": "string"
+      },
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "scaleTier",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "internalType": "bytes32",
+        "name": "curveParamsHash",
+        "type": "bytes32"
+      }
+    ],
+    "name": "ProjectCreated",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "scaleTier",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "curveTable",
+        "type": "address"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "graduationAdapter",
+        "type": "address"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "fOpen",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "minNodeCount",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "defaultNodeCount",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "maxNodeCount",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "minNodePrice",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "defaultNodePrice",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "maxNodePrice",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint16",
+        "name": "maxNodePurchaseBps",
+        "type": "uint16"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "governanceVotingPeriod",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "governanceTimelock",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "graduationMinTradingDuration",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "graduationNotice",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "graduationVolumeWindow",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "bytes32",
+        "name": "curveParamsHash",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "internalType": "bool",
+        "name": "enabled",
+        "type": "bool"
+      }
+    ],
+    "name": "ScaleTierUpdated",
+    "type": "event"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "name": "allProjects",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "string",
+            "name": "tokenName",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "tokenSymbol",
+            "type": "string"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "scaleTier",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "uint256",
+            "name": "nodeCount",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "nodePrice",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "nodeSaleDuration",
+            "type": "uint256"
+          },
+          {
+            "internalType": "address",
+            "name": "altToken",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "altTokenPerNode",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "buyFeeRate",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "sellFeeRate",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "profitTaxRate",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "minSingleBuy",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "maxSingleBuy",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint16",
+            "name": "feeFloorBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "feeNodeBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "feeIssuerBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "feePlatformBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "taxFloorBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "taxNodeBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "taxIssuerBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "taxPlatformBps",
+            "type": "uint16"
+          }
+        ],
+        "internalType": "struct SeedXPlatform.CreateProjectParams",
+        "name": "params",
+        "type": "tuple"
+      }
+    ],
+    "name": "createProject",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "project",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "creationFee",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "platformAdmin",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "platformPayout",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "name": "projectBySymbol",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "projectCount",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "projectImplementation",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "name": "scaleTiers",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "curveTable",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "graduationAdapter",
+        "type": "address"
+      },
+      {
+        "internalType": "uint256",
+        "name": "fOpen",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "minNodeCount",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "defaultNodeCount",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "maxNodeCount",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "minNodePrice",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "defaultNodePrice",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "maxNodePrice",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint16",
+        "name": "maxNodePurchaseBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint256",
+        "name": "governanceVotingPeriod",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "governanceTimelock",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "graduationMinTradingDuration",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "graduationNotice",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "graduationVolumeWindow",
+        "type": "uint256"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "curveParamsHash",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bool",
+        "name": "enabled",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "scaleTier",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "address",
+        "name": "curveTable",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "graduationAdapter",
+        "type": "address"
+      },
+      {
+        "internalType": "uint256",
+        "name": "fOpen",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "minNodeCount",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "defaultNodeCount",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "maxNodeCount",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "minNodePrice",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "defaultNodePrice",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "maxNodePrice",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint16",
+        "name": "maxNodePurchaseBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint256",
+        "name": "governanceVotingPeriod",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "governanceTimelock",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "graduationMinTradingDuration",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "graduationNotice",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "graduationVolumeWindow",
+        "type": "uint256"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "curveParamsHash",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bool",
+        "name": "enabled",
+        "type": "bool"
+      }
+    ],
+    "name": "setScaleTier",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "stableToken",
+    "outputs": [
+      {
+        "internalType": "contract IERC20",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "newFee",
+        "type": "uint256"
+      }
+    ],
+    "name": "updateCreationFee",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  }
+]
