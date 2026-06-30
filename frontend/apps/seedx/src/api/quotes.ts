@@ -1,0 +1,52 @@
+import { request } from '../utils';
+
+import type {
+  QuoteBuyResult,
+  QuotePledgeResult,
+  QuoteSellResult,
+  QuoteUnpledgeResult,
+} from '@/types/api';
+
+export async function previewBuy(projectAddress: string, cashIn: string) {
+  const res = await request<QuoteBuyResult>({
+    url: '/api/quotes/preview-buy',
+    method: 'post',
+    data: { projectAddress, cashIn },
+  });
+  return res.data;
+}
+
+export async function previewSell(projectAddress: string, userAddress: string, tokenIn: string) {
+  const res = await request<QuoteSellResult>({
+    url: '/api/quotes/preview-sell',
+    method: 'post',
+    data: { projectAddress, userAddress, tokenIn },
+  });
+  return res.data;
+}
+
+export async function previewPledge(
+  projectAddress: string,
+  pledgeToken: string,
+  buyToken: string,
+) {
+  const res = await request<QuotePledgeResult>({
+    url: '/api/quotes/preview-pledge',
+    method: 'post',
+    data: { projectAddress, pledgeToken, buyToken },
+  });
+  return res.data;
+}
+
+export async function previewUnpledge(
+  projectAddress: string,
+  userAddress: string,
+  tokenAmount: string,
+) {
+  const res = await request<QuoteUnpledgeResult>({
+    url: '/api/quotes/preview-unpledge',
+    method: 'post',
+    data: { projectAddress, userAddress, tokenAmount },
+  });
+  return res.data;
+}

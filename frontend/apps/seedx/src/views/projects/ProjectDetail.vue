@@ -1,0 +1,2080 @@
+<script setup lang="ts">
+import { formatAddress } from '@packages/utils';
+import { applySlippage, config as web3Config } from '@packages/web3';
+import { message } from 'ant-design-vue';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowUpRight,
+  Check,
+  CheckCircle2,
+  Coins,
+  Copy,
+  Cpu,
+  Info,
+  Loader2,
+  RefreshCw,
+  Shield,
+  UserCheck,
+} from 'lucide-vue-next';
+import { computed, onMounted, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { useRoute, useRouter } from 'vue-router';
+
+import { previewPledge } from '@/api';
+import GovernancePanel from '@/components/launchpad/GovernancePanel.vue';
+import KLineChart from '@/components/launchpad/KLineChart.vue';
+import { useLaunchpadLocalize } from '@/composables/useLaunchpadLocalize';
+import { useLaunchpadTheme } from '@/composables/useLaunchpadTheme';
+import { useClipboard } from '@/hooks';
+import { useLaunchpadStore } from '@/stores/launchpad';
+import type { QuotePledgeResult } from '@/types/api';
+import type { TxHistory } from '@/types/launchpad';
+import {
+  formatTradeUnitPrice,
+  resolveNodeTokenUnitPrice,
+  resolveTradeUnitPrice,
+} from '@/utils/projectMapper';
+
+type ActiveTab = 'swap' | 'node' | 'pledge' | 'capsule' | 'governance' | 'events';
+
+const route = useRoute();
+const router = useRouter();
+const store = useLaunchpadStore();
+const { t } = useI18n();
+const { lang, localizeTimelineItem } = useLaunchpadLocalize();
+const { theme } = useLaunchpadTheme();
+const { copy } = useClipboard();
+
+const detailLoading = ref(false);
+const buyQuote = ref<{ tokenOut: string; cashIn: string } | null>(null);
+const sellQuote = ref<{ cashOut: string; tokenIn: string } | null>(null);
+
+const activeTab = ref<ActiveTab>('swap');
+const tabInitialized = ref(false);
+const copiedId = ref<string | null>(null);
+const swapType = ref<'buy' | 'sell'>('buy');
+const swapAmount = ref(100);
+const nodeInput = ref(1);
+const swapLoading = ref(false);
+const swapStatus = ref('');
+const nodePurchaseLoading = ref(false);
+const nodePurchaseStatus = ref('');
+const pledgeLockLoading = ref(false);
+const pledgeLockStatus = ref('');
+const pledgeInput = ref(500);
+const pledgeQuote = ref<QuotePledgeResult | null>(null);
+const successMsg = ref('');
+const governanceLoading = ref(false);
+const graduationLoading = ref(false);
+const graduationStatus = ref('');
+const sqrtPriceX96Input = ref('');
+
+const project = computed(() => store.getProjectById(route.params.id as string));
+
+onMounted(async () => {
+  const projectId = route.params.id as string;
+  if (!projectId) return;
+
+  detailLoading.value = true;
+  try {
+    await store.loadProjectDetail(projectId);
+    if (store.walletConnected) {
+      await store.refreshTokenBalance(projectId);
+    }
+    if (canGovern.value) {
+      await loadProjectGovernance();
+    }
+  } catch (error: any) {
+    message.error(error?.message || 'Failed to load project');
+  } finally {
+    detailLoading.value = false;
+  }
+});
+
+watch(
+  () => project.value?.status,
+  (status) => {
+    if (!tabInitialized.value && status) {
+      activeTab.value = status === 'node_sale' ? 'node' : 'swap';
+      tabInitialized.value = true;
+    }
+  },
+  { immediate: true },
+);
+
+watch(
+  () => activeTab.value,
+  (tab) => {
+    if (tab === 'governance') {
+      void loadProjectGovernance();
+    }
+  },
+);
+
+watch(
+  () => store.walletConnected,
+  (connected) => {
+    if (connected && canGovern.value) {
+      void loadProjectGovernance();
+    }
+  },
+);
+
+watch(
+  () => [swapType.value, swapAmount.value, project.value?.id, store.walletAddress] as const,
+  async () => {
+    const p = project.value;
+    if (!p?.id || swapAmount.value <= 0) {
+      buyQuote.value = null;
+      sellQuote.value = null;
+      return;
+    }
+
+    try {
+      if (swapType.value === 'buy') {
+        const cashIn = String(Math.max(swapAmount.value * (p.currentPrice || 0.001), 0.001));
+        const quote = await store.quoteBuy(p.id, cashIn);
+        buyQuote.value = { tokenOut: quote.tokenOut, cashIn };
+      } else if (store.walletAddress) {
+        const quote = await store.quoteSell(p.id, String(swapAmount.value));
+        sellQuote.value = { cashOut: quote.cashOut, tokenIn: String(swapAmount.value) };
+      }
+    } catch {
+      buyQuote.value = null;
+      sellQuote.value = null;
+    }
+  },
+);
+
+function resolvePledgeBuyToken(pledgeToken: number) {
+  // 合约要求自付 >= curveCost 的 20%；地板价下 buyToken 至少为 pledgeToken * 1.25
+  return Math.max(Math.ceil(pledgeToken), Math.ceil(pledgeToken / 0.79));
+}
+
+watch(
+  () => [pledgeInput.value, project.value?.id] as const,
+  async () => {
+    const p = project.value;
+    if (!p?.id || pledgeInput.value <= 0) {
+      pledgeQuote.value = null;
+      return;
+    }
+
+    try {
+      const pledgeToken = String(pledgeInput.value);
+      const buyToken = String(resolvePledgeBuyToken(pledgeInput.value));
+      pledgeQuote.value = await previewPledge(p.id, pledgeToken, buyToken);
+    } catch {
+      pledgeQuote.value = null;
+    }
+  },
+);
+
+const walletConnected = computed(() => store.walletConnected);
+const walletBalance = computed(() => store.walletBalance);
+const timeline = computed(() => store.timeline);
+
+const TX_EVENT_TYPES = new Set(['Buy', 'Sell', 'NodeSubscribed', 'PledgeCreated', 'Unpledged']);
+
+const rawProjectEvents = computed(() => {
+  const p = project.value;
+  if (!p) return [];
+
+  return timeline.value
+    .filter((item) => item.projId === p.id)
+    .sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
+});
+
+const projectEvents = computed(() =>
+  rawProjectEvents.value.map((item) => localizeTimelineItem(item)),
+);
+
+function mapEventToTransaction(event: (typeof rawProjectEvents.value)[number]): TxHistory | null {
+  const p = project.value;
+  if (!p || !TX_EVENT_TYPES.has(event.type)) return null;
+
+  const typeMap: Record<string, TxHistory['type']> = {
+    Buy: 'buy',
+    Sell: 'sell',
+    NodeSubscribed: 'node_buy',
+    PledgeCreated: 'pledge',
+    Unpledged: 'unpledge',
+  };
+  const txType = typeMap[event.type];
+  if (!txType) return null;
+
+  const stableSymbol = store.stableTokenSymbol;
+  let amount = event.amountToken || '-';
+  let valueUsd = event.amountStable ? `${event.amountStable} ${stableSymbol}` : '-';
+
+  const fallbackUnitPrice =
+    event.type === 'NodeSubscribed' ? resolveNodeTokenUnitPrice(p) : p.currentPrice || 0;
+  const price = formatTradeUnitPrice(
+    resolveTradeUnitPrice({
+      price: event.price,
+      amountStable: event.amountStable,
+      amountToken: event.amountToken,
+      fallback: fallbackUnitPrice,
+    }),
+    stableSymbol,
+  );
+
+  const localized = localizeTimelineItem(event);
+
+  return {
+    id: event.id,
+    type: txType,
+    projectSymbol: p.symbol,
+    amount,
+    valueUsd,
+    userAddress: event.actorAddress ? formatAddress(event.actorAddress) : '-',
+    status: 'success',
+    timestamp: localized.time,
+    txHash: event.txHash || event.id.split('-')[0] || '',
+    price,
+  };
+}
+
+const projectTransactions = computed(() => {
+  const p = project.value;
+  if (!p) return [];
+
+  return rawProjectEvents.value
+    .map((item) => mapEventToTransaction(item))
+    .filter((item): item is TxHistory => item !== null)
+    .slice(0, 20);
+});
+
+const currentSupplyPercentage = computed(() => {
+  const p = project.value;
+  if (!p) return 0;
+  if (p.status === 'node_sale') {
+    return p.nodeProgressPct ?? (p.totalNodes > 0 ? (p.soldNodes / p.totalNodes) * 100 : 0);
+  }
+  return (p.supply / p.maxSupply) * 100;
+});
+
+const tabs = computed(() => {
+  const items: Array<{ id: ActiveTab; label: string }> = [
+    { id: 'swap', label: lang.value === 'zh' ? '兑换交易' : 'Swap' },
+    { id: 'node', label: lang.value === 'zh' ? '第一期节点' : 'Nodes' },
+    { id: 'pledge', label: lang.value === 'zh' ? '质押高息' : 'Pledge' },
+    { id: 'capsule', label: lang.value === 'zh' ? 'LP分税' : 'LP splits' },
+  ];
+
+  // if (project.value?.status === 'curve_trading' || project.value?.status === 'graduated') {
+  //   items.push({ id: 'governance', label: lang.value === 'zh' ? '链上治理' : 'Governance' });
+  // }
+
+  items.push({ id: 'events', label: lang.value === 'zh' ? '时下实况' : 'Timeline' });
+  return items;
+});
+
+const canGovern = computed(
+  () => project.value?.status === 'curve_trading' || project.value?.status === 'graduated',
+);
+
+const graduationPhase = computed(() => project.value?.lifecycleState || project.value?.status || '');
+
+const graduationReadyAt = computed(() => {
+  const p = project.value;
+  if (p?.graduationExecuteAt) return p.graduationExecuteAt;
+  if (!p?.graduationAnnounceTime) return null;
+  return p.graduationAnnounceTime + (p.graduationNotice || p.graduationAnnounceDelay || 0);
+});
+
+const graduationReadyAtText = computed(() => {
+  if (!graduationReadyAt.value) return '-';
+  return new Date(graduationReadyAt.value * 1000).toLocaleString();
+});
+
+const canTriggerGraduation = computed(() => graduationPhase.value === 'trading');
+const canExecuteGraduation = computed(() => graduationPhase.value === 'graduating');
+const canCollectGraduationFees = computed(() => graduationPhase.value === 'graduated');
+
+function estimateSqrtPriceX96(price: number) {
+  const oneToOne = '79228162514264337593543950336';
+  if (!Number.isFinite(price) || price <= 0) return oneToOne;
+
+  const q96 = 79228162514264337593543950336n;
+  return BigInt(Math.max(1, Math.floor(Math.sqrt(price) * Number(q96)))).toString();
+}
+
+watch(
+  () => project.value?.currentPrice,
+  (price) => {
+    if (!sqrtPriceX96Input.value && price) {
+      sqrtPriceX96Input.value = estimateSqrtPriceX96(price);
+    }
+  },
+  { immediate: true },
+);
+
+async function loadProjectGovernance() {
+  const p = project.value;
+  if (!p?.id || !canGovern.value) return;
+
+  governanceLoading.value = true;
+  try {
+    await store.loadGovernanceSummary(p.id);
+  } catch (error: any) {
+    message.error(
+      error?.message || (lang.value === 'zh' ? '治理数据加载失败' : 'Failed to load governance'),
+    );
+  } finally {
+    governanceLoading.value = false;
+  }
+}
+
+async function handleGraduationAction(
+  action: 'trigger_graduation' | 'execute_graduation' | 'collect_and_distribute',
+) {
+  const p = project.value;
+  if (!p) return;
+
+  if (!walletConnected.value) {
+    message.warning(lang.value === 'zh' ? '请先连接钱包。' : 'Please connect your wallet first.');
+    return;
+  }
+
+  const params: Record<string, string> = {};
+  if (action === 'execute_graduation') {
+    const sqrtPriceX96 = sqrtPriceX96Input.value.trim();
+    if (!/^\d+$/.test(sqrtPriceX96) || BigInt(sqrtPriceX96) <= 0n) {
+      message.warning(
+        lang.value === 'zh'
+          ? '请输入有效的 sqrtPriceX96。'
+          : 'Please enter a valid sqrtPriceX96.',
+      );
+      return;
+    }
+    params.sqrtPriceX96 = sqrtPriceX96;
+  }
+
+  graduationLoading.value = true;
+  graduationStatus.value = lang.value === 'zh' ? '等待钱包签名...' : 'Awaiting wallet signature...';
+
+  try {
+    await store.executeProjectAction(p.id, action, params);
+    const successMap = {
+      trigger_graduation:
+        lang.value === 'zh'
+          ? '毕业公告已发起，公告等待期结束后可执行迁移。'
+          : 'Graduation announcement submitted. Execute after the notice period.',
+      execute_graduation:
+        lang.value === 'zh'
+          ? '毕业迁移已执行，外部池信息将随索引同步更新。'
+          : 'Graduation migration executed. External pool details will sync shortly.',
+      collect_and_distribute:
+        lang.value === 'zh'
+          ? '外部池手续费已触发收取并按分配比例结算。'
+          : 'External pool fees collected and distributed.',
+    };
+    showSuccess(successMap[action]);
+  } catch (error: any) {
+    message.error(error?.message || (lang.value === 'zh' ? '毕业操作失败' : 'Graduation action failed'));
+  } finally {
+    graduationLoading.value = false;
+  }
+}
+
+function goBack() {
+  router.back();
+}
+
+async function handleCopy(id: string, text: string) {
+  await copy(text);
+  copiedId.value = id;
+  setTimeout(() => {
+    copiedId.value = null;
+  }, 2000);
+}
+
+function txExplorerUrl(txHash?: string) {
+  if (!txHash) return '';
+
+  const explorerUrl = store.publicConfig?.explorerUrl || web3Config.explorerUrl;
+  return `${explorerUrl.replace(/\/$/, '')}/tx/${txHash}`;
+}
+
+function openTxExplorer(txHash?: string) {
+  const url = txExplorerUrl(txHash);
+  if (!url) return;
+
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+function showSuccess(msg: string) {
+  successMsg.value = msg;
+  setTimeout(() => {
+    successMsg.value = '';
+  }, 5000);
+}
+
+async function handleSwap() {
+  const p = project.value;
+  if (!p) return;
+
+  if (!walletConnected.value) {
+    message.warning(lang.value === 'zh' ? '请先连接钱包。' : 'Please connect your wallet first.');
+    return;
+  }
+
+  if (swapAmount.value <= 0) {
+    message.warning(
+      lang.value === 'zh' ? '请输入有效的交易数量。' : 'Please enter a valid swap quantity.',
+    );
+    return;
+  }
+
+  swapLoading.value = true;
+  swapStatus.value = lang.value === 'zh' ? '正在准备交易...' : 'Preparing transaction...';
+
+  try {
+    if (swapType.value === 'buy') {
+      const cashIn =
+        buyQuote.value?.cashIn ||
+        String(Math.max(swapAmount.value * (p.currentPrice || 0.001), 0.001));
+      const quote = buyQuote.value
+        ? { tokenOut: buyQuote.value.tokenOut }
+        : await store.quoteBuy(p.id, cashIn);
+      const minTokenOut = applySlippage(quote.tokenOut, 100);
+
+      swapStatus.value =
+        lang.value === 'zh' ? '等待钱包签名交易...' : 'Awaiting wallet signature...';
+
+      await store.executeProjectAction(p.id, 'buy', {
+        cashIn,
+        minTokenOut,
+      });
+
+      showSuccess(
+        lang.value === 'zh'
+          ? `买入成功，预计获得 ${quote.tokenOut} ${p.symbol}。`
+          : `Buy submitted. Expected ${quote.tokenOut} ${p.symbol}.`,
+      );
+    } else {
+      const quote = sellQuote.value || (await store.quoteSell(p.id, String(swapAmount.value)));
+      const minCashOut = applySlippage(quote.cashOut, 100);
+
+      swapStatus.value =
+        lang.value === 'zh' ? '等待钱包签名交易...' : 'Awaiting wallet signature...';
+
+      await store.executeProjectAction(p.id, 'sell', {
+        tokenIn: String(swapAmount.value),
+        minCashOut,
+      });
+
+      showSuccess(
+        lang.value === 'zh'
+          ? `卖出成功，预计获得 ${quote.cashOut} ${store.stableTokenSymbol}。`
+          : `Sell submitted. Expected ${quote.cashOut} ${store.stableTokenSymbol}.`,
+      );
+    }
+  } catch (error: any) {
+    message.error(error?.message || (lang.value === 'zh' ? '交易失败' : 'Transaction failed'));
+  } finally {
+    swapLoading.value = false;
+  }
+}
+
+async function handleNodePurchase() {
+  const p = project.value;
+  if (!p) return;
+
+  if (!walletConnected.value) {
+    message.warning(lang.value === 'zh' ? '请先连接钱包。' : 'Please connect your wallet first.');
+    return;
+  }
+
+  if (nodeInput.value <= 0) return;
+
+  const avail = p.totalNodes - p.soldNodes;
+  if (nodeInput.value > avail) {
+    message.warning(
+      lang.value === 'zh' ? `剩余节点额度仅 ${avail} 个。` : `Only ${avail} node licenses remain.`,
+    );
+    return;
+  }
+
+  const cost = nodeInput.value * p.nodePrice;
+  if (walletBalance.value.usdt < cost) {
+    message.warning(
+      lang.value === 'zh'
+        ? `USDT 余额不足，需要 ${cost}，当前 ${walletBalance.value.usdt}。`
+        : `Insufficient USDT balance. Need ${cost}, have ${walletBalance.value.usdt}.`,
+    );
+    return;
+  }
+
+  nodePurchaseLoading.value = true;
+  nodePurchaseStatus.value =
+    lang.value === 'zh' ? '正在准备认购交易...' : 'Preparing subscription transaction...';
+
+  try {
+    nodePurchaseStatus.value =
+      lang.value === 'zh' ? '等待钱包签名认购交易...' : 'Awaiting wallet signature...';
+
+    await store.executeProjectAction(p.id, 'subscribe_node', {
+      nodeAmount: nodeInput.value,
+    });
+
+    showSuccess(
+      lang.value === 'zh'
+        ? `已成功认购 ${nodeInput.value} 个节点。`
+        : `Successfully subscribed to ${nodeInput.value} node(s).`,
+    );
+  } catch (error: any) {
+    message.error(error?.message || (lang.value === 'zh' ? '认购失败' : 'Subscription failed'));
+  } finally {
+    nodePurchaseLoading.value = false;
+  }
+}
+
+async function handlePledgeLock() {
+  const p = project.value;
+  if (!p) return;
+
+  if (!walletConnected.value) {
+    message.warning(lang.value === 'zh' ? '请先连接钱包。' : 'Please connect your wallet first.');
+    return;
+  }
+
+  if (pledgeInput.value <= 0) return;
+
+  pledgeLockLoading.value = true;
+  pledgeLockStatus.value =
+    lang.value === 'zh' ? '正在准备质押交易...' : 'Preparing pledge transaction...';
+
+  try {
+    pledgeLockStatus.value =
+      lang.value === 'zh' ? '等待钱包签名质押交易...' : 'Awaiting wallet signature...';
+
+    const pledgeToken = String(pledgeInput.value);
+    const buyToken = String(resolvePledgeBuyToken(pledgeInput.value));
+    const preview = await previewPledge(p.id, pledgeToken, buyToken);
+
+    if (Number(preview.selfPayPct) < 20) {
+      message.warning(
+        lang.value === 'zh'
+          ? `自付比例 ${preview.selfPayPct}% 低于 20%，请减少质押量或提高买入数量。`
+          : `Self-pay ratio ${preview.selfPayPct}% is below 20%. Reduce pledge or increase buy amount.`,
+      );
+      return;
+    }
+
+    await store.executeProjectAction(p.id, 'pledge_buy', {
+      pledgeToken,
+      buyToken,
+    });
+
+    showSuccess(
+      lang.value === 'zh'
+        ? `质押 ${pledgeInput.value} ${p.symbol} 已提交。`
+        : `Pledged ${pledgeInput.value} ${p.symbol} successfully.`,
+    );
+  } catch (error: any) {
+    message.error(error?.message || (lang.value === 'zh' ? '质押失败' : 'Pledge failed'));
+  } finally {
+    pledgeLockLoading.value = false;
+  }
+}
+
+function statusLabel(status: string) {
+  if (status === 'node_sale') return t('launchpad.detail.tag.nodesale');
+  if (status === 'curve_trading') return t('launchpad.detail.tag.curve');
+  if (status === 'graduated') return t('launchpad.detail.tag.graduated');
+  if (status === 'upcoming') return t('launchpad.detail.tag.upcoming');
+  return status.replace('_', ' ');
+}
+
+function txDirection(tx: TxHistory) {
+  const isBuy = tx.type === 'buy';
+  const isSell = tx.type === 'sell';
+  const isNode = tx.type === 'node_buy' || tx.type === 'node';
+
+  if (isBuy) {
+    return {
+      label: lang.value === 'zh' ? '买入 Buy' : 'BUY',
+      class: theme.value.isLight
+        ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+        : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
+    };
+  }
+  if (isSell) {
+    return {
+      label: lang.value === 'zh' ? '卖出 Sell' : 'SELL',
+      class: theme.value.isLight
+        ? 'bg-rose-50 border-rose-250 text-rose-800'
+        : 'bg-rose-500/10 text-rose-400 border border-rose-500/20',
+    };
+  }
+  if (isNode) {
+    return {
+      label: lang.value === 'zh' ? '申购 Node' : 'NODE BUY',
+      class: theme.value.isLight
+        ? 'bg-indigo-50 border-indigo-200 text-indigo-800'
+        : 'bg-sky-500/10 text-sky-400 border border-sky-500/20',
+    };
+  }
+  return {
+    label: lang.value === 'zh' ? '质押 Pledge' : 'PLEDGE',
+    class: theme.value.isLight
+      ? 'bg-amber-50 border-amber-250 text-amber-805'
+      : 'bg-amber-500/10 text-amber-400 border border-amber-500/20',
+  };
+}
+
+function txPrice(tx: TxHistory) {
+  return tx.price || '-';
+}
+
+function eventTypeBadge(type: string) {
+  if (type === 'ProjectCreated') {
+    return lang.value === 'zh' ? '创建' : 'CREATE';
+  }
+  if (type === 'NodeSubscribed') {
+    return lang.value === 'zh' ? '节点' : 'NODE';
+  }
+  if (type === 'Buy') {
+    return lang.value === 'zh' ? '买入' : 'BUY';
+  }
+  if (type === 'Sell') {
+    return lang.value === 'zh' ? '卖出' : 'SELL';
+  }
+  if (type === 'TradingStarted') {
+    return lang.value === 'zh' ? '开盘' : 'OPEN';
+  }
+  if (type === 'GraduationAnnounced') {
+    return lang.value === 'zh' ? '公告' : 'NOTICE';
+  }
+  if (type === 'GraduationExecuted') {
+    return lang.value === 'zh' ? '毕业' : 'GRAD';
+  }
+  if (type === 'LPFeeDistributed') {
+    return lang.value === 'zh' ? '分配' : 'FEES';
+  }
+  return type
+    .replace(/([A-Z])/g, ' $1')
+    .trim()
+    .slice(0, 8)
+    .toUpperCase();
+}
+</script>
+
+<template>
+  <div v-if="detailLoading" class="py-20 text-center font-mono text-slate-500">
+    <Loader2 class="mx-auto mb-3 h-6 w-6 animate-spin" />
+    {{ lang === 'zh' ? '加载项目详情...' : 'Loading project details...' }}
+  </div>
+
+  <div v-else-if="project" class="animate-fade-in space-y-8 py-0 text-left">
+    <button
+      type="button"
+      class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-4 py-2 font-mono text-xs transition-all"
+      :class="
+        theme.isLight
+          ? 'border-slate-205 bg-slate-100 text-slate-700 shadow-xs hover:bg-slate-200 hover:text-slate-900'
+          : 'text-slate-350 border-white/5 bg-white/5 hover:bg-white/10 hover:text-white'
+      "
+      @click="goBack"
+    >
+      <ArrowLeft class="h-3.5 w-3.5" />
+      <span>{{ lang === 'zh' ? '返回项目大厅' : 'Return to Project Board' }}</span>
+    </button>
+
+    <div
+      class="relative mt-4 overflow-hidden rounded-3xl border bg-gradient-to-b p-6 transition-all duration-300 sm:p-10"
+      :class="
+        theme.isLight
+          ? 'border-slate-200/90 from-slate-50 to-white text-slate-950 shadow-xs'
+          : 'border-white/10 from-white/[0.03] to-transparent text-white'
+      "
+    >
+      <div
+        class="pointer-events-none absolute inset-0 opacity-40"
+        :style="{ background: project.radialBg }"
+      />
+
+      <div class="relative z-10 grid grid-cols-1 items-center gap-8 font-sans lg:grid-cols-12">
+        <div class="space-y-4 lg:col-span-8">
+          <div class="flex flex-wrap items-center gap-3">
+            <span
+              class="rounded px-2.5 py-1 font-mono text-[12px] font-bold uppercase"
+              :class="{
+                'border-sky-450/20 border bg-sky-500/10 text-sky-400':
+                  project.status === 'graduated',
+                'border-emerald-450/20 border bg-emerald-500/10 text-emerald-400':
+                  project.status === 'curve_trading',
+                'border-amber-450/20 border bg-amber-500/10 text-amber-400':
+                  project.status === 'node_sale',
+                'bg-slate-800 text-slate-400': ![
+                  'graduated',
+                  'curve_trading',
+                  'node_sale',
+                ].includes(project.status),
+              }"
+            >
+              {{ statusLabel(project.status) }}
+            </span>
+            <span
+              class="font-mono text-xs"
+              :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+            >
+              {{ lang === 'zh' ? '发起人地址' : 'Creator address' }}:
+              {{ formatAddress(project.creatorAddress) }}
+            </span>
+          </div>
+
+          <div class="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
+            <img
+              v-if="project.brandImage"
+              :src="project.brandImage"
+              :alt="`${project.name} Logo`"
+              referrerpolicy="no-referrer"
+              class="h-16 w-16 shrink-0 rounded-2xl border object-cover shadow-lg sm:h-20 sm:w-20"
+              :class="theme.isLight ? 'border-slate-200' : 'border-white/15'"
+            />
+            <div
+              v-else
+              class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border font-mono text-2xl font-bold sm:h-20 sm:w-20"
+              :class="[
+                theme.isLight ? 'border-slate-200 bg-slate-100' : 'border-white/10 bg-white/5',
+                project.textColor,
+              ]"
+            >
+              {{ project.symbol.slice(0, 2).toUpperCase() }}
+            </div>
+            <div class="space-y-1">
+              <h2
+                class="flex flex-wrap items-center gap-x-3 gap-y-1 text-3xl font-semibold tracking-tight sm:text-5xl"
+                :class="theme.isLight ? 'font-extrabold text-slate-900' : 'text-white'"
+              >
+                <span>{{ project.name }}</span>
+                <span class="font-mono text-xl sm:text-3xl" :class="project.textColor">
+                  ({{ project.symbol }})
+                </span>
+              </h2>
+              <button
+                type="button"
+                class="inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 font-mono text-xs transition-all"
+                :class="
+                  theme.isLight
+                    ? 'border-slate-200 bg-white/80 text-slate-600 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900'
+                    : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white'
+                "
+                :title="project.id"
+                @click="handleCopy('token-address', project.id)"
+              >
+                <span>{{ lang === 'zh' ? 'Token 地址' : 'Token address' }}</span>
+                <span class="select-all">{{ formatAddress(project.id) }}</span>
+                <Check v-if="copiedId === 'token-address'" class="h-3.5 w-3.5 text-emerald-500" />
+                <Copy v-else class="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <p
+            class="max-w-3xl text-sm leading-relaxed"
+            :class="theme.isLight ? 'text-slate-705 font-medium' : 'text-slate-300'"
+          >
+            {{ project.details }}
+          </p>
+        </div>
+
+        <div
+          class="space-y-4 rounded-2xl border p-6 font-mono text-xs transition-all duration-300 lg:col-span-4"
+          :class="
+            theme.isLight
+              ? 'border-slate-200 bg-slate-50 text-slate-800'
+              : 'border-white/5 bg-slate-950/40'
+          "
+        >
+          <div
+            class="flex items-center justify-between border-b pb-2"
+            :class="theme.isLight ? 'border-slate-200' : 'border-white/5'"
+          >
+            <span
+              class="text-[12px] uppercase"
+              :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+            >
+              {{
+                project.status === 'node_sale'
+                  ? lang === 'zh'
+                    ? '单节点认购价格'
+                    : 'Node License Price'
+                  : lang === 'zh'
+                    ? '当前资产价格估值'
+                    : 'Current Asset Valuation'
+              }}
+            </span>
+            <span
+              class="text-lg font-bold"
+              :class="theme.isLight ? 'text-slate-950' : 'text-white'"
+            >
+              ${{
+                project.status === 'node_sale'
+                  ? project.nodePrice.toFixed(2)
+                  : project.currentPrice.toFixed(2)
+              }}
+            </span>
+          </div>
+          <div
+            v-if="project.status === 'node_sale'"
+            class="flex items-center justify-between border-b pb-2"
+            :class="theme.isLight ? 'border-slate-200' : 'border-white/5'"
+          >
+            <span
+              class="flex items-center gap-1 text-[12px] uppercase"
+              :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+            >
+              <Cpu class="h-3.5 w-3.5 text-amber-500" />
+              <span>{{ lang === 'zh' ? '节点认购进度' : 'Node Sale Progress' }}</span>
+            </span>
+            <span
+              :class="theme.isLight ? 'text-amber-700' : 'text-amber-300'"
+              class="text-md font-bold"
+            >
+              {{ project.soldNodes }} / {{ project.totalNodes }} ({{
+                (project.nodeProgressPct ?? 0).toFixed(1)
+              }}%)
+            </span>
+          </div>
+          <div
+            v-else
+            class="flex items-center justify-between border-b pb-2"
+            :class="theme.isLight ? 'border-slate-200' : 'border-white/5'"
+          >
+            <span
+              class="flex items-center gap-1 text-[12px] uppercase"
+              :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+            >
+              <Shield class="h-3.5 w-3.5 text-emerald-500" />
+              <span>{{ lang === 'zh' ? '刚性回购地板价保' : 'Protected Floor backing' }}</span>
+            </span>
+            <span
+              :class="theme.isLight ? 'text-emerald-700' : 'text-emerald-400'"
+              class="text-md font-bold"
+            >
+              ${{ project.floorPrice.toFixed(2) }}
+            </span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span
+              class="text-[12px] uppercase"
+              :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+            >
+              {{
+                project.status === 'node_sale'
+                  ? lang === 'zh'
+                    ? '节点募集总额 / 目标'
+                    : 'Node Fundraise / Target'
+                  : lang === 'zh'
+                    ? '当前已筹集承兑金'
+                    : 'Backing Collateral Raised'
+              }}
+            </span>
+            <span
+              :class="theme.isLight ? 'text-indigo-600' : 'text-[#f7d794]'"
+              class="text-md font-bold"
+            >
+              ${{ project.raisedAmount.toLocaleString() }}
+              <template v-if="project.status === 'node_sale'">
+                / ${{ project.targetAmount.toLocaleString() }}
+              </template>
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-12">
+      <div class="flex h-full flex-col justify-between lg:col-span-7">
+        <KLineChart :project="project" />
+
+        <div
+          class="mt-3 space-y-2 rounded-2xl border p-4 font-mono text-xs transition-all duration-300 select-none"
+          :class="
+            theme.isLight ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-[#030712]/15'
+          "
+        >
+          <div class="flex items-center justify-between">
+            <span :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-400'">
+              {{
+                project.status === 'node_sale'
+                  ? lang === 'zh'
+                    ? '节点认购进度条:'
+                    : 'Node Sale Progress:'
+                  : lang === 'zh'
+                    ? '联合曲线流动进度条:'
+                    : 'Curve Progress Index:'
+              }}
+            </span>
+            <span class="font-bold" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
+              {{ currentSupplyPercentage.toFixed(1) }}% {{ lang === 'zh' ? '已充填' : 'Full' }}
+            </span>
+          </div>
+          <div
+            class="h-1.5 w-full overflow-hidden rounded-full"
+            :class="theme.isLight ? 'bg-slate-200' : 'bg-slate-950'"
+          >
+            <div
+              class="h-full rounded-full transition-all duration-500"
+              :class="
+                project.status === 'node_sale'
+                  ? 'bg-gradient-to-r from-amber-500 to-orange-400'
+                  : 'bg-gradient-to-r from-emerald-500 to-teal-400'
+              "
+              :style="{ width: `${currentSupplyPercentage}%` }"
+            />
+          </div>
+          <div class="flex justify-between text-[12px] text-slate-500">
+            <template v-if="project.status === 'node_sale'">
+              <span>
+                {{ lang === 'zh' ? '已售节点:' : 'Nodes Sold:' }}
+                {{ project.soldNodes }} / {{ project.totalNodes }}
+              </span>
+              <span>
+                {{ lang === 'zh' ? '单节点价格:' : 'Price per Node:' }}
+                ${{ project.nodePrice.toLocaleString() }} USDT
+              </span>
+            </template>
+            <template v-else>
+              <span>
+                {{ lang === 'zh' ? '已发行供给:' : 'Supply Issued:' }}
+                {{ project.supply.toLocaleString() }} {{ project.symbol }}
+              </span>
+              <span>
+                {{ lang === 'zh' ? '毕业清算硬顶:' : 'Graduation Cap:' }}
+                {{ project.maxSupply.toLocaleString() }} {{ project.symbol }}
+              </span>
+            </template>
+          </div>
+        </div>
+      </div>
+
+      <div
+        class="flex flex-col overflow-hidden rounded-2xl border text-left transition-all duration-300 lg:col-span-5"
+        :class="[theme.cardBg, theme.cardBorder]"
+      >
+        <div
+          class="grid grid-cols-5 border-b font-mono text-[12px] transition-colors sm:text-xs"
+          :class="
+            theme.isLight
+              ? 'border-slate-200 bg-slate-100/30 text-slate-600'
+              : 'border-white/10 bg-white/[0.01] text-slate-400'
+          "
+        >
+          <button
+            v-for="tabObj in tabs"
+            :key="tabObj.id"
+            type="button"
+            class="cursor-pointer py-3.5 text-center font-bold transition-all"
+            :class="
+              activeTab === tabObj.id
+                ? theme.isLight
+                  ? 'border-b-2 border-indigo-600 bg-indigo-50/40 text-indigo-600'
+                  : 'text-sky-450 border-b-2 border-sky-400 bg-white/5'
+                : theme.isLight
+                  ? 'text-slate-500 hover:bg-slate-100/40 hover:text-slate-900'
+                  : 'text-slate-400 hover:bg-white/5 hover:text-white'
+            "
+            @click="activeTab = tabObj.id"
+          >
+            {{ tabObj.label }}
+          </button>
+        </div>
+
+        <div class="relative flex flex-grow flex-col justify-between space-y-6 p-6">
+          <div
+            v-if="successMsg"
+            class="flex items-center gap-2 rounded-xl border p-3 font-mono text-xs transition-all"
+            :class="
+              theme.isLight
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                : 'border-emerald-500/20 bg-emerald-950/60 text-emerald-300'
+            "
+          >
+            <CheckCircle2 class="h-4 w-4 animate-bounce text-emerald-500" />
+            <span>{{ successMsg }}</span>
+          </div>
+
+          <!-- SWAP TAB -->
+          <div
+            v-if="activeTab === 'swap'"
+            class="flex flex-grow flex-col justify-between space-y-4"
+          >
+            <div class="space-y-4 font-sans">
+              <div class="flex items-center justify-between font-mono">
+                <span
+                  class="text-xs"
+                  :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-400'"
+                >
+                  {{ lang === 'zh' ? '联合曲线流动池柜' : 'Curve Trading Module' }}
+                </span>
+                <span
+                  class="rounded border border-amber-400/20 bg-amber-500/5 px-1.5 py-0.5 font-mono text-[12px] text-amber-600 uppercase"
+                >
+                  {{ lang === 'zh' ? 'AVM 自动刚兑算法授信' : 'AVM mathematically guaranteed' }}
+                </span>
+              </div>
+
+              <div
+                v-if="project.status === 'node_sale'"
+                class="flex flex-col gap-2.5 rounded-xl border p-4 text-xs transition-colors"
+                :class="
+                  theme.isLight
+                    ? 'border-amber-200 bg-amber-50/50 text-slate-700'
+                    : 'border-amber-500/20 bg-amber-500/5 text-slate-300'
+                "
+              >
+                <div class="flex items-center gap-2 font-bold text-amber-600">
+                  <AlertCircle class="h-4 w-4 shrink-0" />
+                  <span>
+                    {{
+                      lang === 'zh' ? '曲线交易暂未解锁激活' : 'Curve Trading Temporarily Locked'
+                    }}
+                  </span>
+                </div>
+                <p class="font-sans leading-relaxed">
+                  {{
+                    lang === 'zh'
+                      ? '该代币当前尚在进行"第一期验证节点"首发申购筹备。只要社区用户认购完许可证密钥额度，本二级价格交易轨会瞬间开放点亮。'
+                      : 'This project is in its initial Nodes Offering phase. Trade curves unlock the moment community node licensing is fully sold out.'
+                  }}
+                </p>
+                <button
+                  type="button"
+                  class="mt-1.5 w-full cursor-pointer rounded-lg border py-2 text-center font-mono font-bold tracking-tight transition-all"
+                  :class="
+                    theme.isLight
+                      ? 'border-amber-300 bg-amber-100/70 text-amber-800 hover:bg-amber-100'
+                      : 'border-amber-500/20 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                  "
+                  @click="activeTab = 'node'"
+                >
+                  {{ lang === 'zh' ? '现在前去认购许可证 →' : 'Navigate to Node Offering Tab →' }}
+                </button>
+              </div>
+
+              <div v-else class="space-y-4">
+                <div
+                  class="grid grid-cols-2 rounded-xl border p-1 font-mono text-xs transition-colors"
+                  :class="
+                    theme.isLight ? 'border-slate-200 bg-slate-100' : 'border-white/5 bg-slate-950'
+                  "
+                >
+                  <button
+                    type="button"
+                    class="cursor-pointer rounded-lg py-2 text-center transition-all"
+                    :class="
+                      swapType === 'buy'
+                        ? theme.isLight
+                          ? 'bg-indigo-600 font-bold text-white shadow-xs'
+                          : 'bg-sky-400 font-bold text-slate-950 shadow-md shadow-sky-400/10'
+                        : theme.isLight
+                          ? 'text-slate-600 hover:text-slate-900'
+                          : 'text-slate-400 hover:text-white'
+                    "
+                    @click="swapType = 'buy'"
+                  >
+                    {{ lang === 'zh' ? '买入' : 'Buy' }} {{ project.symbol }}
+                  </button>
+                  <button
+                    type="button"
+                    class="cursor-pointer rounded-lg py-2 text-center transition-all"
+                    :class="
+                      swapType === 'sell'
+                        ? theme.isLight
+                          ? 'bg-rose-600 font-bold text-white shadow-xs'
+                          : 'bg-red-400 font-bold text-slate-950 shadow-md shadow-red-400/10'
+                        : theme.isLight
+                          ? 'text-slate-600 hover:text-slate-900'
+                          : 'text-slate-400 hover:text-white'
+                    "
+                    @click="swapType = 'sell'"
+                  >
+                    {{ lang === 'zh' ? '卖出' : 'Sell' }} {{ project.symbol }}
+                  </button>
+                </div>
+
+                <div
+                  class="space-y-2 rounded-xl border p-4 transition-colors"
+                  :class="
+                    theme.isLight ? 'border-slate-200 bg-white' : 'border-white/5 bg-slate-950'
+                  "
+                >
+                  <div class="flex items-center justify-between font-mono text-xs">
+                    <span :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-400'">
+                      {{ lang === 'zh' ? '通证兑换额量:' : 'Tokens Quantities:' }}
+                    </span>
+                    <span
+                      class="flex items-center gap-1.5"
+                      :class="theme.isLight ? 'text-slate-800' : 'text-slate-500'"
+                    >
+                      {{ lang === 'zh' ? '可用余额: ' : 'Wallet: ' }}
+                      {{
+                        swapType === 'buy'
+                          ? `${walletBalance.usdt.toLocaleString(undefined, { maximumFractionDigits: 1 })} USDT`
+                          : `${walletBalance.avm.toFixed(1)} ${project.symbol}`
+                      }}
+                    </span>
+                  </div>
+                  <div class="flex items-center gap-2 font-mono">
+                    <input
+                      v-model.number="swapAmount"
+                      type="number"
+                      class="flex-grow bg-transparent text-xl font-bold focus:outline-none"
+                      :class="theme.isLight ? 'text-slate-950' : 'text-white'"
+                    />
+                    <span
+                      class="text-sm font-bold uppercase"
+                      :class="theme.isLight ? 'text-slate-700' : 'text-slate-300'"
+                    >
+                      {{ project.symbol }}
+                    </span>
+                  </div>
+                </div>
+
+                <div
+                  class="space-y-2 rounded-xl border p-3 font-mono text-xs transition-colors"
+                  :class="
+                    theme.isLight
+                      ? 'border-slate-200 bg-slate-50'
+                      : 'border-white/5 bg-white/[0.01]'
+                  "
+                >
+                  <div class="flex justify-between">
+                    <span :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-400'">
+                      {{ lang === 'zh' ? '实时曲线自动估算单价' : 'Estimated swap rate' }}
+                    </span>
+                    <span
+                      class="font-semibold"
+                      :class="theme.isLight ? 'text-slate-950' : 'text-white'"
+                    >
+                      ${{ project.currentPrice.toFixed(2) }} USD
+                    </span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-400'">
+                      {{
+                        swapType === 'buy'
+                          ? lang === 'zh'
+                            ? '实付储备金 USDT'
+                            : 'Collateral cost'
+                          : lang === 'zh'
+                            ? '无损退出对价 USDT'
+                            : 'Return value'
+                      }}
+                    </span>
+                    <span
+                      :class="theme.isLight ? 'text-emerald-700' : 'text-emerald-400'"
+                      class="font-bold"
+                    >
+                      ${{ (swapAmount * project.currentPrice).toLocaleString() }} USD
+                    </span>
+                  </div>
+                  <div
+                    class="flex justify-between border-t pt-1.5 text-[12px] text-slate-500"
+                    :class="theme.isLight ? 'border-slate-200' : 'border-white/5'"
+                  >
+                    <span>{{ lang === 'zh' ? '防砸滑点锁定值' : 'Slippage standard' }}</span>
+                    <span>{{ lang === 'zh' ? '自主锁定 (0%)' : 'Auto-Closing (0%)' }}</span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  :disabled="swapLoading || !walletConnected"
+                  class="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl py-3.5 text-sm font-bold tracking-tight shadow-sm transition-all"
+                  :class="
+                    swapLoading || !walletConnected
+                      ? swapType === 'buy'
+                        ? theme.isLight
+                          ? 'cursor-not-allowed bg-indigo-600/50 text-white/70 opacity-60'
+                          : 'cursor-not-allowed bg-gradient-to-r from-sky-400/50 to-indigo-500/50 text-slate-950/50 opacity-60'
+                        : theme.isLight
+                          ? 'cursor-not-allowed bg-rose-600/50 text-white/70 opacity-60'
+                          : 'cursor-not-allowed border border-red-500/20 bg-red-950/40 text-red-300/50 opacity-60'
+                      : swapType === 'buy'
+                        ? theme.isLight
+                          ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                          : 'bg-gradient-to-r from-sky-400 to-indigo-500 text-slate-950'
+                        : theme.isLight
+                          ? 'bg-rose-600 text-white hover:bg-rose-700'
+                          : 'border border-red-500/20 bg-red-950/40 text-red-300 hover:bg-red-900/40'
+                  "
+                  @click="handleSwap"
+                >
+                  <Loader2 v-if="swapLoading" class="h-4 w-4 shrink-0 animate-spin" />
+                  {{
+                    swapLoading
+                      ? swapStatus
+                      : lang === 'zh'
+                        ? '申请签署对换事务密钥'
+                        : 'Simulate Swapping Signature'
+                  }}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- NODE TAB -->
+          <div v-else-if="activeTab === 'node'" class="space-y-4">
+            <div class="flex items-center justify-between font-mono text-xs">
+              <span :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'">
+                {{ lang === 'zh' ? '验证许可密钥首发认购额度' : 'Node Licenses Offering' }}
+              </span>
+              <span :class="theme.isLight ? 'text-amber-700' : 'text-amber-300'" class="font-bold">
+                {{ project.totalNodes - project.soldNodes }}
+                {{ lang === 'zh' ? '份剩余' : 'remaining' }}
+              </span>
+            </div>
+
+            <div
+              class="space-y-3 rounded-xl border p-4 font-mono text-xs transition-colors"
+              :class="
+                theme.isLight ? 'border-slate-200 bg-slate-50' : 'border-white/5 bg-slate-950'
+              "
+            >
+              <div class="flex justify-between">
+                <span :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'">
+                  {{ lang === 'zh' ? '单台验证许可证密钥售价:' : 'Single Key Node Cost:' }}
+                </span>
+                <span
+                  class="font-semibold"
+                  :class="theme.isLight ? 'text-slate-950' : 'text-white'"
+                >
+                  ${{ project.nodePrice }} USD
+                </span>
+              </div>
+              <div class="flex justify-between">
+                <span :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'">
+                  {{ lang === 'zh' ? '出块质押预期年化年息 APY:' : 'Assigned Pledge APY split:' }}
+                </span>
+                <span :class="theme.isLight ? 'font-bold text-amber-700' : 'text-[#f7d794]'">
+                  {{ project.pledgeApy }}% APY
+                </span>
+              </div>
+              <div
+                class="flex justify-between border-t pt-2"
+                :class="theme.isLight ? 'border-slate-200' : 'border-white/5'"
+              >
+                <span :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-400'">
+                  {{ lang === 'zh' ? '当前密钥公开募集成交量:' : 'Licenses Sold count:' }}
+                </span>
+                <span class="font-bold text-emerald-500">
+                  {{ project.soldNodes }} / {{ project.totalNodes }}
+                </span>
+              </div>
+            </div>
+
+            <div v-if="project.status === 'node_sale'" class="space-y-4 font-sans">
+              <div
+                class="space-y-2 rounded-xl border p-4 transition-all"
+                :class="
+                  theme.isLight ? 'border-slate-200 bg-white' : 'border-white/5 bg-white/[0.01]'
+                "
+              >
+                <label class="block font-mono text-[12px] text-slate-500 uppercase">
+                  {{ lang === 'zh' ? '购买许可证密钥数量' : 'Licenses keys count' }}
+                </label>
+                <div class="flex items-center justify-between">
+                  <input
+                    v-model.number="nodeInput"
+                    type="number"
+                    min="1"
+                    class="w-24 bg-transparent font-mono text-lg font-bold focus:outline-none"
+                    :class="theme.isLight ? 'text-slate-950' : 'text-white'"
+                  />
+                  <span
+                    class="font-mono text-xs"
+                    :class="theme.isLight ? 'text-slate-500' : 'text-slate-400'"
+                  >
+                    {{ lang === 'zh' ? '实付金额' : 'Cost' }}: ${{
+                      (nodeInput * project.nodePrice).toLocaleString()
+                    }}
+                    USDT
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                :disabled="nodePurchaseLoading || !walletConnected"
+                class="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl py-3.5 font-mono text-xs font-bold tracking-tight shadow-sm transition-all sm:text-sm"
+                :class="
+                  nodePurchaseLoading || !walletConnected
+                    ? 'cursor-not-allowed bg-amber-400/50 text-slate-950/50 opacity-60'
+                    : 'bg-amber-400 text-slate-950 hover:bg-amber-500'
+                "
+                @click="handleNodePurchase"
+              >
+                <Loader2 v-if="nodePurchaseLoading" class="h-4 w-4 shrink-0 animate-spin" />
+                {{
+                  nodePurchaseLoading
+                    ? nodePurchaseStatus
+                    : lang === 'zh'
+                      ? `签署认购 ${nodeInput} 份验证许可证密钥`
+                      : `Subscribe ${nodeInput} Node License Key(s)`
+                }}
+              </button>
+            </div>
+
+            <div
+              v-else
+              class="flex flex-col gap-2 rounded-xl border p-4 font-mono text-xs transition-all"
+              :class="
+                theme.isLight
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                  : 'border-emerald-500/20 bg-emerald-500/5 text-emerald-400'
+              "
+            >
+              <div class="flex items-center gap-1.5 font-bold">
+                <CheckCircle2 class="h-4 w-4 text-emerald-500" />
+                <span>
+                  {{
+                    lang === 'zh'
+                      ? '首批许可密钥已百分百募集点满！'
+                      : 'Nodes offering Fully Subscribed'
+                  }}
+                </span>
+              </div>
+              <p
+                class="font-sans text-[12px] leading-relaxed"
+                :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-400'"
+              >
+                {{
+                  lang === 'zh'
+                    ? `规划 of ${project.totalNodes} 台二级计算许可证全部售罄划转。出块奖励参数已启动上线，自动按比例源源不断分税给持有 stakers 钱包。`
+                    : `All ${project.totalNodes} licensing nodes are packed. APY reward parameters are active and yield streams are routing to holders automatically.`
+                }}
+              </p>
+            </div>
+          </div>
+
+          <!-- PLEDGE TAB -->
+          <div v-else-if="activeTab === 'pledge'" class="space-y-4 font-mono text-xs">
+            <div class="flex items-center justify-between">
+              <span :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'">
+                {{ lang === 'zh' ? '创世地板价保锁仓生单' : 'Pledge Lock Module' }}
+              </span>
+              <span :class="theme.isLight ? 'text-amber-700' : 'text-[#f7d794]'" class="font-bold">
+                {{ project.pledgeApy }}% {{ lang === 'zh' ? '年化年息' : 'APY Yield' }}
+              </span>
+            </div>
+
+            <div
+              class="space-y-2.5 rounded-xl border p-4 transition-colors"
+              :class="
+                theme.isLight ? 'border-slate-200 bg-slate-50' : 'border-white/5 bg-[#030712]'
+              "
+            >
+              <div class="flex justify-between">
+                <span :class="theme.isLight ? 'text-slate-500' : 'text-slate-400'">
+                  {{ lang === 'zh' ? '公募持有人累计锁仓总量:' : 'Total Tokens Staked:' }}
+                </span>
+                <span class="font-bold" :class="theme.isLight ? 'text-slate-950' : 'text-white'">
+                  {{ project.totalPledged.toLocaleString() }} {{ project.symbol }}
+                </span>
+              </div>
+              <div class="flex justify-between">
+                <span :class="theme.isLight ? 'text-slate-500' : 'text-slate-400'">
+                  {{ lang === 'zh' ? '毕业后手续费对分占比:' : 'Staker split weight:' }}
+                </span>
+                <span :class="theme.isLight ? 'text-slate-800' : 'text-slate-350'">
+                  {{ project.lpSplits.nodes }}%
+                  {{ lang === 'zh' ? 'Uniswap 流动池手续费分税' : 'of graduation fees' }}
+                </span>
+              </div>
+            </div>
+
+            <div class="space-y-2.5 font-sans">
+              <label
+                class="block text-[12px] uppercase"
+                :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+              >
+                {{ lang === 'zh' ? '质押锁定代币面值' : 'Pledge Quantities' }} ({{
+                  project.symbol
+                }})
+              </label>
+              <div
+                class="flex items-center gap-3 rounded-xl border p-3 transition-colors"
+                :class="theme.isLight ? 'border-slate-200 bg-white' : 'border-white/5 bg-slate-950'"
+              >
+                <input
+                  v-model.number="pledgeInput"
+                  type="number"
+                  class="flex-grow bg-transparent text-base font-bold focus:outline-none"
+                  :class="theme.isLight ? 'text-slate-950' : 'text-white'"
+                />
+                <span class="font-mono text-slate-500 uppercase">{{ project.symbol }}</span>
+              </div>
+              <div
+                v-if="pledgeQuote"
+                class="space-y-1 rounded-lg border px-3 py-2 text-[11px]"
+                :class="
+                  theme.isLight
+                    ? 'border-slate-200 bg-slate-50 text-slate-600'
+                    : 'border-white/5 bg-slate-950 text-slate-400'
+                "
+              >
+                <div class="flex justify-between">
+                  <span>{{ lang === 'zh' ? '预计自付 Stable' : 'Est. self-pay' }}</span>
+                  <span class="font-bold" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
+                    {{ pledgeQuote.userPayStable }} {{ store.stableTokenSymbol }}
+                  </span>
+                </div>
+                <div class="flex justify-between">
+                  <span>{{ lang === 'zh' ? '自付占比' : 'Self-pay ratio' }}</span>
+                  <span>{{ pledgeQuote.selfPayPct }}%</span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              :disabled="pledgeLockLoading || !walletConnected"
+              class="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border py-3 font-mono text-xs font-bold transition-all"
+              :class="
+                pledgeLockLoading || !walletConnected
+                  ? theme.isLight
+                    ? 'cursor-not-allowed border-indigo-200/50 bg-indigo-50/50 text-indigo-700/50 opacity-60'
+                    : 'cursor-not-allowed border-amber-500/10 bg-amber-500/5 text-[#f7d794]/50 opacity-60'
+                  : theme.isLight
+                    ? 'border-indigo-200 bg-indigo-50 text-indigo-700 shadow-xs hover:bg-indigo-100/80'
+                    : 'border border-amber-500/20 bg-amber-500/10 text-[#f7d794] hover:bg-amber-500/20'
+              "
+              @click="handlePledgeLock"
+            >
+              <Loader2 v-if="pledgeLockLoading" class="h-4 w-4 shrink-0 animate-spin" />
+              {{
+                pledgeLockLoading
+                  ? pledgeLockStatus
+                  : lang === 'zh'
+                    ? '申请签署确定锁仓并授权承兑保底'
+                    : 'Confirm Underwriting Pledge Lock'
+              }}
+            </button>
+          </div>
+
+          <!-- CAPSULE TAB -->
+          <div v-else-if="activeTab === 'capsule'" class="space-y-5 text-left font-mono text-xs">
+            <div
+              class="space-y-4 rounded-2xl border p-5 transition-colors"
+              :class="
+                theme.isLight
+                  ? 'border-indigo-200 bg-indigo-50/50 text-slate-800'
+                  : 'border-sky-500/20 bg-sky-500/[0.06] text-slate-200'
+              "
+            >
+              <div class="flex items-start justify-between gap-3">
+                <div class="space-y-1">
+                  <span
+                    class="font-bold"
+                    :class="theme.isLight ? 'text-indigo-700' : 'text-sky-300'"
+                  >
+                    {{ lang === 'zh' ? '代币毕业控制台' : 'Token Graduation Console' }}
+                  </span>
+                  <p
+                    class="font-sans text-[12px] leading-relaxed"
+                    :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+                  >
+                    {{
+                      lang === 'zh'
+                        ? '达到合约毕业条件后，先发起公告，公告期结束后迁移储备金到外部池，毕业后可收取并分配外部池手续费。'
+                        : 'When contract graduation conditions are met, announce first, migrate reserves after the notice period, then collect external pool fees.'
+                    }}
+                  </p>
+                </div>
+                <span
+                  class="shrink-0 rounded border px-2 py-1 text-[11px] font-bold uppercase"
+                  :class="
+                    canCollectGraduationFees
+                      ? 'border-sky-400/25 bg-sky-400/10 text-sky-500'
+                      : canExecuteGraduation
+                        ? 'border-amber-400/30 bg-amber-400/10 text-amber-500'
+                        : 'border-emerald-400/25 bg-emerald-400/10 text-emerald-500'
+                  "
+                >
+                  {{ graduationPhase || project.status }}
+                </span>
+              </div>
+
+              <div
+                class="grid gap-2 rounded-xl border p-3 text-[11px]"
+                :class="
+                  theme.isLight
+                    ? 'border-indigo-100 bg-white/75 text-slate-600'
+                    : 'border-white/5 bg-slate-950/50 text-slate-400'
+                "
+              >
+                <div class="flex justify-between gap-3">
+                  <span>{{ lang === 'zh' ? '公告时间' : 'Announced at' }}</span>
+                  <span class="text-right" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
+                    {{
+                      project.graduationAnnounceTime
+                        ? new Date(project.graduationAnnounceTime * 1000).toLocaleString()
+                        : '-'
+                    }}
+                  </span>
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span>{{ lang === 'zh' ? '可执行时间' : 'Executable at' }}</span>
+                  <span class="text-right" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
+                    {{ graduationReadyAtText }}
+                  </span>
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span>{{ lang === 'zh' ? '迁移储备金' : 'Migrating reserve' }}</span>
+                  <span class="text-right" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
+                    {{ project.reserveCash || '-' }} {{ store.stableTokenSymbol }}
+                  </span>
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span>{{ lang === 'zh' ? '毕业池 ID' : 'Graduated pool ID' }}</span>
+                  <span
+                    class="max-w-[12rem] truncate text-right"
+                    :title="project.graduatedPoolId || ''"
+                    :class="theme.isLight ? 'text-slate-900' : 'text-white'"
+                  >
+                    {{ project.graduatedPoolId || '-' }}
+                  </span>
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span>{{ lang === 'zh' ? 'Adapter' : 'Adapter' }}</span>
+                  <button
+                    v-if="project.graduationAdapter"
+                    type="button"
+                    class="cursor-pointer text-right underline"
+                    :class="theme.isLight ? 'text-indigo-600' : 'text-sky-300'"
+                    @click="handleCopy('graduation-adapter', project.graduationAdapter || '')"
+                  >
+                    {{ formatAddress(project.graduationAdapter) }}
+                    <Check
+                      v-if="copiedId === 'graduation-adapter'"
+                      class="inline h-3 w-3 text-emerald-500"
+                    />
+                  </button>
+                  <span v-else>-</span>
+                </div>
+              </div>
+
+              <div v-if="canExecuteGraduation" class="space-y-2">
+                <label
+                  class="block text-[11px] uppercase"
+                  :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+                >
+                  sqrtPriceX96
+                </label>
+                <input
+                  v-model.trim="sqrtPriceX96Input"
+                  type="text"
+                  class="w-full rounded-xl border bg-transparent px-3 py-2 font-mono text-[11px] focus:outline-none"
+                  :class="
+                    theme.isLight
+                      ? 'border-indigo-200 bg-white text-slate-900 focus:border-indigo-400'
+                      : 'border-white/10 bg-slate-950 text-slate-200 focus:border-sky-400/60'
+                  "
+                />
+              </div>
+
+              <div class="grid gap-2 sm:grid-cols-3">
+                <button
+                  type="button"
+                  :disabled="graduationLoading || !walletConnected || !canTriggerGraduation"
+                  class="flex cursor-pointer items-center justify-center gap-1 rounded-xl border px-3 py-2.5 font-bold transition-all"
+                  :class="
+                    graduationLoading || !walletConnected || !canTriggerGraduation
+                      ? 'cursor-not-allowed border-slate-400/15 bg-slate-400/10 text-slate-400 opacity-60'
+                      : theme.isLight
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                        : 'border-emerald-400/20 bg-emerald-400/10 text-emerald-300 hover:bg-emerald-400/20'
+                  "
+                  @click="handleGraduationAction('trigger_graduation')"
+                >
+                  <Loader2
+                    v-if="graduationLoading && canTriggerGraduation"
+                    class="h-3.5 w-3.5 animate-spin"
+                  />
+                  <span>{{ lang === 'zh' ? '发起公告' : 'Announce' }}</span>
+                </button>
+                <button
+                  type="button"
+                  :disabled="graduationLoading || !walletConnected || !canExecuteGraduation"
+                  class="flex cursor-pointer items-center justify-center gap-1 rounded-xl border px-3 py-2.5 font-bold transition-all"
+                  :class="
+                    graduationLoading || !walletConnected || !canExecuteGraduation
+                      ? 'cursor-not-allowed border-slate-400/15 bg-slate-400/10 text-slate-400 opacity-60'
+                      : theme.isLight
+                        ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                        : 'border-amber-400/20 bg-amber-400/10 text-amber-300 hover:bg-amber-400/20'
+                  "
+                  @click="handleGraduationAction('execute_graduation')"
+                >
+                  <Loader2
+                    v-if="graduationLoading && canExecuteGraduation"
+                    class="h-3.5 w-3.5 animate-spin"
+                  />
+                  <span>{{ lang === 'zh' ? '执行毕业' : 'Execute' }}</span>
+                </button>
+                <button
+                  type="button"
+                  :disabled="graduationLoading || !walletConnected || !canCollectGraduationFees"
+                  class="flex cursor-pointer items-center justify-center gap-1 rounded-xl border px-3 py-2.5 font-bold transition-all"
+                  :class="
+                    graduationLoading || !walletConnected || !canCollectGraduationFees
+                      ? 'cursor-not-allowed border-slate-400/15 bg-slate-400/10 text-slate-400 opacity-60'
+                      : theme.isLight
+                        ? 'border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100'
+                        : 'border-sky-400/20 bg-sky-400/10 text-sky-300 hover:bg-sky-400/20'
+                  "
+                  @click="handleGraduationAction('collect_and_distribute')"
+                >
+                  <Loader2
+                    v-if="graduationLoading && canCollectGraduationFees"
+                    class="h-3.5 w-3.5 animate-spin"
+                  />
+                  <span>{{ lang === 'zh' ? '收取分配' : 'Collect' }}</span>
+                </button>
+              </div>
+              <p v-if="graduationLoading" class="font-sans text-[11px] text-slate-500">
+                {{ graduationStatus }}
+              </p>
+            </div>
+
+            <div class="space-y-1">
+              <span :class="theme.isLight ? 'text-indigo-700' : 'text-sky-400'" class="font-bold">
+                {{
+                  lang === 'zh' ? 'Uniswap V3 毕业流动池升级分税计划' : 'Uniswap V3 Adapter Split'
+                }}
+              </span>
+              <div
+                class="text-[12px]"
+                :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-500'"
+              >
+                {{
+                  lang === 'zh'
+                    ? '资产清算达成溢出后，在二级 Uniswap 流动池中产生无限的交易分红手续费。分配架构如底：'
+                    : 'Decentering post-graduation fees flow'
+                }}
+              </div>
+            </div>
+
+            <div
+              class="space-y-3.5 rounded-2xl border p-5 transition-colors"
+              :class="
+                theme.isLight ? 'border-slate-200 bg-slate-50/60' : 'border-white/15 bg-[#030712]'
+              "
+            >
+              <div class="space-y-1.5 font-sans">
+                <div class="flex justify-between font-mono text-[12px]">
+                  <span
+                    :class="theme.isLight ? 'text-amber-800' : 'text-amber-300'"
+                    class="flex items-center gap-1"
+                  >
+                    <Cpu class="h-3.5 w-3.5" />
+                    <span>
+                      {{
+                        lang === 'zh' ? '验证计算许可证持有 stakers 分配占比' : 'Node Holders split'
+                      }}
+                    </span>
+                  </span>
+                  <span class="font-bold" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
+                    {{ project.lpSplits.nodes }}%
+                  </span>
+                </div>
+                <div
+                  class="h-1.5 w-full overflow-hidden rounded-full"
+                  :class="theme.isLight ? 'bg-slate-200' : 'bg-slate-950'"
+                >
+                  <div
+                    class="h-full rounded-full bg-amber-400"
+                    :style="{ width: `${project.lpSplits.nodes}%` }"
+                  />
+                </div>
+              </div>
+
+              <div class="space-y-1.5 font-sans">
+                <div class="flex justify-between font-mono text-[12px]">
+                  <span class="flex items-center gap-1 text-[#8b5cf6]">
+                    <UserCheck class="h-3.5 w-3.5" />
+                    <span>
+                      {{ lang === 'zh' ? '项目发起创始人研发保证金返税比' : 'Creator Vault' }}
+                    </span>
+                  </span>
+                  <span class="font-bold" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
+                    {{ project.lpSplits.creator }}%
+                  </span>
+                </div>
+                <div
+                  class="h-1.5 w-full overflow-hidden rounded-full"
+                  :class="theme.isLight ? 'bg-slate-200' : 'bg-slate-950'"
+                >
+                  <div
+                    class="h-full rounded-full bg-[#a78bfa]"
+                    :style="{ width: `${project.lpSplits.creator}%` }"
+                  />
+                </div>
+              </div>
+
+              <div class="space-y-1.5 font-sans">
+                <div class="flex justify-between font-mono text-[12px]">
+                  <span
+                    :class="theme.isLight ? 'text-sky-700' : 'text-[#9be7ff]'"
+                    class="flex items-center gap-1"
+                  >
+                    <Coins class="h-3.5 w-3.5" />
+                    <span>
+                      {{ lang === 'zh' ? '协议自研防砸自动对换再投保险金' : 'Platform Insurance' }}
+                    </span>
+                  </span>
+                  <span class="font-bold" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
+                    {{ project.lpSplits.platform }}%
+                  </span>
+                </div>
+                <div
+                  class="h-1.5 w-full overflow-hidden rounded-full"
+                  :class="theme.isLight ? 'bg-slate-200' : 'bg-slate-950'"
+                >
+                  <div
+                    class="h-full rounded-full bg-sky-300"
+                    :style="{ width: `${project.lpSplits.platform}%` }"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div
+              class="space-y-1.5 rounded-xl border p-3 text-[12px] leading-relaxed transition-colors"
+              :class="
+                theme.isLight
+                  ? 'border-amber-200/65 bg-amber-50/40 text-slate-700'
+                  : 'border-white/5 bg-white/[0.01] text-slate-400'
+              "
+            >
+              <span
+                class="flex items-center gap-1 font-bold"
+                :class="theme.isLight ? 'text-slate-800' : 'text-slate-300'"
+              >
+                <Info class="h-3.5 w-3.5 text-sky-500" />
+                <span>{{ lang === 'zh' ? '持续分税流释义:' : 'Collectable Fees:' }}</span>
+              </span>
+              <span class="font-sans">
+                {{
+                  lang === 'zh'
+                    ? '资产溢顶毕业入驻 Uniswap 后，系统每日对产生的交易摩擦手续费进行拆拨，持有节点二级许可证的 stakers 随时在仪表盘即可一键承兑分红 USDT 入钱包。'
+                    : 'Dynamic volume on Uniswap V3 generates consistent trading fees, automatically claimable by node keys holders relative to split ratios.'
+                }}
+              </span>
+            </div>
+          </div>
+
+          <!-- GOVERNANCE TAB -->
+          <div v-else-if="activeTab === 'governance'" class="space-y-4">
+            <GovernancePanel
+              :project-id="project.id"
+              compact
+              :show-create-form="true"
+              :loading="governanceLoading"
+            />
+          </div>
+
+          <!-- EVENTS TAB -->
+          <div
+            v-else-if="activeTab === 'events'"
+            class="flex flex-grow flex-col justify-between font-mono text-xs"
+          >
+            <div class="max-h-[300px] space-y-3.5 overflow-y-auto pr-1">
+              <template v-if="projectEvents.length">
+                <div
+                  v-for="act in projectEvents"
+                  :key="act.id"
+                  class="relative border-l pb-4 pl-5 text-left last:pb-0"
+                  :class="theme.isLight ? 'border-slate-200' : 'border-white/10'"
+                >
+                  <div
+                    class="absolute top-0.5 left-0 h-2.5 w-2.5 -translate-x-[4.5px] rounded-full shadow-md"
+                    :class="
+                      theme.isLight
+                        ? 'bg-indigo-600 shadow-indigo-600/30'
+                        : 'bg-sky-400 shadow-sky-400/50'
+                    "
+                  />
+                  <div class="space-y-0.5">
+                    <div class="flex items-center justify-between gap-2 text-[12px]">
+                      <div class="flex min-w-0 items-center gap-2">
+                        <span
+                          class="shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-bold tracking-wide uppercase"
+                          :class="
+                            theme.isLight
+                              ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
+                              : 'border-sky-500/20 bg-sky-500/10 text-sky-400'
+                          "
+                        >
+                          {{ eventTypeBadge(act.type) }}
+                        </span>
+                        <span
+                          class="truncate font-bold"
+                          :class="theme.isLight ? 'text-slate-800' : 'text-slate-200'"
+                        >
+                          {{ act.name }}
+                        </span>
+                      </div>
+                      <span
+                        class="shrink-0"
+                        :class="theme.isLight ? 'text-slate-500' : 'text-slate-400'"
+                      >
+                        {{ act.time }}
+                      </span>
+                    </div>
+                    <p
+                      class="font-sans text-[12px] leading-relaxed"
+                      :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-450'"
+                    >
+                      {{ act.msg }}
+                    </p>
+                    <div
+                      v-if="act.amountStable || act.amountToken || act.actorAddress"
+                      class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 font-mono text-[11px]"
+                      :class="theme.isLight ? 'text-slate-500' : 'text-slate-500'"
+                    >
+                      <span v-if="act.amountStable">
+                        {{ lang === 'zh' ? '稳定币' : 'Stable' }}: {{ act.amountStable }}
+                        {{ store.stableTokenSymbol }}
+                      </span>
+                      <span v-if="act.amountToken">
+                        {{ lang === 'zh' ? '代币' : 'Token' }}: {{ act.amountToken }}
+                        {{ project.symbol }}
+                      </span>
+                      <span v-if="act.actorAddress">
+                        {{ lang === 'zh' ? '地址' : 'Actor' }}:
+                        {{ formatAddress(act.actorAddress) }}
+                      </span>
+                    </div>
+                    <button
+                      v-if="act.txHash"
+                      type="button"
+                      class="inline-flex cursor-pointer items-center gap-0.5 pt-0.5 font-mono text-[11px] underline"
+                      :class="
+                        theme.isLight
+                          ? 'text-indigo-600 hover:text-indigo-800'
+                          : 'text-sky-400 hover:text-sky-300'
+                      "
+                      :title="txExplorerUrl(act.txHash)"
+                      @click="openTxExplorer(act.txHash)"
+                    >
+                      {{ act.txHash.slice(0, 10) }}...{{ act.txHash.slice(-6) }}
+                      <ArrowUpRight class="inline h-3 w-3 opacity-60" />
+                    </button>
+                  </div>
+                </div>
+              </template>
+              <div v-else class="py-8 text-center text-slate-500">
+                {{
+                  lang === 'zh'
+                    ? '暂无链上事件记录。项目创建、节点申购、曲线交易等操作完成后将自动同步。'
+                    : 'No indexed on-chain events yet. Activity will appear after project creation, node subscriptions, or curve trades.'
+                }}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TRANSACTION TABLE -->
+    <div
+      id="project-transaction-records-desk"
+      class="animate-fade-in space-y-4 rounded-2xl border p-6 text-left transition-all duration-300"
+      :class="
+        theme.isLight
+          ? 'border-slate-200 bg-white text-slate-900 shadow-xs'
+          : 'border-white/10 bg-[#030712]/45 text-white'
+      "
+    >
+      <div
+        class="flex items-center justify-between border-b pb-4"
+        :class="theme.isLight ? 'border-slate-200' : 'border-white/5'"
+      >
+        <div class="flex items-center gap-2">
+          <div
+            class="flex h-8 w-8 items-center justify-center rounded-lg"
+            :class="
+              theme.isLight
+                ? 'bg-emerald-50 text-emerald-600'
+                : 'bg-emerald-500/10 text-emerald-400'
+            "
+          >
+            <RefreshCw class="animate-spin-slow h-4.5 w-4.5" />
+          </div>
+          <div>
+            <h3
+              class="font-sans text-sm font-extrabold tracking-wider uppercase"
+              :class="theme.isLight ? 'font-black text-slate-950' : 'text-white'"
+            >
+              {{ lang === 'zh' ? '链上实时交易流水监控 Desk' : 'ON-CHAIN SWAP TRANSACTION DESK' }}
+            </h3>
+            <p
+              class="mt-0.5 font-mono text-[12px]"
+              :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-500'"
+            >
+              {{
+                lang === 'zh'
+                  ? '监控 SeedX AVM 刚性储备池与联合曲线秒级原子对换。'
+                  : 'Atomic bonding curve state changes fully synchronized via RPC.'
+              }}
+            </p>
+          </div>
+        </div>
+        <span
+          class="flex items-center gap-1 rounded-lg border px-2.5 py-1 font-mono text-[12px] font-bold select-none"
+          :class="
+            theme.isLight
+              ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+              : 'border-[#10b981]/25 bg-[#10b981]/15 text-emerald-400'
+          "
+        >
+          <span class="h-1.5 w-1.5 animate-ping rounded-full bg-emerald-500" />
+          <span>{{ lang === 'zh' ? '数据完全同步中' : 'FULLY SYNCED' }}</span>
+        </span>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-[760px] border-collapse text-left font-mono text-xs">
+          <thead>
+            <tr
+              class="border-b text-[12px] tracking-wider uppercase"
+              :class="
+                theme.isLight
+                  ? 'border-slate-200 font-bold text-slate-500'
+                  : 'border-white/5 text-slate-500'
+              "
+            >
+              <th class="pt-1 pb-3 pl-2">{{ lang === 'zh' ? '时间' : 'TIME' }}</th>
+              <th class="pt-1 pb-3">{{ lang === 'zh' ? '方向' : 'TYPE' }}</th>
+              <th class="pt-1 pb-3 text-right">{{ lang === 'zh' ? '成交单价' : 'PRICE' }}</th>
+              <th class="pt-1 pb-3 text-right">{{ lang === 'zh' ? '成交数量' : 'AMOUNT' }}</th>
+              <th class="pt-1 pb-3 text-right">
+                {{ lang === 'zh' ? '总价值 / 储备' : 'TOTAL VALUE' }}
+              </th>
+              <th class="pt-1 pb-3 text-center">{{ lang === 'zh' ? '交易者' : 'TRADER' }}</th>
+              <th class="pt-1 pr-2 pb-3 text-right">{{ lang === 'zh' ? '交易 ID' : 'TX HASH' }}</th>
+            </tr>
+          </thead>
+          <tbody
+            class="divide-y"
+            :class="theme.isLight ? 'divide-slate-200' : 'divide-white/[0.03]'"
+          >
+            <tr v-if="!projectTransactions.length">
+              <td
+                colspan="7"
+                class="px-2 py-10 text-center font-sans text-xs"
+                :class="theme.isLight ? 'text-slate-500' : 'text-slate-500'"
+              >
+                {{
+                  lang === 'zh'
+                    ? '暂无可展示的交易流水（节点申购、曲线买卖等）。'
+                    : 'No trade records yet (node subscriptions, curve buys/sells, etc.).'
+                }}
+              </td>
+            </tr>
+            <tr
+              v-for="tx in projectTransactions"
+              :key="tx.id"
+              class="transition-colors"
+              :class="theme.isLight ? 'hover:bg-slate-50' : 'hover:bg-white/[0.02]'"
+            >
+              <td
+                class="px-2 py-3 font-sans"
+                :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-400'"
+              >
+                {{ tx.timestamp }}
+              </td>
+              <td class="py-3">
+                <span
+                  class="inline-block rounded border px-2 py-0.5 text-[12px] font-bold tracking-wide"
+                  :class="txDirection(tx).class"
+                >
+                  {{ txDirection(tx).label }}
+                </span>
+              </td>
+              <td
+                class="py-3 text-right font-bold"
+                :class="theme.isLight ? 'font-extrabold text-slate-900' : 'text-slate-200'"
+              >
+                {{ txPrice(tx) }}
+              </td>
+              <td
+                class="py-3 text-right font-semibold"
+                :class="theme.isLight ? 'text-slate-900' : 'text-white'"
+              >
+                {{ tx.amount }}
+                <span class="text-[12px] text-slate-500 uppercase">{{ project.symbol }}</span>
+              </td>
+              <td
+                class="py-3 text-right font-extrabold"
+                :class="theme.isLight ? 'text-indigo-600' : 'text-[#f7d794]'"
+              >
+                {{ tx.valueUsd }}
+              </td>
+              <td class="py-3 text-center">
+                <button
+                  type="button"
+                  class="group inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 transition-all"
+                  :class="
+                    theme.isLight
+                      ? 'border-slate-200 bg-slate-50 text-slate-700 shadow-2xs hover:bg-slate-100 hover:text-slate-950'
+                      : 'border-white/5 bg-white/[0.02] text-slate-300 hover:bg-white/10 hover:text-white'
+                  "
+                  @click="handleCopy(`addr-${tx.id}`, tx.userAddress)"
+                >
+                  <span class="font-mono text-[12px] select-all">{{ tx.userAddress }}</span>
+                  <Check v-if="copiedId === `addr-${tx.id}`" class="h-3 w-3 text-emerald-500" />
+                  <Copy
+                    v-else
+                    class="h-3 w-3"
+                    :class="
+                      theme.isLight
+                        ? 'text-slate-400 group-hover:text-slate-600'
+                        : 'text-slate-500 group-hover:text-slate-300'
+                    "
+                  />
+                </button>
+              </td>
+              <td class="py-3 pr-2 text-right">
+                <button
+                  type="button"
+                  class="inline-flex cursor-pointer items-center gap-0.5 font-mono text-[12px] underline"
+                  :class="
+                    theme.isLight
+                      ? 'text-indigo-600 hover:text-indigo-800'
+                      : 'text-sky-400 hover:text-sky-300'
+                  "
+                  :disabled="!tx.txHash"
+                  :title="txExplorerUrl(tx.txHash)"
+                  @click="openTxExplorer(tx.txHash)"
+                >
+                  <span>
+                    {{ tx.txHash ? `${tx.txHash.slice(0, 6)}...${tx.txHash.slice(-4)}` : '0xDemo' }}
+                  </span>
+                  <ArrowUpRight
+                    class="inline h-3 w-3 opacity-60"
+                    :class="theme.isLight ? 'text-indigo-500' : 'text-sky-400'"
+                  />
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div v-else class="py-20 text-center font-mono text-slate-500">
+    {{ lang === 'zh' ? '未找到该项目' : 'Project not found' }}
+    <button type="button" class="mx-auto mt-4 block text-sky-500 underline" @click="goBack">
+      {{ lang === 'zh' ? '返回项目大厅' : 'Return to Project Board' }}
+    </button>
+  </div>
+</template>

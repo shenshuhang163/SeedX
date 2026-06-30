@@ -1,0 +1,750 @@
+import { formatAddress } from '@packages/utils';
+import {
+  connectWallet,
+  disconnectWallet,
+  ensureCorrectChain,
+  executeTxFlow,
+  getChainId,
+  getTokenBalance,
+  getUsdtBalance,
+  mintTestUsdt,
+  personalSign,
+} from '@packages/web3';
+import { message } from 'ant-design-vue';
+import { defineStore } from 'pinia';
+
+import {
+  bindReferrer as bindReferrerApi,
+  fetchActionTxParams,
+  fetchAuthNonce,
+  fetchAuthSession,
+  fetchCreateProjectTxParams,
+  fetchMemberMe,
+  fetchPledgeHistory,
+  fetchProjectDetail,
+  fetchProjectGovernanceSummary,
+  fetchProjectRuntime,
+  fetchProjects,
+  fetchPublicConfig,
+  fetchTxStatus,
+  fetchUserPoints,
+  fetchUserPortfolio,
+  fetchUserTransactions,
+  logoutAuth,
+  previewBuy,
+  previewProject,
+  previewSell,
+  previewUnpledge,
+  waitForTxIndexed,
+  walletLogin,
+} from '@/api';
+import { initialAdminStatus, mockAuditLogs, mockBadges, mockMessages } from '@/data/launchpad';
+import type {
+  BindReferrerPayload,
+  MemberProfile,
+  ProjectAction,
+  ProjectGovernance,
+  ProjectPreviewPayload,
+  PublicConfig,
+  QuoteBuyResult,
+  QuoteSellResult,
+  QuoteUnpledgeResult,
+  UserPointsSummary,
+  UserPortfolio,
+  UserTransactionItem,
+} from '@/types/api';
+import type {
+  AuditLog,
+  Badge,
+  Message,
+  Project,
+  Proposal,
+  TimelineEvent,
+  WalletBalance,
+} from '@/types/launchpad';
+import {
+  formatGovernancePassThreshold,
+  validateGovernanceProposalInput,
+} from '@/utils/governance';
+import {
+  mapGraduationAnnouncements,
+  mapGovernanceProposal,
+  mapProjectDetail,
+  mapProjectListItem,
+  mapRuntimeEvents,
+} from '@/utils/projectMapper';
+import {
+  captureReferralFromLocation,
+  clearPendingReferral,
+  loadPendingReferral,
+  type PendingReferral,
+  resolveReferralForConnect,
+} from '@/utils/referral';
+
+const UNFINISHED_PROPOSAL_STATUSES = new Set(['active', 'pending_tally', 'passed']);
+
+export const useLaunchpadStore = defineStore('launchpad', {
+  state: () => ({
+    publicConfig: null as PublicConfig | null,
+    projects: [] as Project[],
+    proposals: [] as Proposal[],
+    governanceByProject: {} as Record<string, ProjectGovernance>,
+    governanceLoading: false,
+    timeline: [] as TimelineEvent[],
+    portfolio: null as UserPortfolio | null,
+    memberProfile: null as MemberProfile | null,
+    userPoints: null as UserPointsSummary | null,
+    memberInfoLoading: false,
+    userTransactions: [] as UserTransactionItem[],
+    userTransactionsLoading: false,
+    badges: [...mockBadges] as Badge[],
+    messages: [...mockMessages] as Message[],
+    systemStatus: { ...initialAdminStatus },
+    auditLogs: [...mockAuditLogs] as AuditLog[],
+    authToken: '',
+    walletAddress: '',
+    walletChainId: '',
+    walletBalance: { usdt: 0, avm: 0 } as WalletBalance,
+    projectFilter: 'all' as 'all' | 'node' | 'curve' | 'graduated',
+    initialized: false,
+    loadingProjects: false,
+    walletConnecting: false,
+    actionLoading: false,
+  }),
+
+  getters: {
+    getProjectById: (state) => (id: string) =>
+      state.projects.find((p) => p.id === id.toLowerCase()),
+    userVotingPower: (state) => Number(state.portfolio?.totalVotingPower || 0),
+    governableProjects: (state) =>
+      state.projects.filter(
+        (project) => project.status === 'curve_trading' || project.status === 'graduated',
+      ),
+    proposalEligibleProjects: (state) =>
+      state.projects.filter((project) => project.lifecycleState === 'trading'),
+    governanceStats: (state) => {
+      const summaries = Object.values(state.governanceByProject);
+      const activeCount = summaries.reduce((sum, item) => sum + (item.activeCount || 0), 0);
+      const executedCount = summaries.reduce((sum, item) => sum + (item.executedCount || 0), 0);
+      const proposalCount = summaries.reduce((sum, item) => sum + (item.proposalCount || 0), 0);
+      const totalVotingPower = summaries.reduce(
+        (sum, item) => sum + Number(item.totalVotingPower || 0),
+        0,
+      );
+
+      return {
+        activeCount,
+        executedCount,
+        proposalCount,
+        quorumLabel: formatGovernancePassThreshold(),
+        totalVotingPower,
+      };
+    },
+    getGovernanceByProject: (state) => (projectId: string) =>
+      state.governanceByProject[projectId.toLowerCase()],
+    walletConnected: (state) => !!state.authToken && !!state.walletAddress,
+    activeCreatorAddress: (state) => state.walletAddress || '',
+    formattedWallet: (state) => formatAddress(state.walletAddress),
+    unreadMessageCount: (state) => state.messages.filter((m) => m.unread).length,
+    stableTokenSymbol: (state) => state.publicConfig?.stableTokenSymbol || 'USDTTest',
+    filteredProjects: (state) => {
+      return state.projects.filter((p) => {
+        if (state.projectFilter === 'all') return true;
+        if (state.projectFilter === 'node') return p.status === 'node_sale';
+        if (state.projectFilter === 'curve') return p.status === 'curve_trading';
+        if (state.projectFilter === 'graduated') return p.status === 'graduated';
+        return true;
+      });
+    },
+    myCreatedProjects: (state) => {
+      if (!state.walletAddress) return [];
+      const address = state.walletAddress.toLowerCase();
+      return state.projects.filter((project) => project.creatorAddress.toLowerCase() === address);
+    },
+  },
+
+  actions: {
+    async init() {
+      if (this.initialized) return;
+
+      captureReferralFromLocation();
+
+      try {
+        this.publicConfig = await fetchPublicConfig();
+      } catch (error) {
+        console.error('Failed to load public config', error);
+      }
+
+      try {
+        const session = await fetchAuthSession();
+        if (session.authenticated && session.token && session.address) {
+          this.authToken = session.token;
+          this.walletAddress = session.address;
+          await this.refreshWalletBalances();
+          await this.fetchPortfolio();
+          await this.fetchMemberInfo();
+          await this.tryBindReferrer();
+        }
+      } catch {
+        // 未登录时忽略
+      }
+
+      await this.fetchProjects();
+      this.initialized = true;
+    },
+
+    async fetchProjects() {
+      this.loadingProjects = true;
+      try {
+        const { items } = await fetchProjects();
+        this.projects = items.map((item) => mapProjectListItem(item));
+      } finally {
+        this.loadingProjects = false;
+      }
+    },
+
+    async loadProjectDetail(projectId: string) {
+      const address = projectId.toLowerCase();
+      const [detail, runtime] = await Promise.all([
+        fetchProjectDetail(address),
+        fetchProjectRuntime(address, this.walletAddress || undefined),
+      ]);
+
+      const mapped = mapProjectDetail(detail, runtime.fees, runtime.pool);
+      this.updateProject(mapped);
+
+      const runtimeEvents = [
+        ...(runtime.recentEvents || []),
+        ...(runtime.pool?.recentPoolEvents || []),
+      ];
+      const graduationAnnouncements = runtime.pool?.recentAnnouncements || [];
+      if (runtimeEvents.length || graduationAnnouncements.length) {
+        const eventMap = new Map<string, TimelineEvent>();
+        mapRuntimeEvents(runtimeEvents, address).forEach((event) => {
+          eventMap.set(`${event.type}-${event.txHash}-${event.time}`, event);
+        });
+        mapGraduationAnnouncements(graduationAnnouncements, address).forEach((event) => {
+          eventMap.set(`${event.type}-${event.txHash}-${event.time}`, event);
+        });
+        const events = [...eventMap.values()];
+        const other = this.timeline.filter((item) => item.projId !== address);
+        this.timeline = [...events, ...other];
+      }
+
+      if (runtime.governance) {
+        this.applyGovernanceSummary(address, runtime.governance, mapped);
+      }
+
+      return { detail, runtime };
+    },
+
+    applyGovernanceSummary(
+      projectAddress: string,
+      summary: ProjectGovernance,
+      project?: Project,
+    ) {
+      const address = projectAddress.toLowerCase();
+      this.governanceByProject[address] = {
+        ...summary,
+        projectAddress: address,
+        proposals: summary.proposals ?? [],
+      };
+
+      const mappedProject =
+        project || this.projects.find((item) => item.id === address) || {
+          id: address,
+          symbol: summary.projectAddress?.slice(0, 6).toUpperCase() || 'TOKEN',
+        };
+
+      const mappedProposals = (this.governanceByProject[address].proposals || []).map((item) =>
+        mapGovernanceProposal(item, mappedProject, 'en', this.walletAddress || undefined),
+      );
+      const others = this.proposals.filter((item) => item.projectId !== address);
+      this.proposals = [...mappedProposals, ...others];
+    },
+
+    async loadGovernanceSummary(projectAddress: string) {
+      const address = projectAddress.toLowerCase();
+      const summary = await fetchProjectGovernanceSummary(
+        address,
+        this.walletAddress || undefined,
+      );
+      const project = this.projects.find((item) => item.id === address);
+      this.applyGovernanceSummary(address, summary, project);
+      return summary;
+    },
+
+    async loadAllGovernance() {
+      const targets = this.governableProjects;
+      if (!targets.length) {
+        this.proposals = [];
+        this.governanceByProject = {};
+        return;
+      }
+
+      this.governanceLoading = true;
+      try {
+        const summaries = await Promise.all(
+          targets.map(async (project) => {
+            try {
+              return await this.loadGovernanceSummary(project.id);
+            } catch (error) {
+              console.error(`Failed to load governance for ${project.id}`, error);
+              return null;
+            }
+          }),
+        );
+
+        const loadedIds = new Set(
+          summaries
+            .filter((item): item is ProjectGovernance => !!item)
+            .map((item) => item.projectAddress.toLowerCase()),
+        );
+        this.proposals = this.proposals.filter((item) => loadedIds.has(item.projectId));
+      } finally {
+        this.governanceLoading = false;
+      }
+    },
+
+    async refreshWalletBalances() {
+      if (!this.walletAddress) return;
+
+      try {
+        const usdt = await getUsdtBalance(this.walletAddress);
+        this.walletBalance = {
+          ...this.walletBalance,
+          usdt: Number(usdt),
+        };
+      } catch (error) {
+        console.error('Failed to refresh USDT balance', error);
+      }
+    },
+
+    async refreshTokenBalance(projectAddress: string) {
+      if (!this.walletAddress) return 0;
+
+      try {
+        const balance = await getTokenBalance(projectAddress, this.walletAddress);
+        this.walletBalance = {
+          ...this.walletBalance,
+          avm: Number(balance),
+        };
+        return Number(balance);
+      } catch (error) {
+        console.error('Failed to refresh token balance', error);
+        return 0;
+      }
+    },
+
+    async fetchPortfolio() {
+      if (!this.walletAddress) {
+        this.portfolio = null;
+        return;
+      }
+
+      this.portfolio = await fetchUserPortfolio(this.walletAddress);
+      await this.refreshWalletBalances();
+
+      const firstPosition = this.portfolio.positions?.[0];
+      if (firstPosition?.tokenBalance) {
+        this.walletBalance = {
+          ...this.walletBalance,
+          avm: Number(firstPosition.tokenBalance),
+        };
+      }
+    },
+
+    async fetchMemberInfo() {
+      if (!this.walletAddress) {
+        this.memberProfile = null;
+        this.userPoints = null;
+        return;
+      }
+
+      this.memberInfoLoading = true;
+      try {
+        const [member, points] = await Promise.all([
+          fetchMemberMe(),
+          fetchUserPoints(this.walletAddress),
+        ]);
+        this.memberProfile = member;
+        this.userPoints = points;
+      } catch (error) {
+        console.error('Failed to load member info', error);
+      } finally {
+        this.memberInfoLoading = false;
+      }
+    },
+
+    async tryBindReferrer() {
+      if (!this.walletAddress) return;
+
+      const hasReferrer = !!this.userPoints?.referrerAddress?.trim();
+      if (hasReferrer) {
+        clearPendingReferral();
+        return;
+      }
+
+      const pending = loadPendingReferral();
+      if (!pending?.referrerAddress && !pending?.inviteCode) return;
+
+      try {
+        await this.bindReferrer(pending);
+      } catch (error) {
+        console.error('Failed to bind referrer', error);
+      }
+    },
+
+    async bindReferrer(payload: BindReferrerPayload) {
+      if (!this.walletAddress) {
+        throw new Error('Wallet is not connected');
+      }
+
+      await bindReferrerApi(this.walletAddress, payload);
+      clearPendingReferral();
+      await this.fetchMemberInfo();
+    },
+
+    async fetchUserTransactions(limit = 50) {
+      if (!this.walletAddress) {
+        this.userTransactions = [];
+        return [];
+      }
+
+      this.userTransactionsLoading = true;
+      try {
+        const result = await fetchUserTransactions(this.walletAddress, { limit, offset: 0 });
+        this.userTransactions = result.items || [];
+        return this.userTransactions;
+      } finally {
+        this.userTransactionsLoading = false;
+      }
+    },
+
+    async fetchPledgeHistoryForWallet(limit = 20) {
+      if (!this.walletAddress) return [];
+
+      const pledgedProjects =
+        this.portfolio?.positions?.filter((position) => Number(position.pledgedAmount || 0) > 0) ||
+        [];
+
+      const targets =
+        pledgedProjects.length > 0
+          ? pledgedProjects
+          : (this.portfolio?.positions || []).slice(0, 5);
+
+      const results = await Promise.all(
+        targets.map(async (position) => {
+          try {
+            const items = await fetchPledgeHistory(position.projectAddress, {
+              address: this.walletAddress,
+              limit,
+            });
+            return items.map((item) => ({
+              item,
+              tokenSymbol: position.tokenSymbol || position.projectAddress.slice(0, 8),
+            }));
+          } catch {
+            return [];
+          }
+        }),
+      );
+
+      return results.flat();
+    },
+
+    async connectWallet(referralOverride?: PendingReferral) {
+      if (this.walletConnecting) return;
+
+      this.walletConnecting = true;
+      try {
+        const referral = resolveReferralForConnect(referralOverride);
+        const address = await connectWallet();
+        const { address: normalizedAddress, message: signMessage } = await fetchAuthNonce(address);
+        const signature = await personalSign(signMessage, normalizedAddress);
+        const loginData = await walletLogin({
+          address: normalizedAddress,
+          message: signMessage,
+          signature,
+          referrerAddress: referral?.referrerAddress,
+          inviteCode: referral?.inviteCode,
+        });
+        const chainId = await getChainId();
+
+        this.authToken = loginData.token;
+        this.walletAddress = loginData.address;
+        this.walletChainId = chainId;
+
+        await this.refreshWalletBalances();
+        await this.fetchPortfolio();
+        await this.fetchMemberInfo();
+        await this.tryBindReferrer();
+      } finally {
+        this.walletConnecting = false;
+      }
+    },
+
+    async disconnectWallet() {
+      try {
+        if (this.authToken) {
+          await logoutAuth();
+        }
+      } catch {
+        // 忽略退出接口失败
+      }
+
+      await disconnectWallet();
+      this.authToken = '';
+      this.walletAddress = '';
+      this.walletChainId = '';
+      this.portfolio = null;
+      this.memberProfile = null;
+      this.userPoints = null;
+      this.userTransactions = [];
+      this.walletBalance = { usdt: 0, avm: 0 };
+    },
+
+    async refillFaucet() {
+      if (!this.walletConnected) {
+        throw new Error('Wallet is not connected');
+      }
+
+      await ensureCorrectChain();
+      await mintTestUsdt('10000');
+      await this.refreshWalletBalances();
+    },
+
+    async previewProjectCreate(payload: ProjectPreviewPayload) {
+      return previewProject(payload);
+    },
+
+    async createProject(payload: ProjectPreviewPayload) {
+      if (!this.walletConnected) {
+        throw new Error('Wallet is not connected');
+      }
+
+      await ensureCorrectChain();
+      const txParams = await fetchCreateProjectTxParams(payload);
+      const receipt = await executeTxFlow(txParams);
+      const txHash = receipt.transactionHash as string;
+
+      await waitForTxIndexed(txHash);
+      await this.fetchProjects();
+
+      const txStatus = await fetchTxStatus(txHash);
+      const createdEvent = txStatus.events?.find((item) => item.eventName === 'ProjectCreated');
+
+      return {
+        txHash,
+        projectAddress: (createdEvent?.projectAddress || txStatus.projectAddress)?.toLowerCase(),
+      };
+    },
+
+    async quoteBuy(projectAddress: string, cashIn: string): Promise<QuoteBuyResult> {
+      return previewBuy(projectAddress, cashIn);
+    },
+
+    async quoteSell(
+      projectAddress: string,
+      tokenIn: string,
+      userAddress?: string,
+    ): Promise<QuoteSellResult> {
+      return previewSell(projectAddress, userAddress || this.walletAddress, tokenIn);
+    },
+
+    async quoteUnpledge(
+      projectAddress: string,
+      tokenAmount: string,
+      userAddress?: string,
+    ): Promise<QuoteUnpledgeResult> {
+      return previewUnpledge(
+        projectAddress,
+        userAddress || this.walletAddress,
+        tokenAmount,
+      );
+    },
+
+    async executeProjectAction(
+      projectAddress: string,
+      action: ProjectAction,
+      params: Record<string, string | number | boolean> = {},
+    ) {
+      if (!this.walletConnected) {
+        throw new Error('Wallet is not connected');
+      }
+
+      this.actionLoading = true;
+      try {
+        await ensureCorrectChain();
+        const txParams = await fetchActionTxParams(projectAddress, action, params);
+        const receipt = await executeTxFlow(txParams);
+        const txHash = receipt.transactionHash as string;
+
+        try {
+          await waitForTxIndexed(txHash, { timeoutMs: 90000 });
+        } catch {
+          message.warning('交易已上链，索引同步中，请稍后刷新');
+        }
+
+        await Promise.all([
+          this.loadProjectDetail(projectAddress),
+          this.fetchPortfolio(),
+          this.refreshWalletBalances(),
+        ]);
+
+        if (
+          action === 'buy' ||
+          action === 'sell' ||
+          action === 'pledge_buy' ||
+          action === 'unpledge'
+        ) {
+          await this.refreshTokenBalance(projectAddress);
+        }
+
+        if (action === 'pledge_buy' || action === 'unpledge') {
+          await this.fetchUserTransactions();
+        }
+
+        return txHash;
+      } finally {
+        this.actionLoading = false;
+      }
+    },
+
+    markMessageRead(id: string) {
+      this.messages = this.messages.map((item) =>
+        item.id === id ? { ...item, unread: false } : item,
+      );
+    },
+
+    async voteProposal(projectId: string, proposalId: string, support: boolean) {
+      await this.executeProjectAction(projectId, 'vote', {
+        proposalId: Number(proposalId),
+        support,
+      });
+      await this.loadGovernanceSummary(projectId);
+    },
+
+    async tallyProposal(projectId: string, proposalId: string) {
+      await this.executeProjectAction(projectId, 'tally_votes', { proposalId });
+      await this.loadGovernanceSummary(projectId);
+    },
+
+    async executeProposal(projectId: string, proposalId: string) {
+      await this.executeProjectAction(projectId, 'execute_proposal', { proposalId });
+      await this.loadGovernanceSummary(projectId);
+      await this.loadProjectDetail(projectId);
+    },
+
+    async createOnChainProposal(projectId: string, paramId: number, newValue: string) {
+      const address = projectId.toLowerCase();
+      const project = this.projects.find((item) => item.id === address);
+
+      const [detail, runtime] = await Promise.all([
+        fetchProjectDetail(address),
+        fetchProjectRuntime(address, this.walletAddress || undefined),
+      ]);
+
+      const mappedProject = mapProjectDetail(detail, runtime.fees, runtime.pool);
+      this.updateProject(mappedProject);
+
+      if (runtime.governance) {
+        this.applyGovernanceSummary(address, runtime.governance, mappedProject || project);
+      }
+
+      if (mappedProject.lifecycleState !== 'trading') {
+        throw new Error('只有交易中的项目可发起治理提案');
+      }
+
+      if (runtime.governance?.currentUserCanPropose === false) {
+        throw new Error('仅完整节点持有人可发起提案');
+      }
+
+      const unfinishedSameParam = (runtime.governance?.proposals || []).some(
+        (proposal) =>
+          Number(proposal.paramId) === paramId &&
+          UNFINISHED_PROPOSAL_STATUSES.has(proposal.status.toLowerCase()),
+      );
+      if (unfinishedSameParam) {
+        throw new Error('该参数已有未结束提案，请等待前一个提案结束后再创建');
+      }
+
+      const validation = validateGovernanceProposalInput(
+        paramId,
+        newValue,
+        detail,
+        runtime.fees,
+      );
+      if (!validation.ok) {
+        throw new Error(validation.messageZh || '提案参数无效');
+      }
+
+      await this.executeProjectAction(projectId, 'create_proposal', {
+        paramId,
+        newValue,
+      });
+      await this.loadGovernanceSummary(projectId);
+    },
+
+    updateProject(updatedProj: Project) {
+      const exists = this.projects.some((p) => p.id === updatedProj.id);
+      if (exists) {
+        this.projects = this.projects.map((p) => (p.id === updatedProj.id ? updatedProj : p));
+      } else {
+        this.projects = [updatedProj, ...this.projects];
+      }
+    },
+
+    triggerSmokeRun() {
+      this.auditLogs = [
+        {
+          id: `audit-s-${Date.now()}`,
+          module: 'SMOKE_RUN',
+          message: 'Operations panel is not connected to admin APIs in SeedX v1 frontend.',
+          status: 'info',
+          timestamp: new Date().toLocaleTimeString(),
+        },
+        ...this.auditLogs,
+      ];
+    },
+
+    triggerIndexRebuild() {
+      this.auditLogs = [
+        {
+          id: `audit-i-${Date.now()}`,
+          module: 'INDEXER',
+          message: 'Manual index rebuild is managed by admin backend.',
+          status: 'info',
+          timestamp: new Date().toLocaleTimeString(),
+        },
+        ...this.auditLogs,
+      ];
+    },
+
+    triggerRpcPing() {
+      this.auditLogs = [
+        {
+          id: `audit-p-${Date.now()}`,
+          module: 'RPC_SAMPLE',
+          message: `RPC endpoint: ${this.publicConfig?.rpcUrl || 'unknown'}`,
+          status: 'success',
+          timestamp: new Date().toLocaleTimeString(),
+        },
+        ...this.auditLogs,
+      ];
+    },
+
+    triggerMultisigSign(id: string) {
+      this.auditLogs = [
+        {
+          id: `audit-m-${Date.now()}`,
+          module: 'MULTISIG',
+          message: `Multisig action ${id} is admin-only in SeedX v1.`,
+          status: 'info',
+          timestamp: new Date().toLocaleTimeString(),
+        },
+        ...this.auditLogs,
+      ];
+    },
+  },
+});

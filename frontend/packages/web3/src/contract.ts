@@ -1,0 +1,94 @@
+import { SeedXProjectAbi } from './abi';
+import { config, walletAddress, web3 } from './core';
+import { movePointLeft, movePointRight } from './utils';
+
+function assertWeb3Ready() {
+  if (!web3 || !walletAddress) {
+    throw new Error('Wallet is not connected');
+  }
+}
+
+export function getUsdtContract() {
+  assertWeb3Ready();
+
+  return new web3!.eth.Contract(config.UsdtAbi, config.UsdtAddress, {
+    from: walletAddress,
+  });
+}
+
+export function getPlatformContract() {
+  assertWeb3Ready();
+
+  return new web3!.eth.Contract(config.SeedXPlatformAbi, config.SeedXPlatformAddress, {
+    from: walletAddress,
+  });
+}
+
+export function getProjectContract(projectAddress: string) {
+  assertWeb3Ready();
+
+  return new web3!.eth.Contract(SeedXProjectAbi, projectAddress, {
+    from: walletAddress,
+  });
+}
+
+export async function getUsdtBalance(address?: string) {
+  return getErc20Balance(config.UsdtAddress, address);
+}
+
+export async function getErc20Balance(tokenAddress: string, owner?: string) {
+  const target = owner || walletAddress;
+  if (!target || !web3) return '0';
+
+  const tokenContract = new web3.eth.Contract(config.UsdtAbi, tokenAddress);
+  const balance = (await tokenContract.methods.balanceOf(target).call()) as unknown as string;
+
+  return movePointLeft(balance, config.UsdtDecimals);
+}
+
+export async function getTokenBalance(projectAddress: string, address?: string) {
+  const target = address || walletAddress;
+  if (!target || !web3) return '0';
+
+  const projectContract = new web3.eth.Contract(SeedXProjectAbi, projectAddress);
+  const balance = (await projectContract.methods.balanceOf(target).call()) as unknown as string;
+
+  return movePointLeft(balance as string, config.UsdtDecimals);
+}
+
+export async function getAllowance(tokenAddress: string, spender: string, owner?: string) {
+  assertWeb3Ready();
+
+  const ownerAddress = owner || walletAddress!;
+  const tokenContract = new web3!.eth.Contract(config.UsdtAbi, tokenAddress, {
+    from: walletAddress,
+  });
+
+  const allowance = (await tokenContract.methods.allowance(ownerAddress, spender).call()) as unknown as string;
+
+  return allowance;
+}
+
+export async function approveToken(tokenAddress: string, spender: string, amount: string) {
+  assertWeb3Ready();
+
+  const tokenContract = new web3!.eth.Contract(config.UsdtAbi, tokenAddress, {
+    from: walletAddress,
+  });
+
+  return tokenContract.methods.approve(spender, amount).send({ from: walletAddress });
+}
+
+export async function transferUsdt(to: string, amount: string) {
+  const usdtContract = getUsdtContract();
+  const rawAmount = movePointRight(amount, config.UsdtDecimals);
+
+  return usdtContract.methods.transfer(to, rawAmount).send({ from: walletAddress });
+}
+
+export async function mintTestUsdt(amount = '10000') {
+  const usdtContract = getUsdtContract();
+  const rawAmount = movePointRight(amount, config.UsdtDecimals);
+
+  return usdtContract.methods.mint(walletAddress!, rawAmount).send({ from: walletAddress });
+}

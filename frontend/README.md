@@ -1,0 +1,17 @@
+# Mono
+
+> 基于 Vue 3 + TypeScript + Vite 的 Monorepo 项目，使用 pnpm + Turbo 进行高效的工程化管理
+
+## 📦 项目结构
+
+```
+mono-repo/
+├── apps/                    # 应用目录
+│   ├── admin/              # 管理后台（Vue 3 + Ant Design Vue）
+│   └── h5/                 # H5 移动端应用（Vue 3 + Vant）
+├── packages/               # 共享包目录
+│   ├── components/         # 共享组件库
+│   ├── utils/              # 共享工具函数
+│   └── web3/               # Web3 相关功能
+└── ...
+```

@@ -1,0 +1,15 @@
+@layer theme, base, components, utilities;
+
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/preflight.css' layer(base);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-primary: var(--colorPrimary);
+}
+
+.ant-btn-primary {
+  @apply border-0 bg-gradient-to-r from-sky-400 to-indigo-500 text-[13px] font-semibold text-slate-950 shadow-md shadow-sky-400/20 hover:from-sky-300 hover:to-indigo-400;
+}

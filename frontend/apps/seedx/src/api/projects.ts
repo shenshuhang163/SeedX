@@ -1,0 +1,123 @@
+import { request } from '../utils';
+
+import type {
+  CreateProjectTxParams,
+  FetchKlinesParams,
+  FetchPledgeHistoryParams,
+  KlineQueryResponse,
+  PaginatedResponse,
+  PledgeHistoryItem,
+  ProjectAction,
+  ProjectDetail,
+  ProjectGovernance,
+  ProjectListItem,
+  ProjectPreviewPayload,
+  ProjectPreviewResult,
+  ProjectRuntime,
+  TxParamsPayload,
+} from '@/types/api';
+
+export interface FetchProjectsParams {
+  keyword?: string;
+  status?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export async function fetchProjects(params: FetchProjectsParams = {}) {
+  const res = await request<PaginatedResponse<ProjectListItem>>({
+    url: '/api/projects',
+    method: 'get',
+    params,
+  });
+  return res.data;
+}
+
+export async function fetchProjectDetail(address: string) {
+  const res = await request<ProjectDetail>({
+    url: `/api/projects/${address}`,
+    method: 'get',
+  });
+  return res.data;
+}
+
+export async function fetchProjectRuntime(address: string, userAddress?: string) {
+  const res = await request<ProjectRuntime>({
+    url: `/api/projects/${address}/runtime`,
+    method: 'get',
+    params: userAddress ? { userAddress } : undefined,
+  });
+  return res.data;
+}
+
+export async function fetchProjectMetrics(address: string) {
+  const res = await request<Record<string, unknown>>({
+    url: `/api/projects/${address}/metrics`,
+    method: 'get',
+  });
+  return res.data;
+}
+
+export async function fetchProjectKlines(address: string, params: FetchKlinesParams) {
+  const res = await request<KlineQueryResponse>({
+    url: `/api/projects/${address}/klines`,
+    method: 'get',
+    params,
+  });
+  return res.data;
+}
+
+export async function previewProject(payload: ProjectPreviewPayload) {
+  const res = await request<ProjectPreviewResult>({
+    url: '/api/projects/preview',
+    method: 'post',
+    data: payload,
+  });
+  return res.data;
+}
+
+export async function fetchCreateProjectTxParams(payload: ProjectPreviewPayload) {
+  const res = await request<CreateProjectTxParams>({
+    url: '/api/projects/create-tx-params',
+    method: 'post',
+    data: payload,
+  });
+  return res.data;
+}
+
+export async function fetchActionTxParams(
+  projectAddress: string,
+  action: ProjectAction,
+  params: Record<string, string | number | boolean> = {},
+) {
+  const res = await request<TxParamsPayload>({
+    url: `/api/projects/${projectAddress}/action-tx-params`,
+    method: 'post',
+    data: { action, ...params },
+  });
+  return res.data;
+}
+
+export async function fetchPledgeHistory(
+  projectAddress: string,
+  params: FetchPledgeHistoryParams = {},
+) {
+  const res = await request<PledgeHistoryItem[]>({
+    url: `/api/projects/${projectAddress}/pledge-history`,
+    method: 'get',
+    params,
+  });
+  return res.data;
+}
+
+export async function fetchProjectGovernanceSummary(
+  projectAddress: string,
+  userAddress?: string,
+) {
+  const res = await request<ProjectGovernance>({
+    url: `/api/projects/${projectAddress}/governance/summary`,
+    method: 'get',
+    params: userAddress ? { userAddress } : undefined,
+  });
+  return res.data;
+}

@@ -1,0 +1,714 @@
+export interface ApiResponse<T> {
+  code: number;
+  message: string;
+  data: T;
+}
+
+export interface PaginatedResponse<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface PublicConfigScaleTier {
+  scaleTier: string;
+  curveTableAddress: string;
+  graduationAdapter: string;
+  fOpen: string;
+  minNodeCount?: string;
+  defaultNodeCount: string;
+  maxNodeCount?: string;
+  minNodePrice?: string;
+  defaultNodePrice: string;
+  maxNodePrice?: string;
+  maxNodePurchaseBps?: number;
+  governanceVotingPeriod: number;
+  governanceTimelock: number;
+  graduationMinTradingDuration: number;
+  graduationNotice: number;
+  graduationVolumeWindow?: number;
+  curveParamsHash: string;
+  enabled: boolean;
+}
+
+export interface PublicConfig {
+  protocolVersion: string;
+  chainId: number;
+  chainName: string;
+  rpcUrl: string;
+  explorerUrl?: string;
+  stableTokenSymbol: string;
+  stableTokenAddress: string;
+  stableTokenDecimals: number;
+  platformAddress: string;
+  platformMultisig: string;
+  curveTableRegistry: string;
+  projectImplementation: string;
+  creationFee: string;
+  deploymentStartBlock: number;
+  scaleTiers: PublicConfigScaleTier[];
+  walletConnect?: {
+    projectId: string;
+    relayUrl: string;
+    enabled: boolean;
+    appUniversalLink: string;
+  };
+}
+
+export interface ScaleTierSnapshot {
+  scaleTier: string;
+  curveTableAddress?: string;
+  graduationAdapter?: string;
+  fOpen: string;
+  minNodeCount?: string;
+  defaultNodeCount?: string;
+  maxNodeCount?: string;
+  minNodePrice?: string;
+  defaultNodePrice?: string;
+  maxNodePrice?: string;
+  maxNodePurchaseBps?: number;
+  governanceVotingPeriod?: number;
+  governanceTimelock?: number;
+  graduationMinTradingDuration?: number;
+  graduationNotice?: number;
+  graduationVolumeWindow?: number;
+  curveParamsHash?: string;
+  enabled?: boolean;
+  m1?: string;
+  m2?: string;
+  x2?: string;
+  b2?: string;
+}
+
+export interface ProjectFees {
+  projectAddress?: string;
+  platformPayout: string;
+  buyFeeRatePpm: number;
+  sellFeeRatePpm: number;
+  profitTaxRatePpm: number;
+  feeFloorBps: number;
+  feeNodeBps: number;
+  feeIssuerBps: number;
+  feePlatformBps: number;
+  taxFloorBps: number;
+  taxNodeBps: number;
+  taxIssuerBps: number;
+  taxPlatformBps: number;
+  lpFeeNodeBps: number;
+  lpFeeCreatorBps: number;
+  lpFeePlatformBps: number;
+  snapshotBlock?: number;
+}
+
+export interface ProjectListItem {
+  projectAddress: string;
+  tokenName: string;
+  tokenSymbol: string;
+  issuerAddress: string;
+  scaleTier: string;
+  state: ProjectState;
+  currentPrice?: string;
+  floorPrice?: string;
+  currentSupply?: string;
+  nodeFundraiseStable?: string;
+  circulatingMarketCap?: string;
+  fdv?: string;
+  nodeSold?: number;
+  nodeCount?: number;
+  nodeProgressPct?: string;
+  updatedAt?: string;
+  curveNodeCount?: number;
+  curveCurrentSupply?: string;
+  curveCurrentPrice?: string;
+  logoUrl?: string;
+  website?: string;
+  twitter?: string;
+  telegram?: string;
+}
+
+export type ProjectState = 'node_sale' | 'launch_failed' | 'trading' | 'graduating' | 'graduated';
+
+export interface ProjectMetrics {
+  projectAddress: string;
+  currentPrice: string;
+  floorPrice: string;
+  supplyTotal: string;
+  supplyUserTotal: string;
+  supplyNode: string;
+  supplyPledged: string;
+  floorPool: string;
+  marketPool: string;
+  reserveCash: string;
+  circulatingMarketCap: string;
+  fdv: string;
+  nodeSold?: number;
+  nodeCount?: number;
+  nodeProgressPct: string;
+  availableReserve?: string;
+  redeemableValue?: string;
+  floorCoverageRatio?: string;
+  maxSafeFloor?: string;
+  isFloorSolvent?: boolean;
+  lastUpdatedAt?: string;
+}
+
+export interface OnChainProjectState {
+  projectAddress: string;
+  chainId?: number;
+  blockNumber?: number;
+  projectState?: ProjectState | string;
+  currentPrice?: string;
+  floorPrice?: string;
+  supplyTotal?: string;
+  supplyUserTotal?: string;
+  supplyNode?: string;
+  supplyPledged?: string;
+  curveSupply?: string;
+  floorPool?: string;
+  marketPool?: string;
+  reserveCash?: string;
+  ratchetThreshold?: string;
+  buyFeeRate?: string;
+  sellFeeRate?: string;
+  profitTaxRate?: string;
+  minSingleBuyStable?: string;
+  maxSingleBuyStable?: string;
+  nodeSold?: number;
+  nodeCount?: number;
+  nodePriceStable?: string;
+  nodeProgressPct?: string;
+  tradingStartedAt?: number;
+  volume30d?: string;
+  maxNodePurchaseBps?: number;
+  graduationAnnounceTime?: number;
+  graduationExecuteAt?: number;
+  graduationNotice?: number;
+  graduatedPoolId?: string;
+  graduationAdapter?: string;
+  graduationHookOrLock?: string;
+  graduatedAt?: number;
+  graduationReserveThreshold?: string;
+  graduationTradingDuration?: number;
+  graduationAnnounceDelay?: number;
+  graduationVolumeWindow?: number;
+  votingPeriodDuration?: number;
+  timelockDelayDuration?: number;
+  feeFloorBps?: string;
+  feeNodeBps?: string;
+  feeIssuerBps?: string;
+  feePlatformBps?: string;
+  taxFloorBps?: string;
+  taxNodeBps?: string;
+  taxIssuerBps?: string;
+  taxPlatformBps?: string;
+  lpFeeNodeBps?: string;
+  lpFeeCreatorBps?: string;
+  lpFeePlatformBps?: string;
+  nextProposalId?: number;
+  totalVotingPower?: string;
+  lastSyncedAt?: string;
+  dataSource?: string;
+}
+
+export interface ProjectDetail {
+  projectAddress: string;
+  tokenName: string;
+  tokenSymbol: string;
+  issuerAddress: string;
+  scaleTier: string;
+  state: ProjectState;
+  description?: string;
+  platformPayoutAddr?: string;
+  altTokenAddress?: string;
+  altTokenPerNode?: string;
+  nodeCount: number;
+  nodeSold: number;
+  nodePriceStable: string;
+  buyFeeRate: string;
+  sellFeeRate: string;
+  profitTaxRate: string;
+  minSingleBuyStable: string;
+  maxSingleBuyStable: string;
+  createdAt?: string;
+  logoUrl?: string;
+  website?: string;
+  twitter?: string;
+  telegram?: string;
+  metrics?: ProjectMetrics;
+  onChainState?: OnChainProjectState;
+  scaleTierSnapshot?: ScaleTierSnapshot;
+  userPosition?: Record<string, unknown>;
+}
+
+export interface ProjectRuntime {
+  project: ProjectDetail;
+  indexing?: Record<string, unknown>;
+  pool?: ProjectPoolResponse;
+  governance?: ProjectGovernance;
+  fees?: ProjectFees;
+  incomeSummary?: Record<string, unknown>;
+  operationStats?: Record<string, unknown>;
+  userPosition?: UserPosition | null;
+  recentEvents?: RuntimeEvent[];
+}
+
+export interface GraduationAnnouncement {
+  id: number;
+  projectAddress: string;
+  announceTxHash: string;
+  announceTime: string;
+  executeTxHash?: string | null;
+  executeTime?: string | null;
+  graduationPrice?: string | null;
+  rCashMigrated?: string | null;
+  status: string;
+  createdAt: string;
+}
+
+export interface ProjectPoolResponse {
+  projectAddress: string;
+  graduatedPoolId?: string;
+  graduationAdapter?: string;
+  graduationHookOrLock?: string;
+  graduationAnnounceTime?: number;
+  graduationExecuteAt?: number;
+  graduationNotice?: number;
+  lpNodeBps?: string;
+  lpCreatorBps?: string;
+  lpPlatformBps?: string;
+  graduatedAt?: number;
+  blockNumber?: number;
+  dataSource?: string;
+  recentAnnouncements?: GraduationAnnouncement[];
+  recentPoolEvents?: RuntimeEvent[];
+}
+
+export interface RuntimeEvent {
+  eventType: string;
+  txHash: string;
+  blockNumber: number;
+  blockTime: string;
+  actorAddress: string;
+  summary: string;
+  amountStable?: string;
+  amountToken?: string;
+  price?: string;
+  priceSource?: string;
+}
+
+export interface ProjectGovernance {
+  projectAddress: string;
+  proposalCount: number;
+  activeCount?: number;
+  executedCount?: number;
+  currentUser?: string;
+  currentUserCanPropose?: boolean;
+  currentUserVotingPower?: string;
+  currentUserVotingPowerDisplay?: string;
+  totalVotingPower?: string;
+  totalVotingPowerDisplay?: string;
+  nextProposalId?: number;
+  proposals: GovernanceProposalItem[] | null;
+}
+
+export interface GovernanceVoteItem {
+  proposalId: number;
+  projectAddress: string;
+  voterAddress: string;
+  support: boolean;
+  weight: string;
+  weightDisplay?: string;
+  txHash: string;
+  blockNumber: number;
+  blockTime: string;
+}
+
+export interface GovernanceProposalItem {
+  proposalId: number;
+  projectAddress: string;
+  proposerAddress: string;
+  action: string;
+  paramKey?: string;
+  paramLabel?: string;
+  valueUnit?: string;
+  metadataUri?: string;
+  startBlock?: number;
+  endBlock?: number;
+  forVotes: string;
+  forVotesDisplay?: string;
+  againstVotes: string;
+  againstVotesDisplay?: string;
+  status: string;
+  createdTxHash?: string;
+  executedTxHash?: string;
+  createdAt?: string;
+  executedAt?: string;
+  votes?: GovernanceVoteItem[] | null;
+  paramId?: number;
+  newValue?: string;
+  oldValue?: string;
+  oldValueDisplay?: string;
+  newValueDisplay?: string;
+  changeSummary?: string;
+  title?: string;
+  description?: string;
+  endTime?: string;
+}
+
+export type GovernanceProposal = GovernanceProposalItem & {
+  votesFor?: string;
+  votesAgainst?: string;
+  proposer?: string;
+};
+
+export interface ProjectPreviewPayload {
+  tokenName: string;
+  tokenSymbol: string;
+  scaleTier: string;
+  nodeCount: number;
+  nodePrice: string;
+  nodeSaleDuration: number;
+  buyFeeRatePpm: number;
+  sellFeeRatePpm: number;
+  profitTaxRatePpm: number;
+  minSingleBuy: string;
+  maxSingleBuy: string;
+  altTokenAddress?: string;
+  altTokenPerNode?: string;
+  feeFloorBps?: number;
+  feeNodeBps?: number;
+  feeIssuerBps?: number;
+  feePlatformBps?: number;
+  taxFloorBps?: number;
+  taxNodeBps?: number;
+  taxIssuerBps?: number;
+  taxPlatformBps?: number;
+  logoUrl?: string;
+  website?: string;
+  twitter?: string;
+  telegram?: string;
+  description?: string;
+}
+
+export interface ProjectPreviewResult {
+  valid: boolean;
+  symbolAvailable: boolean;
+  warnings: string[];
+  scaleTierSnapshot: ScaleTierSnapshot;
+  creationFee?: string;
+  projection: {
+    nodeTargetStable?: string;
+    nodeTokenUnit?: string;
+    nodeSupply?: string;
+    floorPrice?: string;
+    nodeFundraiseStable: string;
+    estimatedOpenSupply: string;
+    estimatedOpenFloor: string;
+    estimatedFloorPool: string;
+    estimatedMarketPool: string;
+    minSingleBuy: string;
+    maxSingleBuy: string;
+  };
+  snapshotBlock?: number;
+}
+
+export interface TxApproval {
+  token: string;
+  spender: string;
+  amount: string;
+  tokenSymbol?: string;
+  required?: boolean;
+}
+
+export interface ApiTxApproval {
+  tokenAddress: string;
+  spender: string;
+  amount: string;
+  amountWei: string;
+  reason?: string;
+  required?: boolean;
+}
+
+export interface TxParamsPayload {
+  target: string;
+  method?: string;
+  calldata: string;
+  value?: string;
+  gas?: string;
+  chainId?: number;
+  args?: Record<string, string>;
+  requiredApprovals?: ApiTxApproval[];
+  balanceChecks?: Array<{
+    tokenAddress: string;
+    owner: string;
+    amount: string;
+    reason?: string;
+  }>;
+  checks?: Record<string, unknown>;
+  quote?: Record<string, unknown>;
+  creationFee?: string;
+  scaleTierSnapshot?: Record<string, string>;
+  warnings?: string[];
+  snapshotBlock?: number;
+}
+
+export interface CreateProjectTxParams extends TxParamsPayload {
+  nativeFee?: {
+    required: boolean;
+    tokenSymbol: string;
+    recipient: string;
+    amount: string;
+    amountWei: string;
+    description?: string;
+  };
+}
+
+export type ProjectAction =
+  | 'subscribe_node'
+  | 'mark_launch_failed'
+  | 'claim_refund'
+  | 'buy'
+  | 'sell'
+  | 'pledge_buy'
+  | 'unpledge'
+  | 'lock_node'
+  | 'claim_unlocked'
+  | 'claim_fees'
+  | 'claim_taxes'
+  | 'create_proposal'
+  | 'vote'
+  | 'tally_votes'
+  | 'execute_proposal'
+  | 'trigger_graduation'
+  | 'execute_graduation'
+  | 'collect_and_distribute';
+
+export interface QuoteBuyResult {
+  tokenOut: string;
+  feeStable: string;
+  netCash: string;
+  currentPrice: string;
+  newPrice: string;
+  averagePrice: string;
+  priceImpactPct: string;
+  snapshotBlock?: number;
+}
+
+export interface QuoteSellResult {
+  grossStable: string;
+  feeStable: string;
+  profitStable: string;
+  profitTaxStable: string;
+  cashOut: string;
+  currentPrice: string;
+  newPrice: string;
+  averagePrice: string;
+  priceImpactPct: string;
+  snapshotBlock?: number;
+}
+
+export interface QuotePledgeResult {
+  curveCostStable: string;
+  borrowedStable: string;
+  feeStable: string;
+  userPayStable: string;
+  selfPayPct: string;
+  postPledgeRatioPct: string;
+  snapshotBlock?: number;
+}
+
+export interface QuoteUnpledgeResult {
+  pledgedAmount: string;
+  pledgeDebtStable: string;
+  unlockCostStable: string;
+  snapshotBlock?: number;
+}
+
+export interface TxStatusResult {
+  txHash: string;
+  chainId: number;
+  status:
+    | 'unknown'
+    | 'pending'
+    | 'confirmed'
+    | 'confirmed_no_indexed_events'
+    | 'indexed'
+    | 'reverted'
+    | 'failed'
+    | string;
+  receiptFound: boolean;
+  receiptStatus?: string;
+  failureReason?: string;
+  confirmations?: number;
+  indexed: boolean;
+  blockNumber?: number;
+  latestBlock?: number;
+  indexedBlockNumber?: number;
+  indexedAt?: string;
+  checkpointBlock?: number;
+  checkpointLag?: number;
+  projectAddress?: string;
+  error?: string;
+  dataSource?: string;
+  events?: Array<{
+    eventName: string;
+    projectAddress?: string;
+    userAddress?: string;
+    blockNumber: number;
+    blockTime: string;
+  }>;
+}
+
+export interface MemberProfile {
+  address: string;
+  inviteCode: string;
+  displayName?: string;
+  avatarUrl?: string;
+  memberLevel: string;
+  status?: string;
+  riskFlagsJson?: string;
+  lastActiveAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface UserPointsSummary {
+  address: string;
+  inviteCode: string;
+  totalPoints?: string;
+  referrerAddress?: string;
+  referrerInviteCode?: string;
+  referralRewardTotal?: string;
+  directReferralCount?: number;
+}
+
+export interface BindReferrerPayload {
+  referrerAddress?: string;
+  inviteCode?: string;
+}
+
+export interface BindReferrerResult {
+  address: string;
+  inviteCode: string;
+  referrerAddress: string;
+  referrerInviteCode: string;
+  bound: boolean;
+  status: string;
+}
+
+export interface UserPortfolio {
+  address: string;
+  projectCount: number;
+  totalBalance: string;
+  totalCostBasis: string;
+  totalNodeCount: number;
+  totalVotingPower: string;
+  totalPledged: string;
+  totalDebtStable: string;
+  totalClaimableStable: string;
+  totalClaimableFeesStable: string;
+  totalClaimableTaxesStable: string;
+  totalClaimableUnlockedToken: string;
+  totalAltClaimable: string;
+  positions: UserPosition[] | null;
+}
+
+export interface UserPosition {
+  projectAddress: string;
+  tokenSymbol?: string;
+  tokenName?: string;
+  tokenBalance: string;
+  costBasisStable: string;
+  nodeCount?: number;
+  pledgedAmount?: string;
+  pledgeDebtStable?: string;
+  claimableFeeStable?: string;
+  claimableTaxStable?: string;
+  claimableUnlockedToken?: string;
+  claimableAltToken?: string;
+  votingPower?: string;
+}
+
+export interface UserTransactionItem {
+  txHash: string;
+  txType: string;
+  projectAddress: string;
+  tokenSymbol: string;
+  amountStable: string;
+  amountToken: string;
+  counterparty: string;
+  blockNumber: number;
+  blockTime: string;
+  summary: string;
+}
+
+export interface UserTransactionHistoryResponse {
+  items: UserTransactionItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface FetchUserTransactionsParams {
+  projectAddress?: string;
+  txType?: string;
+  startBlock?: number;
+  endBlock?: number;
+  limit?: number;
+  offset?: number;
+}
+
+export interface PledgeHistoryItem {
+  eventType: string;
+  txHash: string;
+  blockNumber: number;
+  blockTime: string;
+  address: string;
+  tokenAmount: string;
+  borrowedStable: string;
+  userPayStable: string;
+  unlockCostStable: string;
+  summary: string;
+}
+
+export interface FetchPledgeHistoryParams {
+  address?: string;
+  eventType?: string;
+  startBlock?: number;
+  endBlock?: number;
+  limit?: number;
+}
+
+export type KlineInterval = '1m' | '5m' | '15m' | '1h' | '4h' | '1d';
+
+export interface KlineCandle {
+  id?: number;
+  projectAddress: string;
+  intervalType: KlineInterval;
+  openTime: string | number;
+  open: string;
+  high: string;
+  low: string;
+  close: string;
+  volumeStable: string;
+  volumeToken: string;
+  tradeCount: number;
+}
+
+export interface KlineQueryResponse {
+  projectAddress: string;
+  interval: KlineInterval;
+  candles: KlineCandle[];
+  lastUpdate?: string;
+  status?: string;
+  dataSource?: string;
+  recommendedAction?: string;
+}
+
+export interface FetchKlinesParams {
+  interval: KlineInterval;
+  limit?: number;
+  startTime?: number;
+  endTime?: number;
+}

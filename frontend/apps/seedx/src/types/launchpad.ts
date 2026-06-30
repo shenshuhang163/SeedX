@@ -1,0 +1,158 @@
+export type ProjectStatus = 'upcoming' | 'node_sale' | 'curve_trading' | 'graduated';
+
+export interface Project {
+  id: string;
+  name: string;
+  symbol: string;
+  description: string;
+  details: string;
+  status: ProjectStatus;
+  textColor: string;
+  accentColor: string;
+  borderColor: string;
+  bgGradient: string;
+  radialBg: string;
+  currentPrice: number;
+  floorPrice: number;
+  supply: number;
+  maxSupply: number;
+  raisedAmount: number;
+  targetAmount: number;
+  nodePrice: number;
+  totalNodes: number;
+  soldNodes: number;
+  pledgeApy: number;
+  totalPledged: number;
+  lpSplits: {
+    nodes: number;
+    creator: number;
+    platform: number;
+  };
+  creatorAddress: string;
+  brandImage?: string;
+  volume24h?: number;
+  marketCap?: number;
+  holdersCount?: number;
+  aboveFloor?: number;
+  fdv?: number;
+  nodeProgressPct?: number;
+  updatedAt?: string;
+  website?: string;
+  twitter?: string;
+  telegram?: string;
+  rankMultiplier?: string;
+  ageString?: string;
+  isVerified?: boolean;
+  lifecycleState?: string;
+  tradingStartedAt?: number;
+  volume30d?: string;
+  graduationAnnounceTime?: number;
+  graduationExecuteAt?: number;
+  graduationNotice?: number;
+  graduatedPoolId?: string;
+  graduationAdapter?: string;
+  graduationHookOrLock?: string;
+  graduatedAt?: number;
+  graduationReserveThreshold?: string;
+  graduationTradingDuration?: number;
+  graduationAnnounceDelay?: number;
+  reserveCash?: string;
+}
+
+export interface Proposal {
+  id: string;
+  projectId: string;
+  projectSymbol: string;
+  title: string;
+  description: string;
+  status: 'active' | 'pending_tally' | 'passed' | 'rejected' | 'executed';
+  votesFor: number;
+  votesAgainst: number;
+  votesForDisplay?: string;
+  votesAgainstDisplay?: string;
+  endTime: string;
+  createdAt?: string;
+  action?: string;
+  proposer: string;
+  category: 'parameter' | 'fee_split';
+  paramId?: number;
+  newValue?: string;
+  oldValue?: string;
+  splitNodes?: number;
+  splitCreator?: number;
+  splitPlatform?: number;
+  /** true = 支持, false = 反对, null/undefined = 未投票 */
+  userVoteSupport?: boolean | null;
+}
+
+export interface Message {
+  id: string;
+  category: 'platform' | 'project' | 'governance' | 'rewards' | 'risk';
+  title: string;
+  content: string;
+  time: string;
+  unread: boolean;
+  projectSymbol?: string;
+}
+
+export interface Badge {
+  id: string;
+  name: string;
+  description: string;
+  unlocked: boolean;
+  unlockedAt?: string;
+  icon: string;
+}
+
+export interface TxHistory {
+  id: string;
+  type: 'buy' | 'sell' | 'node_buy' | 'node' | 'pledge' | 'unpledge' | 'vote';
+  projectSymbol: string;
+  amount: string;
+  valueUsd: string;
+  userAddress: string;
+  status: 'success' | 'pending';
+  timestamp: string;
+  txHash: string;
+  price?: string;
+  summary?: string;
+  timeLabel?: string;
+}
+
+export interface AdminSystemStatus {
+  mysqlHealthy: boolean;
+  workerOnline: boolean;
+  rpcSynced: boolean;
+  smokePassed: boolean;
+  multisigReady: boolean;
+  blockHeight: number;
+  lastSyncTime: string;
+}
+
+export interface AuditLog {
+  id: string;
+  module: string;
+  message: string;
+  status: 'info' | 'success' | 'warning' | 'error';
+  timestamp: string;
+}
+
+export interface TimelineEvent {
+  id: string;
+  projId: string;
+  type: string;
+  name: string;
+  msg: string;
+  time: string;
+  icon: string;
+  txHash?: string;
+  actorAddress?: string;
+  amountStable?: string;
+  amountToken?: string;
+  price?: string;
+}
+
+export interface WalletBalance {
+  usdt: number;
+  avm: number;
+}

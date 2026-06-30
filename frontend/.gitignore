@@ -1,0 +1,13 @@
+pnpm-debug.log*
+
+node_modules
+dist
+dist.zip
+*.local
+*.deploy
+
+.turbo
+.DS_Store
+
+# Logs
+logs/
