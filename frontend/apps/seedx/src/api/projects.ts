@@ -11,6 +11,7 @@ import type {
   ProjectDetail,
   ProjectGovernance,
   ProjectListItem,
+  ProjectPoolResponse,
   ProjectPreviewPayload,
   ProjectPreviewResult,
   ProjectRuntime,
@@ -46,6 +47,14 @@ export async function fetchProjectRuntime(address: string, userAddress?: string)
     url: `/api/projects/${address}/runtime`,
     method: 'get',
     params: userAddress ? { userAddress } : undefined,
+  });
+  return res.data;
+}
+
+export async function fetchProjectPool(address: string) {
+  const res = await request<ProjectPoolResponse>({
+    url: `/api/projects/${address}/pool`,
+    method: 'get',
   });
   return res.data;
 }

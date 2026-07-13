@@ -62,5 +62,9 @@ const handleOk = async () => {
   }
 };
 
-defineExpose({ show });
+defineExpose({
+  show: () => {
+    show.value = true;
+  },
+});
 </script>

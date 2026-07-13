@@ -58,7 +58,7 @@ const summaryCards = computed(() => {
 const columns = [
   { title: '项目地址', dataIndex: 'projectAddress', width: 180 },
   { title: '符号', dataIndex: 'tokenSymbol', width: 100 },
-  { title: '状态', dataIndex: 'state', width: 120 },
+  { title: '状态', dataIndex: 'state', width: 120, statusType: 'projectState' },
   { title: '市值', dataIndex: 'circulatingMarketCap', width: 140 },
   { title: '24h 成交量', dataIndex: 'volume24h', width: 140 },
   { title: '操作', dataIndex: 'actions', fixed: 'right', width: 100 },

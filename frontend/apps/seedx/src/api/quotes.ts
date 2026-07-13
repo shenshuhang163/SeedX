@@ -29,11 +29,13 @@ export async function previewPledge(
   projectAddress: string,
   pledgeToken: string,
   buyToken: string,
+  options?: { showError?: boolean },
 ) {
   const res = await request<QuotePledgeResult>({
     url: '/api/quotes/preview-pledge',
     method: 'post',
     data: { projectAddress, pledgeToken, buyToken },
+    showError: options?.showError,
   });
   return res.data;
 }

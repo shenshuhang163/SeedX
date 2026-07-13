@@ -36,9 +36,21 @@
 import { theme } from 'ant-design-vue';
 import { ArrowLeftToLineIcon, ArrowRightToLineIcon } from 'lucide-vue-next';
 import { computed } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import {
+  type RouteRecordNormalized,
+  type RouteRecordRaw,
+  useRoute,
+  useRouter,
+} from 'vue-router';
 
 import Settings from './Settings.vue';
+
+interface BreadcrumbItem {
+  name: string;
+  record: RouteRecordNormalized;
+  clickable: boolean;
+  visibleChildren: RouteRecordRaw[];
+}
 
 const { useToken } = theme;
 
@@ -57,34 +69,38 @@ const route = useRoute();
 const router = useRouter();
 const { token } = useToken();
 
-const breadcrumbs = computed(() => {
-  const pathArray = route.path.split('/').filter((p) => p);
-  return pathArray.map((_path, index) => {
-    const fullPath = '/' + pathArray.slice(0, index + 1).join('/');
-    const matchedRoute = router.getRoutes().find((r) => r.path === fullPath);
+const breadcrumbs = computed((): BreadcrumbItem[] => {
+  const matched = route.matched.filter((record) => record.meta?.title);
 
-    const isLastItem = index === pathArray.length - 1;
-    const isLayout = matchedRoute?.meta?.layout || false;
-    const name = matchedRoute?.meta?.title;
+  return matched.map((record, index) => {
+    const isLastItem = index === matched.length - 1;
+    const visibleChildren = (record.children ?? []).filter(
+      (child) => child.path && !child.meta?.hideInMenu,
+    );
 
     return {
-      name,
-      path: fullPath,
-      icon: matchedRoute?.meta?.icon || null,
-      clickable: !isLastItem && !isLayout,
-      children: matchedRoute?.children || [],
+      name: record.meta.title as string,
+      record,
+      clickable: !isLastItem,
+      visibleChildren,
     };
   });
 });
 
-const navigateTo = (breadcrumb) => {
-  const { children, path } = breadcrumb;
+const navigateTo = (breadcrumb: BreadcrumbItem) => {
+  const { record, visibleChildren } = breadcrumb;
 
-  if (children.length > 0) {
-    router.push(children[0].path);
-  } else {
-    router.push(path);
+  if (visibleChildren.length > 0) {
+    router.push(visibleChildren[0].path!);
+    return;
   }
+
+  if (record.name) {
+    router.push({ name: record.name, params: route.params, query: route.query });
+    return;
+  }
+
+  router.push(record.path);
 };
 </script>
 

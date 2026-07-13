@@ -25,10 +25,10 @@ const configs: Record<string, Web3NetworkConfig> = {
     rpcUrl: 'https://data-seed-prebsc-1-s1.binance.org:8545',
     explorerUrl: 'https://testnet.bscscan.com',
     UsdtAbi,
-    UsdtAddress: '0xB6Bce3E48E8f0818680EfC80CBdBFBc15e620110',
+    UsdtAddress: '0x9B7DFF0cd73f445C772a044c68bbde6044fC54eD',
     UsdtDecimals: TOKEN_DECIMALS,
     SeedXPlatformAbi,
-    SeedXPlatformAddress: '0x7B1D647A330aa0D24e7Dc43237a56f40761d1406',
+    SeedXPlatformAddress: '0xbee6F430bfdf598cd389ca64C35e01db14799931',
   },
   production: {
     chainId: BSC_MAINNET_CHAIN_ID,

@@ -17,6 +17,16 @@
         },
         {
           "internalType": "address",
+          "name": "platformAdmin_",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "creationFeeAdmin_",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
           "name": "projectImplementation_",
           "type": "address"
         },
@@ -28,6 +38,11 @@
       ],
       "stateMutability": "nonpayable",
       "type": "constructor"
+    },
+    {
+      "inputs": [],
+      "name": "ContractCaller",
+      "type": "error"
     },
     {
       "inputs": [],
@@ -61,6 +76,11 @@
       "type": "error"
     },
     {
+      "inputs": [],
+      "name": "LaunchNotFeasible",
+      "type": "error"
+    },
+    {
       "inputs": [
         {
           "internalType": "address",
@@ -74,6 +94,11 @@
     {
       "inputs": [],
       "name": "ScaleTierNotEnabled",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "StableTransferMismatch",
       "type": "error"
     },
     {
@@ -115,6 +140,18 @@
       "inputs": [
         {
           "indexed": true,
+          "internalType": "uint8",
+          "name": "source",
+          "type": "uint8"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "project",
+          "type": "address"
+        },
+        {
+          "indexed": true,
           "internalType": "address",
           "name": "payer",
           "type": "address"
@@ -126,7 +163,7 @@
           "type": "uint256"
         },
         {
-          "indexed": true,
+          "indexed": false,
           "internalType": "address",
           "name": "payout",
           "type": "address"
@@ -208,13 +245,49 @@
         {
           "indexed": false,
           "internalType": "uint256",
+          "name": "minNodeCount",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
           "name": "defaultNodeCount",
           "type": "uint256"
         },
         {
           "indexed": false,
           "internalType": "uint256",
+          "name": "maxNodeCount",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "minNodePrice",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
           "name": "defaultNodePrice",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "maxNodePrice",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint16",
+          "name": "maxNodePurchaseBps",
+          "type": "uint16"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "nodeSaleDuration",
           "type": "uint256"
         },
         {
@@ -243,8 +316,20 @@
         },
         {
           "indexed": false,
+          "internalType": "uint256",
+          "name": "graduationVolumeWindow",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
           "internalType": "bytes32",
           "name": "curveParamsHash",
+          "type": "bytes32"
+        },
+        {
+          "indexed": false,
+          "internalType": "bytes32",
+          "name": "curvePointsHash",
           "type": "bytes32"
         },
         {
@@ -306,11 +391,6 @@
               "type": "uint256"
             },
             {
-              "internalType": "uint256",
-              "name": "nodeSaleDuration",
-              "type": "uint256"
-            },
-            {
               "internalType": "address",
               "name": "altToken",
               "type": "address"
@@ -364,6 +444,26 @@
               "internalType": "uint16",
               "name": "feePlatformBps",
               "type": "uint16"
+            },
+            {
+              "internalType": "uint16",
+              "name": "taxFloorBps",
+              "type": "uint16"
+            },
+            {
+              "internalType": "uint16",
+              "name": "taxNodeBps",
+              "type": "uint16"
+            },
+            {
+              "internalType": "uint16",
+              "name": "taxIssuerBps",
+              "type": "uint16"
+            },
+            {
+              "internalType": "uint16",
+              "name": "taxPlatformBps",
+              "type": "uint16"
             }
           ],
           "internalType": "struct SeedXPlatform.CreateProjectParams",
@@ -390,6 +490,32 @@
           "internalType": "uint256",
           "name": "",
           "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "creationFeeAdmin",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "platformAdmin",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
         }
       ],
       "stateMutability": "view",
@@ -480,12 +606,42 @@
         },
         {
           "internalType": "uint256",
+          "name": "minNodeCount",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
           "name": "defaultNodeCount",
           "type": "uint256"
         },
         {
           "internalType": "uint256",
+          "name": "maxNodeCount",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "minNodePrice",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
           "name": "defaultNodePrice",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "maxNodePrice",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint16",
+          "name": "maxNodePurchaseBps",
+          "type": "uint16"
+        },
+        {
+          "internalType": "uint256",
+          "name": "nodeSaleDuration",
           "type": "uint256"
         },
         {
@@ -509,8 +665,18 @@
           "type": "uint256"
         },
         {
+          "internalType": "uint256",
+          "name": "graduationVolumeWindow",
+          "type": "uint256"
+        },
+        {
           "internalType": "bytes32",
           "name": "curveParamsHash",
+          "type": "bytes32"
+        },
+        {
+          "internalType": "bytes32",
+          "name": "curvePointsHash",
           "type": "bytes32"
         },
         {
@@ -546,12 +712,42 @@
         },
         {
           "internalType": "uint256",
+          "name": "minNodeCount",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
           "name": "defaultNodeCount",
           "type": "uint256"
         },
         {
           "internalType": "uint256",
+          "name": "maxNodeCount",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "minNodePrice",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
           "name": "defaultNodePrice",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "maxNodePrice",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint16",
+          "name": "maxNodePurchaseBps",
+          "type": "uint16"
+        },
+        {
+          "internalType": "uint256",
+          "name": "nodeSaleDuration",
           "type": "uint256"
         },
         {
@@ -575,8 +771,18 @@
           "type": "uint256"
         },
         {
+          "internalType": "uint256",
+          "name": "graduationVolumeWindow",
+          "type": "uint256"
+        },
+        {
           "internalType": "bytes32",
           "name": "curveParamsHash",
+          "type": "bytes32"
+        },
+        {
+          "internalType": "bytes32",
+          "name": "curvePointsHash",
           "type": "bytes32"
         },
         {

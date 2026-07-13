@@ -57,7 +57,11 @@
         <div class="space-y-2">
           <label class="text-xs text-slate-500">{{ isZh ? '调整参数' : 'Parameter' }}</label>
           <a-select v-model:value="form.paramId" class="w-full">
-            <a-select-option v-for="param in paramOptions" :key="param.id" :value="param.id">
+            <a-select-option
+              v-for="param in availableParamOptions"
+              :key="param.id"
+              :value="param.id"
+            >
               {{ isZh ? param.labelZh : param.labelEn }}
             </a-select-option>
           </a-select>
@@ -104,8 +108,8 @@
     >
       {{
         isZh
-          ? '当前钱包暂不符合发起治理提案的条件（需持有完整节点且项目处于交易中）。'
-          : 'Your wallet is not eligible to submit governance proposals (full node holder required, project must be trading).'
+          ? '当前钱包暂不符合发起治理提案的条件（需持有完整节点，且项目处于 Trading 或 Graduated）。'
+          : 'Your wallet is not eligible to submit governance proposals (full node required; project must be trading or graduated).'
       }}
     </div>
 
@@ -428,7 +432,29 @@ watch(
   { immediate: true },
 );
 
-const selectedParam = computed(() => paramOptions.find((item) => item.id === form.paramId));
+const selectedProject = computed(() =>
+  form.projectId ? store.getProjectById(form.projectId) : undefined,
+);
+const selectedGovernance = computed(() =>
+  form.projectId ? store.getGovernanceByProject(form.projectId) : undefined,
+);
+const canSelectedProjectPropose = computed(() => {
+  const state = selectedProject.value?.lifecycleState;
+  return state === 'trading' || state === 'graduated';
+});
+
+const availableParamOptions = computed(() => {
+  const state = selectedProject.value?.lifecycleState;
+  if (state === 'graduated') {
+    // 毕业后 UI 优先展示 LP 参数；合约也允许 1-9，但曲线交易已结束
+    return paramOptions.filter((item) => item.id === 10 || item.id === 11);
+  }
+  return paramOptions.filter((item) => item.id >= 1 && item.id <= 9);
+});
+
+const selectedParam = computed(() =>
+  availableParamOptions.value.find((item) => item.id === form.paramId),
+);
 
 const currentParamValue = computed(() => {
   const { detail, fees } = projectFeeContext.value;
@@ -454,15 +480,12 @@ const paramAdjustmentHint = computed(() => {
 const currentGovernance = computed(() =>
   props.projectId ? store.getGovernanceByProject(props.projectId) : undefined,
 );
-const selectedProject = computed(() =>
-  form.projectId ? store.getProjectById(form.projectId) : undefined,
-);
-const selectedGovernance = computed(() =>
-  form.projectId ? store.getGovernanceByProject(form.projectId) : undefined,
-);
-const canSelectedProjectPropose = computed(
-  () => selectedProject.value?.lifecycleState === 'trading',
-);
+watch(availableParamOptions, (options) => {
+  if (!options.some((item) => item.id === form.paramId)) {
+    form.paramId = options[0]?.id || 1;
+  }
+});
+
 const hasUnfinishedSameParamProposal = computed(() => {
   const projectId = form.projectId;
   if (!projectId) return false;
@@ -690,8 +713,8 @@ async function handleCreateProposal() {
   if (!canSelectedProjectPropose.value) {
     message.warning(
       isZh.value
-        ? '只有交易中的项目可发起治理提案。'
-        : 'Only trading projects can create governance proposals.',
+        ? '只有交易中或已毕业的项目可发起治理提案。'
+        : 'Only trading or graduated projects can create governance proposals.',
     );
     return;
   }

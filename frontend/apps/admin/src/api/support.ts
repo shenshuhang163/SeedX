@@ -5,7 +5,7 @@ import type {
   SupportMetricsData,
   UpsertCannedReplyPayload,
 } from '../types/admin';
-import type { PaginatedData } from '../types/api';
+import type { ListQuery, PaginatedData } from '../types/api';
 import { request } from '../utils';
 
 export async function fetchSupportConversations(params?: Record<string, unknown>) {
@@ -69,8 +69,8 @@ export async function fetchSupportMetrics() {
 export async function fetchCannedReplies(params?: {
   category?: string;
   includeInactive?: boolean | string;
-}) {
-  const res = await request<CannedReplyItem[]>({
+} & ListQuery) {
+  const res = await request<PaginatedData<CannedReplyItem>>({
     url: '/api/admin/support/canned-replies',
     method: 'get',
     params,

@@ -5,10 +5,14 @@ import type {
   ProjectMarketCatalogData,
   ProjectReconcileData,
 } from '../types/admin';
+import type { ListQuery, PaginatedData } from '../types/api';
 import { request } from '../utils';
 
-export async function fetchAdminProjects(params?: { limit?: number }) {
-  const res = await request<AdminProjectItem[]>({
+export async function fetchAdminProjects(params?: {
+  keyword?: string;
+  status?: string;
+} & ListQuery) {
+  const res = await request<PaginatedData<AdminProjectItem>>({
     url: '/api/admin/projects',
     method: 'get',
     params,

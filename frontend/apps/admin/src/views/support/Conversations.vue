@@ -5,7 +5,15 @@
     <a-card>
       <a-form layout="inline" :model="searchParams" class="basic-table-form" @finish="handleSearch">
         <a-form-item label="状态">
-          <a-input v-model:value="searchParams.status" allow-clear />
+          <a-select v-model:value="searchParams.status" allow-clear placeholder="全部" style="width: 140px">
+            <a-select-option
+              v-for="option in supportStatusOptions"
+              :key="option.value"
+              :value="option.value"
+            >
+              {{ option.label }}
+            </a-select-option>
+          </a-select>
         </a-form-item>
         <a-form-item label="分类">
           <a-input v-model:value="searchParams.category" allow-clear />
@@ -38,10 +46,12 @@ import { useRouter } from 'vue-router';
 
 import { fetchSupportConversations, fetchSupportMetrics } from '../../api';
 import StatCards from '../../components/StatCards.vue';
+import { getStatusOptions } from '../../enums/statusLabels';
 import { useOffsetTable } from '../../hooks';
 
 const router = useRouter();
 const metrics = ref<Record<string, unknown> | null>(null);
+const supportStatusOptions = getStatusOptions('supportStatus');
 
 const metricCards = computed(() => {
   const m = metrics.value || {};
@@ -59,8 +69,8 @@ const columns = [
   { title: 'ID', dataIndex: 'id', width: 80 },
   { title: '用户', dataIndex: 'userAddress', width: 180 },
   { title: '主题', dataIndex: 'subject', width: 200 },
-  { title: '状态', dataIndex: 'status', width: 100 },
-  { title: '优先级', dataIndex: 'priority', width: 100 },
+  { title: '状态', dataIndex: 'status', width: 100, statusType: 'supportStatus' },
+  { title: '优先级', dataIndex: 'priority', width: 100, statusType: 'supportPriority' },
   { title: '负责人', dataIndex: 'assignedAdmin', width: 160 },
   { title: '创建时间', dataIndex: 'createdAt', width: 180 },
   { title: '操作', dataIndex: 'actions', fixed: 'right', width: 100 },
@@ -68,10 +78,7 @@ const columns = [
 
 const { tableProps, searchParams, handleSearch, handleReset } = useOffsetTable({
   columns,
-  api: async (params) => {
-    const res = await fetchSupportConversations(params);
-    return { items: res.items, total: res.total };
-  },
+  api: (params) => fetchSupportConversations(params),
 });
 
 const goDetail = (id: number) => {

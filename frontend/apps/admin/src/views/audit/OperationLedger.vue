@@ -8,7 +8,7 @@
         <a-form-item label="项目">
           <a-input v-model:value="searchParams.projectAddress" allow-clear />
         </a-form-item>
-        <a-form-item label="Action">
+        <a-form-item label="操作类型">
           <a-input v-model:value="searchParams.action" allow-clear />
         </a-form-item>
         <a-form-item>
@@ -30,19 +30,16 @@ import { useOffsetTable } from '../../hooks';
 
 const columns = [
   { title: 'ID', dataIndex: 'id', width: 80 },
-  { title: '操作人', dataIndex: 'actorAddress', width: 160 },
-  { title: 'Action', dataIndex: 'action', width: 120 },
-  { title: '项目', dataIndex: 'projectAddress', width: 160 },
-  { title: '金额', dataIndex: 'amount', width: 120 },
-  { title: '状态', dataIndex: 'status', width: 100 },
+  { title: '操作人', dataIndex: 'actorAddress', width: 160, isLongText: true },
+  { title: '操作类型', dataIndex: 'action', width: 120, statusType: 'operationLedgerAction' },
+  { title: '项目', dataIndex: 'projectAddress', width: 160, isLongText: true },
+  { title: '金额', dataIndex: 'amount', width: 120, isDecimal: true },
+  { title: '状态', dataIndex: 'status', width: 100, statusType: 'ledgerStatus' },
   { title: '时间', dataIndex: 'createdAt', width: 180 },
 ];
 
 const { tableProps, searchParams, handleSearch, handleReset } = useOffsetTable({
   columns,
-  api: async (params) => {
-    const list = await fetchOperationLedger(params);
-    return { items: list, total: list.length };
-  },
+  api: (params) => fetchOperationLedger(params),
 });
 </script>

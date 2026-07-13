@@ -1,20 +1,55 @@
 import dayjs from 'dayjs';
-import { computed, onMounted, ref } from 'vue';
+import { computed, h, onMounted, ref } from 'vue';
 
-type ColumnProps = {
+import StatusTag from '../components/StatusTag.vue';
+import type { StatusCategory } from '../enums/statusLabels';
+import { useClipboard } from '../hooks';
+import { formatDecimal } from '../utils';
+
+const formatLongText = (text: unknown) => {
+  if (!text) return '';
+  if (typeof text !== 'string') return text;
+  return text.slice(0, 8) + '.....' + text.slice(-8);
+};
+
+export type TableColumnProps = {
   title: string;
   dataIndex: string;
   width?: number;
   fixed?: string;
   isLink?: boolean;
+  isLongText?: boolean;
+  isDecimal?: boolean;
+  statusType?: StatusCategory | string;
 };
 
-function formatColumns(columns: ColumnProps[]) {
-  const getCustomProps = ({ dataIndex }: ColumnProps) => {
+function formatColumns(columns: TableColumnProps[]) {
+  const { copy } = useClipboard();
+
+  const getCustomProps = ({
+    dataIndex,
+    statusType,
+    isLink,
+    isLongText,
+    isDecimal,
+  }: TableColumnProps) => {
+    if (statusType) {
+      return {
+        customRender: ({ text }: { text: unknown }) =>
+          h(StatusTag, { value: text, category: statusType as StatusCategory }),
+      };
+    }
+
     if (
-      ['created_at', 'updated_at', 'createdAt', 'updatedAt', 'blockTime', 'publishedAt'].includes(
-        dataIndex,
-      )
+      [
+        'created_at',
+        'updated_at',
+        'createdAt',
+        'updatedAt',
+        'lastActiveAt',
+        'blockTime',
+        'publishedAt',
+      ].includes(dataIndex)
     ) {
       return {
         customRender: ({ text }: { text: string }) =>
@@ -22,19 +57,42 @@ function formatColumns(columns: ColumnProps[]) {
       };
     }
 
+    if (['amountStable', 'amountToken'].includes(dataIndex) || isDecimal) {
+      return {
+        customRender: ({ text }: { text: string }) => formatDecimal(text),
+      };
+    }
+
+    if (isLink) {
+      return {
+        customRender: ({ text }) => <a onClick={() => copy(text)}>{text}</a>,
+      };
+    }
+
+    if (isLongText) {
+      return {
+        customRender: ({ text }) => <a onClick={() => copy(text)}>{formatLongText(text)}</a>,
+      };
+    }
+
     return null;
   };
 
-  return columns.map((item) => ({
-    align: 'center' as const,
-    ...getCustomProps(item),
-    ...item,
-  }));
+  return columns.map((item) => {
+    const { statusType: _statusType, isLink: _isLink, isLongText: _isLongText, isDecimal: _isDecimal, ...column } =
+      item;
+
+    return {
+      align: 'center' as const,
+      ...column,
+      ...getCustomProps(item),
+    };
+  });
 }
 
 export const useOffsetTable = (options: {
   defaultSearchParams?: Record<string, unknown>;
-  columns: ColumnProps[];
+  columns: TableColumnProps[];
   api: (params: Record<string, unknown>) => Promise<{ items: unknown[]; total: number }>;
   formatter?: (item: unknown) => unknown;
   rowKey?: string;
@@ -123,7 +181,7 @@ export const useOffsetTable = (options: {
 
 export const useListTable = (options: {
   defaultSearchParams?: Record<string, unknown>;
-  columns: ColumnProps[];
+  columns: TableColumnProps[];
   api: (params: Record<string, unknown>) => Promise<unknown[]>;
   formatter?: (item: unknown) => unknown;
   rowKey?: string;

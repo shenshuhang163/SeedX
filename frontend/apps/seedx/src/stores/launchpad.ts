@@ -23,6 +23,7 @@ import {
   fetchPledgeHistory,
   fetchProjectDetail,
   fetchProjectGovernanceSummary,
+  fetchProjectPool,
   fetchProjectRuntime,
   fetchProjects,
   fetchPublicConfig,
@@ -44,6 +45,7 @@ import type {
   MemberProfile,
   ProjectAction,
   ProjectGovernance,
+  ProjectPoolResponse,
   ProjectPreviewPayload,
   PublicConfig,
   QuoteBuyResult,
@@ -51,6 +53,7 @@ import type {
   QuoteUnpledgeResult,
   UserPointsSummary,
   UserPortfolio,
+  UserPosition,
   UserTransactionItem,
 } from '@/types/api';
 import type {
@@ -89,6 +92,8 @@ export const useLaunchpadStore = defineStore('launchpad', {
     projects: [] as Project[],
     proposals: [] as Proposal[],
     governanceByProject: {} as Record<string, ProjectGovernance>,
+    poolByProject: {} as Record<string, ProjectPoolResponse>,
+    positionByProject: {} as Record<string, UserPosition | null>,
     governanceLoading: false,
     timeline: [] as TimelineEvent[],
     portfolio: null as UserPortfolio | null,
@@ -121,7 +126,10 @@ export const useLaunchpadStore = defineStore('launchpad', {
         (project) => project.status === 'curve_trading' || project.status === 'graduated',
       ),
     proposalEligibleProjects: (state) =>
-      state.projects.filter((project) => project.lifecycleState === 'trading'),
+      state.projects.filter(
+        (project) =>
+          project.lifecycleState === 'trading' || project.lifecycleState === 'graduated',
+      ),
     governanceStats: (state) => {
       const summaries = Object.values(state.governanceByProject);
       const activeCount = summaries.reduce((sum, item) => sum + (item.activeCount || 0), 0);
@@ -142,6 +150,10 @@ export const useLaunchpadStore = defineStore('launchpad', {
     },
     getGovernanceByProject: (state) => (projectId: string) =>
       state.governanceByProject[projectId.toLowerCase()],
+    getPoolByProject: (state) => (projectId: string) =>
+      state.poolByProject[projectId.toLowerCase()],
+    getPositionByProject: (state) => (projectId: string) =>
+      state.positionByProject[projectId.toLowerCase()] ?? null,
     walletConnected: (state) => !!state.authToken && !!state.walletAddress,
     activeCreatorAddress: (state) => state.walletAddress || '',
     formattedWallet: (state) => formatAddress(state.walletAddress),
@@ -231,11 +243,94 @@ export const useLaunchpadStore = defineStore('launchpad', {
         this.timeline = [...events, ...other];
       }
 
+      if (runtime.pool) {
+        this.poolByProject[address] = {
+          ...runtime.pool,
+          projectAddress: address,
+          recentAnnouncements: runtime.pool.recentAnnouncements ?? [],
+          recentPoolEvents: runtime.pool.recentPoolEvents ?? [],
+        };
+      }
+
       if (runtime.governance) {
         this.applyGovernanceSummary(address, runtime.governance, mapped);
       }
 
+      this.positionByProject[address] = runtime.userPosition ?? null;
+
       return { detail, runtime };
+    },
+
+    applyProjectPool(projectAddress: string, pool: ProjectPoolResponse, project?: Project) {
+      const address = projectAddress.toLowerCase();
+      this.poolByProject[address] = {
+        ...pool,
+        projectAddress: address,
+        recentAnnouncements: pool.recentAnnouncements ?? [],
+        recentPoolEvents: pool.recentPoolEvents ?? [],
+      };
+
+      const current = project || this.projects.find((item) => item.id === address);
+      if (current) {
+        const hasLpSplits =
+          pool.lpNodeBps != null || pool.lpCreatorBps != null || pool.lpPlatformBps != null;
+        const nodeBps = Number(pool.lpNodeBps) || 0;
+        const creatorBps = Number(pool.lpCreatorBps) || 0;
+        const platformBps = Number(pool.lpPlatformBps) || 0;
+        const lpTotal = nodeBps + creatorBps + platformBps || 10000;
+
+        this.updateProject({
+          ...current,
+          graduationAnnounceTime:
+            pool.graduationAnnounceTime != null
+              ? Number(pool.graduationAnnounceTime)
+              : current.graduationAnnounceTime,
+          graduationExecuteAt:
+            pool.graduationExecuteAt != null
+              ? Number(pool.graduationExecuteAt)
+              : current.graduationExecuteAt,
+          graduationNotice:
+            pool.graduationNotice != null ? Number(pool.graduationNotice) : current.graduationNotice,
+          graduatedPoolId: pool.graduatedPoolId || current.graduatedPoolId,
+          graduationAdapter: pool.graduationAdapter || current.graduationAdapter,
+          graduationHookOrLock: pool.graduationHookOrLock || current.graduationHookOrLock,
+          graduatedAt: pool.graduatedAt != null ? Number(pool.graduatedAt) : current.graduatedAt,
+          lpSplits: hasLpSplits
+            ? {
+                nodes: Math.round((nodeBps / lpTotal) * 100),
+                creator: Math.round((creatorBps / lpTotal) * 100),
+                platform: Math.round((platformBps / lpTotal) * 100),
+              }
+            : current.lpSplits,
+        });
+      }
+
+      const eventMap = new Map<string, TimelineEvent>();
+      this.timeline
+        .filter((item) => item.projId === address)
+        .forEach((event) => {
+          eventMap.set(`${event.type}-${event.txHash}-${event.time}`, event);
+        });
+      mapRuntimeEvents(pool.recentPoolEvents || [], address).forEach((event) => {
+        eventMap.set(`${event.type}-${event.txHash}-${event.time}`, event);
+      });
+      mapGraduationAnnouncements(pool.recentAnnouncements || [], address).forEach((event) => {
+        eventMap.set(`${event.type}-${event.txHash}-${event.time}`, event);
+      });
+      if (eventMap.size) {
+        const events = [...eventMap.values()];
+        const other = this.timeline.filter((item) => item.projId !== address);
+        this.timeline = [...events, ...other];
+      }
+
+      return this.poolByProject[address];
+    },
+
+    async loadProjectPool(projectAddress: string) {
+      const address = projectAddress.toLowerCase();
+      const pool = await fetchProjectPool(address);
+      this.applyProjectPool(address, pool);
+      return pool;
     },
 
     applyGovernanceSummary(
@@ -593,10 +688,25 @@ export const useLaunchpadStore = defineStore('launchpad', {
         ]);
 
         if (
+          action === 'trigger_graduation' ||
+          action === 'execute_graduation' ||
+          action === 'collect_and_distribute'
+        ) {
+          try {
+            await this.loadProjectPool(projectAddress);
+          } catch (error) {
+            console.error('Failed to refresh project pool after graduation action', error);
+          }
+        }
+
+        if (
           action === 'buy' ||
           action === 'sell' ||
           action === 'pledge_buy' ||
-          action === 'unpledge'
+          action === 'unpledge' ||
+          action === 'claim_unlocked' ||
+          action === 'claim_alt_token' ||
+          action === 'claim_refund'
         ) {
           await this.refreshTokenBalance(projectAddress);
         }
@@ -652,8 +762,18 @@ export const useLaunchpadStore = defineStore('launchpad', {
         this.applyGovernanceSummary(address, runtime.governance, mappedProject || project);
       }
 
-      if (mappedProject.lifecycleState !== 'trading') {
-        throw new Error('只有交易中的项目可发起治理提案');
+      if (
+        mappedProject.lifecycleState !== 'trading' &&
+        mappedProject.lifecycleState !== 'graduated'
+      ) {
+        throw new Error('只有交易中或已毕业的项目可发起治理提案');
+      }
+
+      if (
+        mappedProject.lifecycleState === 'trading' &&
+        (paramId === 10 || paramId === 11)
+      ) {
+        throw new Error('参数 10/11 仅毕业后可提案');
       }
 
       if (runtime.governance?.currentUserCanPropose === false) {

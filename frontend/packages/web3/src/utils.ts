@@ -14,6 +14,10 @@ export const applySlippage = (value: string, bps = 100) => {
   return new Decimal(value).times(10000 - bps).div(10000).toString();
 };
 
+export const applySlippageCeiling = (value: string, bps = 100) => {
+  return new Decimal(value).times(10000 + bps).div(10000).toString();
+};
+
 export const formatAddress = (
   address,
   prefixLength: 6,

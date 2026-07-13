@@ -1,5 +1,12 @@
-import type { AnalyticsOverviewData } from '../types/admin';
-import type { AnalyticsQuery, PaginatedData } from '../types/api';
+import type {
+  AdminProjectQueryItem,
+  AdminTargetMetadata,
+  AdminTransactionQueryItem,
+  AdminUserQueryItem,
+  AnalyticsOverviewData,
+  TargetMetadataPayload,
+} from '../types/admin';
+import type { AnalyticsPaginatedData, AnalyticsQuery } from '../types/api';
 import { request } from '../utils';
 
 export async function fetchDashboard() {
@@ -23,7 +30,7 @@ export async function fetchAnalyticsOverview(params?: { window?: string }) {
 }
 
 export async function fetchAnalyticsProjects(params?: AnalyticsQuery) {
-  const res = await request<PaginatedData<Record<string, unknown>>>({
+  const res = await request<AnalyticsPaginatedData<AdminProjectQueryItem>>({
     url: '/api/admin/analytics/projects',
     method: 'get',
     params,
@@ -32,7 +39,7 @@ export async function fetchAnalyticsProjects(params?: AnalyticsQuery) {
 }
 
 export async function fetchAnalyticsUsers(params?: AnalyticsQuery) {
-  const res = await request<PaginatedData<Record<string, unknown>>>({
+  const res = await request<AnalyticsPaginatedData<AdminUserQueryItem>>({
     url: '/api/admin/analytics/users',
     method: 'get',
     params,
@@ -41,7 +48,7 @@ export async function fetchAnalyticsUsers(params?: AnalyticsQuery) {
 }
 
 export async function fetchAnalyticsTransactions(params?: AnalyticsQuery) {
-  const res = await request<PaginatedData<Record<string, unknown>>>({
+  const res = await request<AnalyticsPaginatedData<AdminTransactionQueryItem>>({
     url: '/api/admin/analytics/transactions',
     method: 'get',
     params,
@@ -52,9 +59,9 @@ export async function fetchAnalyticsTransactions(params?: AnalyticsQuery) {
 export async function upsertTargetMetadata(
   targetType: string,
   targetId: string,
-  payload: Record<string, unknown>,
+  payload: TargetMetadataPayload,
 ) {
-  const res = await request<Record<string, unknown>>({
+  const res = await request<AdminTargetMetadata>({
     url: `/api/admin/targets/${encodeURIComponent(targetType)}/${encodeURIComponent(targetId)}/metadata`,
     method: 'post',
     data: payload,

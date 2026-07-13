@@ -68,7 +68,9 @@
       class="rounded-2xl border border-dashed py-16 text-center"
       :class="[theme.cardBg, theme.cardBorder]"
     >
-      <p class="font-mono text-sm text-slate-400">{{ t('launchpad.portfolio.connectWalletHint') }}</p>
+      <p class="font-mono text-sm text-slate-400">
+        {{ t('launchpad.portfolio.connectWalletHint') }}
+      </p>
       <button
         type="button"
         class="mt-4 cursor-pointer rounded-xl px-5 py-2.5 font-mono text-xs transition-all"
@@ -76,24 +78,27 @@
         :disabled="walletConnecting"
         @click="handleConnect"
       >
-        {{ walletConnecting ? t('launchpad.portfolio.connecting') : t('launchpad.portfolio.connectWallet') }}
+        {{
+          walletConnecting
+            ? t('launchpad.portfolio.connecting')
+            : t('launchpad.portfolio.connectWallet')
+        }}
       </button>
     </div>
 
-    <div v-else class="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
-      <div class="space-y-6 lg:col-span-8">
+    <div v-else class="space-y-6">
         <template v-if="activeTab === 'overview'">
-          <div
+          <!-- <div
             class="space-y-4 rounded-2xl border p-6 transition-all duration-300"
             :class="[theme.cardBg, theme.cardBorder]"
-          >
-            <!-- <h3
+          > -->
+          <!-- <h3
               class="font-mono text-lg text-xs font-medium tracking-wider uppercase transition-colors"
               :class="theme.isLight ? 'text-slate-800' : 'text-white'"
             >
               {{ t('launchpad.portfolio.balances') }}
             </h3> -->
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <!-- <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div
                 v-for="balance in balanceCards"
                 :key="balance.label"
@@ -114,8 +119,8 @@
                 </div>
                 <Coins class="h-8 w-8 opacity-60" :class="balance.iconClass" />
               </div>
-            </div>
-          </div>
+            </div> -->
+          <!-- </div> -->
 
           <MemberReferralPanel v-if="walletConnected" />
 
@@ -184,7 +189,7 @@
               <button
                 type="button"
                 :disabled="calcClaimable <= 0 || claiming || !walletConnected"
-                class="flex cursor-pointer items-center gap-1 rounded-lg border-0 bg-gradient-to-r from-amber-550 to-yellow-550 px-4 py-2 font-mono text-xs font-bold leading-tight text-white shadow-sm transition-all hover:opacity-90 active:scale-95 disabled:scale-100 disabled:cursor-not-allowed disabled:opacity-40"
+                class="from-amber-550 to-yellow-550 flex cursor-pointer items-center gap-1 rounded-lg border-0 bg-gradient-to-r px-4 py-2 font-mono text-xs leading-tight font-bold text-white shadow-sm transition-all hover:opacity-90 active:scale-95 disabled:scale-100 disabled:cursor-not-allowed disabled:opacity-40"
                 @click="handleClaim"
               >
                 <span v-if="claiming" class="flex items-center gap-1">
@@ -251,115 +256,13 @@
             @unpledged="handleUnpledged"
           />
         </div>
-      </div>
-
-      <div class="space-y-6 lg:col-span-4">
-        <div class="font-mono text-[12px] font-bold tracking-widest text-[#f7d794] uppercase">
-          {{ t('launchpad.portfolio.badgesWall') }}
-        </div>
-
-        <div
-          class="relative space-y-6 overflow-hidden rounded-2xl border p-6 text-left transition-all duration-300"
-          :class="[theme.cardBg, theme.cardBorder]"
-        >
-          <div
-            class="pointer-events-none absolute top-0 right-0 h-32 w-32 rounded-full bg-amber-500/5 blur-2xl"
-          />
-
-          <div class="space-y-1">
-            <h4
-              class="text-md flex items-center gap-1.5 font-sans font-bold transition-colors"
-              :class="theme.isLight ? 'text-slate-900' : 'text-white'"
-            >
-              <Trophy class="h-5 w-5 text-amber-500" />
-              <span>{{ t('launchpad.portfolio.pioneerWall') }}</span>
-            </h4>
-            <p
-              class="text-[12px] leading-relaxed"
-              :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
-            >
-              {{ t('launchpad.portfolio.pioneerDesc') }}
-            </p>
-          </div>
-
-          <div class="space-y-4">
-            <div
-              v-for="bdg in localizedBadges"
-              :key="bdg.id"
-              class="relative flex items-center gap-3.5 overflow-hidden rounded-xl border p-3.5 transition-all"
-              :class="
-                bdg.unlocked
-                  ? 'border-amber-500/20 bg-amber-500/[0.03] shadow'
-                  : theme.isLight
-                    ? 'border-slate-200/80 bg-slate-100/70 opacity-70 hover:opacity-100'
-                    : 'border-white/5 bg-white/[0.01] opacity-55 hover:opacity-75'
-              "
-            >
-              <div
-                class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
-                :class="
-                  bdg.unlocked
-                    ? 'bg-amber-500/10 text-amber-500'
-                    : theme.isLight
-                      ? 'bg-slate-100 text-slate-400'
-                      : 'bg-white/5 text-slate-500'
-                "
-              >
-                <Shield
-                  v-if="bdg.icon === 'Anchor' || bdg.icon === 'ShieldCheck'"
-                  class="h-4 w-4"
-                />
-                <Award v-else-if="bdg.icon === 'Award'" class="h-4 w-4" />
-                <Clock v-else-if="bdg.icon === 'Users'" class="h-4 w-4" />
-                <Coins v-else-if="bdg.icon === 'Coins'" class="h-4 w-4" />
-                <Flame v-else-if="bdg.icon === 'Flame'" class="h-4 w-4" />
-              </div>
-
-              <div class="space-y-0.5 text-left text-xs leading-snug">
-                <div class="flex items-center gap-1.5 font-sans">
-                  <span
-                    class="font-bold transition-colors"
-                    :class="theme.isLight ? 'text-slate-800' : 'text-white'"
-                  >
-                    {{ bdg.name }}
-                  </span>
-                  <span
-                    v-if="bdg.unlocked"
-                    class="rounded-sm bg-amber-500/10 px-1 font-mono text-[12px] font-bold text-amber-600"
-                  >
-                    {{ t('launchpad.portfolio.unlocked') }}
-                  </span>
-                </div>
-                <p class="text-slate-450 text-[12px] leading-normal">{{ bdg.description }}</p>
-                <div
-                  v-if="bdg.unlocked && bdg.unlockedAt"
-                  class="text-slate-550 font-mono text-[10px]"
-                >
-                  {{ t('launchpad.portfolio.claimedAt') }}{{ bdg.unlockedAt }}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { message } from 'ant-design-vue';
-import {
-  Award,
-  Clock,
-  Coins,
-  DollarSign,
-  Flame,
-  Key,
-  RefreshCw,
-  Shield,
-  Sparkles,
-  Trophy,
-} from 'lucide-vue-next';
+import { DollarSign, Key, RefreshCw, Sparkles } from 'lucide-vue-next';
 import { storeToRefs } from 'pinia';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -384,11 +287,10 @@ type PortfolioTab = 'overview' | 'created' | 'trades' | 'pledge';
 
 const { t } = useI18n();
 const { theme } = useLaunchpadTheme();
-const { isZh, localizeBadge } = useLaunchpadLocalize();
+const { isZh } = useLaunchpadLocalize();
 const store = useLaunchpadStore();
 const {
   walletBalance,
-  badges,
   portfolio,
   walletConnected,
   walletConnecting,
@@ -472,24 +374,6 @@ const holdingAvmVal = computed(
   () => Number(portfolio.value?.totalBalance || walletBalance.value.avm) * 1,
 );
 const totalPortfolioValue = computed(() => walletBalance.value.usdt + holdingAvmVal.value);
-const localizedBadges = computed(() => badges.value.map((b) => localizeBadge(b)));
-
-const balanceCards = computed(() => [
-  {
-    label: t('launchpad.portfolio.usdtBalance'),
-    value: `$${walletBalance.value.usdt.toLocaleString(undefined, { minimumFractionDigits: 2 })}`,
-    valueClass: theme.value.isLight ? 'text-slate-900' : 'text-white',
-    iconClass: 'text-emerald-500',
-    sub: null,
-  },
-  {
-    label: t('launchpad.portfolio.avmBalance'),
-    value: `${walletBalance.value.avm.toFixed(1)} AVM`,
-    valueClass: 'text-sky-500',
-    iconClass: 'text-sky-500',
-    sub: `${t('launchpad.portfolio.marketValue')}~$${holdingAvmVal.value.toFixed(2)} USD`,
-  },
-]);
 
 const nodeCards = computed(() =>
   (portfolio.value?.positions || [])
@@ -566,6 +450,12 @@ async function handleClaim() {
       }
       if (Number(position.claimableTaxStable || 0) > 0) {
         await store.executeProjectAction(position.projectAddress, 'claim_taxes');
+      }
+      if (Number(position.claimableUnlockedToken || 0) > 0) {
+        await store.executeProjectAction(position.projectAddress, 'claim_unlocked');
+      }
+      if (Number(position.claimableAltToken || 0) > 0) {
+        await store.executeProjectAction(position.projectAddress, 'claim_alt_token');
       }
     }
     await loadPortfolioData();

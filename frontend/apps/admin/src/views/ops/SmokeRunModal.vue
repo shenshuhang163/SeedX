@@ -13,8 +13,16 @@
       <a-form-item label="Project Address">
         <a-input v-model:value="form.projectAddress" />
       </a-form-item>
-      <a-form-item label="Status">
-        <a-input v-model:value="form.status" />
+      <a-form-item label="状态">
+        <a-select v-model:value="form.status" allow-clear placeholder="选择状态">
+          <a-select-option
+            v-for="option in runStatusOptions"
+            :key="option.value"
+            :value="option.value"
+          >
+            {{ option.label }}
+          </a-select-option>
+        </a-select>
       </a-form-item>
       <a-form-item label="Summary JSON">
         <a-textarea v-model:value="form.summaryJson" :rows="4" />
@@ -28,8 +36,10 @@ import { message } from 'ant-design-vue';
 import { ref } from 'vue';
 
 import { registerSmokeRun } from '../../api';
+import { getStatusOptions } from '../../enums/statusLabels';
 
 const emit = defineEmits(['success']);
+const runStatusOptions = getStatusOptions('runStatus');
 
 const show = ref(false);
 const loading = ref(false);

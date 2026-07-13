@@ -21,7 +21,11 @@ const setModalRef = (el) => {
   }
 
   nextTick(() => {
-    el.show = true;
+    if (typeof el.show === 'function') {
+      el.show();
+    } else {
+      el.show = true;
+    }
   });
 };
 

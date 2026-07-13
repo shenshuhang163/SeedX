@@ -11,6 +11,10 @@ export interface PaginatedData<T> {
   offset: number;
 }
 
+export interface AnalyticsPaginatedData<T> extends PaginatedData<T> {
+  sort?: Record<string, unknown>;
+}
+
 export interface ListQuery {
   limit?: number;
   offset?: number;

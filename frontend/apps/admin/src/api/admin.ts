@@ -7,6 +7,7 @@ import type {
   FeeIncomeLedgerItem,
   GraylistItem,
   MultisigData,
+  MultisigTxParamsData,
   MultisigTxParamsPayload,
   OperationLedgerItem,
   PlatformConfigItem,
@@ -15,6 +16,7 @@ import type {
   UpsertGraylistPayload,
   UpsertRoleBindingPayload,
 } from '../types/admin';
+import type { ListQuery, PaginatedData } from '../types/api';
 import { request } from '../utils';
 
 export async function fetchConfigs() {
@@ -51,7 +53,7 @@ export async function fetchMultisig() {
 }
 
 export async function fetchMultisigTxParams(payload: MultisigTxParamsPayload) {
-  const res = await request<Record<string, unknown>>({
+  const res = await request<MultisigTxParamsData>({
     url: '/api/admin/multisig/tx-params',
     method: 'post',
     data: payload,
@@ -68,8 +70,8 @@ export async function publishPlatformAnnouncement(payload: PublishAnnouncementPa
   return res.data;
 }
 
-export async function fetchGraylist(params?: { level?: string }) {
-  const res = await request<GraylistItem[]>({
+export async function fetchGraylist(params?: { level?: string } & ListQuery) {
+  const res = await request<PaginatedData<GraylistItem>>({
     url: '/api/admin/graylist',
     method: 'get',
     params,
@@ -94,8 +96,8 @@ export async function removeGraylist(address: string) {
   return res.data;
 }
 
-export async function fetchConfigAuditLogs(params?: { paramKey?: string; limit?: number }) {
-  const res = await request<ConfigAuditLogItem[]>({
+export async function fetchConfigAuditLogs(params?: { paramKey?: string } & ListQuery) {
+  const res = await request<PaginatedData<ConfigAuditLogItem>>({
     url: '/api/admin/config-audit-logs',
     method: 'get',
     params,
@@ -106,9 +108,8 @@ export async function fetchConfigAuditLogs(params?: { paramKey?: string; limit?:
 export async function fetchAuditLogs(params?: {
   actionType?: string;
   actor?: string;
-  limit?: number;
-}) {
-  const res = await request<AdminActionAuditLogItem[]>({
+} & ListQuery) {
+  const res = await request<PaginatedData<AdminActionAuditLogItem>>({
     url: '/api/admin/audit-logs',
     method: 'get',
     params,
@@ -116,16 +117,17 @@ export async function fetchAuditLogs(params?: {
   return res.data;
 }
 
-export async function fetchAdminRoles() {
-  const res = await request<AdminRoleItem[]>({
+export async function fetchAdminRoles(params?: ListQuery) {
+  const res = await request<PaginatedData<AdminRoleItem>>({
     url: '/api/admin/rbac/roles',
     method: 'get',
+    params,
   });
   return res.data;
 }
 
-export async function fetchRoleBindings(params?: { address?: string }) {
-  const res = await request<AdminRoleBindingItem[]>({
+export async function fetchRoleBindings(params?: { address?: string } & ListQuery) {
+  const res = await request<PaginatedData<AdminRoleBindingItem>>({
     url: '/api/admin/rbac/bindings',
     method: 'get',
     params,
@@ -155,10 +157,8 @@ export async function fetchOperationLedger(params?: {
   projectAddress?: string;
   source?: string;
   action?: string;
-  limit?: number;
-  offset?: number;
-}) {
-  const res = await request<OperationLedgerItem[]>({
+} & ListQuery) {
+  const res = await request<PaginatedData<OperationLedgerItem>>({
     url: '/api/admin/operation-ledger',
     method: 'get',
     params,
@@ -170,10 +170,8 @@ export async function fetchFeeIncomeLedger(params?: {
   projectAddress?: string;
   recipientAddress?: string;
   incomeType?: string;
-  limit?: number;
-  offset?: number;
-}) {
-  const res = await request<FeeIncomeLedgerItem[]>({
+} & ListQuery) {
+  const res = await request<PaginatedData<FeeIncomeLedgerItem>>({
     url: '/api/admin/fee-income-ledger',
     method: 'get',
     params,

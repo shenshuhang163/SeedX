@@ -185,17 +185,26 @@
             </div>
 
             <div
-              v-if="enabledTier"
-              class="flex items-start gap-2 rounded-xl border border-white/10 bg-white/[0.02] p-3 font-sans text-xs text-slate-400"
+              v-if="enabledTiers.length"
+              class="space-y-3 rounded-xl border border-white/10 bg-white/[0.02] p-3 font-sans text-xs text-slate-400"
             >
-              <Lock class="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-              <div>
-                {{
-                  isZh
-                    ? `协议档位「${tierScaleLabel}」允许在范围内调整节点数量和价格，已填入最低默认值。`
-                    : `Tier "${tierScaleLabel}" supports node count and price ranges. Minimum defaults are prefilled.`
-                }}
+              <div class="flex items-start gap-2">
+                <Lock class="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                <div>
+                  {{
+                    isZh
+                      ? `请选择已启用的协议档位。节点数量/价格默认使用档位 default，可在范围内调整。节点预售时长由档位决定（${tierNodeSaleDurationHours} 小时），不作为创建参数提交。`
+                      : `Select an enabled scale tier. Node count/price default to the tier defaults and can be adjusted within range. Node sale duration comes from the tier (${tierNodeSaleDurationHours}h) and is not submitted.`
+                  }}
+                </div>
               </div>
+              <a-form-item class="mb-0" :label="isZh ? '协议档位' : 'Scale Tier'">
+                <a-select
+                  v-model:value="selectedScaleTier"
+                  class="w-full"
+                  :options="tierSelectOptions"
+                />
+              </a-form-item>
             </div>
             <div
               v-else
@@ -216,13 +225,13 @@
                   :max="tierMaxNodePrice"
                   :step="1"
                   class="launchpad-input w-full"
-                  :placeholder="String(tierMinNodePrice)"
+                  :placeholder="String(tierDefaultNodePrice)"
                 />
                 <div class="mt-1 font-mono text-[12px] text-slate-500">
                   {{
                     isZh
-                      ? `范围 ${tierMinNodePrice}–${tierMaxNodePrice}，当前使用 ${tierNodePrice} ${store.stableTokenSymbol}`
-                      : `Range ${tierMinNodePrice}-${tierMaxNodePrice}, using ${tierNodePrice} ${store.stableTokenSymbol}`
+                      ? `范围 ${tierMinNodePrice}–${tierMaxNodePrice}，默认 ${tierDefaultNodePrice} ${store.stableTokenSymbol}`
+                      : `Range ${tierMinNodePrice}-${tierMaxNodePrice}, default ${tierDefaultNodePrice} ${store.stableTokenSymbol}`
                   }}
                 </div>
               </a-form-item>
@@ -233,19 +242,21 @@
                   :max="tierMaxNodeCount"
                   :step="1"
                   class="launchpad-input w-full"
-                  :placeholder="String(tierMinNodeCount)"
+                  :placeholder="String(tierDefaultNodeCount)"
                 />
                 <div class="mt-1 font-mono text-[12px] text-slate-500">
                   {{
                     isZh
-                      ? `范围 ${tierMinNodeCount}–${tierMaxNodeCount}，当前使用 ${tierNodeCount}`
-                      : `Range ${tierMinNodeCount}-${tierMaxNodeCount}, using ${tierNodeCount}`
+                      ? `范围 ${tierMinNodeCount}–${tierMaxNodeCount}，默认 ${tierDefaultNodeCount}`
+                      : `Range ${tierMinNodeCount}-${tierMaxNodeCount}, default ${tierDefaultNodeCount}`
                   }}
                 </div>
               </a-form-item>
               <div class="space-y-1 md:col-span-2">
                 <div class="mb-2 flex items-center justify-between font-mono text-xs">
-                  <span class="text-slate-450">{{ t('launchpad.create.form.node.apy') }}</span>
+                  <span class="text-slate-450">
+                    {{ isZh ? '链下估算 APY（非合约参数）' : 'Off-chain APY estimate (not on-chain)' }}
+                  </span>
                   <span class="font-bold text-[#f7d794]">{{ form.pledgeApy }}% APY</span>
                 </div>
                 <input
@@ -287,7 +298,7 @@
             </div>
           </div>
 
-          <div class="space-y-4">
+          <div class="space-y-4 border-b border-white/5 pb-6">
             <div class="flex items-center gap-2">
               <span
                 class="bg-sky-450/20 flex h-6 w-6 items-center justify-center rounded-full font-mono text-xs font-bold text-sky-300"
@@ -295,7 +306,97 @@
                 4
               </span>
               <h3 class="text-lg font-medium text-white">
-                {{ isZh ? '确定公募融资与底线承兑' : 'Determine Raising Scale' }}
+                {{ isZh ? '高级设置（费率 / 附带锁仓资产）' : 'Advanced Settings' }}
+              </h3>
+            </div>
+            <p class="font-sans text-xs text-slate-400">
+              {{
+                isZh
+                  ? '以下参数由 Issuer 自定义并上链。节点附带锁仓资产默认关闭；开启后认购者需额外存入指定 BEP-20。'
+                  : 'These Issuer parameters go on-chain. Optional attached locked asset is off by default; when enabled, subscribers must also deposit the external BEP-20.'
+              }}
+            </p>
+
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <a-form-item class="mb-0" :label="isZh ? '买入手续费 %' : 'Buy fee %'">
+                <a-input-number
+                  v-model:value="form.buyFeeRatePct"
+                  :min="0"
+                  :max="5"
+                  :step="0.1"
+                  class="launchpad-input w-full"
+                />
+              </a-form-item>
+              <a-form-item class="mb-0" :label="isZh ? '卖出手续费 %' : 'Sell fee %'">
+                <a-input-number
+                  v-model:value="form.sellFeeRatePct"
+                  :min="0"
+                  :max="5"
+                  :step="0.1"
+                  class="launchpad-input w-full"
+                />
+              </a-form-item>
+              <a-form-item class="mb-0" :label="isZh ? '盈利税 %' : 'Profit tax %'">
+                <a-input-number
+                  v-model:value="form.profitTaxRatePct"
+                  :min="0"
+                  :max="30"
+                  :step="0.1"
+                  class="launchpad-input w-full"
+                />
+              </a-form-item>
+              <a-form-item class="mb-0" :label="isZh ? '单笔买入最小' : 'Min single buy'">
+                <a-input-number
+                  v-model:value="form.minSingleBuy"
+                  :min="0.000001"
+                  :step="1"
+                  class="launchpad-input w-full"
+                />
+              </a-form-item>
+              <a-form-item class="mb-0" :label="isZh ? '单笔买入最大' : 'Max single buy'">
+                <a-input-number
+                  v-model:value="form.maxSingleBuy"
+                  :min="1"
+                  :step="1"
+                  class="launchpad-input w-full"
+                />
+              </a-form-item>
+            </div>
+
+            <div class="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3">
+              <div class="font-sans text-sm text-slate-300">
+                {{ isZh ? '节点附带锁仓资产（可选）' : 'Attached locked asset (optional)' }}
+              </div>
+              <a-switch v-model:checked="form.altTokenEnabled" />
+            </div>
+            <div v-if="form.altTokenEnabled" class="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <a-form-item class="mb-0 md:col-span-2" :label="isZh ? '资产合约地址' : 'Asset address'">
+                <a-input
+                  v-model:value="form.altTokenAddress"
+                  placeholder="0x..."
+                  class="launchpad-input font-mono"
+                />
+              </a-form-item>
+              <a-form-item class="mb-0" :label="isZh ? '每节点存入数量' : 'Amount per node'">
+                <a-input-number
+                  v-model:value="form.altTokenPerNode"
+                  :min="0"
+                  :step="1"
+                  class="launchpad-input w-full"
+                />
+              </a-form-item>
+            </div>
+          </div>
+
+          <div class="space-y-4">
+            <div class="flex items-center gap-2">
+              <span
+                class="bg-sky-450/20 flex h-6 w-6 items-center justify-center rounded-full font-mono text-xs font-bold text-sky-300"
+              >
+                5
+              </span>
+              <h3 class="text-lg font-medium text-white">
+                {{ isZh ? '募集目标（只读派生）' : 'Derived Raise Target' }}
               </h3>
             </div>
 
@@ -304,26 +405,23 @@
                 <div class="flex items-center justify-between font-mono text-xs">
                   <span class="text-slate-450">{{ t('launchpad.create.form.raise') }}</span>
                   <span class="font-bold text-sky-300">
-                    ${{ form.targetAmount.toLocaleString() }} USD
+                    ${{ tierNodeFund.toLocaleString() }} USD
                   </span>
                 </div>
-                <input
-                  v-model.number="form.targetAmount"
-                  type="range"
-                  min="50000"
-                  max="1000000"
-                  step="25000"
-                  class="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-900 accent-sky-400"
-                />
-                <div class="mt-1 flex justify-between font-mono text-[12px] text-slate-500">
-                  <span>$50,000 ({{ isZh ? '起筹硬顶' : 'Min Scale' }})</span>
-                  <span>$1,000,000 ({{ isZh ? '最大硬顶' : 'Max Cap' }})</span>
+                <div class="font-mono text-[12px] text-slate-500">
+                  {{
+                    isZh
+                      ? '由 nodeCount × nodePrice 派生，不可单独设置。'
+                      : 'Derived from nodeCount × nodePrice; not a free-form on-chain field.'
+                  }}
                 </div>
               </div>
 
               <div class="space-y-2">
                 <div class="flex items-center justify-between font-mono text-xs">
-                  <span class="text-slate-450">{{ t('launchpad.create.form.supply') }}</span>
+                  <span class="text-slate-450">
+                    {{ isZh ? '预览用展示供应量（非合约参数）' : 'Display supply (off-chain only)' }}
+                  </span>
                   <span class="font-bold text-sky-300">
                     {{ form.maxSupply.toLocaleString() }} {{ form.symbol || 'TOKEN' }}
                   </span>
@@ -497,7 +595,7 @@
               <div>
                 <div class="text-slate-500">{{ isZh ? '筹资回购目标' : 'Raise Scale target' }}</div>
                 <div class="text-xs font-bold text-white">
-                  ${{ form.targetAmount.toLocaleString() }}
+                  ${{ tierNodeFund.toLocaleString() }}
                 </div>
               </div>
               <div>
@@ -558,7 +656,6 @@ import { uploadLogo } from '@/api';
 import { useLaunchpadLocalize } from '@/composables/useLaunchpadLocalize';
 import { useLaunchpadStore } from '@/stores/launchpad';
 import { captureReferralFromLocation } from '@/utils/referral';
-import type { PublicConfigScaleTier } from '@/types/api';
 
 const { t } = useI18n();
 const router = useRouter();
@@ -596,10 +693,6 @@ function parseTierNumber(value?: string, fallback = 0) {
   return Number.isFinite(num) && num >= 0 ? num : fallback;
 }
 
-function resolveEnabledTier(config: typeof store.publicConfig): PublicConfigScaleTier | undefined {
-  return config?.scaleTiers?.find((tier) => tier.enabled) ?? config?.scaleTiers?.[0];
-}
-
 function formatTierLabel(scaleTier?: string) {
   if (!scaleTier) return 'standard';
   if (scaleTier.startsWith('0x') && scaleTier.length > 10) {
@@ -608,29 +701,69 @@ function formatTierLabel(scaleTier?: string) {
   return scaleTier;
 }
 
-const enabledTier = computed(() => resolveEnabledTier(store.publicConfig));
-const tierDefaultNodeCount = computed(() => parseTierNumber(enabledTier.value?.defaultNodeCount));
+function pctToPpm(pct: number) {
+  return Math.round(Math.max(0, pct) * 10_000);
+}
+
+const enabledTiers = computed(() => {
+  const tiers = store.publicConfig?.scaleTiers || [];
+  const enabled = tiers.filter((tier) => tier.enabled);
+  return enabled.length ? enabled : tiers;
+});
+
+const selectedScaleTier = ref('');
+const selectedTier = computed(
+  () =>
+    enabledTiers.value.find((tier) => tier.scaleTier === selectedScaleTier.value) ||
+    enabledTiers.value[0],
+);
+
+const tierSelectOptions = computed(() =>
+  enabledTiers.value.map((tier) => ({
+    value: tier.scaleTier,
+    label: formatTierLabel(tier.scaleTier),
+  })),
+);
+
+watch(
+  enabledTiers,
+  (tiers) => {
+    if (!tiers.length) {
+      selectedScaleTier.value = '';
+      return;
+    }
+    if (!tiers.some((tier) => tier.scaleTier === selectedScaleTier.value)) {
+      selectedScaleTier.value = tiers[0].scaleTier;
+    }
+  },
+  { immediate: true },
+);
+
+const tierDefaultNodeCount = computed(() => parseTierNumber(selectedTier.value?.defaultNodeCount));
 const tierMinNodeCount = computed(() =>
-  parseTierNumber(enabledTier.value?.minNodeCount, tierDefaultNodeCount.value),
+  parseTierNumber(selectedTier.value?.minNodeCount, tierDefaultNodeCount.value),
 );
 const tierMaxNodeCount = computed(() =>
-  parseTierNumber(enabledTier.value?.maxNodeCount, tierDefaultNodeCount.value),
+  parseTierNumber(selectedTier.value?.maxNodeCount, tierDefaultNodeCount.value),
 );
 const tierNodeCount = computed(() =>
   form.nodeCount > 0 ? form.nodeCount : tierDefaultNodeCount.value,
 );
-const tierDefaultNodePrice = computed(() => parseStableAmount(enabledTier.value?.defaultNodePrice));
+const tierDefaultNodePrice = computed(() => parseStableAmount(selectedTier.value?.defaultNodePrice));
 const tierMinNodePrice = computed(() =>
-  parseStableAmount(enabledTier.value?.minNodePrice, tierDefaultNodePrice.value),
+  parseStableAmount(selectedTier.value?.minNodePrice, tierDefaultNodePrice.value),
 );
 const tierMaxNodePrice = computed(() =>
-  parseStableAmount(enabledTier.value?.maxNodePrice, tierDefaultNodePrice.value),
+  parseStableAmount(selectedTier.value?.maxNodePrice, tierDefaultNodePrice.value),
 );
 const tierNodePrice = computed(() =>
   form.nodePrice > 0 ? form.nodePrice : tierDefaultNodePrice.value,
 );
 const tierNodeFund = computed(() => tierNodeCount.value * tierNodePrice.value);
-const tierScaleLabel = computed(() => formatTierLabel(enabledTier.value?.scaleTier));
+const tierNodeSaleDurationHours = computed(() => {
+  const seconds = Number(selectedTier.value?.nodeSaleDuration || 604800);
+  return Math.max(1, Math.round(seconds / 3600));
+});
 const tokenSymbolPattern = /^[A-Z][A-Z0-9]{0,9}$/;
 
 const form = reactive({
@@ -640,19 +773,34 @@ const form = reactive({
   details: '',
   nodeCount: 0,
   nodePrice: 0,
-  targetAmount: 250000,
   maxSupply: 5000000,
   pledgeApy: 22,
+  buyFeeRatePct: 2,
+  sellFeeRatePct: 2,
+  profitTaxRatePct: 10,
+  minSingleBuy: 1,
+  maxSingleBuy: 100000,
+  altTokenEnabled: false,
+  altTokenAddress: '',
+  altTokenPerNode: 0,
+  feeFloorBps: 7000,
+  feeNodeBps: 1500,
+  feeIssuerBps: 750,
+  feePlatformBps: 750,
+  taxFloorBps: 7000,
+  taxNodeBps: 1500,
+  taxIssuerBps: 750,
+  taxPlatformBps: 750,
 });
 
 watch(
-  [tierMinNodeCount, tierMinNodePrice],
-  ([minNodeCount, minNodePrice]) => {
-    if (minNodeCount > 0 && form.nodeCount === 0) {
-      form.nodeCount = minNodeCount;
+  [tierDefaultNodeCount, tierDefaultNodePrice, selectedScaleTier],
+  ([defaultNodeCount, defaultNodePrice]) => {
+    if (defaultNodeCount > 0) {
+      form.nodeCount = defaultNodeCount;
     }
-    if (minNodePrice > 0 && form.nodePrice === 0) {
-      form.nodePrice = minNodePrice;
+    if (defaultNodePrice > 0) {
+      form.nodePrice = defaultNodePrice;
     }
   },
   { immediate: true },
@@ -684,7 +832,9 @@ const ALLOWED_LOGO_TYPES = new Set([
   'image/svg+xml',
 ]);
 
-const floorPrice = computed(() => form.targetAmount / (form.maxSupply * 1.5));
+const floorPrice = computed(() =>
+  form.maxSupply > 0 ? tierNodeFund.value / (form.maxSupply * 1.5) : 0,
+);
 
 function buildProjectDescription() {
   const pitch = form.description.trim();
@@ -800,7 +950,7 @@ function triggerLaunchSimulation() {
     return;
   }
 
-  if (!enabledTier.value?.scaleTier || !tierNodeCount.value || !tierNodePrice.value) {
+  if (!selectedTier.value?.scaleTier || !tierNodeCount.value || !tierNodePrice.value) {
     message.error(
       isZh.value
         ? '协议档位或节点默认参数未就绪，请刷新页面后重试。'
@@ -833,6 +983,29 @@ function triggerLaunchSimulation() {
     return;
   }
 
+  if (form.minSingleBuy <= 0 || form.maxSingleBuy < form.minSingleBuy) {
+    message.warning(
+      isZh.value ? '单笔买入范围不合法。' : 'Invalid min/max single buy range.',
+    );
+    return;
+  }
+
+  if (form.altTokenEnabled) {
+    const alt = form.altTokenAddress.trim();
+    if (!/^0x[a-fA-F0-9]{40}$/.test(alt) || /^0x0{40}$/i.test(alt)) {
+      message.warning(
+        isZh.value ? '请填写有效的附带锁仓资产合约地址。' : 'Enter a valid attached asset address.',
+      );
+      return;
+    }
+    if (form.altTokenPerNode <= 0) {
+      message.warning(
+        isZh.value ? '每节点附带资产数量必须大于 0。' : 'Attached asset per node must be > 0.',
+      );
+      return;
+    }
+  }
+
   void submitCreateProject();
 }
 
@@ -841,7 +1014,7 @@ async function submitCreateProject() {
   loadStatus.value = isZh.value ? '正在校验创世参数...' : 'Validating launch parameters...';
 
   try {
-    const tier = enabledTier.value;
+    const tier = selectedTier.value;
     if (!tier?.scaleTier || !tierNodeCount.value || !tierNodePrice.value) {
       message.error(
         isZh.value ? '公共配置未加载，无法获取 scaleTier。' : 'Public config is missing scaleTier.',
@@ -849,28 +1022,28 @@ async function submitCreateProject() {
       return;
     }
 
+    const zeroAddress = '0x0000000000000000000000000000000000000000';
     const payload = {
       tokenName: form.name,
       tokenSymbol: normalizedTokenSymbol.value,
       scaleTier: tier.scaleTier,
       nodeCount: form.nodeCount > 0 ? form.nodeCount : 0,
       nodePrice: form.nodePrice > 0 ? String(form.nodePrice) : '0',
-      nodeSaleDuration: 604800,
-      buyFeeRatePpm: 20000,
-      sellFeeRatePpm: 20000,
-      profitTaxRatePpm: 100000,
-      minSingleBuy: '1',
-      maxSingleBuy: '100000',
-      altTokenAddress: '0x0000000000000000000000000000000000000000',
-      altTokenPerNode: '0',
-      feeFloorBps: 7000,
-      feeNodeBps: 1500,
-      feeIssuerBps: 750,
-      feePlatformBps: 750,
-      taxFloorBps: 7000,
-      taxNodeBps: 1500,
-      taxIssuerBps: 750,
-      taxPlatformBps: 750,
+      buyFeeRatePpm: pctToPpm(form.buyFeeRatePct),
+      sellFeeRatePpm: pctToPpm(form.sellFeeRatePct),
+      profitTaxRatePpm: pctToPpm(form.profitTaxRatePct),
+      minSingleBuy: String(form.minSingleBuy),
+      maxSingleBuy: String(form.maxSingleBuy),
+      altTokenAddress: form.altTokenEnabled ? form.altTokenAddress.trim() : zeroAddress,
+      altTokenPerNode: form.altTokenEnabled ? String(form.altTokenPerNode) : '0',
+      feeFloorBps: form.feeFloorBps,
+      feeNodeBps: form.feeNodeBps,
+      feeIssuerBps: form.feeIssuerBps,
+      feePlatformBps: form.feePlatformBps,
+      taxFloorBps: form.taxFloorBps,
+      taxNodeBps: form.taxNodeBps,
+      taxIssuerBps: form.taxIssuerBps,
+      taxPlatformBps: form.taxPlatformBps,
       ...(logoUrl.value ? { logoUrl: logoUrl.value } : {}),
       description: buildProjectDescription(),
     };

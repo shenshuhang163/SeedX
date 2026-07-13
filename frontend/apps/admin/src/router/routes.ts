@@ -37,24 +37,45 @@ export const routes = [
     children: [
       {
         path: '/',
-        redirect: '/dashboard/overview',
+        redirect: '/members/list',
       },
+      // {
+      //   path: '/dashboard',
+      //   name: 'dashboard',
+      //   meta: {
+      //     icon: LayoutDashboardIcon,
+      //     get title() {
+      //       return i18n.global.t('dashboard.title');
+      //     },
+      //   },
+      //   component: RouterView,
+      //   children: [
+      //     {
+      //       path: '/dashboard/overview',
+      //       name: 'overview',
+      //       meta: { title: '运营概览' },
+      //       component: () => import('../views/dashboard/Overview.vue'),
+      //     },
+      //   ],
+      // },
       {
-        path: '/dashboard',
-        name: 'dashboard',
-        meta: {
-          icon: LayoutDashboardIcon,
-          get title() {
-            return i18n.global.t('dashboard.title');
-          },
-        },
+        path: '/members',
+        name: 'members',
+        meta: { icon: UsersIcon, title: '用户管理' },
         component: RouterView,
         children: [
           {
-            path: '/dashboard/overview',
-            name: 'overview',
-            meta: { title: '运营概览' },
-            component: () => import('../views/dashboard/Overview.vue'),
+            path: '/members/list',
+            name: 'membersList',
+            meta: { title: '用户列表' },
+            component: () => import('../views/members/List.vue'),
+          },
+          {
+            path: '/members/detail/:address',
+            name: 'memberDetail',
+            hideInMenu: true,
+            meta: { title: '成员详情' },
+            component: () => import('../views/members/Detail.vue'),
           },
         ],
       },
@@ -62,6 +83,7 @@ export const routes = [
         path: '/analytics',
         name: 'analytics',
         meta: { icon: BarChart3Icon, title: '数据分析' },
+        hideInMenu: true,
         component: RouterView,
         children: [
           {
@@ -82,12 +104,6 @@ export const routes = [
             meta: { title: '用户分析' },
             component: () => import('../views/analytics/Users.vue'),
           },
-          {
-            path: '/analytics/transactions',
-            name: 'analyticsTransactions',
-            meta: { title: '交易分析' },
-            component: () => import('../views/analytics/Transactions.vue'),
-          },
         ],
       },
       {
@@ -102,11 +118,17 @@ export const routes = [
             meta: { title: '项目列表' },
             component: () => import('../views/projects/List.vue'),
           },
+          // {
+          //   path: '/projects/market',
+          //   name: 'projectsMarket',
+          //   meta: { title: '市场目录' },
+          //   component: () => import('../views/projects/Market.vue'),
+          // },
           {
-            path: '/projects/market',
-            name: 'projectsMarket',
-            meta: { title: '市场目录' },
-            component: () => import('../views/projects/Market.vue'),
+            path: '/projects/transactions',
+            name: 'projectsTransactions',
+            meta: { title: '交易记录' },
+            component: () => import('../views/analytics/Transactions.vue'),
           },
           {
             path: '/projects/detail/:address',
@@ -118,29 +140,9 @@ export const routes = [
         ],
       },
       {
-        path: '/members',
-        name: 'members',
-        meta: { icon: UsersIcon, title: '成员管理' },
-        component: RouterView,
-        children: [
-          {
-            path: '/members/list',
-            name: 'membersList',
-            meta: { title: '成员列表' },
-            component: () => import('../views/members/List.vue'),
-          },
-          {
-            path: '/members/detail/:address',
-            name: 'memberDetail',
-            hideInMenu: true,
-            meta: { title: '成员详情' },
-            component: () => import('../views/members/Detail.vue'),
-          },
-        ],
-      },
-      {
         path: '/support',
         name: 'support',
+        hideInMenu: true,
         meta: { icon: HeadphonesIcon, title: '客服中心' },
         component: RouterView,
         children: [
@@ -177,36 +179,36 @@ export const routes = [
             meta: { title: '平台配置' },
             component: () => import('../views/system/Configs.vue'),
           },
-          {
-            path: '/system/diagnostics',
-            name: 'systemDiagnostics',
-            meta: { title: '系统诊断' },
-            component: () => import('../views/system/Diagnostics.vue'),
-          },
-          {
-            path: '/system/graylist',
-            name: 'systemGraylist',
-            meta: { title: '灰名单' },
-            component: () => import('../views/system/Graylist.vue'),
-          },
-          {
-            path: '/system/multisig',
-            name: 'systemMultisig',
-            meta: { title: '多签管理' },
-            component: () => import('../views/system/Multisig.vue'),
-          },
+          // {
+          //   path: '/system/diagnostics',
+          //   name: 'systemDiagnostics',
+          //   meta: { title: '系统诊断' },
+          //   component: () => import('../views/system/Diagnostics.vue'),
+          // },
+          // {
+          //   path: '/system/graylist',
+          //   name: 'systemGraylist',
+          //   meta: { title: '灰名单' },
+          //   component: () => import('../views/system/Graylist.vue'),
+          // },
+          // {
+          //   path: '/system/multisig',
+          //   name: 'systemMultisig',
+          //   meta: { title: '多签管理' },
+          //   component: () => import('../views/system/Multisig.vue'),
+          // },
           {
             path: '/system/rbac',
             name: 'systemRbac',
             meta: { title: 'RBAC' },
             component: () => import('../views/system/Rbac.vue'),
           },
-          {
-            path: '/system/announcements',
-            name: 'systemAnnouncements',
-            meta: { title: '平台公告' },
-            component: () => import('../views/system/Announcements.vue'),
-          },
+          // {
+          //   path: '/system/announcements',
+          //   name: 'systemAnnouncements',
+          //   meta: { title: '平台公告' },
+          //   component: () => import('../views/system/Announcements.vue'),
+          // },
         ],
       },
       {
@@ -215,12 +217,12 @@ export const routes = [
         meta: { icon: ClipboardListIcon, title: '审计日志' },
         component: RouterView,
         children: [
-          {
-            path: '/audit/config-logs',
-            name: 'auditConfigLogs',
-            meta: { title: '配置审计' },
-            component: () => import('../views/audit/ConfigLogs.vue'),
-          },
+          // {
+          //   path: '/audit/config-logs',
+          //   name: 'auditConfigLogs',
+          //   meta: { title: '配置审计' },
+          //   component: () => import('../views/audit/ConfigLogs.vue'),
+          // },
           {
             path: '/audit/action-logs',
             name: 'auditActionLogs',
@@ -255,32 +257,32 @@ export const routes = [
           },
         ],
       },
-      {
-        path: '/ops',
-        name: 'ops',
-        meta: { icon: ServerIcon, title: '运维监控' },
-        component: RouterView,
-        children: [
-          {
-            path: '/ops/smoke-runs',
-            name: 'opsSmokeRuns',
-            meta: { title: 'Smoke Runs' },
-            component: () => import('../views/ops/SmokeRuns.vue'),
-          },
-          {
-            path: '/ops/indexer-runs',
-            name: 'opsIndexerRuns',
-            meta: { title: 'Indexer Runs' },
-            component: () => import('../views/ops/IndexerRuns.vue'),
-          },
-          {
-            path: '/ops/rpc-health',
-            name: 'opsRpcHealth',
-            meta: { title: 'RPC 健康' },
-            component: () => import('../views/ops/RpcHealth.vue'),
-          },
-        ],
-      },
+      // {
+      //   path: '/ops',
+      //   name: 'ops',
+      //   meta: { icon: ServerIcon, title: '运维监控' },
+      //   component: RouterView,
+      //   children: [
+      //     {
+      //       path: '/ops/smoke-runs',
+      //       name: 'opsSmokeRuns',
+      //       meta: { title: 'Smoke Runs' },
+      //       component: () => import('../views/ops/SmokeRuns.vue'),
+      //     },
+      //     {
+      //       path: '/ops/indexer-runs',
+      //       name: 'opsIndexerRuns',
+      //       meta: { title: 'Indexer Runs' },
+      //       component: () => import('../views/ops/IndexerRuns.vue'),
+      //     },
+      //     {
+      //       path: '/ops/rpc-health',
+      //       name: 'opsRpcHealth',
+      //       meta: { title: 'RPC 健康' },
+      //       component: () => import('../views/ops/RpcHealth.vue'),
+      //     },
+      //   ],
+      // },
       {
         path: '/profile',
         name: 'profile',

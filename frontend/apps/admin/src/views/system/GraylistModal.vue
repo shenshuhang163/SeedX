@@ -6,8 +6,8 @@
       </a-form-item>
       <a-form-item label="等级">
         <a-select v-model:value="form.level">
-          <a-select-option value="gray">gray</a-select-option>
-          <a-select-option value="black">black</a-select-option>
+          <a-select-option value="gray">灰名单</a-select-option>
+          <a-select-option value="black">黑名单</a-select-option>
         </a-select>
       </a-form-item>
       <a-form-item label="原因">

@@ -127,21 +127,30 @@ onUnmounted(() => {
 });
 
 const candleSeries = computed<CandleData[]>(() => {
-  const floorPrice = props.project.floorPrice;
+  const floorPrice = Number(props.project.floorPrice);
+  const safeFloor = Number.isFinite(floorPrice) ? floorPrice : 0;
   const interval = timeframe.value;
   const candles = rawCandles.value;
 
-  return candles.map((candle, index) => ({
-    time: shouldShowXLabel(index, candles.length, interval)
-      ? formatTimeLabel(parseOpenTime(candle.openTime), interval)
-      : '',
-    open: Number(candle.open),
-    high: Number(candle.high),
-    low: Number(candle.low),
-    close: Number(candle.close),
-    volume: Number(candle.volumeStable),
-    floor: floorPrice,
-  }));
+  return candles.map((candle, index) => {
+    const open = Number(candle.open);
+    const high = Number(candle.high);
+    const low = Number(candle.low);
+    const close = Number(candle.close);
+    const volume = Number(candle.volumeStable);
+
+    return {
+      time: shouldShowXLabel(index, candles.length, interval)
+        ? formatTimeLabel(parseOpenTime(candle.openTime), interval)
+        : '',
+      open: Number.isFinite(open) ? open : 0,
+      high: Number.isFinite(high) ? high : 0,
+      low: Number.isFinite(low) ? low : 0,
+      close: Number.isFinite(close) ? close : 0,
+      volume: Number.isFinite(volume) ? volume : 0,
+      floor: safeFloor,
+    };
+  });
 });
 
 const scales = computed(() => {
@@ -161,14 +170,30 @@ const scales = computed(() => {
     };
   }
 
-  const yValues = candles.flatMap((c) => [c.high, c.low, c.floor]);
-  let yMin = Math.min(...yValues);
-  let yMax = Math.max(...yValues);
-  const yRange = yMax - yMin;
-  yMin = Math.max(0, yMin - yRange * 0.12);
-  yMax = yMax + yRange * 0.12;
+  const currentPrice = Number(props.project.currentPrice);
+  const yValues = candles
+    .flatMap((c) => [c.high, c.low, c.floor])
+    .concat(Number.isFinite(currentPrice) ? [currentPrice] : [])
+    .filter(Number.isFinite);
 
-  const maxVolume = Math.max(...candles.map((c) => c.volume));
+  let yMin = yValues.length ? Math.min(...yValues) : 0;
+  let yMax = yValues.length ? Math.max(...yValues) : 1;
+  let yRange = yMax - yMin;
+
+  // 所有价格相同时（如你给的样例全是 0.001），yRange 为 0 会导致 yScale 除零得到 NaN
+  if (!Number.isFinite(yRange) || yRange <= 0) {
+    const mid = Number.isFinite(yMax) ? yMax : Number.isFinite(yMin) ? yMin : 0;
+    const pad = mid === 0 ? 1e-6 : Math.abs(mid) * 0.1;
+    yMin = Math.max(0, mid - pad);
+    yMax = mid + pad;
+    yRange = yMax - yMin;
+  } else {
+    yMin = Math.max(0, yMin - yRange * 0.12);
+    yMax = yMax + yRange * 0.12;
+    yRange = yMax - yMin;
+  }
+
+  const maxVolume = Math.max(0, ...candles.map((c) => c.volume));
   const totalWidth = dimensions.value.width;
   const totalHeight = dimensions.value.height;
   const availWidth = totalWidth - padding.left - padding.right;
@@ -177,11 +202,14 @@ const scales = computed(() => {
 
   const xScale = (idx: number) => padding.left + idx * stepWidth + stepWidth / 2;
   const yScale = (val: number) => {
-    const pct = (val - yMin) / (yMax - yMin);
+    if (!Number.isFinite(val) || yRange <= 0) {
+      return padding.top + availHeight / 2;
+    }
+    const pct = (val - yMin) / yRange;
     return padding.top + (1 - pct) * availHeight;
   };
   const vScale = (vol: number) => {
-    if (maxVolume === 0) return 0;
+    if (maxVolume === 0 || !Number.isFinite(vol)) return 0;
     return (vol / maxVolume) * (availHeight * 0.15);
   };
 

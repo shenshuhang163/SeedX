@@ -176,6 +176,11 @@
     },
     {
       "inputs": [],
+      "name": "StableTransferMismatch",
+      "type": "error"
+    },
+    {
+      "inputs": [],
       "name": "TimelockNotReady",
       "type": "error"
     },
@@ -193,6 +198,25 @@
       "inputs": [],
       "name": "ZeroAddress",
       "type": "error"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "amount",
+          "type": "uint256"
+        }
+      ],
+      "name": "AltTokenClaimed",
+      "type": "event"
     },
     {
       "anonymous": false,
@@ -507,25 +531,6 @@
         }
       ],
       "name": "GraduationExecuted",
-      "type": "event"
-    },
-    {
-      "anonymous": false,
-      "inputs": [
-        {
-          "indexed": false,
-          "internalType": "uint8",
-          "name": "invariantId",
-          "type": "uint8"
-        },
-        {
-          "indexed": false,
-          "internalType": "uint256",
-          "name": "blockNumber",
-          "type": "uint256"
-        }
-      ],
-      "name": "InvariantBreached",
       "type": "event"
     },
     {
@@ -1124,58 +1129,6 @@
     },
     {
       "inputs": [],
-      "name": "DEFAULT_GOVERNANCE_TIMELOCK",
-      "outputs": [
-        {
-          "internalType": "uint256",
-          "name": "",
-          "type": "uint256"
-        }
-      ],
-      "stateMutability": "view",
-      "type": "function"
-    },
-    {
-      "inputs": [],
-      "name": "DEFAULT_GOVERNANCE_VOTING_PERIOD",
-      "outputs": [
-        {
-          "internalType": "uint256",
-          "name": "",
-          "type": "uint256"
-        }
-      ],
-      "stateMutability": "view",
-      "type": "function"
-    },
-    {
-      "inputs": [],
-      "name": "DEFAULT_GRADUATION_MIN_TRADING_DURATION",
-      "outputs": [
-        {
-          "internalType": "uint256",
-          "name": "",
-          "type": "uint256"
-        }
-      ],
-      "stateMutability": "view",
-      "type": "function"
-    },
-    {
-      "inputs": [],
-      "name": "DEFAULT_GRADUATION_NOTICE",
-      "outputs": [
-        {
-          "internalType": "uint256",
-          "name": "",
-          "type": "uint256"
-        }
-      ],
-      "stateMutability": "view",
-      "type": "function"
-    },
-    {
-      "inputs": [],
       "name": "RATCHET_DENOMINATOR",
       "outputs": [
         {
@@ -1203,6 +1156,19 @@
     {
       "inputs": [],
       "name": "RATE_DENOMINATOR",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "VOLUME_BUCKET_COUNT",
       "outputs": [
         {
           "internalType": "uint256",
@@ -1412,6 +1378,13 @@
         }
       ],
       "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "claimAltToken",
+      "outputs": [],
+      "stateMutability": "nonpayable",
       "type": "function"
     },
     {
@@ -1659,13 +1632,7 @@
       "type": "function"
     },
     {
-      "inputs": [
-        {
-          "internalType": "uint160",
-          "name": "sqrtPriceX96",
-          "type": "uint160"
-        }
-      ],
+      "inputs": [],
       "name": "executeGraduation",
       "outputs": [],
       "stateMutability": "nonpayable",
@@ -1867,6 +1834,19 @@
       "type": "function"
     },
     {
+      "inputs": [],
+      "name": "graduationVolumeWindow",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
       "inputs": [
         {
           "components": [
@@ -1931,6 +1911,11 @@
               "type": "uint256"
             },
             {
+              "internalType": "uint16",
+              "name": "maxNodePurchaseBps",
+              "type": "uint16"
+            },
+            {
               "internalType": "uint256",
               "name": "governanceVotingPeriod",
               "type": "uint256"
@@ -1948,6 +1933,11 @@
             {
               "internalType": "uint256",
               "name": "graduationNotice",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "graduationVolumeWindow",
               "type": "uint256"
             },
             {
@@ -2001,12 +1991,32 @@
               "type": "uint16"
             },
             {
+              "internalType": "uint16",
+              "name": "taxFloorBps",
+              "type": "uint16"
+            },
+            {
+              "internalType": "uint16",
+              "name": "taxNodeBps",
+              "type": "uint16"
+            },
+            {
+              "internalType": "uint16",
+              "name": "taxIssuerBps",
+              "type": "uint16"
+            },
+            {
+              "internalType": "uint16",
+              "name": "taxPlatformBps",
+              "type": "uint16"
+            },
+            {
               "internalType": "bytes32",
               "name": "curveParamsHash",
               "type": "bytes32"
             }
           ],
-          "internalType": "struct SeedXProject.Config",
+          "internalType": "struct SeedXProjectRules.ProjectConfig",
           "name": "config",
           "type": "tuple"
         }
@@ -2044,48 +2054,22 @@
     },
     {
       "inputs": [],
-      "name": "lpFeeCreatorBps",
-      "outputs": [
-        {
-          "internalType": "uint16",
-          "name": "",
-          "type": "uint16"
-        }
-      ],
-      "stateMutability": "view",
-      "type": "function"
-    },
-    {
-      "inputs": [],
-      "name": "lpFeeNodeBps",
-      "outputs": [
-        {
-          "internalType": "uint16",
-          "name": "",
-          "type": "uint16"
-        }
-      ],
-      "stateMutability": "view",
-      "type": "function"
-    },
-    {
-      "inputs": [],
-      "name": "lpFeePlatformBps",
-      "outputs": [
-        {
-          "internalType": "uint16",
-          "name": "",
-          "type": "uint16"
-        }
-      ],
-      "stateMutability": "view",
-      "type": "function"
-    },
-    {
-      "inputs": [],
       "name": "markLaunchFailed",
       "outputs": [],
       "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "maxNodePurchaseBps",
+      "outputs": [
+        {
+          "internalType": "uint16",
+          "name": "",
+          "type": "uint16"
+        }
+      ],
+      "stateMutability": "view",
       "type": "function"
     },
     {
@@ -2314,6 +2298,19 @@
       "type": "function"
     },
     {
+      "inputs": [],
+      "name": "nodeVotingEpoch",
+      "outputs": [
+        {
+          "internalType": "uint64",
+          "name": "",
+          "type": "uint64"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
       "inputs": [
         {
           "internalType": "address",
@@ -2371,6 +2368,11 @@
           "internalType": "uint256",
           "name": "buyToken",
           "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "maxUserPay",
+          "type": "uint256"
         }
       ],
       "name": "pledgeBuy",
@@ -2382,7 +2384,26 @@
       "inputs": [
         {
           "internalType": "address",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "name": "pledgeCostBasis",
+      "outputs": [
+        {
+          "internalType": "uint256",
           "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "user",
           "type": "address"
         }
       ],
@@ -2401,7 +2422,7 @@
       "inputs": [
         {
           "internalType": "address",
-          "name": "",
+          "name": "user",
           "type": "address"
         }
       ],
@@ -2450,6 +2471,25 @@
           "internalType": "enum SeedXProject.ProjectState",
           "name": "",
           "type": "uint8"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "name": "proposalSnapshotNodeEpoch",
+      "outputs": [
+        {
+          "internalType": "uint64",
+          "name": "",
+          "type": "uint64"
         }
       ],
       "stateMutability": "view",

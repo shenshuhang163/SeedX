@@ -1,14 +1,12 @@
-import type { AdminMemberItem, MemberFullData } from '../types/admin';
-import type { PaginatedData } from '../types/api';
+import type { AdminMemberListItem, MemberFullData } from '../types/admin';
+import type { ListQuery, PaginatedData } from '../types/api';
 import { request } from '../utils';
 
 export async function fetchMembers(params?: {
   keyword?: string;
   status?: string;
-  limit?: number;
-  offset?: number;
-}) {
-  const res = await request<PaginatedData<AdminMemberItem>>({
+} & ListQuery) {
+  const res = await request<PaginatedData<AdminMemberListItem>>({
     url: '/api/admin/members',
     method: 'get',
     params,

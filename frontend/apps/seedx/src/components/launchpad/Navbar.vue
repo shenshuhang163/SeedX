@@ -44,7 +44,7 @@
             :id="`nav-${item.id}`"
             :key="item.path"
             :to="item.path"
-            class="rounded-lg border px-4 py-2 text-sm transition-all duration-300"
+            class="rounded-lg truncate border px-4 py-2 text-sm transition-all duration-300"
             :class="navLinkClass(item)"
           >
             {{ item.label }}

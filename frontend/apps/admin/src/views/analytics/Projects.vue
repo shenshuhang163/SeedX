@@ -32,17 +32,17 @@ const columns = [
   { title: '项目地址', dataIndex: 'projectAddress', width: 180 },
   { title: '名称', dataIndex: 'tokenName', width: 140 },
   { title: '符号', dataIndex: 'tokenSymbol', width: 100 },
-  { title: '状态', dataIndex: 'state', width: 120 },
-  { title: '市值', dataIndex: 'circulatingMarketCap', width: 140 },
+  { title: '状态', dataIndex: 'state', width: 120, statusType: 'projectState' },
+  { title: 'FDV', dataIndex: 'fdv', width: 140 },
+  { title: '成交量', dataIndex: 'volumeStable', width: 140 },
+  { title: '运营状态', dataIndex: 'adminStatus', width: 120, statusType: 'adminStatus' },
+  { title: '风险等级', dataIndex: 'riskLevel', width: 120, statusType: 'riskLevel' },
   { title: '更新时间', dataIndex: 'updatedAt', width: 180 },
 ];
 
 const { tableProps, searchParams, handleSearch, handleReset } = useOffsetTable({
   columns,
   rowKey: 'projectAddress',
-  api: async (params) => {
-    const res = await fetchAnalyticsProjects(params);
-    return { items: res.items, total: res.total };
-  },
+  api: (params) => fetchAnalyticsProjects(params),
 });
 </script>

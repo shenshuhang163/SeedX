@@ -10,11 +10,6 @@
     <a-card>
       <a-table v-bind="tableProps">
         <template #bodyCell="{ column, record }">
-          <template v-if="column.dataIndex === 'isActive'">
-            <a-tag :color="record.isActive ? 'green' : 'default'">
-              {{ record.isActive ? '启用' : '停用' }}
-            </a-tag>
-          </template>
           <template v-if="column.dataIndex === 'actions'">
             <a-button type="link" @click="openModal(record)">编辑</a-button>
             <a-popconfirm title="确认停用？" @confirm="handleDelete(record.id)">
@@ -32,7 +27,7 @@ import { message } from 'ant-design-vue';
 import { ref } from 'vue';
 
 import { deleteCannedReply, fetchCannedReplies } from '../../api';
-import { useListTable, useModal } from '../../hooks';
+import { useModal, useOffsetTable } from '../../hooks';
 
 import CannedReplyModal from './CannedReplyModal.vue';
 
@@ -43,14 +38,14 @@ const columns = [
   { title: 'ID', dataIndex: 'id', width: 80 },
   { title: '标题', dataIndex: 'title', width: 180 },
   { title: '分类', dataIndex: 'category', width: 120 },
-  { title: '状态', dataIndex: 'isActive', width: 100 },
+  { title: '状态', dataIndex: 'isActive', width: 100, statusType: 'booleanActive' },
   { title: '更新时间', dataIndex: 'updatedAt', width: 180 },
   { title: '操作', dataIndex: 'actions', fixed: 'right', width: 160 },
 ];
 
-const { tableProps, fetchList } = useListTable({
+const { tableProps, fetchList } = useOffsetTable({
   columns,
-  api: async () =>
+  api: () =>
     fetchCannedReplies({
       includeInactive: includeInactive.value ? 'true' : 'false',
     }),

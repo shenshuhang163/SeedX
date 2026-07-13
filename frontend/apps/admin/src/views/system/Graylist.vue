@@ -4,9 +4,9 @@
       <a-form layout="inline" :model="searchParams" @finish="handleSearch">
         <a-form-item label="等级">
           <a-select v-model:value="searchParams.level" allow-clear style="width: 140px">
-            <a-select-option value="gray">gray</a-select-option>
-            <a-select-option value="black">black</a-select-option>
-            <a-select-option value="empty">empty</a-select-option>
+            <a-select-option value="gray">灰名单</a-select-option>
+            <a-select-option value="black">黑名单</a-select-option>
+            <a-select-option value="empty">无记录</a-select-option>
           </a-select>
         </a-form-item>
         <a-form-item>
@@ -34,7 +34,7 @@
 import { message } from 'ant-design-vue';
 
 import { fetchGraylist, removeGraylist } from '../../api';
-import { useListTable, useModal } from '../../hooks';
+import { useModal, useOffsetTable } from '../../hooks';
 
 import GraylistModal from './GraylistModal.vue';
 
@@ -42,7 +42,7 @@ const { showModal } = useModal();
 
 const columns = [
   { title: '项目地址', dataIndex: 'projectAddress', width: 180 },
-  { title: '等级', dataIndex: 'level', width: 100 },
+  { title: '等级', dataIndex: 'level', width: 100, statusType: 'graylistLevel' },
   { title: '原因', dataIndex: 'reason', width: 200 },
   { title: '规则', dataIndex: 'judgmentRule', width: 160 },
   { title: '添加人', dataIndex: 'addedBy', width: 160 },
@@ -50,10 +50,10 @@ const columns = [
   { title: '操作', dataIndex: 'actions', fixed: 'right', width: 100 },
 ];
 
-const { tableProps, searchParams, handleSearch, fetchList } = useListTable({
+const { tableProps, searchParams, handleSearch, fetchList } = useOffsetTable({
   columns,
   rowKey: 'id',
-  api: async (params) => fetchGraylist(params as { level?: string }),
+  api: (params) => fetchGraylist(params as { level?: string }),
 });
 
 const openModal = () => {

@@ -33,6 +33,7 @@ const themeStore = useThemeStore();
 const modalManagerRef = useTemplateRef('modalManagerRef');
 
 provide('showModal', (component, props = {}) => {
+  console.log('showModal', component, props);
   modalManagerRef.value.showModal(component, props);
 });
 

@@ -27,18 +27,18 @@ import { useOffsetTable } from '../../hooks';
 
 const columns = [
   { title: '地址', dataIndex: 'address', width: 200 },
-  { title: '状态', dataIndex: 'status', width: 120 },
+  { title: '昵称', dataIndex: 'displayName', width: 140 },
+  { title: '状态', dataIndex: 'status', width: 120, statusType: 'memberStatus' },
   { title: '项目数', dataIndex: 'projectCount', width: 100 },
-  { title: '交易数', dataIndex: 'tradeCount', width: 100 },
-  { title: '更新时间', dataIndex: 'updatedAt', width: 180 },
+  { title: '交易数', dataIndex: 'transactionCount', width: 100 },
+  { title: '运营状态', dataIndex: 'adminStatus', width: 120, statusType: 'adminStatus' },
+  { title: '风险等级', dataIndex: 'riskLevel', width: 120, statusType: 'riskLevel' },
+  { title: '最后活跃', dataIndex: 'lastActiveAt', width: 180 },
 ];
 
 const { tableProps, searchParams, handleSearch, handleReset } = useOffsetTable({
   columns,
   rowKey: 'address',
-  api: async (params) => {
-    const res = await fetchAnalyticsUsers(params);
-    return { items: res.items, total: res.total };
-  },
+  api: (params) => fetchAnalyticsUsers(params),
 });
 </script>

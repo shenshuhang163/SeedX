@@ -179,6 +179,11 @@ function resolveUpdatedAt(item: ProjectListItem | ProjectDetail) {
   return '';
 }
 
+function resolveCreatedAt(item: ProjectListItem | ProjectDetail) {
+  if ('createdAt' in item && item.createdAt) return item.createdAt;
+  return '';
+}
+
 function resolveRaisedAmount(item: ProjectListItem | ProjectDetail, metrics?: ProjectMetrics) {
   const reserveCash = toNumber(metrics?.reserveCash, 0);
   if (reserveCash > 0) return reserveCash;
@@ -215,7 +220,19 @@ function resolveMetricPrice(
   return toNumber('floorPrice' in item ? item.floorPrice : undefined, fallback);
 }
 
-function resolveLpSplits(fees?: ProjectFees) {
+function resolveLpSplits(fees?: ProjectFees, pool?: ProjectPoolResponse) {
+  if (pool?.lpNodeBps != null || pool?.lpCreatorBps != null || pool?.lpPlatformBps != null) {
+    const nodes = toNumber(pool.lpNodeBps);
+    const creator = toNumber(pool.lpCreatorBps);
+    const platform = toNumber(pool.lpPlatformBps);
+    const total = nodes + creator + platform || 10000;
+    return {
+      nodes: Math.round((nodes / total) * 100),
+      creator: Math.round((creator / total) * 100),
+      platform: Math.round((platform / total) * 100),
+    };
+  }
+
   if (!fees) {
     return { nodes: 50, creator: 25, platform: 25 };
   }
@@ -240,6 +257,7 @@ export function mapProjectListItem(item: ProjectListItem, fees?: ProjectFees): P
   const supply = toNumber(item.currentSupply || item.curveCurrentSupply);
   const maxSupply = resolveMaxSupply(item);
   const updatedAt = resolveUpdatedAt(item);
+  const createdAt = resolveCreatedAt(item);
 
   return {
     id: item.projectAddress.toLowerCase(),
@@ -272,6 +290,7 @@ export function mapProjectListItem(item: ProjectListItem, fees?: ProjectFees): P
     fdv: toNumber(item.fdv),
     nodeProgressPct: nodeProgress,
     updatedAt,
+    createdAt,
     website: item.website || undefined,
     twitter: item.twitter || undefined,
     telegram: item.telegram || undefined,
@@ -303,6 +322,7 @@ export function mapProjectDetail(
   const floorPrice = resolveMetricPrice(detail, metrics, 'floorPrice');
   const buyFeeRate = toNumber(detail.buyFeeRate);
   const updatedAt = resolveUpdatedAt(detail);
+  const createdAt = resolveCreatedAt(detail);
 
   return {
     id: detail.projectAddress.toLowerCase(),
@@ -326,8 +346,11 @@ export function mapProjectDetail(
     totalNodes,
     soldNodes,
     pledgeApy: buyFeeRate > 0 ? buyFeeRate * 100 : 0,
+    buyFeeRate,
+    minSingleBuyStable: toNumber(detail.minSingleBuyStable),
+    maxSingleBuyStable: toNumber(detail.maxSingleBuyStable),
     totalPledged: toNumber(metrics?.supplyPledged),
-    lpSplits: resolveLpSplits(fees),
+    lpSplits: resolveLpSplits(fees, pool),
     creatorAddress: detail.issuerAddress,
     brandImage: detail.logoUrl || undefined,
     volume24h: 0,
@@ -335,6 +358,7 @@ export function mapProjectDetail(
     fdv: toNumber(metrics?.fdv),
     nodeProgressPct: nodeProgress,
     updatedAt,
+    createdAt,
     website: detail.website || undefined,
     twitter: detail.twitter || undefined,
     telegram: detail.telegram || undefined,
@@ -364,6 +388,9 @@ export function mapProjectDetail(
     graduationTradingDuration: toUnixSeconds(onChainState?.graduationTradingDuration),
     graduationAnnounceDelay: toUnixSeconds(onChainState?.graduationAnnounceDelay),
     reserveCash: onChainState?.reserveCash || metrics?.reserveCash,
+    altTokenAddress: detail.altTokenAddress || undefined,
+    altTokenPerNode: detail.altTokenPerNode || undefined,
+    altTokenDecimals: detail.altTokenDecimals,
   };
 }
 
@@ -436,6 +463,60 @@ export function resolveNodeTokenUnitPrice(
   return project.currentPrice || 0;
 }
 
+function minBuyTokenForSingleBuy(
+  minSingleBuy: number,
+  buyFeeRate: number,
+  floorPrice: number,
+): number {
+  const minCurveCost = minSingleBuy / (1 + buyFeeRate);
+  let buyToken = Math.max(1, Math.ceil(minCurveCost / floorPrice - 1e-9));
+  while (buyToken * floorPrice * (1 + buyFeeRate) < minSingleBuy - 1e-9) {
+    buyToken += 1;
+  }
+  return buyToken;
+}
+
+export function suggestPledgeBuyToken(
+  pledgeToken: number,
+  project?: Pick<Project, 'floorPrice' | 'buyFeeRate' | 'minSingleBuyStable'>,
+): number {
+  if (pledgeToken <= 0) return 0;
+
+  const floorPrice = project?.floorPrice ?? 0;
+  const buyFeeRate = project?.buyFeeRate ?? 0.02;
+  const minSingleBuy = project?.minSingleBuyStable ?? 1;
+
+  let suggested = Math.max(Math.ceil(pledgeToken), 1);
+
+  if (floorPrice > 0) {
+    const minCurveForSelfPay = (pledgeToken * floorPrice) / (0.8 + buyFeeRate);
+    const minBuyForSelfPay = Math.ceil(minCurveForSelfPay / floorPrice - 1e-9);
+    suggested = Math.max(suggested, minBuyForSelfPay);
+
+    if (minSingleBuy > 0) {
+      suggested = Math.max(
+        suggested,
+        minBuyTokenForSingleBuy(minSingleBuy, buyFeeRate, floorPrice),
+      );
+    }
+  }
+
+  return suggested;
+}
+
+export function resolvePledgePreviewError(
+  error: { code?: number; message?: string },
+  lang: 'zh' | 'en',
+): string {
+  if (error.code === 30008) {
+    return lang === 'zh'
+      ? '目标买入量过小：曲线成本 + 手续费需落在项目单笔买入限额内，请提高 buyToken。'
+      : 'Target buy amount is too small: curve cost + fee must stay within the project single-buy limits. Increase buyToken.';
+  }
+
+  return error.message || (lang === 'zh' ? '质押报价失败' : 'Pledge quote failed');
+}
+
 function buildEventMessage(event: RuntimeEvent) {
   if (event.eventType === 'NodeSubscribed' && event.amountStable && event.amountToken) {
     const actor = event.actorAddress ? formatAddress(event.actorAddress) : 'User';
@@ -483,12 +564,15 @@ export function mapGraduationAnnouncements(
     name: EVENT_LABELS.GraduationAnnounced,
     msg:
       announcement.status === 'executed'
-        ? 'Graduation announcement executed.'
+        ? announcement.rCashMigrated
+          ? `Graduation executed; migrated ${announcement.rCashMigrated} reserve cash.`
+          : 'Graduation announcement executed.'
         : 'Graduation announced; waiting for notice period before execution.',
     time: announcement.announceTime || announcement.createdAt,
     icon: EVENT_ICONS.GraduationAnnounced,
-    txHash: announcement.announceTxHash,
+    txHash: announcement.executeTxHash || announcement.announceTxHash,
     actorAddress: '',
+    amountStable: announcement.rCashMigrated || undefined,
     price: announcement.graduationPrice || undefined,
   }));
 }

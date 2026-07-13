@@ -267,29 +267,91 @@ export interface KlineHealthData {
   recommendedAction: string;
 }
 
-export interface AdminMemberItem {
+export interface MemberProfile {
   address: string;
-  [key: string]: unknown;
+  inviteCode?: string;
+  displayName?: string;
+  avatarUrl?: string;
+  memberLevel?: string;
+  status?: string;
+  riskFlagsJson?: string;
+  lastActiveAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface AdminMemberListItem {
+  profile: MemberProfile;
+  pointBalance: string;
+  supportOpenCount: number;
+  lastSupportAt: string;
+}
+
+export interface MemberPreferences {
+  address?: string;
+  language?: string;
+  notificationChannelsJson?: string;
+  displaySettingsJson?: string;
+  updatedAt?: string;
+}
+
+export interface MemberActivityLog {
+  id: number;
+  address?: string;
+  activityType?: string;
+  targetType?: string;
+  targetId?: string;
+  metadataJson?: string;
+  createdAt?: string;
+}
+
+export interface UserTransactionItem {
+  txHash: string;
+  txType?: string;
+  projectAddress?: string;
+  tokenSymbol?: string;
+  amountStable?: string;
+  amountToken?: string;
+  price?: string;
+  priceSource?: string;
+  counterparty?: string;
+  blockNumber?: number;
+  blockTime?: string;
+  summary?: string;
+}
+
+export interface MemberSummary {
+  profile: MemberProfile;
+  preferences?: MemberPreferences;
+  pointBalance?: string;
+  badgeCount?: number;
+  projectCount?: number;
+  transactionCount?: number;
+  unreadSupport?: number;
+  recentActivity?: MemberActivityLog[];
 }
 
 export interface MemberFullData {
-  summary: Record<string, unknown>;
-  supportConversations: Record<string, unknown>[];
-  activity: Record<string, unknown>[];
-  transactions: Record<string, unknown>[];
+  summary?: MemberSummary;
+  supportConversations: SupportConversation[];
+  activity: MemberActivityLog[];
+  transactions: UserTransactionItem[];
 }
 
 export interface SupportConversation {
   id: number;
+  conversationNo?: string;
   userAddress?: string;
-  status?: string;
   category?: string;
   priority?: string;
-  assignedAdmin?: string;
+  status?: string;
   subject?: string;
+  assignedAdmin?: string;
+  lastMessageAt?: string;
+  closedAt?: string;
   createdAt?: string;
   updatedAt?: string;
-  [key: string]: unknown;
+  unreadCount?: number;
 }
 
 export interface SupportMessage {
@@ -404,4 +466,82 @@ export interface TargetMetadataPayload {
   status?: string;
   riskLevel?: string;
   reason?: string;
+}
+
+export interface AdminTargetMetadata {
+  targetType: string;
+  targetId: string;
+  tags: string[];
+  tagsJson: string;
+  note: string;
+  status: string;
+  riskLevel: string;
+  updatedBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminProjectQueryItem {
+  projectAddress: string;
+  tokenName: string;
+  tokenSymbol: string;
+  issuerAddress: string;
+  state: string;
+  scaleTier: string;
+  currentPrice: string;
+  fdv: string;
+  volumeStable: string;
+  transactionCount: number;
+  holderCount: number;
+  riskLevel: string;
+  tagsJson: string;
+  adminStatus: string;
+  adminNote: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminUserQueryItem {
+  address: string;
+  displayName: string;
+  memberLevel: string;
+  status: string;
+  pointBalance: string;
+  projectCount: number;
+  transactionCount: number;
+  supportOpenCount: number;
+  riskLevel: string;
+  tagsJson: string;
+  adminStatus: string;
+  adminNote: string;
+  lastActiveAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminTransactionQueryItem {
+  id: number;
+  address: string;
+  projectAddress: string;
+  txHash: string;
+  txType: string;
+  amountStable: string;
+  amountToken: string;
+  counterparty: string;
+  blockNumber: number;
+  blockTime: string;
+  createdAt: string;
+}
+
+export interface MultisigTxParamsData {
+  target: string;
+  method: string;
+  calldata: string;
+  value: string;
+  chainId: number;
+  args: Record<string, string>;
+  requiredApprovals: Record<string, unknown>[];
+  balanceChecks: Record<string, unknown>[];
+  warnings: string[];
+  snapshotBlock: number;
 }

@@ -23,6 +23,7 @@ export interface PublicConfigScaleTier {
   defaultNodePrice: string;
   maxNodePrice?: string;
   maxNodePurchaseBps?: number;
+  nodeSaleDuration?: number;
   governanceVotingPeriod: number;
   governanceTimelock: number;
   graduationMinTradingDuration: number;
@@ -68,6 +69,7 @@ export interface ScaleTierSnapshot {
   defaultNodePrice?: string;
   maxNodePrice?: string;
   maxNodePurchaseBps?: number;
+  nodeSaleDuration?: number;
   governanceVotingPeriod?: number;
   governanceTimelock?: number;
   graduationMinTradingDuration?: number;
@@ -118,6 +120,7 @@ export interface ProjectListItem {
   nodeCount?: number;
   nodeProgressPct?: string;
   updatedAt?: string;
+  createdAt?: string;
   curveNodeCount?: number;
   curveCurrentSupply?: string;
   curveCurrentPrice?: string;
@@ -222,6 +225,7 @@ export interface ProjectDetail {
   platformPayoutAddr?: string;
   altTokenAddress?: string;
   altTokenPerNode?: string;
+  altTokenDecimals?: number;
   nodeCount: number;
   nodeSold: number;
   nodePriceStable: string;
@@ -258,12 +262,32 @@ export interface GraduationAnnouncement {
   projectAddress: string;
   announceTxHash: string;
   announceTime: string;
+  executableAt?: string | null;
+  rollingVolume?: string;
+  turnoverRateBps?: number;
   executeTxHash?: string | null;
   executeTime?: string | null;
   graduationPrice?: string | null;
   rCashMigrated?: string | null;
+  graduatedPoolId?: string | null;
+  pledgedBurned?: string;
   status: string;
   createdAt: string;
+}
+
+export interface ExternalPoolPosition {
+  projectAddress: string;
+  adapterAddress?: string;
+  poolId?: string;
+  tokenId?: string;
+  stableAmount?: string;
+  stableUsed?: string;
+  sqrtPriceX96?: string;
+  tickLower?: number;
+  tickUpper?: number;
+  txHash?: string;
+  blockNumber?: number;
+  blockTime?: string;
 }
 
 export interface ProjectPoolResponse {
@@ -282,6 +306,7 @@ export interface ProjectPoolResponse {
   dataSource?: string;
   recentAnnouncements?: GraduationAnnouncement[];
   recentPoolEvents?: RuntimeEvent[];
+  infinityPosition?: ExternalPoolPosition | null;
 }
 
 export interface RuntimeEvent {
@@ -368,7 +393,6 @@ export interface ProjectPreviewPayload {
   scaleTier: string;
   nodeCount: number;
   nodePrice: string;
-  nodeSaleDuration: number;
   buyFeeRatePpm: number;
   sellFeeRatePpm: number;
   profitTaxRatePpm: number;
@@ -468,6 +492,7 @@ export type ProjectAction =
   | 'subscribe_node'
   | 'mark_launch_failed'
   | 'claim_refund'
+  | 'claim_alt_token'
   | 'buy'
   | 'sell'
   | 'pledge_buy'
@@ -627,6 +652,8 @@ export interface UserPosition {
   claimableTaxStable?: string;
   claimableUnlockedToken?: string;
   claimableAltToken?: string;
+  altTokenLocked?: string;
+  altTokenClaimed?: string;
   votingPower?: string;
 }
 

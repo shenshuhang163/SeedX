@@ -61,9 +61,12 @@ const loadData = async () => {
   loading.value = true;
 
   try {
-    const [roleList, bindingList] = await Promise.all([fetchAdminRoles(), fetchRoleBindings()]);
-    roles.value = roleList;
-    bindings.value = bindingList;
+    const [roleRes, bindingRes] = await Promise.all([
+      fetchAdminRoles({ limit: 100 }),
+      fetchRoleBindings({ limit: 200 }),
+    ]);
+    roles.value = roleRes.items;
+    bindings.value = bindingRes.items;
   } finally {
     loading.value = false;
   }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { formatAddress } from '@packages/utils';
-import { applySlippage, config as web3Config } from '@packages/web3';
+import { applySlippage, applySlippageCeiling, config as web3Config } from '@packages/web3';
 import { message } from 'ant-design-vue';
 import {
   AlertCircle,
@@ -33,7 +33,9 @@ import type { TxHistory } from '@/types/launchpad';
 import {
   formatTradeUnitPrice,
   resolveNodeTokenUnitPrice,
+  resolvePledgePreviewError,
   resolveTradeUnitPrice,
+  suggestPledgeBuyToken,
 } from '@/utils/projectMapper';
 
 type ActiveTab = 'swap' | 'node' | 'pledge' | 'capsule' | 'governance' | 'events';
@@ -55,22 +57,45 @@ const tabInitialized = ref(false);
 const copiedId = ref<string | null>(null);
 const swapType = ref<'buy' | 'sell'>('buy');
 const swapAmount = ref(100);
+const buyCashIn = ref(100);
 const nodeInput = ref(1);
 const swapLoading = ref(false);
 const swapStatus = ref('');
 const nodePurchaseLoading = ref(false);
 const nodePurchaseStatus = ref('');
+const nodeActionLoading = ref(false);
+const nodeActionStatus = ref('');
 const pledgeLockLoading = ref(false);
 const pledgeLockStatus = ref('');
 const pledgeInput = ref(500);
+const buyTokenInput = ref(0);
 const pledgeQuote = ref<QuotePledgeResult | null>(null);
+const pledgeQuoteError = ref('');
 const successMsg = ref('');
 const governanceLoading = ref(false);
 const graduationLoading = ref(false);
 const graduationStatus = ref('');
-const sqrtPriceX96Input = ref('');
+const poolLoading = ref(false);
 
 const project = computed(() => store.getProjectById(route.params.id as string));
+const projectPosition = computed(() => {
+  const id = project.value?.id;
+  return id ? store.getPositionByProject(id) : null;
+});
+const hasAltToken = computed(() => {
+  const address = project.value?.altTokenAddress?.toLowerCase();
+  return !!address && address !== '0x0000000000000000000000000000000000000000';
+});
+const altTokenPerNodeAmount = computed(() => Number(project.value?.altTokenPerNode || 0));
+const nodeAltTokenRequired = computed(() => nodeInput.value * altTokenPerNodeAmount.value);
+const claimableAltToken = computed(() => Number(projectPosition.value?.claimableAltToken || 0));
+const projectPool = computed(() => {
+  const id = project.value?.id;
+  return id ? store.getPoolByProject(id) : undefined;
+});
+const infinityPosition = computed(() => projectPool.value?.infinityPosition || null);
+const poolAnnouncements = computed(() => projectPool.value?.recentAnnouncements || []);
+const poolEvents = computed(() => projectPool.value?.recentPoolEvents || []);
 
 onMounted(async () => {
   const projectId = route.params.id as string;
@@ -84,6 +109,10 @@ onMounted(async () => {
     }
     if (canGovern.value) {
       await loadProjectGovernance();
+    }
+    const phase = project.value?.lifecycleState || project.value?.status;
+    if (phase === 'graduating' || phase === 'graduated') {
+      await loadProjectPool();
     }
   } catch (error: any) {
     message.error(error?.message || 'Failed to load project');
@@ -109,6 +138,9 @@ watch(
     if (tab === 'governance') {
       void loadProjectGovernance();
     }
+    if (tab === 'capsule') {
+      void loadProjectPool();
+    }
   },
 );
 
@@ -122,10 +154,17 @@ watch(
 );
 
 watch(
-  () => [swapType.value, swapAmount.value, project.value?.id, store.walletAddress] as const,
+  () =>
+    [
+      swapType.value,
+      swapAmount.value,
+      buyCashIn.value,
+      project.value?.id,
+      store.walletAddress,
+    ] as const,
   async () => {
     const p = project.value;
-    if (!p?.id || swapAmount.value <= 0) {
+    if (!p?.id) {
       buyQuote.value = null;
       sellQuote.value = null;
       return;
@@ -133,10 +172,18 @@ watch(
 
     try {
       if (swapType.value === 'buy') {
-        const cashIn = String(Math.max(swapAmount.value * (p.currentPrice || 0.001), 0.001));
+        if (buyCashIn.value <= 0) {
+          buyQuote.value = null;
+          return;
+        }
+        const cashIn = String(buyCashIn.value);
         const quote = await store.quoteBuy(p.id, cashIn);
         buyQuote.value = { tokenOut: quote.tokenOut, cashIn };
       } else if (store.walletAddress) {
+        if (swapAmount.value <= 0) {
+          sellQuote.value = null;
+          return;
+        }
         const quote = await store.quoteSell(p.id, String(swapAmount.value));
         sellQuote.value = { cashOut: quote.cashOut, tokenIn: String(swapAmount.value) };
       }
@@ -147,27 +194,43 @@ watch(
   },
 );
 
-function resolvePledgeBuyToken(pledgeToken: number) {
-  // 合约要求自付 >= curveCost 的 20%；地板价下 buyToken 至少为 pledgeToken * 1.25
-  return Math.max(Math.ceil(pledgeToken), Math.ceil(pledgeToken / 0.79));
-}
-
 watch(
-  () => [pledgeInput.value, project.value?.id] as const,
+  () => [pledgeInput.value, buyTokenInput.value, project.value?.id] as const,
   async () => {
     const p = project.value;
-    if (!p?.id || pledgeInput.value <= 0) {
+    if (!p?.id || pledgeInput.value <= 0 || buyTokenInput.value <= 0) {
       pledgeQuote.value = null;
+      pledgeQuoteError.value = '';
       return;
     }
 
     try {
       const pledgeToken = String(pledgeInput.value);
-      const buyToken = String(resolvePledgeBuyToken(pledgeInput.value));
-      pledgeQuote.value = await previewPledge(p.id, pledgeToken, buyToken);
-    } catch {
+      const buyToken = String(buyTokenInput.value);
+      pledgeQuote.value = await previewPledge(p.id, pledgeToken, buyToken, { showError: false });
+      pledgeQuoteError.value = '';
+    } catch (error: any) {
       pledgeQuote.value = null;
+      pledgeQuoteError.value = resolvePledgePreviewError(error, lang.value);
     }
+  },
+);
+
+watch(
+  () => [pledgeInput.value, project.value?.id, project.value?.floorPrice] as const,
+  ([pledgeToken]) => {
+    const p = project.value;
+    if (!p || pledgeToken <= 0 || buyTokenInput.value > 0) return;
+    buyTokenInput.value = suggestPledgeBuyToken(pledgeToken, p);
+  },
+);
+
+watch(
+  () => project.value?.id,
+  () => {
+    const p = project.value;
+    if (!p || pledgeInput.value <= 0 || buyTokenInput.value > 0) return;
+    buyTokenInput.value = suggestPledgeBuyToken(pledgeInput.value, p);
   },
 );
 
@@ -258,7 +321,7 @@ const currentSupplyPercentage = computed(() => {
 const tabs = computed(() => {
   const items: Array<{ id: ActiveTab; label: string }> = [
     { id: 'swap', label: lang.value === 'zh' ? '兑换交易' : 'Swap' },
-    { id: 'node', label: lang.value === 'zh' ? '第一期节点' : 'Nodes' },
+    { id: 'node', label: lang.value === 'zh' ? '节点认购' : 'Nodes' },
     { id: 'pledge', label: lang.value === 'zh' ? '质押高息' : 'Pledge' },
     { id: 'capsule', label: lang.value === 'zh' ? 'LP分税' : 'LP splits' },
   ];
@@ -267,15 +330,18 @@ const tabs = computed(() => {
   //   items.push({ id: 'governance', label: lang.value === 'zh' ? '链上治理' : 'Governance' });
   // }
 
-  items.push({ id: 'events', label: lang.value === 'zh' ? '时下实况' : 'Timeline' });
+  // items.push({ id: 'events', label: lang.value === 'zh' ? '时下实况' : 'Timeline' });
   return items;
 });
 
 const canGovern = computed(
-  () => project.value?.status === 'curve_trading' || project.value?.status === 'graduated',
+  () =>
+    project.value?.lifecycleState === 'trading' || project.value?.lifecycleState === 'graduated',
 );
 
-const graduationPhase = computed(() => project.value?.lifecycleState || project.value?.status || '');
+const graduationPhase = computed(
+  () => project.value?.lifecycleState || project.value?.status || '',
+);
 
 const graduationReadyAt = computed(() => {
   const p = project.value;
@@ -292,24 +358,8 @@ const graduationReadyAtText = computed(() => {
 const canTriggerGraduation = computed(() => graduationPhase.value === 'trading');
 const canExecuteGraduation = computed(() => graduationPhase.value === 'graduating');
 const canCollectGraduationFees = computed(() => graduationPhase.value === 'graduated');
-
-function estimateSqrtPriceX96(price: number) {
-  const oneToOne = '79228162514264337593543950336';
-  if (!Number.isFinite(price) || price <= 0) return oneToOne;
-
-  const q96 = 79228162514264337593543950336n;
-  return BigInt(Math.max(1, Math.floor(Math.sqrt(price) * Number(q96)))).toString();
-}
-
-watch(
-  () => project.value?.currentPrice,
-  (price) => {
-    if (!sqrtPriceX96Input.value && price) {
-      sqrtPriceX96Input.value = estimateSqrtPriceX96(price);
-    }
-  },
-  { immediate: true },
-);
+const canMarkLaunchFailed = computed(() => graduationPhase.value === 'node_sale');
+const canClaimRefund = computed(() => graduationPhase.value === 'launch_failed');
 
 async function loadProjectGovernance() {
   const p = project.value;
@@ -327,6 +377,35 @@ async function loadProjectGovernance() {
   }
 }
 
+async function loadProjectPool() {
+  const p = project.value;
+  if (!p?.id) return;
+
+  poolLoading.value = true;
+  try {
+    await store.loadProjectPool(p.id);
+  } catch (error: any) {
+    message.error(
+      error?.message ||
+        (lang.value === 'zh' ? '毕业池数据加载失败' : 'Failed to load graduation pool'),
+    );
+  } finally {
+    poolLoading.value = false;
+  }
+}
+
+function formatPoolTime(value?: string | number | null) {
+  if (value === undefined || value === null || value === '') return '-';
+  const asNumber = Number(value);
+  if (Number.isFinite(asNumber) && asNumber > 0) {
+    const ms = asNumber < 1e12 ? asNumber * 1000 : asNumber;
+    return new Date(ms).toLocaleString();
+  }
+  const parsed = Date.parse(String(value));
+  if (Number.isFinite(parsed)) return new Date(parsed).toLocaleString();
+  return String(value);
+}
+
 async function handleGraduationAction(
   action: 'trigger_graduation' | 'execute_graduation' | 'collect_and_distribute',
 ) {
@@ -338,25 +417,11 @@ async function handleGraduationAction(
     return;
   }
 
-  const params: Record<string, string> = {};
-  if (action === 'execute_graduation') {
-    const sqrtPriceX96 = sqrtPriceX96Input.value.trim();
-    if (!/^\d+$/.test(sqrtPriceX96) || BigInt(sqrtPriceX96) <= 0n) {
-      message.warning(
-        lang.value === 'zh'
-          ? '请输入有效的 sqrtPriceX96。'
-          : 'Please enter a valid sqrtPriceX96.',
-      );
-      return;
-    }
-    params.sqrtPriceX96 = sqrtPriceX96;
-  }
-
   graduationLoading.value = true;
   graduationStatus.value = lang.value === 'zh' ? '等待钱包签名...' : 'Awaiting wallet signature...';
 
   try {
-    await store.executeProjectAction(p.id, action, params);
+    await store.executeProjectAction(p.id, action);
     const successMap = {
       trigger_graduation:
         lang.value === 'zh'
@@ -373,7 +438,9 @@ async function handleGraduationAction(
     };
     showSuccess(successMap[action]);
   } catch (error: any) {
-    message.error(error?.message || (lang.value === 'zh' ? '毕业操作失败' : 'Graduation action failed'));
+    message.error(
+      error?.message || (lang.value === 'zh' ? '毕业操作失败' : 'Graduation action failed'),
+    );
   } finally {
     graduationLoading.value = false;
   }
@@ -421,7 +488,14 @@ async function handleSwap() {
     return;
   }
 
-  if (swapAmount.value <= 0) {
+  if (swapType.value === 'buy' && buyCashIn.value <= 0) {
+    message.warning(
+      lang.value === 'zh' ? '请输入有效的支付金额。' : 'Please enter a valid cash-in amount.',
+    );
+    return;
+  }
+
+  if (swapType.value === 'sell' && swapAmount.value <= 0) {
     message.warning(
       lang.value === 'zh' ? '请输入有效的交易数量。' : 'Please enter a valid swap quantity.',
     );
@@ -433,9 +507,7 @@ async function handleSwap() {
 
   try {
     if (swapType.value === 'buy') {
-      const cashIn =
-        buyQuote.value?.cashIn ||
-        String(Math.max(swapAmount.value * (p.currentPrice || 0.001), 0.001));
+      const cashIn = buyQuote.value?.cashIn || String(buyCashIn.value);
       const quote = buyQuote.value
         ? { tokenOut: buyQuote.value.tokenOut }
         : await store.quoteBuy(p.id, cashIn);
@@ -488,7 +560,14 @@ async function handleNodePurchase() {
     return;
   }
 
-  if (nodeInput.value <= 0) return;
+  if (nodeInput.value <= 0 || !Number.isInteger(nodeInput.value) || nodeInput.value > 100) {
+    message.warning(
+      lang.value === 'zh'
+        ? '单笔节点数量必须为 1–100 的整数。'
+        : 'Node amount must be an integer between 1 and 100.',
+    );
+    return;
+  }
 
   const avail = p.totalNodes - p.soldNodes;
   if (nodeInput.value > avail) {
@@ -499,7 +578,7 @@ async function handleNodePurchase() {
   }
 
   const cost = nodeInput.value * p.nodePrice;
-  if (walletBalance.value.usdt < cost) {
+  if (!hasAltToken.value && walletBalance.value.usdt < cost) {
     message.warning(
       lang.value === 'zh'
         ? `USDT 余额不足，需要 ${cost}，当前 ${walletBalance.value.usdt}。`
@@ -532,6 +611,37 @@ async function handleNodePurchase() {
   }
 }
 
+async function handleNodeLifecycleAction(
+  action: 'mark_launch_failed' | 'claim_refund' | 'claim_alt_token',
+) {
+  const p = project.value;
+  if (!p) return;
+
+  if (!walletConnected.value) {
+    message.warning(lang.value === 'zh' ? '请先连接钱包。' : 'Please connect your wallet first.');
+    return;
+  }
+
+  nodeActionLoading.value = true;
+  nodeActionStatus.value = lang.value === 'zh' ? '等待钱包签名...' : 'Awaiting wallet signature...';
+
+  try {
+    await store.executeProjectAction(p.id, action);
+    const successMap = {
+      mark_launch_failed:
+        lang.value === 'zh' ? '已标记预售失败。' : 'Launch marked as failed.',
+      claim_refund: lang.value === 'zh' ? 'USDT 退款领取已提交。' : 'USDT refund claim submitted.',
+      claim_alt_token:
+        lang.value === 'zh' ? '附带资产领取已提交。' : 'Attached asset claim submitted.',
+    };
+    showSuccess(successMap[action]);
+  } catch (error: any) {
+    message.error(error?.message || (lang.value === 'zh' ? '操作失败' : 'Action failed'));
+  } finally {
+    nodeActionLoading.value = false;
+  }
+}
+
 async function handlePledgeLock() {
   const p = project.value;
   if (!p) return;
@@ -541,7 +651,21 @@ async function handlePledgeLock() {
     return;
   }
 
-  if (pledgeInput.value <= 0) return;
+  if (pledgeInput.value <= 0 || buyTokenInput.value <= 0) {
+    message.warning(
+      lang.value === 'zh'
+        ? '请同时输入质押数量与目标买入数量。'
+        : 'Enter both pledgeToken and buyToken amounts.',
+    );
+    return;
+  }
+
+  if (pledgeInput.value > buyTokenInput.value) {
+    message.warning(
+      lang.value === 'zh' ? '质押数量不能大于目标买入数量。' : 'pledgeToken must be <= buyToken.',
+    );
+    return;
+  }
 
   pledgeLockLoading.value = true;
   pledgeLockStatus.value =
@@ -552,30 +676,37 @@ async function handlePledgeLock() {
       lang.value === 'zh' ? '等待钱包签名质押交易...' : 'Awaiting wallet signature...';
 
     const pledgeToken = String(pledgeInput.value);
-    const buyToken = String(resolvePledgeBuyToken(pledgeInput.value));
-    const preview = await previewPledge(p.id, pledgeToken, buyToken);
+    const buyToken = String(buyTokenInput.value);
+    const preview = await previewPledge(p.id, pledgeToken, buyToken, { showError: false });
 
     if (Number(preview.selfPayPct) < 20) {
       message.warning(
         lang.value === 'zh'
-          ? `自付比例 ${preview.selfPayPct}% 低于 20%，请减少质押量或提高买入数量。`
-          : `Self-pay ratio ${preview.selfPayPct}% is below 20%. Reduce pledge or increase buy amount.`,
+          ? `自付比例 ${preview.selfPayPct}% 低于 20%，请提高买入量或减少质押信用。`
+          : `Self-pay ratio ${preview.selfPayPct}% is below 20%. Increase buyToken or reduce pledge.`,
       );
       return;
     }
 
+    const maxUserPay = applySlippageCeiling(preview.userPayStable, 100);
+
     await store.executeProjectAction(p.id, 'pledge_buy', {
       pledgeToken,
       buyToken,
+      maxUserPay,
     });
 
     showSuccess(
       lang.value === 'zh'
-        ? `质押 ${pledgeInput.value} ${p.symbol} 已提交。`
-        : `Pledged ${pledgeInput.value} ${p.symbol} successfully.`,
+        ? `质押 ${pledgeInput.value} / 买入 ${buyTokenInput.value} ${p.symbol} 已提交。`
+        : `Pledge ${pledgeInput.value} / buy ${buyTokenInput.value} ${p.symbol} submitted.`,
     );
   } catch (error: any) {
-    message.error(error?.message || (lang.value === 'zh' ? '质押失败' : 'Pledge failed'));
+    message.error(
+      resolvePledgePreviewError(error, lang.value) ||
+        error?.message ||
+        (lang.value === 'zh' ? '质押失败' : 'Pledge failed'),
+    );
   } finally {
     pledgeLockLoading.value = false;
   }
@@ -816,7 +947,7 @@ function eventTypeBadge(type: string) {
               ${{
                 project.status === 'node_sale'
                   ? project.nodePrice.toFixed(2)
-                  : project.currentPrice.toFixed(2)
+                  : project.currentPrice.toFixed(6)
               }}
             </span>
           </div>
@@ -857,7 +988,7 @@ function eventTypeBadge(type: string) {
               :class="theme.isLight ? 'text-emerald-700' : 'text-emerald-400'"
               class="text-md font-bold"
             >
-              ${{ project.floorPrice.toFixed(2) }}
+              ${{ project.floorPrice.toFixed(6) }}
             </span>
           </div>
           <div class="flex items-center justify-between">
@@ -1107,7 +1238,15 @@ function eventTypeBadge(type: string) {
                 >
                   <div class="flex items-center justify-between font-mono text-xs">
                     <span :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-400'">
-                      {{ lang === 'zh' ? '通证兑换额量:' : 'Tokens Quantities:' }}
+                      {{
+                        swapType === 'buy'
+                          ? lang === 'zh'
+                            ? '支付稳定币金额:'
+                            : 'Cash in (stable):'
+                          : lang === 'zh'
+                            ? '卖出通证数量:'
+                            : 'Token amount:'
+                      }}
                     </span>
                     <span
                       class="flex items-center gap-1.5"
@@ -1123,8 +1262,18 @@ function eventTypeBadge(type: string) {
                   </div>
                   <div class="flex items-center gap-2 font-mono">
                     <input
+                      v-if="swapType === 'buy'"
+                      v-model.number="buyCashIn"
+                      type="number"
+                      min="0"
+                      class="flex-grow bg-transparent text-xl font-bold focus:outline-none"
+                      :class="theme.isLight ? 'text-slate-950' : 'text-white'"
+                    />
+                    <input
+                      v-else
                       v-model.number="swapAmount"
                       type="number"
+                      min="0"
                       class="flex-grow bg-transparent text-xl font-bold focus:outline-none"
                       :class="theme.isLight ? 'text-slate-950' : 'text-white'"
                     />
@@ -1132,7 +1281,7 @@ function eventTypeBadge(type: string) {
                       class="text-sm font-bold uppercase"
                       :class="theme.isLight ? 'text-slate-700' : 'text-slate-300'"
                     >
-                      {{ project.symbol }}
+                      {{ swapType === 'buy' ? store.stableTokenSymbol : project.symbol }}
                     </span>
                   </div>
                 </div>
@@ -1153,7 +1302,7 @@ function eventTypeBadge(type: string) {
                       class="font-semibold"
                       :class="theme.isLight ? 'text-slate-950' : 'text-white'"
                     >
-                      ${{ project.currentPrice.toFixed(2) }} USD
+                      ${{ project.currentPrice.toFixed(6) }} USD
                     </span>
                   </div>
                   <div class="flex justify-between">
@@ -1161,26 +1310,30 @@ function eventTypeBadge(type: string) {
                       {{
                         swapType === 'buy'
                           ? lang === 'zh'
-                            ? '实付储备金 USDT'
-                            : 'Collateral cost'
+                            ? '预计获得 Token'
+                            : 'Expected tokens'
                           : lang === 'zh'
-                            ? '无损退出对价 USDT'
-                            : 'Return value'
+                            ? '预计实收 Stable'
+                            : 'Expected stable out'
                       }}
                     </span>
                     <span
                       :class="theme.isLight ? 'text-emerald-700' : 'text-emerald-400'"
                       class="font-bold"
                     >
-                      ${{ (swapAmount * project.currentPrice).toLocaleString() }} USD
+                      {{
+                        swapType === 'buy'
+                          ? `${buyQuote?.tokenOut || '-'} ${project.symbol}`
+                          : `${sellQuote?.cashOut || '-'} ${store.stableTokenSymbol}`
+                      }}
                     </span>
                   </div>
                   <div
                     class="flex justify-between border-t pt-1.5 text-[12px] text-slate-500"
                     :class="theme.isLight ? 'border-slate-200' : 'border-white/5'"
                   >
-                    <span>{{ lang === 'zh' ? '防砸滑点锁定值' : 'Slippage standard' }}</span>
-                    <span>{{ lang === 'zh' ? '自主锁定 (0%)' : 'Auto-Closing (0%)' }}</span>
+                    <span>{{ lang === 'zh' ? '滑点保护' : 'Slippage' }}</span>
+                    <span>1%</span>
                   </div>
                 </div>
 
@@ -1270,7 +1423,7 @@ function eventTypeBadge(type: string) {
               </div>
             </div>
 
-            <div v-if="project.status === 'node_sale'" class="space-y-4 font-sans">
+            <div v-if="graduationPhase === 'node_sale'" class="space-y-4 font-sans">
               <div
                 class="space-y-2 rounded-xl border p-4 transition-all"
                 :class="
@@ -1292,11 +1445,36 @@ function eventTypeBadge(type: string) {
                     class="font-mono text-xs"
                     :class="theme.isLight ? 'text-slate-500' : 'text-slate-400'"
                   >
-                    {{ lang === 'zh' ? '实付金额' : 'Cost' }}: ${{
+                    {{ lang === 'zh' ? '节点费用' : 'Node fee' }}: ${{
                       (nodeInput * project.nodePrice).toLocaleString()
                     }}
                     USDT
                   </span>
+                </div>
+                <div
+                  v-if="hasAltToken"
+                  class="rounded-lg border px-3 py-2 font-mono text-xs"
+                  :class="
+                    theme.isLight
+                      ? 'border-amber-200 bg-amber-50 text-amber-900'
+                      : 'border-amber-400/20 bg-amber-500/5 text-amber-200'
+                  "
+                >
+                  <div>
+                    {{
+                      lang === 'zh'
+                        ? '附带锁仓资产（每节点）'
+                        : 'Attached asset per node'
+                    }}: {{ altTokenPerNodeAmount }} × {{ nodeInput }} =
+                    {{ nodeAltTokenRequired }}
+                  </div>
+                  <div class="mt-1 opacity-80">
+                    {{
+                      lang === 'zh'
+                        ? '认购需同时授权 USDT 与附带资产，余额不足时交易将被拦截。'
+                        : 'Subscription requires USDT and attached asset approvals; insufficient balance will be blocked.'
+                    }}
+                  </div>
                 </div>
               </div>
               <button
@@ -1317,6 +1495,86 @@ function eventTypeBadge(type: string) {
                     : lang === 'zh'
                       ? `签署认购 ${nodeInput} 份验证许可证密钥`
                       : `Subscribe ${nodeInput} Node License Key(s)`
+                }}
+              </button>
+              <button
+                v-if="canMarkLaunchFailed"
+                type="button"
+                :disabled="nodeActionLoading || !walletConnected"
+                class="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border py-3 font-mono text-xs font-bold transition-all"
+                :class="
+                  nodeActionLoading || !walletConnected
+                    ? 'cursor-not-allowed border-rose-400/20 text-rose-300/50 opacity-60'
+                    : theme.isLight
+                      ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                      : 'border-rose-400/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
+                "
+                @click="handleNodeLifecycleAction('mark_launch_failed')"
+              >
+                <Loader2 v-if="nodeActionLoading" class="h-4 w-4 shrink-0 animate-spin" />
+                {{
+                  nodeActionLoading
+                    ? nodeActionStatus
+                    : lang === 'zh'
+                      ? '标记预售失败'
+                      : 'Mark launch failed'
+                }}
+              </button>
+            </div>
+
+            <div
+              v-else-if="canClaimRefund"
+              class="space-y-3 rounded-xl border p-4 font-sans text-xs"
+              :class="
+                theme.isLight
+                  ? 'border-amber-200 bg-amber-50 text-amber-900'
+                  : 'border-amber-400/20 bg-amber-500/5 text-amber-200'
+              "
+            >
+              <div class="font-bold">
+                {{ lang === 'zh' ? '预售已失败，可领取退款' : 'Launch failed — claim refund' }}
+              </div>
+              <p v-if="hasAltToken" class="text-[11px] opacity-80">
+                {{
+                  lang === 'zh'
+                    ? 'USDT 与附带锁仓资产需分别领取，互不影响。'
+                    : 'USDT and attached assets are claimed separately.'
+                }}
+              </p>
+              <button
+                type="button"
+                :disabled="nodeActionLoading || !walletConnected"
+                class="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-amber-400 py-3 font-mono text-xs font-bold text-slate-950 transition-all hover:bg-amber-500 disabled:opacity-60"
+                @click="handleNodeLifecycleAction('claim_refund')"
+              >
+                <Loader2 v-if="nodeActionLoading" class="h-4 w-4 shrink-0 animate-spin" />
+                {{
+                  nodeActionLoading
+                    ? nodeActionStatus
+                    : lang === 'zh'
+                      ? '领取 USDT 退款'
+                      : 'Claim USDT refund'
+                }}
+              </button>
+              <button
+                v-if="hasAltToken"
+                type="button"
+                :disabled="nodeActionLoading || !walletConnected || claimableAltToken <= 0"
+                class="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border py-3 font-mono text-xs font-bold transition-all disabled:opacity-60"
+                :class="
+                  theme.isLight
+                    ? 'border-amber-300 bg-white text-amber-800 hover:bg-amber-50'
+                    : 'border-amber-400/30 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
+                "
+                @click="handleNodeLifecycleAction('claim_alt_token')"
+              >
+                <Loader2 v-if="nodeActionLoading" class="h-4 w-4 shrink-0 animate-spin" />
+                {{
+                  nodeActionLoading
+                    ? nodeActionStatus
+                    : lang === 'zh'
+                      ? `领取附带资产${claimableAltToken > 0 ? ` (${claimableAltToken})` : ''}`
+                      : `Claim attached asset${claimableAltToken > 0 ? ` (${claimableAltToken})` : ''}`
                 }}
               </button>
             </div>
@@ -1394,9 +1652,7 @@ function eventTypeBadge(type: string) {
                 class="block text-[12px] uppercase"
                 :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
               >
-                {{ lang === 'zh' ? '质押锁定代币面值' : 'Pledge Quantities' }} ({{
-                  project.symbol
-                }})
+                {{ lang === 'zh' ? '质押 Token 数量 (pledgeToken)' : 'Pledge token amount' }}
               </label>
               <div
                 class="flex items-center gap-3 rounded-xl border p-3 transition-colors"
@@ -1410,6 +1666,57 @@ function eventTypeBadge(type: string) {
                 />
                 <span class="font-mono text-slate-500 uppercase">{{ project.symbol }}</span>
               </div>
+              <label
+                class="block text-[12px] uppercase"
+                :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+              >
+                {{ lang === 'zh' ? '目标买入数量 (buyToken)' : 'Target buy amount' }}
+              </label>
+              <div
+                class="flex items-center gap-3 rounded-xl border p-3 transition-colors"
+                :class="theme.isLight ? 'border-slate-200 bg-white' : 'border-white/5 bg-slate-950'"
+              >
+                <input
+                  v-model.number="buyTokenInput"
+                  type="number"
+                  class="flex-grow bg-transparent text-base font-bold focus:outline-none"
+                  :class="theme.isLight ? 'text-slate-950' : 'text-white'"
+                />
+                <button
+                  type="button"
+                  class="rounded-lg border px-2 py-1 font-mono text-[10px]"
+                  :class="
+                    theme.isLight
+                      ? 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                      : 'border-white/10 text-slate-400 hover:bg-white/5'
+                  "
+                  @click="buyTokenInput = suggestPledgeBuyToken(pledgeInput, project)"
+                >
+                  {{ lang === 'zh' ? '推荐' : 'Suggest' }}
+                </button>
+              </div>
+              <p
+                v-if="project.minSingleBuyStable && project.maxSingleBuyStable"
+                class="text-[11px] leading-relaxed"
+                :class="theme.isLight ? 'text-slate-500' : 'text-slate-500'"
+              >
+                {{
+                  lang === 'zh'
+                    ? `单笔买入限额：${project.minSingleBuyStable} - ${project.maxSingleBuyStable} ${store.stableTokenSymbol}（按曲线成本 + 手续费计）`
+                    : `Single-buy range: ${project.minSingleBuyStable} - ${project.maxSingleBuyStable} ${store.stableTokenSymbol} (curve cost + fee)`
+                }}
+              </p>
+              <div
+                v-if="pledgeQuoteError"
+                class="rounded-lg border px-3 py-2 text-[11px]"
+                :class="
+                  theme.isLight
+                    ? 'border-amber-200 bg-amber-50 text-amber-800'
+                    : 'border-amber-500/20 bg-amber-500/10 text-amber-200'
+                "
+              >
+                {{ pledgeQuoteError }}
+              </div>
               <div
                 v-if="pledgeQuote"
                 class="space-y-1 rounded-lg border px-3 py-2 text-[11px]"
@@ -1420,6 +1727,10 @@ function eventTypeBadge(type: string) {
                 "
               >
                 <div class="flex justify-between">
+                  <span>{{ lang === 'zh' ? '曲线成本' : 'Curve cost' }}</span>
+                  <span>{{ pledgeQuote.curveCostStable }} {{ store.stableTokenSymbol }}</span>
+                </div>
+                <div class="flex justify-between">
                   <span>{{ lang === 'zh' ? '预计自付 Stable' : 'Est. self-pay' }}</span>
                   <span class="font-bold" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
                     {{ pledgeQuote.userPayStable }} {{ store.stableTokenSymbol }}
@@ -1428,6 +1739,10 @@ function eventTypeBadge(type: string) {
                 <div class="flex justify-between">
                   <span>{{ lang === 'zh' ? '自付占比' : 'Self-pay ratio' }}</span>
                   <span>{{ pledgeQuote.selfPayPct }}%</span>
+                </div>
+                <div class="flex justify-between">
+                  <span>{{ lang === 'zh' ? '交易后质押比例' : 'Post pledge ratio' }}</span>
+                  <span>{{ pledgeQuote.postPledgeRatioPct }}%</span>
                 </div>
               </div>
             </div>
@@ -1487,18 +1802,34 @@ function eventTypeBadge(type: string) {
                     }}
                   </p>
                 </div>
-                <span
-                  class="shrink-0 rounded border px-2 py-1 text-[11px] font-bold uppercase"
-                  :class="
-                    canCollectGraduationFees
-                      ? 'border-sky-400/25 bg-sky-400/10 text-sky-500'
-                      : canExecuteGraduation
-                        ? 'border-amber-400/30 bg-amber-400/10 text-amber-500'
-                        : 'border-emerald-400/25 bg-emerald-400/10 text-emerald-500'
-                  "
-                >
-                  {{ graduationPhase || project.status }}
-                </span>
+                <div class="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    class="flex cursor-pointer items-center gap-1 rounded border px-2 py-1 text-[11px] font-bold transition-all"
+                    :class="
+                      theme.isLight
+                        ? 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50'
+                        : 'border-sky-500/30 bg-slate-950/60 text-sky-300 hover:bg-sky-500/10'
+                    "
+                    :disabled="poolLoading"
+                    @click="loadProjectPool"
+                  >
+                    <RefreshCw class="h-3 w-3" :class="poolLoading ? 'animate-spin' : ''" />
+                    <span>{{ lang === 'zh' ? '查询池状态' : 'Refresh pool' }}</span>
+                  </button>
+                  <span
+                    class="rounded border px-2 py-1 text-[11px] font-bold uppercase"
+                    :class="
+                      canCollectGraduationFees
+                        ? 'border-sky-400/25 bg-sky-400/10 text-sky-500'
+                        : canExecuteGraduation
+                          ? 'border-amber-400/30 bg-amber-400/10 text-amber-500'
+                          : 'border-emerald-400/25 bg-emerald-400/10 text-emerald-500'
+                    "
+                  >
+                    {{ graduationPhase || project.status }}
+                  </span>
+                </div>
               </div>
 
               <div
@@ -1526,6 +1857,16 @@ function eventTypeBadge(type: string) {
                   </span>
                 </div>
                 <div class="flex justify-between gap-3">
+                  <span>{{ lang === 'zh' ? '毕业完成时间' : 'Graduated at' }}</span>
+                  <span class="text-right" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
+                    {{
+                      project.graduatedAt
+                        ? new Date(project.graduatedAt * 1000).toLocaleString()
+                        : '-'
+                    }}
+                  </span>
+                </div>
+                <div class="flex justify-between gap-3">
                   <span>{{ lang === 'zh' ? '迁移储备金' : 'Migrating reserve' }}</span>
                   <span class="text-right" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
                     {{ project.reserveCash || '-' }} {{ store.stableTokenSymbol }}
@@ -1533,12 +1874,26 @@ function eventTypeBadge(type: string) {
                 </div>
                 <div class="flex justify-between gap-3">
                   <span>{{ lang === 'zh' ? '毕业池 ID' : 'Graduated pool ID' }}</span>
+                  <button
+                    v-if="project.graduatedPoolId"
+                    type="button"
+                    class="max-w-[12rem] cursor-pointer truncate text-right underline"
+                    :title="project.graduatedPoolId"
+                    :class="theme.isLight ? 'text-indigo-600' : 'text-sky-300'"
+                    @click="handleCopy('graduated-pool-id', project.graduatedPoolId || '')"
+                  >
+                    {{ project.graduatedPoolId }}
+                    <Check
+                      v-if="copiedId === 'graduated-pool-id'"
+                      class="inline h-3 w-3 text-emerald-500"
+                    />
+                  </button>
                   <span
+                    v-else
                     class="max-w-[12rem] truncate text-right"
-                    :title="project.graduatedPoolId || ''"
                     :class="theme.isLight ? 'text-slate-900' : 'text-white'"
                   >
-                    {{ project.graduatedPoolId || '-' }}
+                    -
                   </span>
                 </div>
                 <div class="flex justify-between gap-3">
@@ -1558,25 +1913,216 @@ function eventTypeBadge(type: string) {
                   </button>
                   <span v-else>-</span>
                 </div>
+                <div class="flex justify-between gap-3">
+                  <span>{{ lang === 'zh' ? 'Hook / Lock' : 'Hook / Lock' }}</span>
+                  <button
+                    v-if="project.graduationHookOrLock"
+                    type="button"
+                    class="cursor-pointer text-right underline"
+                    :class="theme.isLight ? 'text-indigo-600' : 'text-sky-300'"
+                    @click="handleCopy('graduation-hook', project.graduationHookOrLock || '')"
+                  >
+                    {{ formatAddress(project.graduationHookOrLock) }}
+                    <Check
+                      v-if="copiedId === 'graduation-hook'"
+                      class="inline h-3 w-3 text-emerald-500"
+                    />
+                  </button>
+                  <span v-else>-</span>
+                </div>
+                <div v-if="projectPool?.dataSource" class="flex justify-between gap-3">
+                  <span>{{ lang === 'zh' ? '数据来源' : 'Data source' }}</span>
+                  <span class="text-right" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
+                    {{ projectPool.dataSource }}
+                  </span>
+                </div>
               </div>
 
-              <div v-if="canExecuteGraduation" class="space-y-2">
-                <label
-                  class="block text-[11px] uppercase"
-                  :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+              <div
+                v-if="infinityPosition"
+                class="grid gap-2 rounded-xl border p-3 text-[11px]"
+                :class="
+                  theme.isLight
+                    ? 'border-emerald-100 bg-emerald-50/60 text-slate-600'
+                    : 'border-emerald-400/20 bg-emerald-500/5 text-slate-400'
+                "
+              >
+                <div
+                  class="mb-1 font-bold"
+                  :class="theme.isLight ? 'text-emerald-700' : 'text-emerald-300'"
                 >
-                  sqrtPriceX96
-                </label>
-                <input
-                  v-model.trim="sqrtPriceX96Input"
-                  type="text"
-                  class="w-full rounded-xl border bg-transparent px-3 py-2 font-mono text-[11px] focus:outline-none"
+                  {{
+                    lang === 'zh'
+                      ? 'Pancake Infinity 迁移仓位'
+                      : 'Pancake Infinity migrated position'
+                  }}
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span>{{ lang === 'zh' ? '仓位 Pool ID' : 'Position pool ID' }}</span>
+                  <button
+                    v-if="infinityPosition.poolId"
+                    type="button"
+                    class="max-w-[12rem] cursor-pointer truncate text-right underline"
+                    :title="infinityPosition.poolId"
+                    :class="theme.isLight ? 'text-indigo-600' : 'text-sky-300'"
+                    @click="handleCopy('infinity-pool-id', infinityPosition.poolId || '')"
+                  >
+                    {{ infinityPosition.poolId }}
+                    <Check
+                      v-if="copiedId === 'infinity-pool-id'"
+                      class="inline h-3 w-3 text-emerald-500"
+                    />
+                  </button>
+                  <span v-else>-</span>
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span>{{ lang === 'zh' ? 'Token ID' : 'Token ID' }}</span>
+                  <span class="text-right" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
+                    {{ infinityPosition.tokenId || '-' }}
+                  </span>
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span>{{ lang === 'zh' ? '迁移稳定币' : 'Stable migrated' }}</span>
+                  <span class="text-right" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
+                    {{ infinityPosition.stableAmount || infinityPosition.stableUsed || '-' }}
+                    {{ store.stableTokenSymbol }}
+                  </span>
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span>{{ lang === 'zh' ? 'Tick 区间' : 'Tick range' }}</span>
+                  <span class="text-right" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
+                    {{
+                      infinityPosition.tickLower != null && infinityPosition.tickUpper != null
+                        ? `${infinityPosition.tickLower} ~ ${infinityPosition.tickUpper}`
+                        : '-'
+                    }}
+                  </span>
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span>{{ lang === 'zh' ? '迁移交易' : 'Migration tx' }}</span>
+                  <button
+                    v-if="infinityPosition.txHash"
+                    type="button"
+                    class="cursor-pointer text-right underline"
+                    :class="theme.isLight ? 'text-indigo-600' : 'text-sky-300'"
+                    @click="handleCopy('infinity-tx', infinityPosition.txHash || '')"
+                  >
+                    {{ formatAddress(infinityPosition.txHash) }}
+                    <Check
+                      v-if="copiedId === 'infinity-tx'"
+                      class="inline h-3 w-3 text-emerald-500"
+                    />
+                  </button>
+                  <span v-else>-</span>
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span>{{ lang === 'zh' ? '区块时间' : 'Block time' }}</span>
+                  <span class="text-right" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
+                    {{ formatPoolTime(infinityPosition.blockTime) }}
+                  </span>
+                </div>
+              </div>
+
+              <div
+                v-else-if="canCollectGraduationFees || graduationPhase === 'graduated'"
+                class="rounded-xl border px-3 py-2 text-[11px]"
+                :class="
+                  theme.isLight
+                    ? 'border-slate-200 bg-slate-50 text-slate-600'
+                    : 'border-white/10 bg-slate-950/40 text-slate-400'
+                "
+              >
+                {{
+                  poolLoading
+                    ? lang === 'zh'
+                      ? '正在查询外部池迁移结果...'
+                      : 'Loading external pool migration details...'
+                    : lang === 'zh'
+                      ? '暂未索引到 Infinity 仓位，可点击「查询池状态」刷新。'
+                      : 'Infinity position not indexed yet. Tap Refresh pool to retry.'
+                }}
+              </div>
+
+              <div
+                v-if="poolAnnouncements.length"
+                class="space-y-2 rounded-xl border p-3 text-[11px]"
+                :class="
+                  theme.isLight
+                    ? 'border-indigo-100 bg-white/75 text-slate-600'
+                    : 'border-white/5 bg-slate-950/50 text-slate-400'
+                "
+              >
+                <div class="font-bold" :class="theme.isLight ? 'text-indigo-700' : 'text-sky-300'">
+                  {{ lang === 'zh' ? '毕业公告记录' : 'Graduation announcements' }}
+                </div>
+                <div
+                  v-for="item in poolAnnouncements.slice(0, 3)"
+                  :key="`${item.id}-${item.announceTxHash}`"
+                  class="space-y-1 rounded-lg border px-2.5 py-2"
                   :class="
-                    theme.isLight
-                      ? 'border-indigo-200 bg-white text-slate-900 focus:border-indigo-400'
-                      : 'border-white/10 bg-slate-950 text-slate-200 focus:border-sky-400/60'
+                    theme.isLight ? 'border-slate-100 bg-slate-50/80' : 'border-white/5 bg-black/20'
                   "
-                />
+                >
+                  <div class="flex justify-between gap-2">
+                    <span class="uppercase">{{ item.status || '-' }}</span>
+                    <span>{{ formatPoolTime(item.announceTime || item.createdAt) }}</span>
+                  </div>
+                  <div class="flex justify-between gap-2">
+                    <span>{{ lang === 'zh' ? '毕业价' : 'Graduation price' }}</span>
+                    <span :class="theme.isLight ? 'text-slate-900' : 'text-white'">
+                      {{ item.graduationPrice || '-' }}
+                    </span>
+                  </div>
+                  <div class="flex justify-between gap-2">
+                    <span>{{ lang === 'zh' ? '迁移储备' : 'Migrated reserve' }}</span>
+                    <span :class="theme.isLight ? 'text-slate-900' : 'text-white'">
+                      {{ item.rCashMigrated || '-' }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                v-if="poolEvents.length"
+                class="space-y-2 rounded-xl border p-3 text-[11px]"
+                :class="
+                  theme.isLight
+                    ? 'border-indigo-100 bg-white/75 text-slate-600'
+                    : 'border-white/5 bg-slate-950/50 text-slate-400'
+                "
+              >
+                <div class="font-bold" :class="theme.isLight ? 'text-indigo-700' : 'text-sky-300'">
+                  {{ lang === 'zh' ? '外部池事件' : 'External pool events' }}
+                </div>
+                <div
+                  v-for="(item, index) in poolEvents.slice(0, 5)"
+                  :key="`${item.txHash}-${index}`"
+                  class="flex items-start justify-between gap-3"
+                >
+                  <div class="min-w-0">
+                    <div :class="theme.isLight ? 'text-slate-900' : 'text-white'">
+                      {{ item.eventType || item.summary || '-' }}
+                    </div>
+                    <div class="truncate">{{ item.summary }}</div>
+                  </div>
+                  <span class="shrink-0">{{ formatPoolTime(item.blockTime) }}</span>
+                </div>
+              </div>
+
+              <div
+                v-if="canExecuteGraduation"
+                class="rounded-xl border px-3 py-2 text-[11px]"
+                :class="
+                  theme.isLight
+                    ? 'border-amber-200 bg-amber-50 text-amber-800'
+                    : 'border-amber-400/20 bg-amber-500/10 text-amber-200'
+                "
+              >
+                {{
+                  lang === 'zh'
+                    ? '执行毕业无需价格/tick 参数；合约将按当前价格与储备金迁移至 Pancake Infinity。'
+                    : 'executeGraduation has no price/tick params; the contract migrates reserveCash to Pancake Infinity.'
+                }}
               </div>
 
               <div class="grid gap-2 sm:grid-cols-3">
@@ -1646,7 +2192,9 @@ function eventTypeBadge(type: string) {
             <div class="space-y-1">
               <span :class="theme.isLight ? 'text-indigo-700' : 'text-sky-400'" class="font-bold">
                 {{
-                  lang === 'zh' ? 'Uniswap V3 毕业流动池升级分税计划' : 'Uniswap V3 Adapter Split'
+                  lang === 'zh'
+                    ? 'Pancake Infinity 毕业流动池分税计划'
+                    : 'Pancake Infinity Adapter Split'
                 }}
               </span>
               <div
@@ -1655,8 +2203,8 @@ function eventTypeBadge(type: string) {
               >
                 {{
                   lang === 'zh'
-                    ? '资产清算达成溢出后，在二级 Uniswap 流动池中产生无限的交易分红手续费。分配架构如底：'
-                    : 'Decentering post-graduation fees flow'
+                    ? '毕业后在 PancakeSwap Infinity CLAMM 池中产生 LP 手续费，并按分配比例结算。'
+                    : 'Post-graduation LP fees flow from PancakeSwap Infinity CLAMM.'
                 }}
               </div>
             </div>

@@ -22,6 +22,9 @@ export interface Project {
   totalNodes: number;
   soldNodes: number;
   pledgeApy: number;
+  buyFeeRate?: number;
+  minSingleBuyStable?: number;
+  maxSingleBuyStable?: number;
   totalPledged: number;
   lpSplits: {
     nodes: number;
@@ -37,6 +40,7 @@ export interface Project {
   fdv?: number;
   nodeProgressPct?: number;
   updatedAt?: string;
+  createdAt?: string;
   website?: string;
   twitter?: string;
   telegram?: string;
@@ -57,6 +61,9 @@ export interface Project {
   graduationTradingDuration?: number;
   graduationAnnounceDelay?: number;
   reserveCash?: string;
+  altTokenAddress?: string;
+  altTokenPerNode?: string;
+  altTokenDecimals?: number;
 }
 
 export interface Proposal {

@@ -26,7 +26,7 @@
       <router-view />
     </main>
 
-    <MessageWidget />
+    <!-- <MessageWidget /> -->
 
     <footer
       class="mx-auto mt-24 max-w-7xl space-y-3 border-t pt-8 pb-12 text-center font-mono text-[12px]"

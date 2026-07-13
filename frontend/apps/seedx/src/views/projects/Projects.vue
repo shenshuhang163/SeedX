@@ -28,12 +28,7 @@ import type { Project } from '@/types/launchpad';
 import { formatRelativeTime } from '@/utils/projectMapper';
 
 type FilterTag = 'all' | 'hot' | 'new' | 'trending' | 'near_floor' | 'rich_dev' | 'verified';
-type SortField =
-  | keyof Project
-  | 'priceChange'
-  | 'nodeProgressPct'
-  | 'raisedAmount'
-  | 'updatedAt';
+type SortField = keyof Project | 'priceChange' | 'nodeProgressPct' | 'raisedAmount' | 'updatedAt';
 
 const router = useRouter();
 const { t, locale } = useI18n();
@@ -231,7 +226,7 @@ function getGridStatusClass(status: Project['status']) {
         </span>
       </div>
 
-      <div
+      <!-- <div
         class="scrollbar-none flex max-w-full flex-wrap items-center gap-1.5 overflow-x-auto py-1"
       >
         <button
@@ -255,7 +250,7 @@ function getGridStatusClass(status: Project['status']) {
           />
           <span>{{ t(tag.labelKey) }}</span>
         </button>
-      </div>
+      </div> -->
     </div>
 
     <div
@@ -273,7 +268,7 @@ function getGridStatusClass(status: Project['status']) {
             v-model="searchQuery"
             type="text"
             :placeholder="t('launchpad.list.searchPlaceholder')"
-            class="w-full rounded-xl border py-2.5 pr-4 pl-10 font-sans text-xs transition-all focus:outline-none"
+            class="w-full max-w-[400px] rounded-xl border py-2.5 pr-4 pl-10 font-sans text-xs transition-all focus:outline-none"
             :class="
               theme.isLight
                 ? 'border-slate-200 bg-white text-slate-800 placeholder-slate-400 focus:border-indigo-400'
@@ -283,7 +278,7 @@ function getGridStatusClass(status: Project['status']) {
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-          <div
+          <!-- <div
             class="flex items-center rounded-xl border px-3 py-1.5 transition-all duration-300"
             :class="
               theme.isLight
@@ -441,7 +436,7 @@ function getGridStatusClass(status: Project['status']) {
                 {{ t('launchpad.list.statusUpcoming') }}
               </option>
             </select>
-          </div>
+          </div> -->
 
           <div
             class="flex items-center gap-1 rounded-xl border p-1 transition-all duration-300"
@@ -516,7 +511,7 @@ function getGridStatusClass(status: Project['status']) {
                   <ArrowUpDown class="h-3 w-3 text-slate-500" />
                 </div>
               </th>
-              <th class="px-4 py-4 font-medium">{{ t('launchpad.list.columns.status') }}</th>
+              <th class="min-w-[9rem] whitespace-nowrap px-4 py-4 font-medium">{{ t('launchpad.list.columns.status') }}</th>
               <th class="px-4 py-4 font-medium">
                 <div
                   class="flex cursor-pointer items-center gap-1"
@@ -635,7 +630,7 @@ function getGridStatusClass(status: Project['status']) {
                       </span>
                     </div>
                     <div class="flex items-center gap-2 font-mono text-[12px] text-slate-500">
-                      <span>{{ formatRelativeUpdatedAt(p.updatedAt) }}</span>
+                      <span>{{ formatRelativeUpdatedAt(p.createdAt) }}</span>
                       <span>•</span>
                       <div
                         class="flex items-center gap-1.5 transition-colors"
@@ -653,9 +648,9 @@ function getGridStatusClass(status: Project['status']) {
                   </div>
                 </div>
               </td>
-              <td class="px-4 py-3.5">
+              <td class="whitespace-nowrap px-4 py-3.5">
                 <span
-                  class="rounded border px-2 py-0.5 font-mono text-[11px] font-bold tracking-wide uppercase"
+                  class="inline-block shrink-0 rounded border px-2 py-0.5 font-mono text-[11px] font-bold tracking-wide whitespace-nowrap uppercase"
                   :class="getGridStatusClass(p.status)"
                 >
                   {{ getGridStatusLabel(p.status) }}

@@ -1,12 +1,12 @@
 import type { TreasuryIncomeRecord } from '../types/admin';
+import type { ListQuery, PaginatedData } from '../types/api';
 import { request } from '../utils';
 
 export async function fetchTreasuryIncomeRecords(params?: {
   projectAddress?: string;
   source?: string;
-  limit?: number;
-}) {
-  const res = await request<TreasuryIncomeRecord[]>({
+} & ListQuery) {
+  const res = await request<PaginatedData<TreasuryIncomeRecord>>({
     url: '/api/admin/treasury/income-records',
     method: 'get',
     params,

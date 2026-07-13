@@ -30,19 +30,16 @@ import { useOffsetTable } from '../../hooks';
 
 const columns = [
   { title: 'ID', dataIndex: 'id', width: 80 },
-  { title: '项目', dataIndex: 'projectAddress', width: 160 },
-  { title: '收款人', dataIndex: 'recipientAddress', width: 160 },
-  { title: '类型', dataIndex: 'incomeType', width: 120 },
-  { title: '金额', dataIndex: 'amount', width: 120 },
+  { title: '项目', dataIndex: 'projectAddress', width: 160, isLongText: true },
+  { title: '收款人', dataIndex: 'recipientAddress', width: 160, isLongText: true },
+  { title: '类型', dataIndex: 'incomeType', width: 120, statusType: 'incomeType' },
+  { title: '金额', dataIndex: 'amount', width: 120, isDecimal: true },
   { title: '来源', dataIndex: 'source', width: 120 },
   { title: '时间', dataIndex: 'createdAt', width: 180 },
 ];
 
 const { tableProps, searchParams, handleSearch, handleReset } = useOffsetTable({
   columns,
-  api: async (params) => {
-    const list = await fetchFeeIncomeLedger(params);
-    return { items: list, total: list.length };
-  },
+  api: (params) => fetchFeeIncomeLedger(params),
 });
 </script>

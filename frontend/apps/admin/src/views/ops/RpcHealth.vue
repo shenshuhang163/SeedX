@@ -25,7 +25,7 @@ const data = ref<Record<string, unknown> | null>(null);
 const cards = computed(() => {
   const d = data.value || {};
   return [
-    { key: 'status', label: '状态', value: String(d.status ?? '-') },
+    { key: 'status', label: '状态', value: String(d.status ?? '-'), statusType: 'healthStatus' },
     { key: 'block', label: '最新区块', value: String(d.latestBlock ?? '-') },
     { key: 'latency', label: '延迟(ms)', value: String(d.latencyMs ?? '-') },
     { key: 'sampled', label: '采样时间', value: String(d.sampledAt ?? '-') },

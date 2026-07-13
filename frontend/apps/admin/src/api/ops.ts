@@ -1,8 +1,9 @@
 import type { IndexerRunItem, RegisterSmokeRunPayload, RpcHealthData, SmokeRunItem } from '../types/admin';
+import type { ListQuery, PaginatedData } from '../types/api';
 import { request } from '../utils';
 
-export async function fetchSmokeRuns(params?: { limit?: number }) {
-  const res = await request<SmokeRunItem[]>({
+export async function fetchSmokeRuns(params?: ListQuery) {
+  const res = await request<PaginatedData<SmokeRunItem>>({
     url: '/api/admin/smoke-runs',
     method: 'get',
     params,
@@ -19,8 +20,8 @@ export async function registerSmokeRun(payload: RegisterSmokeRunPayload) {
   return res.data;
 }
 
-export async function fetchIndexerRuns(params?: { limit?: number }) {
-  const res = await request<IndexerRunItem[]>({
+export async function fetchIndexerRuns(params?: ListQuery) {
+  const res = await request<PaginatedData<IndexerRunItem>>({
     url: '/api/admin/indexer/runs',
     method: 'get',
     params,

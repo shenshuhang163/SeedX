@@ -8,11 +8,9 @@
         <a-form-item label="来源">
           <a-input v-model:value="searchParams.source" allow-clear />
         </a-form-item>
-        <a-form-item label="Limit">
-          <a-input-number v-model:value="searchParams.limit" :min="1" :max="200" />
-        </a-form-item>
         <a-form-item>
           <a-button type="primary" html-type="submit">搜索</a-button>
+          <a-button class="ml-2" @click="handleReset">重置</a-button>
         </a-form-item>
       </a-form>
     </a-card>
@@ -25,7 +23,7 @@
 
 <script setup lang="ts">
 import { fetchTreasuryIncomeRecords } from '../../api';
-import { useListTable } from '../../hooks';
+import { useOffsetTable } from '../../hooks';
 
 const columns = [
   { title: 'ID', dataIndex: 'id', width: 80 },
@@ -37,12 +35,10 @@ const columns = [
   { title: '时间', dataIndex: 'createdAt', width: 180 },
 ];
 
-const { tableProps, searchParams, handleSearch } = useListTable({
+const { tableProps, searchParams, handleSearch, handleReset } = useOffsetTable({
   columns,
-  defaultSearchParams: { limit: 50 },
-  api: async (params) =>
-    fetchTreasuryIncomeRecords(
-      params as { projectAddress?: string; source?: string; limit?: number },
-    ),
+  defaultPageSize: 50,
+  api: (params) =>
+    fetchTreasuryIncomeRecords(params as { projectAddress?: string; source?: string }),
 });
 </script>

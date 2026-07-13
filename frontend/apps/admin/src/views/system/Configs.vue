@@ -1,10 +1,9 @@
 <template>
   <div class="space-y-3">
-    <a-card>
-      <a-button type="primary" @click="openModal()">新增配置</a-button>
-    </a-card>
-
-    <a-card>
+    <a-card title="平台配置">
+      <!-- <template #extra>
+        <a-button type="primary" @click="openModal()">新增配置</a-button>
+      </template> -->
       <a-table v-bind="tableProps">
         <template #bodyCell="{ column, record }">
           <template v-if="column.dataIndex === 'actions'">
