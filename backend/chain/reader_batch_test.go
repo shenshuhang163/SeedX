@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/ethereum/go-ethereum/rpc"
@@ -75,6 +76,81 @@ func TestBatchProjectViewsUsesSingleJSONRPCBatch(t *testing.T) {
 		t.Fatalf("requests=%d items=%d, want one request with two calls", requestCount, itemCount)
 	}
 	if values["projectState"][0].(uint8) != 2 || values["currentPrice"][0].(*big.Int).Cmp(big.NewInt(123)) != 0 {
+		t.Fatalf("unexpected decoded values: %#v", values)
+	}
+}
+
+func TestBatchProjectCallsPacksAddressArgumentsInSingleBatch(t *testing.T) {
+	parsedABI, err := chainabi.Project()
+	if err != nil {
+		t.Fatalf("parse ABI: %v", err)
+	}
+	user := common.HexToAddress("0x2222222222222222222222222222222222222222")
+	feesCall, err := parsedABI.Pack("claimableFees", user)
+	if err != nil {
+		t.Fatalf("pack claimableFees: %v", err)
+	}
+	accCall, err := parsedABI.Pack("accFeePerNode")
+	if err != nil {
+		t.Fatalf("pack accFeePerNode: %v", err)
+	}
+	requestCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		requestCount++
+		var calls []struct {
+			ID     json.RawMessage   `json:"id"`
+			Params []json.RawMessage `json:"params"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&calls); err != nil {
+			t.Errorf("decode batch: %v", err)
+			return
+		}
+		if len(calls) != 2 {
+			t.Errorf("batch item count = %d, want 2", len(calls))
+		}
+		responses := make([]map[string]interface{}, 0, len(calls))
+		for _, call := range calls {
+			var callArg struct {
+				Data string `json:"data"`
+			}
+			_ = json.Unmarshal(call.Params[0], &callArg)
+			var output []byte
+			switch callArg.Data {
+			case hexutil.Encode(feesCall):
+				output, _ = parsedABI.Methods["claimableFees"].Outputs.Pack(big.NewInt(25))
+			case hexutil.Encode(accCall):
+				output, _ = parsedABI.Methods["accFeePerNode"].Outputs.Pack(big.NewInt(7))
+			default:
+				t.Errorf("unexpected calldata: %s", callArg.Data)
+			}
+			responses = append(responses, map[string]interface{}{
+				"jsonrpc": "2.0",
+				"id":      json.RawMessage(call.ID),
+				"result":  hexutil.Encode(output),
+			})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(responses)
+	}))
+	defer server.Close()
+
+	rpcClient, err := rpc.DialHTTP(server.URL)
+	if err != nil {
+		t.Fatalf("dial mock RPC: %v", err)
+	}
+	defer rpcClient.Close()
+	reader := &RPCProjectChainReader{client: ethclient.NewClient(rpcClient), chainID: 97, abi: parsedABI}
+	values, err := reader.batchProjectCalls(context.Background(), "0x1111111111111111111111111111111111111111", 123, []projectViewCall{
+		{method: "claimableFees", args: []interface{}{user}},
+		{method: "accFeePerNode"},
+	})
+	if err != nil {
+		t.Fatalf("batch calls: %v", err)
+	}
+	if requestCount != 1 {
+		t.Fatalf("request count = %d, want 1", requestCount)
+	}
+	if values["claimableFees"][0].(*big.Int).Cmp(big.NewInt(25)) != 0 || values["accFeePerNode"][0].(*big.Int).Cmp(big.NewInt(7)) != 0 {
 		t.Fatalf("unexpected decoded values: %#v", values)
 	}
 }

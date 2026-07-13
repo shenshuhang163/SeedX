@@ -154,6 +154,7 @@ func (r *ProjectRepository) ListProjectsPage(keyword string, status string, limi
 			p.node_sold,
 			p.node_count,
 			pm.node_progress_pct,
+			p.created_at,
 			pm.updated_at,
 			COALESCE(p.logo_url, ''),
 			COALESCE(p.website, ''),
@@ -176,7 +177,7 @@ func (r *ProjectRepository) ListProjectsPage(keyword string, status string, limi
 		var currentPrice, floorPrice, currentSupply sql.NullString
 		var nodeFundraise, circulatingMarketCap, fdv, nodeProgressPct sql.NullString
 		var nodeSold, nodeCount sql.NullInt64
-		var updatedAt sql.NullTime
+		var createdAt, updatedAt sql.NullTime
 
 		if err := rows.Scan(
 			&item.ProjectAddress,
@@ -194,6 +195,7 @@ func (r *ProjectRepository) ListProjectsPage(keyword string, status string, limi
 			&nodeSold,
 			&nodeCount,
 			&nodeProgressPct,
+			&createdAt,
 			&updatedAt,
 			&item.LogoURL,
 			&item.Website,
@@ -216,6 +218,9 @@ func (r *ProjectRepository) ListProjectsPage(keyword string, status string, limi
 			item.NodeCount = nodeCount.Int64
 		}
 		item.NodeProgressPct = nullString(nodeProgressPct)
+		if createdAt.Valid {
+			item.CreatedAt = createdAt.Time.Format(timeLayout)
+		}
 		if updatedAt.Valid {
 			item.UpdatedAt = updatedAt.Time.Format(timeLayout)
 		}
@@ -277,7 +282,7 @@ func (r *ProjectRepository) GetProject(projectAddress string) (*models.ProjectDe
 	var createdAt sql.NullTime
 	err := r.store.DB().QueryRow(`
 		SELECT project_address, token_name, token_symbol, issuer_address, scale_tier, state,
-		       COALESCE(description, ''), platform_payout_addr, COALESCE(alt_token_address, ''), alt_token_per_node,
+		       COALESCE(description, ''), platform_payout_addr, COALESCE(alt_token_address, ''), alt_token_per_node, alt_token_decimals,
 		       node_count, node_sold, node_price_stable, max_node_purchase_bps, buy_fee_rate, sell_fee_rate, profit_tax_rate,
 		       min_single_buy_stable, max_single_buy_stable, created_at,
 		       COALESCE(logo_url, ''), COALESCE(website, ''), COALESCE(twitter, ''), COALESCE(telegram, '')
@@ -294,6 +299,7 @@ func (r *ProjectRepository) GetProject(projectAddress string) (*models.ProjectDe
 		&project.PlatformPayoutAddr,
 		&project.AltTokenAddress,
 		&project.AltTokenPerNode,
+		&project.AltTokenDecimals,
 		&project.NodeCount,
 		&project.NodeSold,
 		&project.NodePriceStable,
@@ -321,6 +327,35 @@ func (r *ProjectRepository) GetProject(projectAddress string) (*models.ProjectDe
 	project.ScaleTierSnapshot = r.getScaleTierSnapshot(project.ScaleTier)
 
 	return project, nil
+}
+
+func (r *ProjectRepository) HydrateProjectedState(state *models.OnChainProjectState) {
+	if !r.IsAvailable() || state == nil {
+		return
+	}
+	projectAddress := strings.ToLower(strings.TrimSpace(state.ProjectAddress))
+	var taxFloor, taxNode, taxIssuer, taxPlatform, lpNode, lpCreator, lpPlatform uint64
+	if err := r.store.DB().QueryRow(`
+		SELECT tax_floor_bps, tax_node_bps, tax_issuer_bps, tax_platform_bps,
+		       lp_fee_node_bps, lp_fee_creator_bps, lp_fee_platform_bps
+		FROM projects WHERE project_address = ?
+	`, projectAddress).Scan(&taxFloor, &taxNode, &taxIssuer, &taxPlatform, &lpNode, &lpCreator, &lpPlatform); err == nil {
+		state.TaxFloorBps = strconv.FormatUint(taxFloor, 10)
+		state.TaxNodeBps = strconv.FormatUint(taxNode, 10)
+		state.TaxIssuerBps = strconv.FormatUint(taxIssuer, 10)
+		state.TaxPlatformBps = strconv.FormatUint(taxPlatform, 10)
+		state.LPFeeNodeBps = strconv.FormatUint(lpNode, 10)
+		state.LPFeeCreatorBps = strconv.FormatUint(lpCreator, 10)
+		state.LPFeePlatformBps = strconv.FormatUint(lpPlatform, 10)
+	}
+	var executedAt sql.NullTime
+	if err := r.store.DB().QueryRow(`
+		SELECT execute_time FROM graduation_announcements
+		WHERE project_address = ? AND status = 'executed'
+		ORDER BY execute_time DESC, id DESC LIMIT 1
+	`, projectAddress).Scan(&executedAt); err == nil && executedAt.Valid {
+		state.GraduatedAt = uint64(executedAt.Time.Unix())
+	}
 }
 
 func (r *ProjectRepository) GetProjectTradingConfig(projectAddress string) (*ProjectTradingConfig, error) {
@@ -449,7 +484,8 @@ func (r *ProjectRepository) GetUserPosition(projectAddress, address string) (*mo
 	var nodeStartedAt sql.NullTime
 	err := r.store.DB().QueryRow(`
 		SELECT upp.address, upp.token_balance, upp.cost_basis_stable, upp.node_token_amount, upp.node_count, upp.pledged_amount,
-		       upp.pledge_debt_stable, upp.claimable_fee_stable, upp.claimable_tax_stable, upp.claimable_unlocked_token,
+		       upp.pledge_debt_stable, upp.pledge_cost_basis_stable,
+		       upp.claimable_fee_stable, upp.claimable_tax_stable, upp.claimable_unlocked_token, upp.claimable_alt_token,
 		       upp.alt_token_locked, upp.alt_token_claimed, COALESCE(users.referrer_address, ''),
 		       upp.node_locked_total, upp.node_started_at,
 		       COALESCE(
@@ -474,9 +510,11 @@ func (r *ProjectRepository) GetUserPosition(projectAddress, address string) (*mo
 		&position.NodeCount,
 		&position.PledgedAmount,
 		&position.PledgeDebtStable,
+		&position.PledgeCostBasisStable,
 		&position.ClaimableFeeStable,
 		&position.ClaimableTaxStable,
 		&position.ClaimableUnlockedToken,
+		&position.ClaimableAltToken,
 		&altTokenLocked,
 		&altTokenClaimed,
 		&referrerAddress,
@@ -490,14 +528,9 @@ func (r *ProjectRepository) GetUserPosition(projectAddress, address string) (*mo
 	if altTokenLocked.Valid && altTokenClaimed.Valid {
 		position.AltTokenLocked = nullString(altTokenLocked)
 		position.AltTokenClaimed = nullString(altTokenClaimed)
-		position.ClaimableAltToken = decimalSub(nullString(altTokenLocked), nullString(altTokenClaimed))
 	} else {
 		position.AltTokenLocked = "0"
 		position.AltTokenClaimed = "0"
-		position.ClaimableAltToken = "0"
-	}
-	if position.ClaimableAltToken != "" && strings.HasPrefix(position.ClaimableAltToken, "-") {
-		position.ClaimableAltToken = "0"
 	}
 	position.NodeLockedTotal = nullString(nodeLockedTotal)
 	position.VotingPower = formatGovernanceVotesDisplayWithUnit(position.NodeTokenAmount, nullString(nodeTokenUnit))
@@ -513,6 +546,44 @@ func (r *ProjectRepository) GetUserPosition(projectAddress, address string) (*mo
 		WHERE project_address = ? AND address = ?
 	`, projectAddress, address).Scan(&position.Points)
 	return position, nil
+}
+
+func (r *ProjectRepository) CacheUserClaimables(projectAddress, address, fees, taxes, unlocked, altToken, pledgeCostBasis string) error {
+	if !r.IsAvailable() {
+		return errors.New("mysql store unavailable")
+	}
+	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	address = strings.ToLower(strings.TrimSpace(address))
+	_, _ = r.store.DB().Exec(`INSERT IGNORE INTO users (address) VALUES (?)`, address)
+	_, err := r.store.DB().Exec(`
+		INSERT INTO user_project_positions (
+			address, project_address, claimable_fee_stable, claimable_tax_stable,
+			claimable_unlocked_token, claimable_alt_token, pledge_cost_basis_stable, claimables_synced_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3))
+		ON DUPLICATE KEY UPDATE
+			claimable_fee_stable = VALUES(claimable_fee_stable),
+			claimable_tax_stable = VALUES(claimable_tax_stable),
+			claimable_unlocked_token = VALUES(claimable_unlocked_token),
+			claimable_alt_token = VALUES(claimable_alt_token),
+			pledge_cost_basis_stable = VALUES(pledge_cost_basis_stable),
+			claimables_synced_at = CURRENT_TIMESTAMP(3)
+	`, address, projectAddress, fees, taxes, unlocked, altToken, pledgeCostBasis)
+	return err
+}
+
+func (r *ProjectRepository) EnsureIssuerPositions(address string) error {
+	if !r.IsAvailable() {
+		return errors.New("mysql store unavailable")
+	}
+	address = strings.ToLower(strings.TrimSpace(address))
+	_, _ = r.store.DB().Exec(`INSERT IGNORE INTO users (address) VALUES (?)`, address)
+	_, err := r.store.DB().Exec(`
+		INSERT IGNORE INTO user_project_positions (address, project_address)
+		SELECT ?, project_address
+		FROM projects
+		WHERE issuer_address = ?
+	`, address, address)
+	return err
 }
 
 func (r *ProjectRepository) GetUserPortfolio(address string) (*models.UserPortfolioSummary, error) {
@@ -533,7 +604,7 @@ func (r *ProjectRepository) GetUserPortfolio(address string) (*models.UserPortfo
 	}
 	summary.ProjectCount = int(projectCount.Int64)
 
-	var totalBalance, totalCostBasis, totalVotingPower, totalPledged, totalDebt sql.NullString
+	var totalBalance, totalCostBasis, totalVotingPower, totalPledged, totalDebt, totalPledgeCostBasis sql.NullString
 	var totalClaimable, totalClaimableFees, totalClaimableTaxes, totalClaimableUnlocked, totalAltClaimable sql.NullString
 	if err := r.store.DB().QueryRow(`
 		SELECT
@@ -543,11 +614,12 @@ func (r *ProjectRepository) GetUserPortfolio(address string) (*models.UserPortfo
 			COALESCE(SUM(node_token_amount), 0),
 			COALESCE(SUM(pledged_amount), 0),
 			COALESCE(SUM(pledge_debt_stable), 0),
+			COALESCE(SUM(pledge_cost_basis_stable), 0),
 			COALESCE(SUM(claimable_fee_stable + claimable_tax_stable), 0),
 			COALESCE(SUM(claimable_fee_stable), 0),
 			COALESCE(SUM(claimable_tax_stable), 0),
 			COALESCE(SUM(claimable_unlocked_token), 0),
-			COALESCE(SUM(CASE WHEN alt_token_locked > alt_token_claimed THEN alt_token_locked - alt_token_claimed ELSE 0 END), 0)
+			COALESCE(SUM(claimable_alt_token), 0)
 		FROM user_project_positions
 		WHERE address = ?
 	`, address).Scan(
@@ -557,6 +629,7 @@ func (r *ProjectRepository) GetUserPortfolio(address string) (*models.UserPortfo
 		&totalVotingPower,
 		&totalPledged,
 		&totalDebt,
+		&totalPledgeCostBasis,
 		&totalClaimable,
 		&totalClaimableFees,
 		&totalClaimableTaxes,
@@ -570,6 +643,7 @@ func (r *ProjectRepository) GetUserPortfolio(address string) (*models.UserPortfo
 	summary.TotalVotingPower = nullString(totalVotingPower)
 	summary.TotalPledged = nullString(totalPledged)
 	summary.TotalDebtStable = nullString(totalDebt)
+	summary.TotalPledgeCostBasisStable = nullString(totalPledgeCostBasis)
 	summary.TotalClaimable = nullString(totalClaimable)
 	summary.TotalClaimableFeesStable = nullString(totalClaimableFees)
 	summary.TotalClaimableTaxesStable = nullString(totalClaimableTaxes)
@@ -578,8 +652,8 @@ func (r *ProjectRepository) GetUserPortfolio(address string) (*models.UserPortfo
 
 	rows, err := r.store.DB().Query(`
 		SELECT upp.project_address, p.token_name, p.token_symbol, p.state, upp.token_balance, upp.cost_basis_stable,
-		       upp.node_token_amount, upp.node_count, upp.pledged_amount, upp.pledge_debt_stable,
-		       upp.claimable_fee_stable, upp.claimable_tax_stable, upp.claimable_unlocked_token,
+		       upp.node_token_amount, upp.node_count, upp.pledged_amount, upp.pledge_debt_stable, upp.pledge_cost_basis_stable,
+		       upp.claimable_fee_stable, upp.claimable_tax_stable, upp.claimable_unlocked_token, upp.claimable_alt_token,
 		       upp.alt_token_locked, upp.alt_token_claimed, upp.node_locked_total, upp.node_started_at, upp.updated_at,
 		       COALESCE(
 		           p.node_price_stable / NULLIF((
@@ -618,9 +692,11 @@ func (r *ProjectRepository) GetUserPortfolio(address string) (*models.UserPortfo
 			&item.NodeCount,
 			&item.PledgedAmount,
 			&item.PledgeDebtStable,
+			&item.PledgeCostBasisStable,
 			&item.ClaimableFeeStable,
 			&item.ClaimableTaxStable,
 			&item.ClaimableUnlockedToken,
+			&item.ClaimableAltToken,
 			&item.AltTokenLocked,
 			&item.AltTokenClaimed,
 			&nodeLockedTotal,
@@ -629,10 +705,6 @@ func (r *ProjectRepository) GetUserPortfolio(address string) (*models.UserPortfo
 			&nodeTokenUnit,
 		); err != nil {
 			return nil, err
-		}
-		item.ClaimableAltToken = decimalSub(item.AltTokenLocked, item.AltTokenClaimed)
-		if item.ClaimableAltToken != "" && strings.HasPrefix(item.ClaimableAltToken, "-") {
-			item.ClaimableAltToken = "0"
 		}
 		item.NodeLockedTotal = nullString(nodeLockedTotal)
 		item.VotingPower = formatGovernanceVotesDisplayWithUnit(item.NodeTokenAmount, nullString(nodeTokenUnit))
@@ -813,21 +885,38 @@ func (r *ProjectRepository) GetCreatedProjects(address string) (*models.CreatedP
 		return nil, err
 	}
 	summary.ProjectCount = len(summary.Items)
+	summary.Total = uint64(len(summary.Items))
+	summary.Limit = len(summary.Items)
+	summary.Offset = 0
 	return summary, nil
 }
 
-func (r *ProjectRepository) GetProjectHistory(projectAddress string) ([]models.ProjectHistoryItem, error) {
+func (r *ProjectRepository) GetProjectHistory(projectAddress string, limit int, offset int) (*models.PagedResponse[models.ProjectHistoryItem], error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
 	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	var total uint64
+	if err := r.store.DB().QueryRow(`
+		SELECT COUNT(1)
+		FROM chain_events
+		WHERE project_address = ?
+	`, projectAddress).Scan(&total); err != nil {
+		return nil, err
+	}
 	rows, err := r.store.DB().Query(`
 		SELECT event_name, tx_hash, block_number, block_time, COALESCE(user_address, ''), CAST(raw_json AS CHAR)
 		FROM chain_events
 		WHERE project_address = ?
 		ORDER BY block_number DESC, log_index DESC
-		LIMIT 50
-	`, projectAddress)
+		LIMIT ? OFFSET ?
+	`, projectAddress, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -856,10 +945,13 @@ func (r *ProjectRepository) GetProjectHistory(projectAddress string) ([]models.P
 		item.Price, item.PriceSource = historicalTradePrice(item.EventType, rawJSON, item.AmountStable, item.AmountToken)
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return models.NewPagedResponse(items, total, limit, offset), nil
 }
 
-func (r *ProjectRepository) GetUserPledgeHistory(projectAddress string, address string, query models.PledgeHistoryQuery) ([]models.PledgeHistoryItem, error) {
+func (r *ProjectRepository) GetUserPledgeHistory(projectAddress string, address string, query models.PledgeHistoryQuery) (*models.PagedResponse[models.PledgeHistoryItem], error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
@@ -870,7 +962,15 @@ func (r *ProjectRepository) GetUserPledgeHistory(projectAddress string, address 
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
+	if query.Offset < 0 {
+		query.Offset = 0
+	}
 
+	countSQL, countArgs := buildPledgeHistoryCountQuery(projectAddress, address, query)
+	var total uint64
+	if err := r.store.DB().QueryRow(countSQL, countArgs...).Scan(&total); err != nil {
+		return nil, err
+	}
 	querySQL, args := buildPledgeHistoryQuery(projectAddress, address, query, limit)
 	rows, err := r.store.DB().Query(querySQL, args...)
 	if err != nil {
@@ -912,16 +1012,26 @@ func (r *ProjectRepository) GetUserPledgeHistory(projectAddress string, address 
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return models.NewPagedResponse(items, total, limit, query.Offset), nil
 }
 
-func (r *ProjectRepository) GetProjectGovernance(projectAddress string, limit int) (*models.ProjectGovernanceResponse, error) {
+func (r *ProjectRepository) GetProjectGovernance(projectAddress string, limit int, offset int) (*models.ProjectGovernanceResponse, error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
 	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
 	if limit <= 0 || limit > 100 {
 		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	var total uint64
+	if err := r.store.DB().QueryRow(`SELECT COUNT(1) FROM project_governance_proposals WHERE project_address = ?`, projectAddress).Scan(&total); err != nil {
+		return nil, err
 	}
 
 	var nodeTokenUnitStr string
@@ -946,13 +1056,14 @@ func (r *ProjectRepository) GetProjectGovernance(projectAddress string, limit in
 	rows, err := r.store.DB().Query(`
 		SELECT proposal_id, project_address, proposer_address, action, param_id, param_key, param_label,
 		       value_unit, old_value, new_value, old_value_display, new_value_display, change_summary, metadata_uri,
-		       vote_start_time, vote_end_time, queued_time, for_votes, against_votes, status, created_tx_hash,
+		       vote_start_time, vote_end_time, queued_time, snapshot_total_voting_power, snapshot_node_epoch,
+		       for_votes, against_votes, status, created_tx_hash,
 		       COALESCE(executed_tx_hash, ''), created_at, executed_at
 		FROM project_governance_proposals
 		WHERE project_address = ?
 		ORDER BY proposal_id DESC
-		LIMIT ?
-	`, projectAddress, limit)
+		LIMIT ? OFFSET ?
+	`, projectAddress, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -984,6 +1095,8 @@ func (r *ProjectRepository) GetProjectGovernance(projectAddress string, limit in
 			&item.VoteStartTime,
 			&item.VoteEndTime,
 			&item.QueuedTime,
+			&item.SnapshotVotingPower,
+			&item.SnapshotNodeEpoch,
 			&item.ForVotes,
 			&item.AgainstVotes,
 			&item.Status,
@@ -1001,6 +1114,7 @@ func (r *ProjectRepository) GetProjectGovernance(projectAddress string, limit in
 		item.Status = deriveGovernanceProposalStatus(item.Status, item.VoteEndTime)
 		item.ForVotesDisplay = formatGovernanceVotesDisplayWithUnit(item.ForVotes, nodeTokenUnitStr)
 		item.AgainstVotesDisplay = formatGovernanceVotesDisplayWithUnit(item.AgainstVotes, nodeTokenUnitStr)
+		item.SnapshotVotingPower = formatGovernanceVotesDisplayWithUnit(item.SnapshotVotingPower, nodeTokenUnitStr)
 		item.ForVotes = item.ForVotesDisplay
 		item.AgainstVotes = item.AgainstVotesDisplay
 		if createdAt.Valid {
@@ -1010,12 +1124,15 @@ func (r *ProjectRepository) GetProjectGovernance(projectAddress string, limit in
 			item.ExecutedAt = executedAt.Time.Format(timeLayout)
 		}
 		item.Votes, _ = r.listGovernanceVotes(projectAddress, item.ProposalID, nodeTokenUnitStr)
-		resp.Proposals = append(resp.Proposals, item)
+		resp.Items = append(resp.Items, item)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	resp.ProposalCount = len(resp.Proposals)
+	resp.ProposalCount = int(total)
+	resp.Total = total
+	resp.Limit = limit
+	resp.Offset = offset
 	return resp, nil
 }
 
@@ -1301,16 +1418,17 @@ func (r *ProjectRepository) getScaleTierSnapshot(scaleTier string) models.ScaleT
 	}
 
 	_ = r.store.DB().QueryRow(`
-		SELECT tier_id, curve_table_address, graduation_adapter, f_open,
+		SELECT tier_id, tier_name, curve_table_address, graduation_adapter, f_open,
 		       min_node_count, default_node_count, max_node_count,
-		       min_node_price, default_node_price, max_node_price, max_node_purchase_bps,
+		       min_node_price, default_node_price, max_node_price, max_node_purchase_bps, node_sale_duration,
 		       governance_voting_period, governance_timelock, graduation_min_trading_duration, graduation_notice, graduation_volume_window,
-		       curve_params_hash, enabled
+		       curve_params_hash, curve_points_hash, enabled
 		FROM scale_tier_configs
 		WHERE tier_id = ? AND enabled = 1
 		LIMIT 1
 	`, scaleTier).Scan(
 		&snapshot.ScaleTier,
+		&snapshot.TierName,
 		&snapshot.CurveTableAddress,
 		&snapshot.GraduationAdapter,
 		&snapshot.FOpen,
@@ -1321,12 +1439,14 @@ func (r *ProjectRepository) getScaleTierSnapshot(scaleTier string) models.ScaleT
 		&snapshot.DefaultNodePrice,
 		&snapshot.MaxNodePrice,
 		&snapshot.MaxNodePurchaseBps,
+		&snapshot.NodeSaleDuration,
 		&snapshot.GovernanceVotingPeriod,
 		&snapshot.GovernanceTimelock,
 		&snapshot.GraduationMinTradingDuration,
 		&snapshot.GraduationNotice,
 		&snapshot.GraduationVolumeWindow,
 		&snapshot.CurveParamsHash,
+		&snapshot.CurvePointsHash,
 		&snapshot.Enabled,
 	)
 	return snapshot
@@ -1357,8 +1477,31 @@ func buildPledgeHistoryQuery(projectAddress, address string, query models.Pledge
 		args = append(args, query.EndBlock)
 	}
 	where += " AND event_name IN ('PledgeCreated', 'Unpledged')"
-	where += " ORDER BY block_number DESC, log_index DESC LIMIT ?"
-	args = append(args, limit)
+	where += " ORDER BY block_number DESC, log_index DESC LIMIT ? OFFSET ?"
+	args = append(args, limit, query.Offset)
+	return where, args
+}
+
+func buildPledgeHistoryCountQuery(projectAddress, address string, query models.PledgeHistoryQuery) (string, []interface{}) {
+	args := []interface{}{projectAddress, address}
+	where := `
+		SELECT COUNT(1)
+		FROM chain_events
+		WHERE project_address = ?
+		  AND user_address = ?`
+	if et := strings.TrimSpace(query.EventType); et != "" && et != "all" {
+		where += " AND event_name = ?"
+		args = append(args, et)
+	}
+	if query.StartBlock > 0 {
+		where += " AND block_number >= ?"
+		args = append(args, query.StartBlock)
+	}
+	if query.EndBlock > 0 {
+		where += " AND block_number <= ?"
+		args = append(args, query.EndBlock)
+	}
+	where += " AND event_name IN ('PledgeCreated', 'Unpledged')"
 	return where, args
 }
 
@@ -1479,7 +1622,7 @@ func summarizeProjectHistoryEvent(eventName string, rawJSON string) string {
 		return "钱包已锁定代币，成为有效节点。"
 	case "UnlockedClaimed":
 		return "已领取解锁后的节点代币。"
-	case "AltTokensClaimed":
+	case "AltTokenClaimed":
 		return "已领取托管中的附加代币。"
 	case "FeesClaimed":
 		return "已领取可提取的手续费收益。"

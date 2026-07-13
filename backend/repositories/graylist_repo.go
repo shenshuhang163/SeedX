@@ -3,7 +3,9 @@ package repositories
 import (
 	"database/sql"
 	"errors"
+	"strconv"
 	"strings"
+	"time"
 
 	"seedx-launchpad/backend/models"
 )
@@ -75,18 +77,31 @@ func (r *GraylistRepository) Get(projectAddress string) (*models.ProjectGraylist
 }
 
 // List 列出所有灰名单/黑名单项目
-func (r *GraylistRepository) List(level string) ([]models.ProjectGraylist, error) {
+func (r *GraylistRepository) List(level string, limit int, offset int) (*models.PagedResponse[models.ProjectGraylist], error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
 	query := `SELECT id, project_address, level, reason, judgment_rule, added_by, created_at, updated_at FROM project_graylist`
+	countQuery := `SELECT COUNT(1) FROM project_graylist`
 	var args []interface{}
 	if level = strings.TrimSpace(level); level != "" {
 		query += ` WHERE level = ?`
+		countQuery += ` WHERE level = ?`
 		args = append(args, level)
 	}
-	query += ` ORDER BY created_at DESC`
-	rows, err := r.store.DB().Query(query, args...)
+	var total uint64
+	if err := r.store.DB().QueryRow(countQuery, args...).Scan(&total); err != nil {
+		return nil, err
+	}
+	query += ` ORDER BY created_at DESC LIMIT ? OFFSET ?`
+	pageArgs := append(append([]interface{}{}, args...), limit, offset)
+	rows, err := r.store.DB().Query(query, pageArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +115,10 @@ func (r *GraylistRepository) List(level string) ([]models.ProjectGraylist, error
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return models.NewPagedResponse(items, total, limit, offset), nil
 }
 
 // InsertConfigAuditLog 写入配置变更审计日志
@@ -116,22 +134,31 @@ func (r *GraylistRepository) InsertConfigAuditLog(paramKey, oldValue, newValue, 
 }
 
 // ListConfigAuditLogs 查询配置变更审计日志
-func (r *GraylistRepository) ListConfigAuditLogs(paramKey string, limit int) ([]models.ConfigAuditLog, error) {
+func (r *GraylistRepository) ListConfigAuditLogs(paramKey string, limit int, offset int) (*models.PagedResponse[models.ConfigAuditLog], error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
+	if offset < 0 {
+		offset = 0
+	}
 	query := `SELECT id, param_key, COALESCE(old_value,''), new_value, operator_address, created_at FROM config_audit_logs`
+	countQuery := `SELECT COUNT(1) FROM config_audit_logs`
 	var args []interface{}
 	if paramKey = strings.TrimSpace(paramKey); paramKey != "" {
 		query += ` WHERE param_key = ?`
+		countQuery += ` WHERE param_key = ?`
 		args = append(args, paramKey)
 	}
-	query += ` ORDER BY created_at DESC LIMIT ?`
-	args = append(args, limit)
-	rows, err := r.store.DB().Query(query, args...)
+	var total uint64
+	if err := r.store.DB().QueryRow(countQuery, args...).Scan(&total); err != nil {
+		return nil, err
+	}
+	query += ` ORDER BY created_at DESC LIMIT ? OFFSET ?`
+	pageArgs := append(append([]interface{}{}, args...), limit, offset)
+	rows, err := r.store.DB().Query(query, pageArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +171,10 @@ func (r *GraylistRepository) ListConfigAuditLogs(paramKey string, limit int) ([]
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return models.NewPagedResponse(items, total, limit, offset), nil
 }
 
 // InsertGraduationAnnouncement 记录毕业预告
@@ -156,6 +186,27 @@ func (r *GraylistRepository) InsertGraduationAnnouncement(projectAddress, txHash
 		INSERT IGNORE INTO graduation_announcements (project_address, announce_tx_hash, announce_time, status)
 		VALUES (?, ?, ?, 'announced')
 	`, strings.ToLower(projectAddress), strings.ToLower(txHash), announceTime)
+	return err
+}
+
+func (r *GraylistRepository) InsertGraduationAnnouncementFromEvent(event models.IndexedChainEvent) error {
+	announceUnix, _ := strconv.ParseInt(stringFromPayload(event.RawJSON, "announceTime"), 10, 64)
+	executableUnix, _ := strconv.ParseInt(stringFromPayload(event.RawJSON, "executableAt"), 10, 64)
+	announceTime := event.BlockTime
+	if announceUnix > 0 {
+		announceTime = time.Unix(announceUnix, 0).UTC().Format("2006-01-02 15:04:05.000")
+	}
+	var executableAt interface{}
+	if executableUnix > 0 {
+		executableAt = time.Unix(executableUnix, 0).UTC()
+	}
+	_, err := r.store.DB().Exec(`
+		INSERT INTO graduation_announcements (
+			project_address, announce_tx_hash, announce_time, executable_at, rolling_volume, turnover_rate_bps, status
+		) VALUES (?, ?, ?, ?, ?, ?, 'announced')
+		ON DUPLICATE KEY UPDATE executable_at = VALUES(executable_at), rolling_volume = VALUES(rolling_volume), turnover_rate_bps = VALUES(turnover_rate_bps)
+	`, strings.ToLower(event.ProjectAddress), strings.ToLower(event.TxHash), announceTime, executableAt,
+		decimalFromWeiString(stringFromPayload(event.RawJSON, "volume30d")), stringFromPayload(event.RawJSON, "turnoverRate"))
 	return err
 }
 
@@ -173,6 +224,19 @@ func (r *GraylistRepository) UpdateGraduationExecution(projectAddress, txHash, e
 	return err
 }
 
+func (r *GraylistRepository) UpdateGraduationExecutionFromEvent(event models.IndexedChainEvent, price string) error {
+	_, err := r.store.DB().Exec(`
+		UPDATE graduation_announcements
+		SET execute_tx_hash = ?, execute_time = ?, graduation_price = ?, r_cash_migrated = ?,
+			graduated_pool_id = ?, pledged_burned = ?, status = 'executed'
+		WHERE project_address = ? AND status = 'announced'
+		ORDER BY id DESC LIMIT 1
+	`, strings.ToLower(event.TxHash), event.BlockTime, price,
+		decimalFromWeiString(stringFromPayload(event.RawJSON, "migratedCash")), strings.ToLower(stringFromPayload(event.RawJSON, "poolId")),
+		decimalFromWeiString(stringFromPayload(event.RawJSON, "pledgedBurned")), strings.ToLower(event.ProjectAddress))
+	return err
+}
+
 func (r *GraylistRepository) ListGraduationAnnouncements(projectAddress string, limit int) ([]models.GraduationAnnouncement, error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
@@ -182,8 +246,8 @@ func (r *GraylistRepository) ListGraduationAnnouncements(projectAddress string, 
 	}
 	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
 	rows, err := r.store.DB().Query(`
-		SELECT id, project_address, announce_tx_hash, announce_time,
-		       execute_tx_hash, execute_time, graduation_price, r_cash_migrated, status, created_at
+		SELECT id, project_address, announce_tx_hash, announce_time, executable_at, rolling_volume, turnover_rate_bps,
+		       execute_tx_hash, execute_time, graduation_price, r_cash_migrated, graduated_pool_id, pledged_burned, status, created_at
 		FROM graduation_announcements
 		WHERE project_address = ?
 		ORDER BY id DESC
@@ -199,17 +263,24 @@ func (r *GraylistRepository) ListGraduationAnnouncements(projectAddress string, 
 		var item models.GraduationAnnouncement
 		var executeTxHash sql.NullString
 		var executeTime sql.NullTime
+		var executableAt sql.NullTime
 		var graduationPrice sql.NullString
 		var rCashMigrated sql.NullString
+		var graduatedPoolID sql.NullString
 		if err := rows.Scan(
 			&item.ID,
 			&item.ProjectAddress,
 			&item.AnnounceTxHash,
 			&item.AnnounceTime,
+			&executableAt,
+			&item.RollingVolume,
+			&item.TurnoverRateBps,
 			&executeTxHash,
 			&executeTime,
 			&graduationPrice,
 			&rCashMigrated,
+			&graduatedPoolID,
+			&item.PledgedBurned,
 			&item.Status,
 			&item.CreatedAt,
 		); err != nil {
@@ -217,6 +288,10 @@ func (r *GraylistRepository) ListGraduationAnnouncements(projectAddress string, 
 		}
 		item.ProjectAddress = strings.ToLower(item.ProjectAddress)
 		item.AnnounceTxHash = strings.ToLower(item.AnnounceTxHash)
+		if executableAt.Valid {
+			value := executableAt.Time
+			item.ExecutableAt = &value
+		}
 		if executeTxHash.Valid {
 			value := strings.ToLower(executeTxHash.String)
 			item.ExecuteTxHash = &value
@@ -233,9 +308,41 @@ func (r *GraylistRepository) ListGraduationAnnouncements(projectAddress string, 
 			value := rCashMigrated.String
 			item.RCashMigrated = &value
 		}
+		if graduatedPoolID.Valid {
+			value := strings.ToLower(graduatedPoolID.String)
+			item.GraduatedPoolID = &value
+		}
 		items = append(items, item)
 	}
 	return items, rows.Err()
+}
+
+func (r *GraylistRepository) GetExternalPoolPosition(projectAddress string) (*models.ExternalPoolPosition, error) {
+	if !r.IsAvailable() {
+		return nil, errors.New("mysql store unavailable")
+	}
+	item := &models.ExternalPoolPosition{}
+	err := r.store.DB().QueryRow(`
+		SELECT project_address, adapter_address, pool_id, token_id, stable_amount, stable_used, stable_dust,
+		       sqrt_price_x96, tick_lower, tick_upper, tx_hash, block_number, block_time
+		FROM external_pool_positions
+		WHERE project_address = ?
+		ORDER BY block_number DESC LIMIT 1
+	`, strings.ToLower(strings.TrimSpace(projectAddress))).Scan(
+		&item.ProjectAddress, &item.AdapterAddress, &item.PoolID, &item.TokenID, &item.StableAmount, &item.StableUsed, &item.StableDust,
+		&item.SqrtPriceX96, &item.TickLower, &item.TickUpper, &item.TxHash, &item.BlockNumber, &item.BlockTime,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	item.ProjectAddress = strings.ToLower(item.ProjectAddress)
+	item.AdapterAddress = strings.ToLower(item.AdapterAddress)
+	item.PoolID = strings.ToLower(item.PoolID)
+	item.TxHash = strings.ToLower(item.TxHash)
+	return item, nil
 }
 
 // InsertLPFeeDistribution 记录LP手续费分配

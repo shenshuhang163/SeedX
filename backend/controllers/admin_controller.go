@@ -16,6 +16,19 @@ func (c *AdminController) Prepare() {
 	c.adminService = services.NewAdminService()
 }
 
+func (c *AdminController) Metadata() {
+	address, ok := c.RequireAdminPermission("admin.read")
+	if !ok {
+		return
+	}
+	resp, err := c.adminService.GetMetadata(address)
+	if err != nil {
+		c.JSONError(60029, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
 func (c *AdminController) ListConfigs() {
 	if _, ok := c.RequireAdminPermission("admin.read"); !ok {
 		return
@@ -23,6 +36,54 @@ func (c *AdminController) ListConfigs() {
 	resp, err := c.adminService.ListPlatformConfigs()
 	if err != nil {
 		c.JSONError(60001, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *AdminController) ChainPlatformConfig() {
+	if _, ok := c.RequireAdminPermission("admin.read"); !ok {
+		return
+	}
+	resp, err := c.adminService.GetChainPlatformConfig()
+	if err != nil {
+		c.JSONError(60024, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *AdminController) ScaleTierTxParams() {
+	address, ok := c.RequireAdminPermission("admin.write")
+	if !ok {
+		return
+	}
+	var req models.ScaleTierTxParamsRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(60025, "invalid request body")
+		return
+	}
+	resp, err := c.adminService.BuildScaleTierTxParams(address, req)
+	if err != nil {
+		c.JSONError(60026, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *AdminController) CreationFeeTxParams() {
+	address, ok := c.RequireAdminPermission("admin.write")
+	if !ok {
+		return
+	}
+	var req models.CreationFeeTxParamsRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(60027, "invalid request body")
+		return
+	}
+	resp, err := c.adminService.BuildCreationFeeTxParams(address, req)
+	if err != nil {
+		c.JSONError(60028, err.Error())
 		return
 	}
 	c.JSONOK(resp)
@@ -68,7 +129,7 @@ func (c *AdminController) Multisig() {
 	if _, ok := c.RequireAdminPermission("admin.read"); !ok {
 		return
 	}
-	resp, err := c.adminService.GetMultisigOverview()
+	resp, err := c.adminService.GetMultisigOverview(parseLimit(c.GetString("limit"), 30), parseOffset(c.GetString("offset")))
 	if err != nil {
 		c.JSONError(60007, err.Error())
 		return
@@ -77,7 +138,8 @@ func (c *AdminController) Multisig() {
 }
 
 func (c *AdminController) MultisigTxParams() {
-	if _, ok := c.RequireAdminPermission("admin.write"); !ok {
+	address, ok := c.RequireAdminPermission("admin.write")
+	if !ok {
 		return
 	}
 	var req models.MultisigTxParamsRequest
@@ -85,7 +147,7 @@ func (c *AdminController) MultisigTxParams() {
 		c.JSONError(60020, "invalid request body")
 		return
 	}
-	resp, err := c.adminService.BuildMultisigTxParams(req)
+	resp, err := c.adminService.BuildMultisigTxParams(address, req)
 	if err != nil {
 		c.JSONError(60021, err.Error())
 		return
@@ -111,7 +173,7 @@ func (c *AdminController) Graylist() {
 		return
 	}
 	level := c.GetString("level", "")
-	resp, err := c.adminService.ListGraylist(level)
+	resp, err := c.adminService.ListGraylist(level, parseLimit(c.GetString("limit"), 50), parseOffset(c.GetString("offset")))
 	if err != nil {
 		c.JSONError(60010, err.Error())
 		return
@@ -171,7 +233,7 @@ func (c *AdminController) ConfigAuditLogs() {
 	paramKey := c.GetString("paramKey", "")
 	limitStr := c.GetString("limit", "50")
 	limit, _ := strconv.Atoi(limitStr)
-	resp, err := c.adminService.ListConfigAuditLogs(paramKey, limit)
+	resp, err := c.adminService.ListConfigAuditLogs(paramKey, limit, parseOffset(c.GetString("offset")))
 	if err != nil {
 		c.JSONError(60017, err.Error())
 		return
@@ -183,7 +245,7 @@ func (c *AdminController) AdminActionAuditLogs() {
 	if _, ok := c.RequireAdminPermission("audit.read"); !ok {
 		return
 	}
-	resp, err := c.adminService.ListAdminActionAuditLogs(c.GetString("actionType"), c.GetString("actor"), parseLimit(c.GetString("limit"), 50))
+	resp, err := c.adminService.ListAdminActionAuditLogs(c.GetString("actionType"), c.GetString("actor"), parseLimit(c.GetString("limit"), 50), parseOffset(c.GetString("offset")))
 	if err != nil {
 		c.JSONError(60022, err.Error())
 		return
@@ -215,7 +277,7 @@ func (c *AdminController) AdminRoles() {
 	if _, ok := c.RequireAdminPermission("admin.read"); !ok {
 		return
 	}
-	resp, err := c.adminService.ListAdminRoles()
+	resp, err := c.adminService.ListAdminRoles(parseLimit(c.GetString("limit"), 50), parseOffset(c.GetString("offset")))
 	if err != nil {
 		c.JSONError(60023, err.Error())
 		return
@@ -227,7 +289,7 @@ func (c *AdminController) AdminRoleBindings() {
 	if _, ok := c.RequireAdminPermission("admin.read"); !ok {
 		return
 	}
-	resp, err := c.adminService.ListAdminRoleBindings(c.GetString("address"))
+	resp, err := c.adminService.ListAdminRoleBindings(c.GetString("address"), parseLimit(c.GetString("limit"), 50), parseOffset(c.GetString("offset")))
 	if err != nil {
 		c.JSONError(60024, err.Error())
 		return

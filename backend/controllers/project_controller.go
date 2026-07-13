@@ -156,7 +156,7 @@ func (c *ProjectController) CreatedProjects() {
 
 func (c *ProjectController) History() {
 	projectAddress := c.Ctx.Input.Param(":address")
-	resp, err := c.projectService.GetProjectHistory(projectAddress)
+	resp, err := c.projectService.GetProjectHistory(projectAddress, parseLimit(c.GetString("limit"), 50), parseOffset(c.GetString("offset")))
 	if err != nil {
 		c.JSONError(20009, err.Error())
 		return
@@ -185,6 +185,11 @@ func (c *ProjectController) PledgeHistory() {
 			query.Limit = v
 		}
 	}
+	if offset := c.GetString("offset"); offset != "" {
+		if v, err := parseIntQueryParam(offset); err == nil {
+			query.Offset = v
+		}
+	}
 	resp, err := c.projectService.GetUserPledgeHistory(projectAddress, address, query)
 	if err != nil {
 		c.JSONError(20015, err.Error())
@@ -201,7 +206,7 @@ func (c *ProjectController) Governance() {
 			limit = v
 		}
 	}
-	resp, err := c.projectService.GetProjectGovernance(projectAddress, limit)
+	resp, err := c.projectService.GetProjectGovernance(projectAddress, limit, parseOffset(c.GetString("offset")))
 	if err != nil {
 		c.JSONError(20019, err.Error())
 		return

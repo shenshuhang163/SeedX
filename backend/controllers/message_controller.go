@@ -18,7 +18,7 @@ func (c *MessageController) List() {
 	projectAddress := c.GetString("projectAddress")
 	messageType := c.GetString("messageType")
 	limit := c.GetString("limit")
-	resp, err := c.messageService.ListMessages(projectAddress, messageType, limit)
+	resp, err := c.messageService.ListMessages(projectAddress, messageType, limit, parseOffset(c.GetString("offset")))
 	if err != nil {
 		c.JSONError(50001, err.Error())
 		return

@@ -171,12 +171,23 @@ func (r *MemberRepository) InsertActivity(address, activityType, targetType, tar
 	return err
 }
 
-func (r *MemberRepository) ListActivity(address string, limit int) ([]models.MemberActivityLog, error) {
+func (r *MemberRepository) ListActivity(address string, limit int, offset int) (*models.PagedResponse[models.MemberActivityLog], error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
 	if limit <= 0 || limit > 100 {
 		limit = 30
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	var total uint64
+	if err := r.store.DB().QueryRow(`
+		SELECT COUNT(1)
+		FROM member_activity_logs
+		WHERE address = ?
+	`, normalizeAddress(address)).Scan(&total); err != nil {
+		return nil, err
 	}
 	rows, err := r.store.DB().Query(`
 		SELECT id, address, activity_type, COALESCE(target_type, ''), COALESCE(target_id, ''),
@@ -184,8 +195,8 @@ func (r *MemberRepository) ListActivity(address string, limit int) ([]models.Mem
 		FROM member_activity_logs
 		WHERE address = ?
 		ORDER BY id DESC
-		LIMIT ?
-	`, normalizeAddress(address), limit)
+		LIMIT ? OFFSET ?
+	`, normalizeAddress(address), limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +213,10 @@ func (r *MemberRepository) ListActivity(address string, limit int) ([]models.Mem
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return models.NewPagedResponse(items, total, limit, offset), nil
 }
 
 func (r *MemberRepository) Summary(address string) (models.MemberSummary, error) {
@@ -225,11 +239,13 @@ func (r *MemberRepository) Summary(address string) (models.MemberSummary, error)
 		LEFT JOIN support_messages m ON m.conversation_id = c.id
 		WHERE c.user_address = ? AND m.sender_type <> 'user' AND m.id > COALESCE(r.last_read_message_id, 0)
 	`, profile.Address).Scan(&out.UnreadSupport)
-	out.RecentActivity, _ = r.ListActivity(profile.Address, 10)
+	if recent, _ := r.ListActivity(profile.Address, 10, 0); recent != nil {
+		out.RecentActivity = recent.Items
+	}
 	return out, nil
 }
 
-func (r *MemberRepository) ListMembers(keyword, status string, limit, offset int) ([]models.AdminMemberListItem, error) {
+func (r *MemberRepository) ListMembers(keyword, status string, limit, offset int) (*models.PagedResponse[models.AdminMemberListItem], error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
@@ -250,7 +266,16 @@ func (r *MemberRepository) ListMembers(keyword, status string, limit, offset int
 		like := "%" + strings.TrimSpace(keyword) + "%"
 		args = append(args, like, like)
 	}
-	args = append(args, limit, offset)
+	var total uint64
+	if err := r.store.DB().QueryRow(`
+		SELECT COUNT(1)
+		FROM member_profiles mp
+		LEFT JOIN users u ON u.address = mp.address
+		WHERE `+strings.Join(where, " AND ")+`
+	`, args...).Scan(&total); err != nil {
+		return nil, err
+	}
+	pageArgs := append(append([]any{}, args...), limit, offset)
 	rows, err := r.store.DB().Query(`
 		SELECT mp.address, COALESCE(u.invite_code, ''), COALESCE(mp.display_name, ''), COALESCE(mp.avatar_url, ''), mp.member_level, mp.status,
 		       CAST(mp.risk_flags AS CHAR), COALESCE(DATE_FORMAT(mp.last_active_at, '%Y-%m-%dT%H:%i:%s+00:00'), ''),
@@ -263,7 +288,7 @@ func (r *MemberRepository) ListMembers(keyword, status string, limit, offset int
 		WHERE `+strings.Join(where, " AND ")+`
 		ORDER BY mp.updated_at DESC
 		LIMIT ? OFFSET ?
-	`, args...)
+	`, pageArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -297,15 +322,29 @@ func (r *MemberRepository) ListMembers(keyword, status string, limit, offset int
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return models.NewPagedResponse(items, total, limit, offset), nil
 }
 
-func (r *MemberRepository) ListNotifications(address string, limit int) ([]models.NotificationItem, error) {
+func (r *MemberRepository) ListNotifications(address string, limit int, offset int) (*models.PagedResponse[models.NotificationItem], error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
 	if limit <= 0 || limit > 100 {
 		limit = 30
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	var total uint64
+	if err := r.store.DB().QueryRow(`
+		SELECT COUNT(1)
+		FROM notification_outbox
+		WHERE recipient_address IS NULL OR recipient_address = ?
+	`, normalizeAddress(address)).Scan(&total); err != nil {
+		return nil, err
 	}
 	rows, err := r.store.DB().Query(`
 		SELECT id, COALESCE(recipient_address, ''), notification_type, title, body,
@@ -313,8 +352,8 @@ func (r *MemberRepository) ListNotifications(address string, limit int) ([]model
 		FROM notification_outbox
 		WHERE recipient_address IS NULL OR recipient_address = ?
 		ORDER BY id DESC
-		LIMIT ?
-	`, normalizeAddress(address), limit)
+		LIMIT ? OFFSET ?
+	`, normalizeAddress(address), limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -334,7 +373,10 @@ func (r *MemberRepository) ListNotifications(address string, limit int) ([]model
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return models.NewPagedResponse(items, total, limit, offset), nil
 }
 
 func (r *MemberRepository) MarkNotificationsRead(address string, ids []uint64) error {

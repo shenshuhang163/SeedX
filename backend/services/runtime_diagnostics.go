@@ -120,6 +120,12 @@ func checkChainConfig() []models.RuntimeConfigCheck {
 	} else {
 		checks = append(checks, okCheck("chain.stable_token", "stable token configured"))
 	}
+	adapter := strings.TrimSpace(web.AppConfig.DefaultString("chain_graduation_adapter_contract", ""))
+	if !common.IsHexAddress(adapter) || isZeroAddress(adapter) {
+		checks = append(checks, errorCheck("chain.graduation_adapter", "chain_graduation_adapter_contract is invalid"))
+	} else {
+		checks = append(checks, okCheck("chain.graduation_adapter", "Infinity graduation adapter configured"))
+	}
 
 	for _, address := range splitCSV(web.AppConfig.DefaultString("chain_project_addresses", "")) {
 		if !common.IsHexAddress(address) {

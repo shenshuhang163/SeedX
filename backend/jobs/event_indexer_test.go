@@ -64,6 +64,18 @@ func TestReorgGuardReturnsActionableErrorWithoutRepository(t *testing.T) {
 	}
 }
 
+func TestReorgRewindBlockUsesSafetyWindowAndDeploymentFloor(t *testing.T) {
+	if got := reorgRewindBlock(1_000, 100, 128); got != 872 {
+		t.Fatalf("rewind = %d, want 872", got)
+	}
+	if got := reorgRewindBlock(150, 100, 128); got != 100 {
+		t.Fatalf("deployment-floor rewind = %d, want 100", got)
+	}
+	if got := reorgRewindBlock(50, 0, 0); got != 1 {
+		t.Fatalf("genesis-floor rewind = %d, want 1", got)
+	}
+}
+
 func TestChunkStringsPreservesOrderAndBatchLimit(t *testing.T) {
 	got := chunkStrings([]string{"a", "b", "c", "d", "e"}, 2)
 	if len(got) != 3 || len(got[0]) != 2 || len(got[1]) != 2 || len(got[2]) != 1 {

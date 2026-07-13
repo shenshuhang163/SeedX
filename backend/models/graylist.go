@@ -38,12 +38,33 @@ type GraduationAnnouncement struct {
 	ProjectAddress  string     `json:"projectAddress"`
 	AnnounceTxHash  string     `json:"announceTxHash"`
 	AnnounceTime    time.Time  `json:"announceTime"`
+	ExecutableAt    *time.Time `json:"executableAt"`
+	RollingVolume   string     `json:"rollingVolume"`
+	TurnoverRateBps uint64     `json:"turnoverRateBps"`
 	ExecuteTxHash   *string    `json:"executeTxHash"`
 	ExecuteTime     *time.Time `json:"executeTime"`
 	GraduationPrice *string    `json:"graduationPrice"`
 	RCashMigrated   *string    `json:"rCashMigrated"`
+	GraduatedPoolID *string    `json:"graduatedPoolId"`
+	PledgedBurned   string     `json:"pledgedBurned"`
 	Status          string     `json:"status"` // announced / executed / cancelled
 	CreatedAt       time.Time  `json:"createdAt"`
+}
+
+type ExternalPoolPosition struct {
+	ProjectAddress string    `json:"projectAddress"`
+	AdapterAddress string    `json:"adapterAddress"`
+	PoolID         string    `json:"poolId"`
+	TokenID        string    `json:"tokenId"`
+	StableAmount   string    `json:"stableAmount"`
+	StableUsed     string    `json:"stableUsed"`
+	StableDust     string    `json:"stableDust"`
+	SqrtPriceX96   string    `json:"sqrtPriceX96"`
+	TickLower      int32     `json:"tickLower"`
+	TickUpper      int32     `json:"tickUpper"`
+	TxHash         string    `json:"txHash"`
+	BlockNumber    uint64    `json:"blockNumber"`
+	BlockTime      time.Time `json:"blockTime"`
 }
 
 // LPFeeDistribution LP手续费分配记录

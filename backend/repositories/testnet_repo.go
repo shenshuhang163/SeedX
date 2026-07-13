@@ -63,6 +63,7 @@ func (r *TestnetRepository) ListRecentProjects(limit int) ([]models.ProjectListI
 			p.node_sold,
 			p.node_count,
 			pm.node_progress_pct,
+			p.created_at,
 			pm.updated_at
 		FROM projects p
 		LEFT JOIN project_metrics pm ON pm.project_address = p.project_address
@@ -80,7 +81,7 @@ func (r *TestnetRepository) ListRecentProjects(limit int) ([]models.ProjectListI
 		var currentPrice, floorPrice, currentSupply sql.NullString
 		var nodeFundraise, circulatingMarketCap, fdv, nodeProgressPct sql.NullString
 		var nodeSold, nodeCount sql.NullInt64
-		var updatedAt sql.NullTime
+		var createdAt, updatedAt sql.NullTime
 		if err := rows.Scan(
 			&item.ProjectAddress,
 			&item.TokenName,
@@ -97,6 +98,7 @@ func (r *TestnetRepository) ListRecentProjects(limit int) ([]models.ProjectListI
 			&nodeSold,
 			&nodeCount,
 			&nodeProgressPct,
+			&createdAt,
 			&updatedAt,
 		); err != nil {
 			return nil, err
@@ -114,6 +116,9 @@ func (r *TestnetRepository) ListRecentProjects(limit int) ([]models.ProjectListI
 			item.NodeCount = nodeCount.Int64
 		}
 		item.NodeProgressPct = nullString(nodeProgressPct)
+		if createdAt.Valid {
+			item.CreatedAt = createdAt.Time.Format(timeLayout)
+		}
 		if updatedAt.Valid {
 			item.UpdatedAt = updatedAt.Time.Format(timeLayout)
 		}
@@ -182,20 +187,27 @@ func (r *TestnetRepository) GetLatestWorkerRun() (models.WorkerRunSummary, error
 	return out, nil
 }
 
-func (r *TestnetRepository) ListWorkerRuns(limit int) ([]models.WorkerRunSummary, error) {
+func (r *TestnetRepository) ListWorkerRuns(limit int, offset int) (*models.PagedResponse[models.WorkerRunSummary], error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
+	if offset < 0 {
+		offset = 0
+	}
+	var total uint64
+	if err := r.store.DB().QueryRow(`SELECT COUNT(1) FROM worker_run_history`).Scan(&total); err != nil {
+		return nil, err
+	}
 	rows, err := r.store.DB().Query(`
 		SELECT id, worker_name, status, latest_seen_block, last_scanned_block, events_indexed,
 		       COALESCE(error_message, ''), started_at, finished_at
 		FROM worker_run_history
 		ORDER BY id DESC
-		LIMIT ?
-	`, limit)
+		LIMIT ? OFFSET ?
+	`, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +236,10 @@ func (r *TestnetRepository) ListWorkerRuns(limit int) ([]models.WorkerRunSummary
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return models.NewPagedResponse(items, total, limit, offset), nil
 }
 
 func (r *TestnetRepository) UpsertSmokeRun(req models.SmokeRunRegisterRequest) error {
@@ -266,12 +281,19 @@ func (r *TestnetRepository) UpsertSmokeRun(req models.SmokeRunRegisterRequest) e
 	return err
 }
 
-func (r *TestnetRepository) ListSmokeRuns(limit int) ([]models.SmokeRunSummary, error) {
+func (r *TestnetRepository) ListSmokeRuns(limit int, offset int) (*models.PagedResponse[models.SmokeRunSummary], error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
 	if limit <= 0 || limit > 100 {
 		limit = 20
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	var total uint64
+	if err := r.store.DB().QueryRow(`SELECT COUNT(1) FROM smoke_runs`).Scan(&total); err != nil {
+		return nil, err
 	}
 	rows, err := r.store.DB().Query(`
 		SELECT run_id, status, COALESCE(current_stage, ''), COALESCE(project_address, ''),
@@ -279,8 +301,8 @@ func (r *TestnetRepository) ListSmokeRuns(limit int) ([]models.SmokeRunSummary, 
 		       CAST(summary_json AS CHAR)
 		FROM smoke_runs
 		ORDER BY id DESC
-		LIMIT ?
-	`, limit)
+		LIMIT ? OFFSET ?
+	`, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -300,7 +322,10 @@ func (r *TestnetRepository) ListSmokeRuns(limit int) ([]models.SmokeRunSummary, 
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return models.NewPagedResponse(items, total, limit, offset), nil
 }
 
 func (r *TestnetRepository) SaveRPCHealthSample(sample models.RPCHealthSummary, chainID int64) error {

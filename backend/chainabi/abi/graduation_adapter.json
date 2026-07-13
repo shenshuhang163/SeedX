@@ -7,18 +7,23 @@
         "type": "address"
       },
       {
+        "internalType": "address",
+        "name": "poolManager_",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "permit2_",
+        "type": "address"
+      },
+      {
         "internalType": "uint24",
         "name": "poolFee_",
         "type": "uint24"
       },
       {
         "internalType": "int24",
-        "name": "tickLower_",
-        "type": "int24"
-      },
-      {
-        "internalType": "int24",
-        "name": "tickUpper_",
+        "name": "tickSpacing_",
         "type": "int24"
       }
     ],
@@ -27,12 +32,38 @@
   },
   {
     "inputs": [],
+    "name": "InvalidCaller",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "InvalidConfig",
     "type": "error"
   },
   {
     "inputs": [],
-    "name": "InvalidPool",
+    "name": "InvalidPosition",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidPrice",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "int24",
+        "name": "tick",
+        "type": "int24"
+      }
+    ],
+    "name": "InvalidTick",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "NonMaximalLiquidity",
     "type": "error"
   },
   {
@@ -44,6 +75,22 @@
       }
     ],
     "name": "SafeERC20FailedOperation",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "expected",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "actual",
+        "type": "uint256"
+      }
+    ],
+    "name": "StableAmountMismatch",
     "type": "error"
   },
   {
@@ -63,12 +110,6 @@
       },
       {
         "indexed": true,
-        "internalType": "address",
-        "name": "pool",
-        "type": "address"
-      },
-      {
-        "indexed": false,
         "internalType": "uint256",
         "name": "tokenId",
         "type": "uint256"
@@ -82,11 +123,29 @@
       {
         "indexed": false,
         "internalType": "uint256",
-        "name": "tokenAmount",
+        "name": "stableUsed",
         "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint160",
+        "name": "sqrtPriceX96",
+        "type": "uint160"
+      },
+      {
+        "indexed": false,
+        "internalType": "int24",
+        "name": "tickLower",
+        "type": "int24"
+      },
+      {
+        "indexed": false,
+        "internalType": "int24",
+        "name": "tickUpper",
+        "type": "int24"
       }
     ],
-    "name": "PancakeGraduated",
+    "name": "InfinityGraduated",
     "type": "event"
   },
   {
@@ -137,23 +196,8 @@
       },
       {
         "internalType": "uint256",
-        "name": "tokenAmount",
+        "name": "graduationPrice",
         "type": "uint256"
-      },
-      {
-        "internalType": "uint160",
-        "name": "sqrtPriceX96",
-        "type": "uint160"
-      },
-      {
-        "internalType": "int24",
-        "name": "tickLower_",
-        "type": "int24"
-      },
-      {
-        "internalType": "int24",
-        "name": "tickUpper_",
-        "type": "int24"
       }
     ],
     "name": "graduate",
@@ -174,49 +218,41 @@
   },
   {
     "inputs": [],
-    "name": "nextPoolNonce",
+    "name": "hook",
     "outputs": [
       {
-        "internalType": "uint256",
+        "internalType": "contract SeedXInfinityHook",
         "name": "",
-        "type": "uint256"
+        "type": "address"
       }
     ],
     "stateMutability": "view",
     "type": "function"
   },
   {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      },
-      {
-        "internalType": "uint256",
-        "name": "",
-        "type": "uint256"
-      },
-      {
-        "internalType": "bytes",
-        "name": "",
-        "type": "bytes"
-      }
-    ],
-    "name": "onERC721Received",
+    "inputs": [],
+    "name": "minting",
     "outputs": [
       {
-        "internalType": "bytes4",
+        "internalType": "bool",
         "name": "",
-        "type": "bytes4"
+        "type": "bool"
       }
     ],
-    "stateMutability": "pure",
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "permit2",
+    "outputs": [
+      {
+        "internalType": "contract IPancakePermit2",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -234,10 +270,23 @@
   },
   {
     "inputs": [],
+    "name": "poolManager",
+    "outputs": [
+      {
+        "internalType": "contract IPancakeInfinityCLPoolManager",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "positionManager",
     "outputs": [
       {
-        "internalType": "contract IPancakeV3PositionManager",
+        "internalType": "contract IPancakeInfinityCLPositionManager",
         "name": "",
         "type": "address"
       }
@@ -277,21 +326,23 @@
       },
       {
         "internalType": "bool",
-        "name": "stableIsToken0",
+        "name": "stableIsCurrency0",
         "type": "bool"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "tickLower",
-    "outputs": [
+      },
       {
         "internalType": "int24",
-        "name": "",
+        "name": "tickLower",
         "type": "int24"
+      },
+      {
+        "internalType": "int24",
+        "name": "tickUpper",
+        "type": "int24"
+      },
+      {
+        "internalType": "uint256",
+        "name": "stableDust",
+        "type": "uint256"
       }
     ],
     "stateMutability": "view",
@@ -299,7 +350,7 @@
   },
   {
     "inputs": [],
-    "name": "tickUpper",
+    "name": "tickSpacing",
     "outputs": [
       {
         "internalType": "int24",

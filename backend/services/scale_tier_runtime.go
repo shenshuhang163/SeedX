@@ -44,7 +44,7 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 		return scaleTierConfig{}, false
 	}
 	values, err := parsedABI.Unpack("scaleTiers", output)
-	if err != nil || len(values) != 17 {
+	if err != nil || len(values) != 19 {
 		return scaleTierConfig{}, false
 	}
 
@@ -58,35 +58,39 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 	defaultNodePrice, ok8 := values[7].(*big.Int)
 	maxNodePrice, ok9 := values[8].(*big.Int)
 	maxNodePurchaseBps, ok10 := values[9].(uint16)
-	governanceVotingPeriod, ok11 := values[10].(*big.Int)
-	governanceTimelock, ok12 := values[11].(*big.Int)
-	graduationMinTradingDuration, ok13 := values[12].(*big.Int)
-	graduationNotice, ok14 := values[13].(*big.Int)
-	graduationVolumeWindow, ok15 := values[14].(*big.Int)
-	curveHash, ok16 := values[15].([32]byte)
-	enabled, ok17 := values[16].(bool)
-	if !(ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 && ok8 && ok9 && ok10 && ok11 && ok12 && ok13 && ok14 && ok15 && ok16 && ok17) || !enabled {
+	nodeSaleDuration, ok11 := values[10].(*big.Int)
+	governanceVotingPeriod, ok12 := values[11].(*big.Int)
+	governanceTimelock, ok13 := values[12].(*big.Int)
+	graduationMinTradingDuration, ok14 := values[13].(*big.Int)
+	graduationNotice, ok15 := values[14].(*big.Int)
+	graduationVolumeWindow, ok16 := values[15].(*big.Int)
+	curveHash, ok17 := values[16].([32]byte)
+	curvePointsHash, ok18 := values[17].([32]byte)
+	enabled, ok19 := values[18].(bool)
+	if !(ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 && ok8 && ok9 && ok10 && ok11 && ok12 && ok13 && ok14 && ok15 && ok16 && ok17 && ok18 && ok19) || !enabled {
 		return scaleTierConfig{}, false
 	}
 
 	return scaleTierConfig{
-		ScaleTier: tierID,
-		CurveTableAddress: strings.ToLower(curveTable.Hex()),
-		GraduationAdapter: strings.ToLower(adapter.Hex()),
-		FOpen: formatDecimalUnits(fOpen, 18),
-		MinNodeCount: minNodeCount.String(),
-		DefaultNodeCount: defaultNodeCount.String(),
-		MaxNodeCount: maxNodeCount.String(),
-		MinNodePrice: formatDecimalUnits(minNodePrice, 18),
-		DefaultNodePrice: formatDecimalUnits(defaultNodePrice, 18),
-		MaxNodePrice: formatDecimalUnits(maxNodePrice, 18),
-		MaxNodePurchaseBps: maxNodePurchaseBps,
-		GovernanceVotingPeriod: governanceVotingPeriod.Uint64(),
-		GovernanceTimelock: governanceTimelock.Uint64(),
+		ScaleTier:                    tierID,
+		CurveTableAddress:            strings.ToLower(curveTable.Hex()),
+		GraduationAdapter:            strings.ToLower(adapter.Hex()),
+		FOpen:                        formatDecimalUnits(fOpen, 18),
+		MinNodeCount:                 minNodeCount.String(),
+		DefaultNodeCount:             defaultNodeCount.String(),
+		MaxNodeCount:                 maxNodeCount.String(),
+		MinNodePrice:                 formatDecimalUnits(minNodePrice, 18),
+		DefaultNodePrice:             formatDecimalUnits(defaultNodePrice, 18),
+		MaxNodePrice:                 formatDecimalUnits(maxNodePrice, 18),
+		MaxNodePurchaseBps:           maxNodePurchaseBps,
+		NodeSaleDuration:             nodeSaleDuration.Uint64(),
+		GovernanceVotingPeriod:       governanceVotingPeriod.Uint64(),
+		GovernanceTimelock:           governanceTimelock.Uint64(),
 		GraduationMinTradingDuration: graduationMinTradingDuration.Uint64(),
-		GraduationNotice: graduationNotice.Uint64(),
-		GraduationVolumeWindow: graduationVolumeWindow.Uint64(),
-		CurveParamsHash: common.BytesToHash(curveHash[:]).Hex(),
-		Enabled: enabled,
+		GraduationNotice:             graduationNotice.Uint64(),
+		GraduationVolumeWindow:       graduationVolumeWindow.Uint64(),
+		CurveParamsHash:              common.BytesToHash(curveHash[:]).Hex(),
+		CurvePointsHash:              common.BytesToHash(curvePointsHash[:]).Hex(),
+		Enabled:                      enabled,
 	}, true
 }

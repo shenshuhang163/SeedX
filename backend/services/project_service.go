@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/big"
 	"regexp"
 	"strconv"
@@ -26,31 +27,33 @@ var zeroHexAddress = "0x0000000000000000000000000000000000000000"
 
 const erc20MetadataABI = `[
 	{"inputs":[],"name":"name","outputs":[{"internalType":"string","name":"","type":"string"}],"stateMutability":"view","type":"function"},
-	{"inputs":[],"name":"symbol","outputs":[{"internalType":"string","name":"","type":"string"}],"stateMutability":"view","type":"function"}
+	{"inputs":[],"name":"symbol","outputs":[{"internalType":"string","name":"","type":"string"}],"stateMutability":"view","type":"function"},
+	{"inputs":[],"name":"decimals","outputs":[{"internalType":"uint8","name":"","type":"uint8"}],"stateMutability":"view","type":"function"},
+	{"inputs":[{"internalType":"address","name":"owner","type":"address"}],"name":"balanceOf","outputs":[{"internalType":"uint256","name":"","type":"uint256"}],"stateMutability":"view","type":"function"},
+	{"inputs":[{"internalType":"address","name":"owner","type":"address"},{"internalType":"address","name":"spender","type":"address"}],"name":"allowance","outputs":[{"internalType":"uint256","name":"","type":"uint256"}],"stateMutability":"view","type":"function"}
 ]`
 
 type createProjectABIParams struct {
-	TokenName        string
-	TokenSymbol      string
-	ScaleTier        [32]byte
-	NodeCount        *big.Int
-	NodePrice        *big.Int
-	NodeSaleDuration *big.Int
-	AltToken         common.Address
-	AltTokenPerNode  *big.Int
-	BuyFeeRate       *big.Int
-	SellFeeRate      *big.Int
-	ProfitTaxRate    *big.Int
-	MinSingleBuy     *big.Int
-	MaxSingleBuy     *big.Int
-	FeeFloorBps      uint16
-	FeeNodeBps       uint16
-	FeeIssuerBps     uint16
-	FeePlatformBps   uint16
-	TaxFloorBps      uint16
-	TaxNodeBps       uint16
-	TaxIssuerBps     uint16
-	TaxPlatformBps   uint16
+	TokenName       string
+	TokenSymbol     string
+	ScaleTier       [32]byte
+	NodeCount       *big.Int
+	NodePrice       *big.Int
+	AltToken        common.Address
+	AltTokenPerNode *big.Int
+	BuyFeeRate      *big.Int
+	SellFeeRate     *big.Int
+	ProfitTaxRate   *big.Int
+	MinSingleBuy    *big.Int
+	MaxSingleBuy    *big.Int
+	FeeFloorBps     uint16
+	FeeNodeBps      uint16
+	FeeIssuerBps    uint16
+	FeePlatformBps  uint16
+	TaxFloorBps     uint16
+	TaxNodeBps      uint16
+	TaxIssuerBps    uint16
+	TaxPlatformBps  uint16
 }
 
 type ProjectService struct{}
@@ -154,9 +157,7 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 	if !ok {
 		return nil, errors.New("scaleTier must be an enabled on-chain bytes32 tier")
 	}
-	if req.NodeSaleDuration == 0 {
-		return nil, errors.New("nodeSaleDuration must be positive")
-	}
+	tier.TierName = canonicalScaleTierName(req.ScaleTier)
 	nodeCount := req.NodeCount
 	if nodeCount == 0 {
 		nodeCount, _ = strconv.ParseInt(tier.DefaultNodeCount, 10, 64)
@@ -186,15 +187,21 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 		return nil, errors.New("nodePrice exceeds scale tier maximum")
 	}
 	minSingleBuy, err := parseDecimalToWei(req.MinSingleBuy)
-	if err != nil || minSingleBuy.Sign() <= 0 {
-		return nil, errors.New("minSingleBuy must be positive")
+	if err != nil || minSingleBuy.Cmp(quoteWAD) < 0 {
+		return nil, errors.New("minSingleBuy must be at least 1")
 	}
 	maxSingleBuy, err := parseDecimalToWei(req.MaxSingleBuy)
 	if err != nil || maxSingleBuy.Cmp(minSingleBuy) < 0 {
 		return nil, errors.New("maxSingleBuy must be greater than or equal to minSingleBuy")
 	}
-	if req.BuyFeeRatePPM > 50_000 || req.SellFeeRatePPM > 50_000 || req.ProfitTaxRatePPM > 300_000 {
-		return nil, errors.New("fee rate exceeds the SeedX contract cap")
+	if req.BuyFeeRatePPM < 100 || req.BuyFeeRatePPM > 50_000 || req.BuyFeeRatePPM%100 != 0 {
+		return nil, errors.New("buyFeeRatePpm must be 100-50000 in steps of 100")
+	}
+	if req.SellFeeRatePPM < 100 || req.SellFeeRatePPM > 50_000 || req.SellFeeRatePPM%100 != 0 {
+		return nil, errors.New("sellFeeRatePpm must be 100-50000 in steps of 100")
+	}
+	if req.ProfitTaxRatePPM > 300_000 || req.ProfitTaxRatePPM%100 != 0 {
+		return nil, errors.New("profitTaxRatePpm must be 0-300000 in steps of 100")
 	}
 	if uint32(req.FeeFloorBps)+uint32(req.FeeNodeBps)+uint32(req.FeeIssuerBps)+uint32(req.FeePlatformBps) != 10_000 || req.FeeFloorBps < 5_000 || uint32(req.FeeIssuerBps)+uint32(req.FeePlatformBps) > 2_500 {
 		return nil, errors.New("invalid fee split bps")
@@ -229,18 +236,18 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 		SymbolAvailable: symbolAvailable,
 		Warnings:        warnings,
 		ScaleTierSnapshot: models.ScaleTierSnapshot{
-			ScaleTier: tier.ScaleTier, CurveTableAddress: tier.CurveTableAddress, GraduationAdapter: tier.GraduationAdapter,
+			ScaleTier: tier.ScaleTier, TierName: tier.TierName, CurveTableAddress: tier.CurveTableAddress, GraduationAdapter: tier.GraduationAdapter,
 			FOpen: tier.FOpen, MinNodeCount: tier.MinNodeCount, DefaultNodeCount: tier.DefaultNodeCount, MaxNodeCount: tier.MaxNodeCount,
 			MinNodePrice: tier.MinNodePrice, DefaultNodePrice: tier.DefaultNodePrice, MaxNodePrice: tier.MaxNodePrice,
-			MaxNodePurchaseBps:     tier.MaxNodePurchaseBps,
+			MaxNodePurchaseBps: tier.MaxNodePurchaseBps, NodeSaleDuration: tier.NodeSaleDuration,
 			GovernanceVotingPeriod: tier.GovernanceVotingPeriod, GovernanceTimelock: tier.GovernanceTimelock,
 			GraduationMinTradingDuration: tier.GraduationMinTradingDuration, GraduationNotice: tier.GraduationNotice, GraduationVolumeWindow: tier.GraduationVolumeWindow,
-			CurveParamsHash: tier.CurveParamsHash, Enabled: tier.Enabled,
+			CurveParamsHash: tier.CurveParamsHash, CurvePointsHash: tier.CurvePointsHash, Enabled: tier.Enabled,
 		},
 		Projection: models.ProjectionSummary{
 			NodeTargetStable: formatDecimalUnits(nodeTarget, 18), NodeTokenUnit: formatDecimalUnits(nodeTokenUnit, 18),
 			NodeSupply: formatDecimalUnits(nodeSupply, 18), FloorPrice: tier.FOpen,
-			MinSingleBuy: formatDecimalUnits(minSingleBuy, 18), MaxSingleBuy: formatDecimalUnits(maxSingleBuy, 18),
+			MinSingleBuy: formatDecimalUnits(minSingleBuy, 18), MaxSingleBuy: formatDecimalUnits(maxSingleBuy, 18), NodeSaleDuration: tier.NodeSaleDuration,
 		},
 	}, nil
 }
@@ -272,14 +279,24 @@ func (s *ProjectService) BuildCreateTxParamsForUser(userAddress string, req mode
 	if err := s.repo().SavePendingCreateMetadata(userAddress, req.ProjectPreviewRequest); err != nil {
 		return nil, err
 	}
+	approvals := []models.RequiredApproval{{
+		TokenAddress: chainStableToken(), Spender: target, Amount: creationFee, AmountWei: creationFeeWei.String(), Reason: "project creation fee",
+	}}
+	checks := []models.BalanceCheck{{
+		TokenAddress: chainStableToken(), Owner: userAddress, Amount: creationFee, AmountWei: creationFeeWei.String(), Reason: "project creation fee balance",
+	}}
+	preflight, err := evaluateTxPreflight(userAddress, target, data, true, approvals, checks)
+	if err != nil {
+		return nil, err
+	}
 	return &models.CreateTxParamsResponse{
 		Target: target, Method: "createProject", Value: "0", ChainID: chainID(), Calldata: data,
 		Args: map[string]string{
 			"tokenName":   req.TokenName,
 			"tokenSymbol": normalizeTokenSymbol(req.TokenSymbol),
 			"scaleTier":   strings.ToLower(strings.TrimSpace(req.ScaleTier)),
-			"nodeCount":   formatInt64(req.NodeCount), "nodeSaleDuration": strconv.FormatUint(req.NodeSaleDuration, 10),
-			"nodePrice": req.NodePrice, "buyFeeRatePpm": strconv.FormatUint(req.BuyFeeRatePPM, 10),
+			"nodeCount":   formatInt64(req.NodeCount),
+			"nodePrice":   req.NodePrice, "buyFeeRatePpm": strconv.FormatUint(req.BuyFeeRatePPM, 10),
 			"sellFeeRatePpm": strconv.FormatUint(req.SellFeeRatePPM, 10), "profitTaxRatePpm": strconv.FormatUint(req.ProfitTaxRatePPM, 10),
 			"minSingleBuy": req.MinSingleBuy, "maxSingleBuy": req.MaxSingleBuy,
 			"altTokenAddress": req.AltTokenAddress,
@@ -290,20 +307,8 @@ func (s *ProjectService) BuildCreateTxParamsForUser(userAddress string, req mode
 			"taxIssuerBps": strconv.FormatUint(uint64(req.TaxIssuerBps), 10), "taxPlatformBps": strconv.FormatUint(uint64(req.TaxPlatformBps), 10),
 		},
 		ScaleTierSnapshot: preview.ScaleTierSnapshot,
-		RequiredApprovals: []models.RequiredApproval{{
-			TokenAddress: chainStableToken(),
-			Spender:      target,
-			Amount:       creationFee,
-			AmountWei:    creationFeeWei.String(),
-			Reason:       "project creation fee",
-		}},
-		BalanceChecks: []models.BalanceCheck{{
-			TokenAddress: chainStableToken(),
-			Owner:        userAddress,
-			Amount:       creationFee,
-			Reason:       "project creation fee balance",
-		}},
-		Warnings: preview.Warnings, SnapshotBlock: currentRPCBlock(),
+		RequiredApprovals: approvals, BalanceChecks: checks,
+		Warnings: preview.Warnings, SnapshotBlock: currentRPCBlock(), Preflight: preflight,
 	}, nil
 }
 
@@ -384,6 +389,11 @@ func (s *ProjectService) BuildProjectActionTxParamsForUser(projectAddress string
 	if err != nil {
 		return nil, err
 	}
+	requiresEOA := method == "subscribeNode" || method == "buy" || method == "sell" || method == "pledgeBuy" || method == "lockNode"
+	preflight, err := evaluateTxPreflight(userAddress, projectAddress, data, requiresEOA, requiredApprovals, balanceChecks)
+	if err != nil {
+		return nil, err
+	}
 	return &models.ProjectActionTxParamsResponse{
 		Target:            projectAddress,
 		Method:            method,
@@ -395,6 +405,7 @@ func (s *ProjectService) BuildProjectActionTxParamsForUser(projectAddress string
 		BalanceChecks:     balanceChecks,
 		Warnings:          warnings,
 		SnapshotBlock:     currentRPCBlock(),
+		Preflight:         preflight,
 	}, nil
 }
 
@@ -421,22 +432,31 @@ func (s *ProjectService) projectActionPreflight(projectAddress string, userAddre
 		if strings.TrimSpace(amount) == "" {
 			amount = "0"
 		}
-		amountWei, err := parseDecimalToWei(amount)
+		metadata, err := readERC20Metadata(tokenAddress)
+		if err != nil {
+			return errors.New("cannot read " + reason + " token metadata")
+		}
+		amountWei, err := parseDecimalToUnits(amount, metadata.Decimals)
 		if err != nil || amountWei.Sign() < 0 {
 			return errors.New("cannot calculate " + reason + " approval amount")
 		}
 		requiredApprovals = append(requiredApprovals, models.RequiredApproval{
-			TokenAddress: tokenAddress,
-			Spender:      projectAddress,
-			Amount:       amount,
-			AmountWei:    amountWei.String(),
-			Reason:       reason,
+			TokenAddress:  tokenAddress,
+			TokenSymbol:   metadata.Symbol,
+			TokenDecimals: metadata.Decimals,
+			Spender:       projectAddress,
+			Amount:        amount,
+			AmountWei:     amountWei.String(),
+			Reason:        reason,
 		})
 		balanceChecks = append(balanceChecks, models.BalanceCheck{
-			TokenAddress: tokenAddress,
-			Owner:        userAddress,
-			Amount:       amount,
-			Reason:       reason,
+			TokenAddress:  tokenAddress,
+			TokenSymbol:   metadata.Symbol,
+			TokenDecimals: metadata.Decimals,
+			Owner:         userAddress,
+			Amount:        amount,
+			AmountWei:     amountWei.String(),
+			Reason:        reason,
 		})
 		return nil
 	}
@@ -450,6 +470,17 @@ func (s *ProjectService) projectActionPreflight(projectAddress string, userAddre
 			Amount:       amount,
 			Reason:       reason,
 		})
+	}
+	requireProjectState := func(expected string) error {
+		state, err := s.GetOnChainState(projectAddress)
+		if err != nil {
+			return errors.New("load project state failed: " + err.Error())
+		}
+		actual := strings.ToLower(strings.TrimSpace(state.ProjectState))
+		if actual != expected {
+			return fmt.Errorf("%s requires project state %s; current state is %s", method, expected, actual)
+		}
+		return nil
 	}
 
 	switch method {
@@ -465,17 +496,31 @@ func (s *ProjectService) projectActionPreflight(projectAddress string, userAddre
 		if err := addStableApproval(amount, "node subscription payment"); err != nil {
 			return nil, nil, nil, err
 		}
-		if common.IsHexAddress(project.AltTokenAddress) && !strings.EqualFold(project.AltTokenAddress, zeroHexAddress) {
-			altAmount, amountErr := multiplyDecimalByInt(project.AltTokenPerNode, req.NodeAmount)
-			if amountErr != nil {
+		altTokenAddress := firstNonEmptyProject(project.OnChainState.AltToken, project.AltTokenAddress)
+		if common.IsHexAddress(altTokenAddress) && !strings.EqualFold(altTokenAddress, zeroHexAddress) {
+			metadata, metadataErr := readERC20Metadata(altTokenAddress)
+			if metadataErr != nil {
+				return nil, nil, nil, errors.New("invalid project alternative token metadata")
+			}
+			perNodeWei, ok := new(big.Int).SetString(defaultString(project.OnChainState.AltTokenPerNodeWei, "0"), 10)
+			if !ok || perNodeWei.Sign() <= 0 {
 				return nil, nil, nil, errors.New("invalid project alternative token amount")
 			}
-			if err := addApproval(strings.ToLower(project.AltTokenAddress), altAmount, "node subscription alternative token"); err != nil {
+			altAmountWei := new(big.Int).Mul(perNodeWei, big.NewInt(req.NodeAmount))
+			altAmount := formatDecimalUnits(altAmountWei, int(metadata.Decimals))
+			if err := addApproval(strings.ToLower(altTokenAddress), altAmount, "node subscription alternative token"); err != nil {
 				return nil, nil, nil, err
 			}
 		}
 	case "buy":
+		if err := requireProjectState("trading"); err != nil {
+			return nil, nil, nil, err
+		}
 		if err := addStableApproval(req.CashIn, "buy cashIn"); err != nil {
+			return nil, nil, nil, err
+		}
+	case "executeGraduation":
+		if err := requireProjectState("graduating"); err != nil {
 			return nil, nil, nil, err
 		}
 	case "pledgeBuy":
@@ -486,7 +531,15 @@ func (s *ProjectService) projectActionPreflight(projectAddress string, userAddre
 			return nil, nil, nil, errors.New("calculate pledgeBuy user self-pay failed: " + quoteErr.Error())
 		}
 		userPay := quote.UserPayStable
-		if err := addStableApproval(userPay, "pledgeBuy user self-pay"); err != nil {
+		maxUserPay, parseErr := parseDecimalToWei(req.MaxUserPay)
+		quotedUserPay, quoteParseErr := parseDecimalToWei(userPay)
+		if parseErr != nil || maxUserPay.Sign() <= 0 {
+			return nil, nil, nil, errors.New("maxUserPay must be positive")
+		}
+		if quoteParseErr != nil || maxUserPay.Cmp(quotedUserPay) < 0 {
+			return nil, nil, nil, errors.New("maxUserPay is below the current quoted user payment")
+		}
+		if err := addStableApproval(req.MaxUserPay, "pledgeBuy maximum user self-pay"); err != nil {
 			return nil, nil, nil, err
 		}
 		addProjectTokenBalance(req.PledgeToken, "pledgeBuy collateral token balance")
@@ -505,15 +558,25 @@ func (s *ProjectService) projectActionPreflight(projectAddress string, userAddre
 		if err := addStableApproval(repayment, "unpledge debt repayment"); err != nil {
 			return nil, nil, nil, err
 		}
-	case "sell", "lockNode":
-		addProjectTokenBalance(req.TokenAmount, method+" token balance")
+	case "sell":
+		addProjectTokenBalance(req.TokenIn, "sell token balance")
+	case "lockNode":
+		addProjectTokenBalance(req.TokenAmount, "lockNode token balance")
 	case "createProposal":
 		project, err := s.GetProject(projectAddress)
 		if err != nil {
 			return nil, nil, nil, errors.New("load project governance state failed: " + err.Error())
 		}
-		if strings.ToLower(strings.TrimSpace(project.State)) != "trading" {
-			return nil, nil, nil, errors.New("only trading projects can create proposals")
+		state := strings.ToLower(strings.TrimSpace(firstNonEmptyProject(project.OnChainState.ProjectState, project.State)))
+		allowedParamIDs, _ := governanceParamIDsForState(state)
+		if len(allowedParamIDs) == 0 {
+			return nil, nil, nil, errors.New("only trading or graduated projects can create proposals")
+		}
+		if !containsGovernanceParamID(allowedParamIDs, req.ParamID) {
+			return nil, nil, nil, errors.New("paramId is not available in the current project state")
+		}
+		if err := validateGovernanceProposalValue(project.OnChainState, req.ParamID, req.NewValue); err != nil {
+			return nil, nil, nil, err
 		}
 		repo := s.repo()
 		if repo.IsAvailable() {
@@ -542,6 +605,182 @@ func (s *ProjectService) projectActionPreflight(projectAddress string, userAddre
 		warnings = append(warnings, "chain_stable_token is not configured")
 	}
 	return requiredApprovals, balanceChecks, warnings, nil
+}
+
+func validateGovernanceProposalValue(state models.OnChainProjectState, paramID uint8, rawNewValue string) error {
+	newValue, ok := new(big.Int).SetString(strings.TrimSpace(rawNewValue), 10)
+	if !ok || newValue.Sign() < 0 {
+		return errors.New("newValue must be a non-negative integer")
+	}
+	current, hardCap, err := governanceParamCurrentAndCap(state, paramID)
+	if err != nil {
+		return err
+	}
+	if newValue.Cmp(hardCap) > 0 {
+		return fmt.Errorf("newValue exceeds paramId %d hard cap %s", paramID, hardCap.String())
+	}
+	if (paramID == 1 || paramID == 2) && (newValue.Cmp(big.NewInt(100)) < 0 || new(big.Int).Mod(newValue, big.NewInt(100)).Sign() != 0) {
+		return errors.New("buyFeeRate and sellFeeRate must be 100-50000 in steps of 100")
+	}
+	if paramID == 3 && new(big.Int).Mod(newValue, big.NewInt(100)).Sign() != 0 {
+		return errors.New("profitTaxRate must be 0-300000 in steps of 100")
+	}
+
+	value := func(raw string, name string) (*big.Int, error) {
+		parsed, ok := new(big.Int).SetString(strings.TrimSpace(raw), 10)
+		if !ok || parsed.Sign() < 0 {
+			return nil, errors.New("current " + name + " is unavailable")
+		}
+		return parsed, nil
+	}
+	validateFourWaySplit := func(floor, issuer, platform *big.Int, label string) error {
+		issuerAndPlatform := new(big.Int).Add(new(big.Int).Set(issuer), platform)
+		used := new(big.Int).Add(new(big.Int).Set(floor), issuerAndPlatform)
+		if floor.Cmp(big.NewInt(5_000)) < 0 || used.Cmp(big.NewInt(10_000)) > 0 || issuerAndPlatform.Cmp(big.NewInt(2_500)) > 0 {
+			return fmt.Errorf("invalid %s split: floor must be at least 5000 bps, issuer plus platform at most 2500 bps, and node remainder non-negative", label)
+		}
+		return nil
+	}
+
+	switch paramID {
+	case 4, 5, 6:
+		floor, err := value(state.FeeFloorBps, "feeFloorBps")
+		if err != nil {
+			return err
+		}
+		issuer, err := value(state.FeeIssuerBps, "feeIssuerBps")
+		if err != nil {
+			return err
+		}
+		platform, err := value(state.FeePlatformBps, "feePlatformBps")
+		if err != nil {
+			return err
+		}
+		if paramID == 4 {
+			floor = newValue
+		} else if paramID == 5 {
+			issuer = newValue
+		} else {
+			platform = newValue
+		}
+		if err := validateFourWaySplit(floor, issuer, platform, "fee"); err != nil {
+			return err
+		}
+	case 7, 8, 9:
+		floor, err := value(state.TaxFloorBps, "taxFloorBps")
+		if err != nil {
+			return err
+		}
+		issuer, err := value(state.TaxIssuerBps, "taxIssuerBps")
+		if err != nil {
+			return err
+		}
+		platform, err := value(state.TaxPlatformBps, "taxPlatformBps")
+		if err != nil {
+			return err
+		}
+		if paramID == 7 {
+			floor = newValue
+		} else if paramID == 8 {
+			issuer = newValue
+		} else {
+			platform = newValue
+		}
+		if err := validateFourWaySplit(floor, issuer, platform, "tax"); err != nil {
+			return err
+		}
+	case 10, 11:
+		creator, err := value(state.LPFeeCreatorBps, "lpFeeCreatorBps")
+		if err != nil {
+			return err
+		}
+		platform, err := value(state.LPFeePlatformBps, "lpFeePlatformBps")
+		if err != nil {
+			return err
+		}
+		if paramID == 10 {
+			creator = newValue
+		} else {
+			platform = newValue
+		}
+		creatorAndPlatform := new(big.Int).Add(creator, platform)
+		if creatorAndPlatform.Cmp(big.NewInt(1_000)) < 0 || creatorAndPlatform.Cmp(big.NewInt(10_000)) > 0 {
+			return errors.New("invalid LP fee split: creator plus platform must be between 1000 and 10000 bps")
+		}
+	}
+
+	maxChange := new(big.Int)
+	if current.Sign() == 0 {
+		maxChange.Quo(new(big.Int).Set(hardCap), big.NewInt(100))
+	} else {
+		maxChange.Quo(new(big.Int).Mul(new(big.Int).Set(current), big.NewInt(20)), big.NewInt(100))
+	}
+	delta := new(big.Int).Sub(new(big.Int).Set(newValue), current)
+	delta.Abs(delta)
+	if delta.Cmp(maxChange) > 0 {
+		return fmt.Errorf("newValue adjustment exceeds contract limit: current=%s maxChange=%s", current.String(), maxChange.String())
+	}
+	return nil
+}
+
+func governanceParamIDsForState(state string) ([]uint8, []uint8) {
+	switch strings.ToLower(strings.TrimSpace(state)) {
+	case "trading":
+		allowed := []uint8{1, 2, 3, 4, 5, 6, 7, 8, 9}
+		return allowed, append([]uint8{}, allowed...)
+	case "graduated":
+		return []uint8{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}, []uint8{10, 11}
+	default:
+		return []uint8{}, []uint8{}
+	}
+}
+
+func containsGovernanceParamID(allowed []uint8, paramID uint8) bool {
+	for _, allowedParamID := range allowed {
+		if allowedParamID == paramID {
+			return true
+		}
+	}
+	return false
+}
+
+func governanceParamCurrentAndCap(state models.OnChainProjectState, paramID uint8) (*big.Int, *big.Int, error) {
+	var raw string
+	var capValue int64
+	switch paramID {
+	case 1:
+		current, err := parseRateToPPM(state.BuyFeeRate)
+		return current, big.NewInt(50_000), err
+	case 2:
+		current, err := parseRateToPPM(state.SellFeeRate)
+		return current, big.NewInt(50_000), err
+	case 3:
+		current, err := parseRateToPPM(state.ProfitTaxRate)
+		return current, big.NewInt(300_000), err
+	case 4:
+		raw, capValue = state.FeeFloorBps, 10_000
+	case 5:
+		raw, capValue = state.FeeIssuerBps, 2_500
+	case 6:
+		raw, capValue = state.FeePlatformBps, 2_500
+	case 7:
+		raw, capValue = state.TaxFloorBps, 10_000
+	case 8:
+		raw, capValue = state.TaxIssuerBps, 2_500
+	case 9:
+		raw, capValue = state.TaxPlatformBps, 2_500
+	case 10:
+		raw, capValue = state.LPFeeCreatorBps, 10_000
+	case 11:
+		raw, capValue = state.LPFeePlatformBps, 10_000
+	default:
+		return nil, nil, errors.New("paramId must be between 1 and 11")
+	}
+	current, ok := new(big.Int).SetString(strings.TrimSpace(raw), 10)
+	if !ok || current.Sign() < 0 {
+		return nil, nil, fmt.Errorf("current value for paramId %d is unavailable", paramID)
+	}
+	return current, big.NewInt(capValue), nil
 }
 
 func multiplyDecimalByInt(value string, multiplier int64) (string, error) {
@@ -632,6 +871,10 @@ func (s *ProjectService) GetOnChainState(projectAddress string) (*models.OnChain
 		if err == nil {
 			state, err := reader.GetProjectState(projectAddress)
 			if err == nil {
+				repo := s.repo()
+				if repo.IsAvailable() {
+					repo.HydrateProjectedState(state)
+				}
 				s.applyProjectTradingLimits(projectAddress, state)
 				return state, nil
 			}
@@ -666,6 +909,7 @@ func (s *ProjectService) GetUserPosition(projectAddress, address string) (*model
 						position.Points = indexed.Points
 						position.ReferrerAddress = indexed.ReferrerAddress
 					}
+					_ = repo.CacheUserClaimables(projectAddress, address, position.ClaimableFeeStable, position.ClaimableTaxStable, position.ClaimableUnlockedToken, position.ClaimableAltToken, position.PledgeCostBasisStable)
 				}
 				return position, nil
 			}
@@ -687,12 +931,27 @@ func (s *ProjectService) GetUserPortfolio(address string) (*models.UserPortfolio
 
 	repo := s.repo()
 	if repo.IsAvailable() {
+		if err := repo.EnsureIssuerPositions(address); err != nil {
+			return nil, err
+		}
 		portfolio, err := repo.GetUserPortfolio(address)
 		if err != nil {
 			return nil, err
 		}
-		if portfolio != nil && (portfolio.ProjectCount > 0 || len(portfolio.Positions) > 0) {
-			return portfolio, nil
+		if portfolio != nil && chainEnabled() && len(portfolio.Positions) > 0 {
+			reader, readerErr := chain.NewRPCProjectChainReader(chainRPCURL(), chainID())
+			if readerErr != nil {
+				return nil, readerErr
+			}
+			for i := range portfolio.Positions {
+				live, readErr := reader.GetUserPosition(portfolio.Positions[i].ProjectAddress, address)
+				if readErr != nil {
+					return nil, fmt.Errorf("refresh portfolio claimables for %s: %w", portfolio.Positions[i].ProjectAddress, readErr)
+				}
+				applyLivePositionToPortfolioItem(&portfolio.Positions[i], live)
+				_ = repo.CacheUserClaimables(portfolio.Positions[i].ProjectAddress, address, live.ClaimableFeeStable, live.ClaimableTaxStable, live.ClaimableUnlockedToken, live.ClaimableAltToken, live.PledgeCostBasisStable)
+			}
+			recalculatePortfolioClaimables(portfolio)
 		}
 		return portfolio, nil
 	}
@@ -707,20 +966,94 @@ func (s *ProjectService) GetCreatedProjects(address string) (*models.CreatedProj
 
 	repo := s.repo()
 	if repo.IsAvailable() {
-		return repo.GetCreatedProjects(address)
+		result, err := repo.GetCreatedProjects(address)
+		if err != nil || result == nil || !chainEnabled() {
+			return result, err
+		}
+		reader, err := chain.NewRPCProjectChainReader(chainRPCURL(), chainID())
+		if err != nil {
+			return nil, err
+		}
+		result.TotalClaimableFeeStable = "0"
+		result.TotalClaimableTaxStable = "0"
+		for i := range result.Items {
+			live, readErr := reader.GetUserPosition(result.Items[i].ProjectAddress, address)
+			if readErr != nil {
+				return nil, fmt.Errorf("refresh issuer claimables for %s: %w", result.Items[i].ProjectAddress, readErr)
+			}
+			item := &result.Items[i]
+			item.ClaimableFeeStable = live.ClaimableFeeStable
+			item.ClaimableTaxStable = live.ClaimableTaxStable
+			item.ClaimableTotalStable = decimalAdd(item.ClaimableFeeStable, item.ClaimableTaxStable)
+			item.TotalEarnedFeeStable = decimalAdd(item.ClaimableFeeStable, item.ClaimedFeeStable)
+			item.TotalEarnedTaxStable = decimalAdd(item.ClaimableTaxStable, item.ClaimedTaxStable)
+			item.TotalEarnedStable = decimalAdd(item.TotalEarnedFeeStable, item.TotalEarnedTaxStable)
+			result.TotalClaimableFeeStable = decimalAdd(result.TotalClaimableFeeStable, item.ClaimableFeeStable)
+			result.TotalClaimableTaxStable = decimalAdd(result.TotalClaimableTaxStable, item.ClaimableTaxStable)
+			_ = repo.CacheUserClaimables(item.ProjectAddress, address, live.ClaimableFeeStable, live.ClaimableTaxStable, live.ClaimableUnlockedToken, live.ClaimableAltToken, live.PledgeCostBasisStable)
+		}
+		result.TotalClaimableStable = decimalAdd(result.TotalClaimableFeeStable, result.TotalClaimableTaxStable)
+		result.TotalEarnedFeeStable = decimalAdd(result.TotalClaimableFeeStable, result.TotalClaimedFeeStable)
+		result.TotalEarnedTaxStable = decimalAdd(result.TotalClaimableTaxStable, result.TotalClaimedTaxStable)
+		result.TotalEarnedStable = decimalAdd(result.TotalEarnedFeeStable, result.TotalEarnedTaxStable)
+		return result, nil
 	}
 	return nil, s.unavailableWithoutPersistentStore()
 }
 
-func (s *ProjectService) GetProjectHistory(projectAddress string) ([]models.ProjectHistoryItem, error) {
+func applyLivePositionToPortfolioItem(item *models.PortfolioItem, live *models.UserPosition) {
+	if item == nil || live == nil {
+		return
+	}
+	item.TokenBalance = live.TokenBalance
+	item.CostBasisStable = live.CostBasisStable
+	item.NodeTokenAmount = live.NodeTokenAmount
+	item.NodeLockedTotal = live.NodeLockedTotal
+	item.UnreleasedNodeToken = live.UnreleasedNodeToken
+	item.NodeReleaseProgressPct = live.NodeReleaseProgressPct
+	item.NodeStartedAt = live.NodeStartedAt
+	item.VotingPower = live.VotingPower
+	item.IsFullNode = live.IsFullNode
+	item.NodeCount = live.NodeCount
+	item.PledgedAmount = live.PledgedAmount
+	item.PledgeDebtStable = live.PledgeDebtStable
+	item.PledgeCostBasisStable = live.PledgeCostBasisStable
+	item.ClaimableFeeStable = live.ClaimableFeeStable
+	item.ClaimableTaxStable = live.ClaimableTaxStable
+	item.ClaimableUnlockedToken = live.ClaimableUnlockedToken
+	item.ClaimableAltToken = live.ClaimableAltToken
+	item.AltTokenLocked = live.AltTokenLocked
+	item.AltTokenClaimed = live.AltTokenClaimed
+}
+
+func recalculatePortfolioClaimables(portfolio *models.UserPortfolioSummary) {
+	if portfolio == nil {
+		return
+	}
+	portfolio.TotalClaimableFeesStable = "0"
+	portfolio.TotalClaimableTaxesStable = "0"
+	portfolio.TotalClaimableUnlockedToken = "0"
+	portfolio.TotalAltClaimable = "0"
+	portfolio.TotalPledgeCostBasisStable = "0"
+	for _, item := range portfolio.Positions {
+		portfolio.TotalClaimableFeesStable = decimalAdd(portfolio.TotalClaimableFeesStable, item.ClaimableFeeStable)
+		portfolio.TotalClaimableTaxesStable = decimalAdd(portfolio.TotalClaimableTaxesStable, item.ClaimableTaxStable)
+		portfolio.TotalClaimableUnlockedToken = decimalAdd(portfolio.TotalClaimableUnlockedToken, item.ClaimableUnlockedToken)
+		portfolio.TotalAltClaimable = decimalAdd(portfolio.TotalAltClaimable, item.ClaimableAltToken)
+		portfolio.TotalPledgeCostBasisStable = decimalAdd(portfolio.TotalPledgeCostBasisStable, item.PledgeCostBasisStable)
+	}
+	portfolio.TotalClaimable = decimalAdd(portfolio.TotalClaimableFeesStable, portfolio.TotalClaimableTaxesStable)
+}
+
+func (s *ProjectService) GetProjectHistory(projectAddress string, limit int, offset int) (*models.PagedResponse[models.ProjectHistoryItem], error) {
 	repo := s.repo()
 	if repo.IsAvailable() {
-		return repo.GetProjectHistory(projectAddress)
+		return repo.GetProjectHistory(projectAddress, limit, offset)
 	}
 	return nil, s.unavailableWithoutPersistentStore()
 }
 
-func (s *ProjectService) GetUserPledgeHistory(projectAddress string, address string, query models.PledgeHistoryQuery) ([]models.PledgeHistoryItem, error) {
+func (s *ProjectService) GetUserPledgeHistory(projectAddress string, address string, query models.PledgeHistoryQuery) (*models.PagedResponse[models.PledgeHistoryItem], error) {
 	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
 	address = strings.ToLower(strings.TrimSpace(address))
 	if !common.IsHexAddress(projectAddress) {
@@ -737,14 +1070,14 @@ func (s *ProjectService) GetUserPledgeHistory(projectAddress string, address str
 	return nil, s.unavailableWithoutPersistentStore()
 }
 
-func (s *ProjectService) GetProjectGovernance(projectAddress string, limit int) (*models.ProjectGovernanceResponse, error) {
+func (s *ProjectService) GetProjectGovernance(projectAddress string, limit int, offset int) (*models.ProjectGovernanceResponse, error) {
 	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
 	if !common.IsHexAddress(projectAddress) {
 		return nil, errors.New("invalid project address")
 	}
 	repo := s.repo()
 	if repo.IsAvailable() {
-		resp, err := repo.GetProjectGovernance(projectAddress, limit)
+		resp, err := repo.GetProjectGovernance(projectAddress, limit, offset)
 		if err != nil || resp == nil {
 			return resp, err
 		}
@@ -753,6 +1086,21 @@ func (s *ProjectService) GetProjectGovernance(projectAddress string, limit int) 
 				if nodeTokenUnit, unitErr := reader.GetNodeTokenUnit(projectAddress); unitErr == nil && !governanceNodeTokenUnitMissing(nodeTokenUnit) {
 					rewrapGovernanceVotingDisplay(resp, nodeTokenUnit)
 				}
+			}
+		}
+		if state, stateErr := s.GetOnChainState(projectAddress); stateErr == nil && state != nil {
+			resp.AllowedParamIDs, resp.RecommendedParamIDs = governanceParamIDsForState(state.ProjectState)
+		}
+		open := map[uint8]bool{}
+		for _, proposal := range resp.Items {
+			if proposal.Status == "active" || proposal.Status == "pending_tally" || proposal.Status == "passed" {
+				open[proposal.ParamID] = true
+			}
+		}
+		resp.UnavailableParamIDs = []uint8{}
+		for _, paramID := range resp.AllowedParamIDs {
+			if open[paramID] {
+				resp.UnavailableParamIDs = append(resp.UnavailableParamIDs, paramID)
 			}
 		}
 		return resp, nil
@@ -835,6 +1183,7 @@ func (s *ProjectService) GetTransactionStatus(txHash string) (*models.Transactio
 
 type scaleTierConfig struct {
 	ScaleTier                    string
+	TierName                     string
 	CurveTableAddress            string
 	GraduationAdapter            string
 	FOpen                        string
@@ -845,12 +1194,14 @@ type scaleTierConfig struct {
 	DefaultNodePrice             string
 	MaxNodePrice                 string
 	MaxNodePurchaseBps           uint16
+	NodeSaleDuration             uint64
 	GovernanceVotingPeriod       uint64
 	GovernanceTimelock           uint64
 	GraduationMinTradingDuration uint64
 	GraduationNotice             uint64
 	GraduationVolumeWindow       uint64
 	CurveParamsHash              string
+	CurvePointsHash              string
 	Enabled                      bool
 }
 
@@ -998,13 +1349,14 @@ func (s *ProjectService) applyProjectTradingLimits(projectAddress string, state 
 
 func (s *ProjectService) getScaleTierSnapshot(scaleTier string) models.ScaleTierSnapshot {
 	cfg, _ := loadScaleTierConfig(strings.ToLower(strings.TrimSpace(scaleTier)))
+	cfg.TierName = canonicalScaleTierName(scaleTier)
 	return models.ScaleTierSnapshot{
-		ScaleTier: cfg.ScaleTier, CurveTableAddress: cfg.CurveTableAddress, GraduationAdapter: cfg.GraduationAdapter,
+		ScaleTier: cfg.ScaleTier, TierName: cfg.TierName, CurveTableAddress: cfg.CurveTableAddress, GraduationAdapter: cfg.GraduationAdapter,
 		FOpen: cfg.FOpen, MinNodeCount: cfg.MinNodeCount, DefaultNodeCount: cfg.DefaultNodeCount, MaxNodeCount: cfg.MaxNodeCount,
-		MinNodePrice: cfg.MinNodePrice, DefaultNodePrice: cfg.DefaultNodePrice, MaxNodePrice: cfg.MaxNodePrice, MaxNodePurchaseBps: cfg.MaxNodePurchaseBps,
+		MinNodePrice: cfg.MinNodePrice, DefaultNodePrice: cfg.DefaultNodePrice, MaxNodePrice: cfg.MaxNodePrice, MaxNodePurchaseBps: cfg.MaxNodePurchaseBps, NodeSaleDuration: cfg.NodeSaleDuration,
 		GovernanceVotingPeriod: cfg.GovernanceVotingPeriod, GovernanceTimelock: cfg.GovernanceTimelock,
 		GraduationMinTradingDuration: cfg.GraduationMinTradingDuration, GraduationNotice: cfg.GraduationNotice, GraduationVolumeWindow: cfg.GraduationVolumeWindow,
-		CurveParamsHash: cfg.CurveParamsHash, Enabled: cfg.Enabled,
+		CurveParamsHash: cfg.CurveParamsHash, CurvePointsHash: cfg.CurvePointsHash, Enabled: cfg.Enabled,
 	}
 }
 
@@ -1047,16 +1399,21 @@ func buildCreateProjectCalldata(req models.CreateTxParamsRequest) (string, error
 	sellFee := new(big.Int).SetUint64(req.SellFeeRatePPM)
 	profitTax := new(big.Int).SetUint64(req.ProfitTaxRatePPM)
 
+	altTokenAddress := normalizeOptionalAddress(req.AltTokenAddress)
 	altToken := common.Address{}
-	if strings.TrimSpace(req.AltTokenAddress) != "" {
-		if !common.IsHexAddress(req.AltTokenAddress) {
+	if altTokenAddress != "" {
+		if !common.IsHexAddress(altTokenAddress) {
 			return "", errors.New("invalid altTokenAddress")
 		}
-		altToken = common.HexToAddress(req.AltTokenAddress)
+		altToken = common.HexToAddress(altTokenAddress)
 	}
 	altTokenPerNode := big.NewInt(0)
-	if strings.TrimSpace(req.AltTokenPerNode) != "" {
-		parsed, err := parseDecimalToWei(req.AltTokenPerNode)
+	if altTokenAddress != "" && strings.TrimSpace(req.AltTokenPerNode) != "" {
+		metadata, metadataErr := readERC20Metadata(altTokenAddress)
+		if metadataErr != nil {
+			return "", errors.New("cannot read altToken metadata")
+		}
+		parsed, err := parseDecimalToUnits(req.AltTokenPerNode, metadata.Decimals)
 		if err != nil {
 			return "", errors.New("invalid altTokenPerNode")
 		}
@@ -1070,27 +1427,26 @@ func buildCreateProjectCalldata(req models.CreateTxParamsRequest) (string, error
 	copy(scaleTierBytes[:], common.HexToHash(scaleTierHex).Bytes())
 
 	payload, err := parsedABI.Pack("createProject", createProjectABIParams{
-		TokenName:        strings.TrimSpace(req.TokenName),
-		TokenSymbol:      normalizeTokenSymbol(req.TokenSymbol),
-		ScaleTier:        scaleTierBytes,
-		NodeCount:        big.NewInt(req.NodeCount),
-		NodePrice:        nodePrice,
-		NodeSaleDuration: new(big.Int).SetUint64(req.NodeSaleDuration),
-		AltToken:         altToken,
-		AltTokenPerNode:  altTokenPerNode,
-		BuyFeeRate:       buyFee,
-		SellFeeRate:      sellFee,
-		ProfitTaxRate:    profitTax,
-		MinSingleBuy:     minBuy,
-		MaxSingleBuy:     maxBuy,
-		FeeFloorBps:      req.FeeFloorBps,
-		FeeNodeBps:       req.FeeNodeBps,
-		FeeIssuerBps:     req.FeeIssuerBps,
-		FeePlatformBps:   req.FeePlatformBps,
-		TaxFloorBps:      req.TaxFloorBps,
-		TaxNodeBps:       req.TaxNodeBps,
-		TaxIssuerBps:     req.TaxIssuerBps,
-		TaxPlatformBps:   req.TaxPlatformBps,
+		TokenName:       strings.TrimSpace(req.TokenName),
+		TokenSymbol:     normalizeTokenSymbol(req.TokenSymbol),
+		ScaleTier:       scaleTierBytes,
+		NodeCount:       big.NewInt(req.NodeCount),
+		NodePrice:       nodePrice,
+		AltToken:        altToken,
+		AltTokenPerNode: altTokenPerNode,
+		BuyFeeRate:      buyFee,
+		SellFeeRate:     sellFee,
+		ProfitTaxRate:   profitTax,
+		MinSingleBuy:    minBuy,
+		MaxSingleBuy:    maxBuy,
+		FeeFloorBps:     req.FeeFloorBps,
+		FeeNodeBps:      req.FeeNodeBps,
+		FeeIssuerBps:    req.FeeIssuerBps,
+		FeePlatformBps:  req.FeePlatformBps,
+		TaxFloorBps:     req.TaxFloorBps,
+		TaxNodeBps:      req.TaxNodeBps,
+		TaxIssuerBps:    req.TaxIssuerBps,
+		TaxPlatformBps:  req.TaxPlatformBps,
 	})
 	if err != nil {
 		return "", err
@@ -1144,12 +1500,12 @@ func buildProjectActionCalldata(req models.ProjectActionTxParamsRequest) (string
 		if parseErr != nil {
 			return "", "", nil, parseErr
 		}
-		minOut := big.NewInt(0)
-		if strings.TrimSpace(req.MinTokenOut) != "" {
-			minOut, err = parseDecimalToWei(req.MinTokenOut)
-			if err != nil || minOut.Sign() < 0 {
-				return "", "", nil, errors.New("invalid minTokenOut")
-			}
+		if strings.TrimSpace(req.MinTokenOut) == "" {
+			return "", "", nil, errors.New("minTokenOut must be positive")
+		}
+		minOut, err := parseDecimalToWei(req.MinTokenOut)
+		if err != nil || minOut.Sign() <= 0 {
+			return "", "", nil, errors.New("minTokenOut must be positive")
 		}
 		args["minTokenOut"] = req.MinTokenOut
 		return pack("buy", cashIn, minOut)
@@ -1176,7 +1532,11 @@ func buildProjectActionCalldata(req models.ProjectActionTxParamsRequest) (string
 		if parseErr != nil {
 			return "", "", nil, parseErr
 		}
-		return pack("pledgeBuy", pledgeToken, buyToken)
+		maxUserPay, parseErr := positiveAmount(req.MaxUserPay, "maxUserPay")
+		if parseErr != nil {
+			return "", "", nil, parseErr
+		}
+		return pack("pledgeBuy", pledgeToken, buyToken, maxUserPay)
 	case "unpledge":
 		amount, parseErr := positiveAmount(req.TokenAmount, "tokenAmount")
 		if parseErr != nil {
@@ -1191,6 +1551,8 @@ func buildProjectActionCalldata(req models.ProjectActionTxParamsRequest) (string
 		return pack("lockNode", amount)
 	case "claim_unlocked":
 		return pack("claimUnlocked")
+	case "claim_alt_token":
+		return pack("claimAltToken")
 	case "claim_fees":
 		return pack("claimFees")
 	case "claim_taxes":
@@ -1228,17 +1590,7 @@ func buildProjectActionCalldata(req models.ProjectActionTxParamsRequest) (string
 	case "trigger_graduation":
 		return pack("triggerGraduation")
 	case "execute_graduation":
-		sqrtPrice, ok := new(big.Int).SetString(strings.TrimSpace(req.SqrtPriceX96), 10)
-		if !ok || sqrtPrice.Sign() <= 0 {
-			return "", "", nil, errors.New("invalid sqrtPriceX96")
-		}
-		if sqrtPrice.BitLen() > 160 {
-			return "", "", nil, errors.New("sqrtPriceX96 exceeds uint160")
-		}
-		args["sqrtPriceX96"] = sqrtPrice.String()
-		args["tickLower"] = strconv.FormatInt(int64(req.TickLower), 10)
-		args["tickUpper"] = strconv.FormatInt(int64(req.TickUpper), 10)
-		return pack("executeGraduation", sqrtPrice, big.NewInt(int64(req.TickLower)), big.NewInt(int64(req.TickUpper)))
+		return pack("executeGraduation")
 	case "collect_and_distribute":
 		return pack("collectAndDistribute")
 	default:
@@ -1247,6 +1599,10 @@ func buildProjectActionCalldata(req models.ProjectActionTxParamsRequest) (string
 }
 
 func parseDecimalToWei(input string) (*big.Int, error) {
+	return parseDecimalToUnits(input, 18)
+}
+
+func parseDecimalToUnits(input string, decimals uint8) (*big.Int, error) {
 	input = strings.TrimSpace(input)
 	if input == "" {
 		return nil, errors.New("empty decimal")
@@ -1255,11 +1611,181 @@ func parseDecimalToWei(input string) (*big.Int, error) {
 	if !ok {
 		return nil, errors.New("invalid decimal")
 	}
-	rat.Mul(rat, new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(18), nil)))
+	rat.Mul(rat, new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(decimals)), nil)))
 	if !rat.IsInt() {
-		return nil, errors.New("decimal has more than 18 places")
+		return nil, fmt.Errorf("decimal has more than %d places", decimals)
 	}
 	return rat.Num(), nil
+}
+
+type erc20RuntimeMetadata struct {
+	Symbol   string
+	Decimals uint8
+}
+
+func readERC20Metadata(tokenAddress string) (erc20RuntimeMetadata, error) {
+	if !common.IsHexAddress(tokenAddress) {
+		return erc20RuntimeMetadata{}, errors.New("invalid token address")
+	}
+	parsed, err := abi.JSON(strings.NewReader(erc20MetadataABI))
+	if err != nil {
+		return erc20RuntimeMetadata{}, err
+	}
+	client, err := chain.GetSharedClient(chainRPCURL())
+	if err != nil {
+		return erc20RuntimeMetadata{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	target := common.HexToAddress(tokenAddress)
+	call := func(method string, args ...interface{}) ([]interface{}, error) {
+		data, err := parsed.Pack(method, args...)
+		if err != nil {
+			return nil, err
+		}
+		out, err := client.CallContract(ctx, ethereum.CallMsg{To: &target, Data: data}, nil)
+		if err != nil {
+			return nil, err
+		}
+		return parsed.Unpack(method, out)
+	}
+	symbolValues, err := call("symbol")
+	if err != nil || len(symbolValues) != 1 {
+		return erc20RuntimeMetadata{}, errors.New("token symbol unavailable")
+	}
+	decimalsValues, err := call("decimals")
+	if err != nil || len(decimalsValues) != 1 {
+		return erc20RuntimeMetadata{}, errors.New("token decimals unavailable")
+	}
+	symbol, _ := symbolValues[0].(string)
+	decimals, ok := decimalsValues[0].(uint8)
+	if strings.TrimSpace(symbol) == "" || !ok || decimals > 36 {
+		return erc20RuntimeMetadata{}, errors.New("invalid token metadata")
+	}
+	return erc20RuntimeMetadata{Symbol: symbol, Decimals: decimals}, nil
+}
+
+func evaluateTxPreflight(userAddress, targetAddress, calldata string, requiresEOA bool, approvals []models.RequiredApproval, checks []models.BalanceCheck) (models.TxPreflight, error) {
+	preflight := models.TxPreflight{WalletType: "unknown", SimulationStatus: "not_run", EstimatedGas: "0"}
+	if !common.IsHexAddress(userAddress) || !common.IsHexAddress(targetAddress) {
+		return preflight, errors.New("valid wallet and target addresses are required for preflight")
+	}
+	client, err := chain.GetSharedClient(chainRPCURL())
+	if err != nil {
+		return preflight, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	user := common.HexToAddress(userAddress)
+	target := common.HexToAddress(targetAddress)
+	code, err := client.CodeAt(ctx, user, nil)
+	if err != nil {
+		return preflight, err
+	}
+	preflight.WalletType = "eoa"
+	if len(code) > 0 {
+		preflight.WalletType = "contract"
+		if requiresEOA {
+			preflight.SimulationStatus = "contract_wallet_not_allowed"
+			return preflight, nil
+		}
+	}
+	parsed, err := abi.JSON(strings.NewReader(erc20MetadataABI))
+	if err != nil {
+		return preflight, err
+	}
+	callTokenBig := func(token string, method string, args ...interface{}) (*big.Int, error) {
+		data, err := parsed.Pack(method, args...)
+		if err != nil {
+			return nil, err
+		}
+		address := common.HexToAddress(token)
+		out, err := client.CallContract(ctx, ethereum.CallMsg{To: &address, Data: data}, nil)
+		if err != nil {
+			return nil, err
+		}
+		values, err := parsed.Unpack(method, out)
+		if err != nil || len(values) != 1 {
+			return nil, errors.New("invalid ERC20 response")
+		}
+		value, ok := values[0].(*big.Int)
+		if !ok {
+			return nil, errors.New("invalid ERC20 amount")
+		}
+		return value, nil
+	}
+	balances := map[string]*big.Int{}
+	allBalancesSufficient := true
+	for i := range checks {
+		metadata, err := readERC20Metadata(checks[i].TokenAddress)
+		if err != nil {
+			return preflight, err
+		}
+		checks[i].TokenSymbol, checks[i].TokenDecimals = metadata.Symbol, metadata.Decimals
+		required, ok := new(big.Int).SetString(defaultString(checks[i].AmountWei, "0"), 10)
+		if !ok {
+			return preflight, errors.New("invalid required balance")
+		}
+		balance, ok := balances[strings.ToLower(checks[i].TokenAddress)]
+		if !ok {
+			balance, err = callTokenBig(checks[i].TokenAddress, "balanceOf", user)
+			if err != nil {
+				return preflight, err
+			}
+			balances[strings.ToLower(checks[i].TokenAddress)] = balance
+		}
+		checks[i].CurrentBalanceWei = balance.String()
+		checks[i].Sufficient = balance.Cmp(required) >= 0
+		if !checks[i].Sufficient {
+			checks[i].ShortfallWei = new(big.Int).Sub(required, balance).String()
+			allBalancesSufficient = false
+		} else {
+			checks[i].ShortfallWei = "0"
+		}
+	}
+	approvalsComplete := true
+	for i := range approvals {
+		metadata, err := readERC20Metadata(approvals[i].TokenAddress)
+		if err != nil {
+			return preflight, err
+		}
+		approvals[i].TokenSymbol, approvals[i].TokenDecimals = metadata.Symbol, metadata.Decimals
+		required, ok := new(big.Int).SetString(defaultString(approvals[i].AmountWei, "0"), 10)
+		if !ok {
+			return preflight, errors.New("invalid approval amount")
+		}
+		allowance, err := callTokenBig(approvals[i].TokenAddress, "allowance", user, common.HexToAddress(approvals[i].Spender))
+		if err != nil {
+			return preflight, err
+		}
+		approvals[i].CurrentAllowanceWei = allowance.String()
+		approvals[i].ApprovalRequired = allowance.Cmp(required) < 0
+		if approvals[i].ApprovalRequired {
+			approvalsComplete = false
+		}
+	}
+	preflight.ApprovalsComplete = approvalsComplete
+	if !allBalancesSufficient {
+		preflight.SimulationStatus = "insufficient_balance"
+		return preflight, nil
+	}
+	if !approvalsComplete {
+		preflight.SimulationStatus = "blocked_by_approval"
+		return preflight, nil
+	}
+	msg := ethereum.CallMsg{From: user, To: &target, Data: common.FromHex(calldata)}
+	if _, err := client.CallContract(ctx, msg, nil); err != nil {
+		return preflight, errors.New("transaction simulation failed: " + chain.DecodeCallError(err))
+	}
+	gas, err := client.EstimateGas(ctx, msg)
+	if err != nil {
+		return preflight, errors.New("gas estimation failed: " + chain.DecodeCallError(err))
+	}
+	preflight.ReadyToSubmit = true
+	preflight.ApprovalsComplete = true
+	preflight.SimulationStatus = "passed"
+	preflight.EstimatedGas = strconv.FormatUint(gas, 10)
+	return preflight, nil
 }
 
 func defaultNodeSaleDuration(value uint64) uint64 {
@@ -1349,14 +1875,30 @@ func validateAltTokenConfig(address string, perNode string) error {
 	if !common.IsHexAddress(address) {
 		return errors.New("invalid altTokenAddress")
 	}
-	value, err := decimalStringToFloat(defaultString(perNode, "0"))
+	if strings.EqualFold(address, chainStableToken()) {
+		return errors.New("altTokenAddress cannot equal the stable token")
+	}
+	metadata, err := readERC20Metadata(address)
+	if err != nil {
+		return errors.New("altTokenAddress must be a readable BEP-20 contract")
+	}
+	value, err := parseDecimalToUnits(defaultString(perNode, "0"), metadata.Decimals)
 	if err != nil {
 		return errors.New("invalid altTokenPerNode")
 	}
-	if value <= 0 {
+	if value.Sign() <= 0 {
 		return errors.New("altTokenPerNode must be positive when altTokenAddress is set")
 	}
 	return nil
+}
+
+func firstNonEmptyProject(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
 }
 
 func decimalStringToFloat(input string) (float64, error) {
@@ -1428,14 +1970,14 @@ func rewrapGovernanceVotingDisplay(resp *models.ProjectGovernanceResponse, nodeT
 		return
 	}
 	resp.NodeTokenUnit = nodeTokenUnit
-	for i := range resp.Proposals {
-		resp.Proposals[i].ForVotesDisplay = displayVotingPowerWithUnit(resp.Proposals[i].ForVotes, nodeTokenUnit)
-		resp.Proposals[i].AgainstVotesDisplay = displayVotingPowerWithUnit(resp.Proposals[i].AgainstVotes, nodeTokenUnit)
-		resp.Proposals[i].ForVotes = resp.Proposals[i].ForVotesDisplay
-		resp.Proposals[i].AgainstVotes = resp.Proposals[i].AgainstVotesDisplay
-		for j := range resp.Proposals[i].Votes {
-			resp.Proposals[i].Votes[j].WeightDisplay = displayVotingPowerWithUnit(resp.Proposals[i].Votes[j].Weight, nodeTokenUnit)
-			resp.Proposals[i].Votes[j].Weight = resp.Proposals[i].Votes[j].WeightDisplay
+	for i := range resp.Items {
+		resp.Items[i].ForVotesDisplay = displayVotingPowerWithUnit(resp.Items[i].ForVotes, nodeTokenUnit)
+		resp.Items[i].AgainstVotesDisplay = displayVotingPowerWithUnit(resp.Items[i].AgainstVotes, nodeTokenUnit)
+		resp.Items[i].ForVotes = resp.Items[i].ForVotesDisplay
+		resp.Items[i].AgainstVotes = resp.Items[i].AgainstVotesDisplay
+		for j := range resp.Items[i].Votes {
+			resp.Items[i].Votes[j].WeightDisplay = displayVotingPowerWithUnit(resp.Items[i].Votes[j].Weight, nodeTokenUnit)
+			resp.Items[i].Votes[j].Weight = resp.Items[i].Votes[j].WeightDisplay
 		}
 	}
 }

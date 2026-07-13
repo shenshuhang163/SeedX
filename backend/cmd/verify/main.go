@@ -23,32 +23,40 @@ import (
 	"seedx-launchpad/backend/models"
 )
 
+const (
+	expectedProtocolVersion  = "seedx_20260713_9ab494a6"
+	expectedSourceBundleHash = "0x9ab494a62b16fb96dc15699833e59bd3bcc2d99fc8480d8e9ddde5e4d15f2003"
+)
+
 type deploymentRecord struct {
-	Network            string `json:"network"`
-	ChainID            int64  `json:"chainId"`
-	Deployer           string `json:"deployer"`
-	StableToken        string `json:"stableToken"`
-	SeedXPlatform      string `json:"seedXPlatform"`
-	PlatformPayout     string `json:"platformPayout"`
-	CreationFee        string `json:"creationFee"`
-	DeployedAt         string `json:"deployedAt"`
-	LatestProject      string `json:"latestProject"`
-	LatestProjectSym   string `json:"latestProjectSymbol"`
-	User               string `json:"user"`
-	TransferRecipient  string `json:"transferRecipient"`
-	CreateTx           string `json:"createTx"`
-	CurrentPrice       string `json:"currentPrice"`
-	FloorPrice         string `json:"floorPrice"`
-	SupplyTotal        string `json:"supplyTotal"`
-	ReserveCash        string `json:"reserveCash"`
-	ProjectState       string `json:"projectState"`
-	NextProposalId     string `json:"nextProposalId"`
-	UserTokenBalance   string `json:"userTokenBalance"`
-	UserNodeUnreleased string `json:"userNodeUnreleased"`
-	UserPledgedAmount  string `json:"userPledgedAmount"`
-	UserPledgeDebt     string `json:"userPledgeDebt"`
-	UserClaimableFee   string `json:"userClaimableFee"`
-	ScenarioRanAt      string `json:"scenarioRanAt"`
+	Network              string `json:"network"`
+	ChainID              int64  `json:"chainId"`
+	Deployer             string `json:"deployer"`
+	StableToken          string `json:"stableToken"`
+	SeedXPlatform        string `json:"seedXPlatform"`
+	PlatformPayout       string `json:"platformPayout"`
+	CreationFee          string `json:"creationFee"`
+	DeployedAt           string `json:"deployedAt"`
+	LatestProject        string `json:"latestProject"`
+	ProjectRules         string `json:"projectRules"`
+	SourceBundleHash     string `json:"sourceBundleHash"`
+	DeploymentStartBlock uint64 `json:"deploymentStartBlock"`
+	LatestProjectSym     string `json:"latestProjectSymbol"`
+	User                 string `json:"user"`
+	TransferRecipient    string `json:"transferRecipient"`
+	CreateTx             string `json:"createTx"`
+	CurrentPrice         string `json:"currentPrice"`
+	FloorPrice           string `json:"floorPrice"`
+	SupplyTotal          string `json:"supplyTotal"`
+	ReserveCash          string `json:"reserveCash"`
+	ProjectState         string `json:"projectState"`
+	NextProposalId       string `json:"nextProposalId"`
+	UserTokenBalance     string `json:"userTokenBalance"`
+	UserNodeUnreleased   string `json:"userNodeUnreleased"`
+	UserPledgedAmount    string `json:"userPledgedAmount"`
+	UserPledgeDebt       string `json:"userPledgeDebt"`
+	UserClaimableFee     string `json:"userClaimableFee"`
+	ScenarioRanAt        string `json:"scenarioRanAt"`
 }
 
 type apiResponse struct {
@@ -112,9 +120,24 @@ func main() {
 	}
 	storage, _ := health["storage"].(string)
 	if !strings.EqualFold(storage, "mysql") {
-		logger.Fatalf("health check failed: testnet v2 verification requires mysql storage, got %s", storage)
+		logger.Fatalf("health check failed: SeedX 20260713 verification requires mysql storage, got %s", storage)
 	}
 	checks = append(checks, checkResult{name: "health", ok: true, note: fmt.Sprintf("storage=%s", storage)})
+
+	publicConfig, err := getJSON[models.PublicConfigResponse](client, *baseURL, "/api/config/public")
+	if err != nil {
+		logger.Fatalf("public config check failed: %v", err)
+	}
+	configOK := publicConfig.ProtocolVersion == expectedProtocolVersion &&
+		strings.EqualFold(publicConfig.SourceBundleHash, expectedSourceBundleHash) &&
+		strings.EqualFold(publicConfig.PlatformAddress, deployment.SeedXPlatform) &&
+		strings.EqualFold(publicConfig.StableTokenAddress, deployment.StableToken) &&
+		strings.EqualFold(publicConfig.ProjectRules, deployment.ProjectRules) &&
+		publicConfig.DeploymentStartBlock == deployment.DeploymentStartBlock && len(publicConfig.ScaleTiers) == 2
+	for _, tier := range publicConfig.ScaleTiers {
+		configOK = configOK && tier.Enabled && tier.NodeSaleDuration > 0 && tier.CurveParamsHash != "" && tier.CurvePointsHash != ""
+	}
+	checks = append(checks, checkResult{name: "public-config", ok: configOK, note: fmt.Sprintf("protocol=%s tiers=%d start=%d", publicConfig.ProtocolVersion, len(publicConfig.ScaleTiers), publicConfig.DeploymentStartBlock)})
 
 	overview, err := getJSON[map[string]any](client, *baseURL, "/api/testnet/overview")
 	if err != nil {
@@ -131,7 +154,7 @@ func main() {
 	if err != nil {
 		logger.Fatalf("onchain-state check failed: %v", err)
 	}
-	ok := strings.EqualFold(stringValue(state["projectAddress"]), projectAddress) && stringValue(state["dataSource"]) != ""
+	ok := strings.EqualFold(stringValue(state["projectAddress"]), projectAddress) && stringValue(state["dataSource"]) != "" && isKnownProjectState(stringValue(state["projectState"]))
 	checks = append(checks, checkResult{name: "onchain-state", ok: ok, note: fmt.Sprintf("source=%s state=%s", stringValue(state["dataSource"]), stringValue(state["projectState"]))})
 
 	{
@@ -221,12 +244,27 @@ func main() {
 		authHeaders := map[string]string{"Authorization": "Bearer " + session.Token}
 		checks = append(checks, checkResult{name: "admin-login", ok: session.Token != "", note: fmt.Sprintf("address=%s", session.Address)})
 
-		multisig, err := getJSON[models.AdminMultisigResponse](client, *baseURL, "/api/admin/multisig", authHeaders)
+		adminMetadata, err := getJSON[models.AdminMetadataResponse](client, *baseURL, "/api/admin/meta", authHeaders)
+		if err != nil {
+			logger.Fatalf("admin metadata check failed: %v", err)
+		}
+		adminMetadataOK := adminMetadata.ProtocolVersion == expectedProtocolVersion &&
+			strings.EqualFold(adminMetadata.CurrentAdmin.Address, session.Address) &&
+			len(adminMetadata.CurrentAdmin.RoleKeys) > 0 && len(adminMetadata.CurrentAdmin.PermissionKeys) > 0 && len(adminMetadata.Enums) > 0
+		checks = append(checks, checkResult{name: "admin-meta", ok: adminMetadataOK, note: fmt.Sprintf("roles=%d permissions=%d enums=%d", len(adminMetadata.CurrentAdmin.RoleKeys), len(adminMetadata.CurrentAdmin.PermissionKeys), len(adminMetadata.Enums))})
+
+		multisig, err := getJSON[models.AdminMultisigResponse](client, *baseURL, "/api/admin/multisig?limit=30&offset=0", authHeaders)
 		if err != nil {
 			logger.Fatalf("admin multisig check failed: %v", err)
 		}
 		multisigOK := len(multisig.Policy.Signers) > 0 && multisig.Policy.Threshold > 0 && multisig.Policy.Threshold <= uint64(len(multisig.Policy.Signers))
-		checks = append(checks, checkResult{name: "admin-multisig", ok: multisigOK, note: fmt.Sprintf("signers=%d threshold=%d transactions=%d", len(multisig.Policy.Signers), multisig.Policy.Threshold, len(multisig.Transactions))})
+		checks = append(checks, checkResult{name: "admin-multisig", ok: multisigOK, note: fmt.Sprintf("signers=%d threshold=%d transactions=%d", len(multisig.Policy.Signers), multisig.Policy.Threshold, multisig.Total)})
+
+		platformConfig, err := getJSON[models.PublicConfigResponse](client, *baseURL, "/api/admin/platform", authHeaders)
+		if err != nil {
+			logger.Fatalf("admin platform check failed: %v", err)
+		}
+		checks = append(checks, checkResult{name: "admin-platform", ok: platformConfig.ProtocolVersion == expectedProtocolVersion && strings.EqualFold(platformConfig.SourceBundleHash, expectedSourceBundleHash) && len(platformConfig.ScaleTiers) == 2, note: fmt.Sprintf("protocol=%s tiers=%d", platformConfig.ProtocolVersion, len(platformConfig.ScaleTiers))})
 
 		diagnostics, err := getJSON[models.AdminDiagnosticsResponse](client, *baseURL, "/api/admin/diagnostics", authHeaders)
 		if err != nil {
@@ -241,17 +279,17 @@ func main() {
 		}
 		checks = append(checks, checkResult{name: "admin-diagnostics", ok: diagOK, note: fmt.Sprintf("storage=%s checks=%d", diagnostics.Storage, len(diagnostics.RuntimeChecks))})
 
-		smokeRuns, err := getJSON[[]map[string]any](client, *baseURL, "/api/admin/smoke-runs", authHeaders)
+		smokeRuns, err := getJSON[models.PagedResponse[map[string]any]](client, *baseURL, "/api/admin/smoke-runs?limit=20&offset=0", authHeaders)
 		if err != nil {
 			logger.Fatalf("admin smoke runs check failed: %v", err)
 		}
-		checks = append(checks, checkResult{name: "admin-smoke-runs", ok: true, note: fmt.Sprintf("runs=%d", len(smokeRuns))})
+		checks = append(checks, checkResult{name: "admin-smoke-runs", ok: true, note: fmt.Sprintf("runs=%d total=%d", len(smokeRuns.Items), smokeRuns.Total)})
 
-		indexerRuns, err := getJSON[[]map[string]any](client, *baseURL, "/api/admin/indexer/runs", authHeaders)
+		indexerRuns, err := getJSON[models.PagedResponse[map[string]any]](client, *baseURL, "/api/admin/indexer/runs?limit=30&offset=0", authHeaders)
 		if err != nil {
 			logger.Fatalf("admin indexer runs check failed: %v", err)
 		}
-		checks = append(checks, checkResult{name: "admin-indexer-runs", ok: true, note: fmt.Sprintf("runs=%d", len(indexerRuns))})
+		checks = append(checks, checkResult{name: "admin-indexer-runs", ok: true, note: fmt.Sprintf("runs=%d total=%d", len(indexerRuns.Items), indexerRuns.Total)})
 
 		rpcHealth, err := getJSON[map[string]any](client, *baseURL, "/api/admin/rpc-health", authHeaders)
 		if err != nil {
@@ -315,23 +353,23 @@ func main() {
 		}
 		checks = append(checks, checkResult{name: "admin-metadata-write", ok: stringValue(metadata["targetType"]) == "project" && stringValue(metadata["targetId"]) != "", note: fmt.Sprintf("target=%s", stringValue(metadata["targetId"]))})
 
-		adminRoles, err := getJSON[[]map[string]any](client, *baseURL, "/api/admin/rbac/roles", authHeaders)
+		adminRoles, err := getJSON[models.PagedResponse[map[string]any]](client, *baseURL, "/api/admin/rbac/roles?limit=50&offset=0", authHeaders)
 		if err != nil {
 			logger.Fatalf("admin RBAC roles check failed: %v", err)
 		}
-		checks = append(checks, checkResult{name: "admin-rbac-roles", ok: len(adminRoles) > 0, note: fmt.Sprintf("roles=%d", len(adminRoles))})
+		checks = append(checks, checkResult{name: "admin-rbac-roles", ok: len(adminRoles.Items) > 0, note: fmt.Sprintf("roles=%d", len(adminRoles.Items))})
 
-		adminBindings, err := getJSON[[]map[string]any](client, *baseURL, "/api/admin/rbac/bindings", authHeaders)
+		adminBindings, err := getJSON[models.PagedResponse[map[string]any]](client, *baseURL, "/api/admin/rbac/bindings?limit=50&offset=0", authHeaders)
 		if err != nil {
 			logger.Fatalf("admin RBAC bindings check failed: %v", err)
 		}
-		checks = append(checks, checkResult{name: "admin-rbac-bindings", ok: true, note: fmt.Sprintf("bindings=%d", len(adminBindings))})
+		checks = append(checks, checkResult{name: "admin-rbac-bindings", ok: true, note: fmt.Sprintf("bindings=%d", len(adminBindings.Items))})
 
-		adminMembers, err := getJSON[[]map[string]any](client, *baseURL, "/api/admin/members?limit=5", authHeaders)
+		adminMembers, err := getJSON[models.PagedResponse[map[string]any]](client, *baseURL, "/api/admin/members?limit=5&offset=0", authHeaders)
 		if err != nil {
 			logger.Fatalf("admin members check failed: %v", err)
 		}
-		checks = append(checks, checkResult{name: "admin-members", ok: true, note: fmt.Sprintf("members=%d", len(adminMembers))})
+		checks = append(checks, checkResult{name: "admin-members", ok: true, note: fmt.Sprintf("members=%d total=%d", len(adminMembers.Items), adminMembers.Total)})
 
 		adminProjectFull, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/admin/projects/%s/full", projectAddress), authHeaders)
 		if err != nil {
@@ -351,11 +389,11 @@ func main() {
 		}
 		checks = append(checks, checkResult{name: "admin-reconcile", ok: stringValue(reconcile["status"]) != "", note: fmt.Sprintf("status=%s diffs=%s", stringValue(reconcile["status"]), stringValue(reconcile["diffCount"]))})
 
-		incomeRecords, err := getJSON[[]map[string]any](client, *baseURL, fmt.Sprintf("/api/admin/treasury/income-records?projectAddress=%s", projectAddress), authHeaders)
+		incomeRecords, err := getJSON[models.PagedResponse[map[string]any]](client, *baseURL, fmt.Sprintf("/api/admin/treasury/income-records?projectAddress=%s&limit=50&offset=0", projectAddress), authHeaders)
 		if err != nil {
 			logger.Fatalf("admin treasury income check failed: %v", err)
 		}
-		checks = append(checks, checkResult{name: "admin-treasury-income", ok: true, note: fmt.Sprintf("records=%d", len(incomeRecords))})
+		checks = append(checks, checkResult{name: "admin-treasury-income", ok: true, note: fmt.Sprintf("records=%d total=%d", len(incomeRecords.Items), incomeRecords.Total)})
 
 		supportMetrics, err := getJSON[map[string]any](client, *baseURL, "/api/admin/support/metrics", authHeaders)
 		if err != nil {
@@ -363,11 +401,11 @@ func main() {
 		}
 		checks = append(checks, checkResult{name: "support-metrics", ok: supportMetrics["openCount"] != nil, note: fmt.Sprintf("open=%s", stringValue(supportMetrics["openCount"]))})
 
-		auditLogs, err := getJSON[[]map[string]any](client, *baseURL, "/api/admin/audit-logs?limit=5", authHeaders)
+		auditLogs, err := getJSON[models.PagedResponse[map[string]any]](client, *baseURL, "/api/admin/audit-logs?limit=5&offset=0", authHeaders)
 		if err != nil {
 			logger.Fatalf("admin audit logs check failed: %v", err)
 		}
-		checks = append(checks, checkResult{name: "admin-audit-logs", ok: true, note: fmt.Sprintf("logs=%d", len(auditLogs))})
+		checks = append(checks, checkResult{name: "admin-audit-logs", ok: true, note: fmt.Sprintf("logs=%d total=%d", len(auditLogs.Items), auditLogs.Total)})
 	} else {
 		skippedOK := !*requireAdmin
 		note := "VERIFY_ADMIN_PRIVATE_KEY not configured; skipped"
@@ -391,6 +429,15 @@ func main() {
 	os.Exit(exitCode)
 }
 
+func isKnownProjectState(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "node_sale", "launch_failed", "trading", "graduating", "graduated":
+		return true
+	default:
+		return false
+	}
+}
+
 func resolveAdminPrivateKey() string {
 	if key := strings.TrimSpace(os.Getenv("VERIFY_ADMIN_PRIVATE_KEY")); key != "" {
 		return key
@@ -399,11 +446,11 @@ func resolveAdminPrivateKey() string {
 }
 
 func selectVerificationProject(client *http.Client, baseURL string) (*projectListItem, error) {
-	projects, err := getJSON[[]projectListItem](client, baseURL, "/api/projects")
+	projects, err := getJSON[models.PagedResponse[projectListItem]](client, baseURL, "/api/projects?limit=30&offset=0")
 	if err != nil {
 		return nil, err
 	}
-	for _, project := range projects {
+	for _, project := range projects.Items {
 		if strings.TrimSpace(project.ProjectAddress) != "" {
 			return &project, nil
 		}
@@ -425,7 +472,9 @@ func loadDeployment(path string) (*deploymentRecord, error) {
 		Deployer: deployment.Deployer.Owner, StableToken: deployment.Contracts.USDTTest,
 		SeedXPlatform: deployment.Contracts.SeedXPlatform, PlatformPayout: deployment.Deployer.PlatformPayout,
 		CreationFee: deployment.Params.CreationFee, LatestProject: deployment.Contracts.DemoProjectSDXT,
-		LatestProjectSym: "SDXT", User: deployment.Deployer.Owner, CreateTx: deployment.Transactions.CreateDemoProject,
+		ProjectRules: deployment.Contracts.SeedXProjectRules, SourceBundleHash: deployment.Build.SourceBundleHash,
+		DeploymentStartBlock: deployment.DeploymentStartBlock,
+		LatestProjectSym:     "SDXT", User: deployment.Deployer.Owner, CreateTx: deployment.Transactions.CreateDemoProject,
 	}, nil
 }
 

@@ -1,8 +1,11 @@
 package services
 
 import (
+	"encoding/json"
 	"errors"
 	"log"
+	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -30,12 +33,164 @@ func (s *AdminService) ListPlatformConfigs() ([]models.PlatformConfigItem, error
 	return nil, errors.New("mysql store unavailable")
 }
 
+func (s *AdminService) GetMetadata(adminAddress string) (*models.AdminMetadataResponse, error) {
+	repo := s.repo()
+	if !repo.IsAvailable() {
+		return nil, errors.New("mysql store unavailable")
+	}
+	roles, err := repo.ListAdminRoles(100, 0)
+	if err != nil {
+		return nil, err
+	}
+	bindings, err := repo.ListAdminRoleBindings(adminAddress, 200, 0)
+	if err != nil {
+		return nil, err
+	}
+	deployment, err := loadCanonicalDeployment()
+	if err != nil {
+		return nil, err
+	}
+	return buildAdminMetadata(deployment.ProtocolVersion, adminAddress, roles.Items, bindings.Items), nil
+}
+
+func buildAdminMetadata(protocolVersion, adminAddress string, roles []models.AdminRoleItem, bindings []models.AdminRoleBindingItem) *models.AdminMetadataResponse {
+	roleSet := map[string]struct{}{}
+	for _, binding := range bindings {
+		roleSet[binding.RoleKey] = struct{}{}
+	}
+	roleKeys := make([]string, 0, len(roleSet))
+	permissionSet := map[string]models.AdminPermissionItem{}
+	currentPermissionSet := map[string]struct{}{}
+	for _, role := range roles {
+		_, currentRole := roleSet[role.RoleKey]
+		for _, permission := range role.Permissions {
+			permissionSet[permission.PermissionKey] = permission
+			if currentRole {
+				currentPermissionSet[permission.PermissionKey] = struct{}{}
+			}
+		}
+	}
+	for key := range roleSet {
+		roleKeys = append(roleKeys, key)
+	}
+	permissionKeys := make([]string, 0, len(currentPermissionSet))
+	for key := range currentPermissionSet {
+		permissionKeys = append(permissionKeys, key)
+	}
+	availablePermissions := make([]models.AdminPermissionItem, 0, len(permissionSet))
+	for _, permission := range permissionSet {
+		availablePermissions = append(availablePermissions, permission)
+	}
+	sort.Strings(roleKeys)
+	sort.Strings(permissionKeys)
+	sort.Slice(availablePermissions, func(i, j int) bool {
+		return availablePermissions[i].PermissionKey < availablePermissions[j].PermissionKey
+	})
+
+	return &models.AdminMetadataResponse{
+		ProtocolVersion: protocolVersion,
+		CurrentAdmin: models.AdminCurrentIdentity{
+			Address: strings.ToLower(strings.TrimSpace(adminAddress)), RoleKeys: roleKeys, PermissionKeys: permissionKeys,
+		},
+		Roles: roles, AvailablePermissions: availablePermissions,
+		Enums: adminEnumDefinitions(), Conventions: adminAPIConventions(), Actions: adminActionDefinitions(),
+	}
+}
+
+func adminEnumDefinitions() []models.AdminEnumDefinition {
+	option := func(value, label, description, effect string, terminal bool) models.AdminEnumOption {
+		return models.AdminEnumOption{Value: value, LabelZh: label, Description: description, Terminal: terminal, ChangeEffect: effect}
+	}
+	return []models.AdminEnumDefinition{
+		{Key: "projectState", LabelZh: "项目链上状态", Strict: true, Description: "由项目合约状态机决定，后台只能读取，不能直接修改。", Options: []models.AdminEnumOption{
+			option("node_sale", "节点认购中", "项目处于首轮且唯一一轮节点认购阶段。", "允许节点认购；尚不能进行曲线买卖。", false),
+			option("launch_failed", "发射失败", "认购截止后未满足合约发射条件。", "停止认购和交易，只允许符合条件的退款操作。", true),
+			option("trading", "曲线交易中", "节点认购成功并进入联合曲线交易。", "允许买卖、质押及参数 1-11 的治理提案。", false),
+			option("graduating", "毕业公告中", "毕业条件已满足且公告等待期正在进行。", "停止新买入；等待公告期完成后执行毕业。", false),
+			option("graduated", "已毕业", "流动性已迁移至 Pancake Infinity。", "曲线交易结束；链上仍允许治理，界面推荐仅展示参数 10/11。", true),
+		}},
+		{Key: "supportStatus", LabelZh: "工单状态", Strict: true, Description: "写入接口会校验状态和值之间的流转关系。", Options: []models.AdminEnumOption{
+			option("open", "待处理", "工单已打开，等待或正在处理。", "进入待办统计；允许分配、回复和转为其他状态。", false),
+			option("pending", "等待反馈", "后台已处理一部分，等待用户或外部信息。", "进入等待统计；仍可回复、恢复待处理或结案。", false),
+			option("resolved", "已解决", "问题已解决但仍可由用户或管理员重新打开。", "移出待处理统计；可重新打开或关闭。", false),
+			option("closed", "已关闭", "工单流程结束。", "移出活跃工单；如需继续沟通必须重新打开。", true),
+		}},
+		{Key: "supportPriority", LabelZh: "工单优先级", Strict: false, Description: "当前为推荐值，数据库兼容历史自定义值。", Options: []models.AdminEnumOption{
+			option("low", "低", "一般咨询或无时效要求。", "仅影响筛选和人工处理顺序。", false),
+			option("normal", "普通", "默认优先级。", "仅影响筛选和人工处理顺序。", false),
+			option("high", "高", "明显影响用户核心操作。", "应提高人工处理顺序。", false),
+			option("urgent", "紧急", "资金、安全或大面积服务异常。", "应置顶并立即人工介入。", false),
+		}},
+		{Key: "riskLevel", LabelZh: "运营风险等级", Strict: true, Description: "用于项目或用户的后台标签，不会改变链上状态。", Options: []models.AdminEnumOption{
+			option("", "未评级", "尚未进行风险评级。", "清除风险筛选标签，不解除灰黑名单。", false),
+			option("low", "低风险", "常规观察对象。", "仅影响后台筛选和展示。", false),
+			option("medium", "中风险", "存在需持续关注的信号。", "仅影响后台筛选和展示。", false),
+			option("high", "高风险", "存在明显风险，需要运营介入。", "仅影响后台筛选和展示。", false),
+			option("critical", "严重风险", "可能涉及资金或安全事件。", "仅影响后台筛选；如需限制项目必须另行设置灰黑名单。", false),
+		}},
+		{Key: "adminTargetStatus", LabelZh: "运营处理状态", Strict: true, Description: "项目或用户的内部处理状态，不会改变账户或合约权限。", Options: []models.AdminEnumOption{
+			option("", "未设置", "没有运营处理状态。", "清除状态标签。", false),
+			option("normal", "正常", "已核对且暂无异常。", "标记为正常，仅影响后台展示。", false),
+			option("watch", "观察中", "需要持续观察。", "进入观察筛选，不限制链上行为。", false),
+			option("restricted", "限制建议", "运营建议限制，但此字段本身不执行限制。", "仅记录建议；实际限制必须使用灰黑名单或链上治理。", false),
+			option("blocked", "阻断建议", "运营建议阻断，但此字段本身不执行阻断。", "仅记录建议；实际阻断必须使用灰黑名单或链上治理。", true),
+		}},
+		{Key: "graylistLevel", LabelZh: "项目名单级别", Strict: true, Description: "灰黑名单由独立管理接口维护。", Options: []models.AdminEnumOption{
+			option("gray", "灰名单", "项目存在风险信号，需要显著提示。", "公开规则接口会展示该记录；不直接修改合约状态。", false),
+			option("black", "黑名单", "项目被运营判定为高风险。", "公开规则接口会展示该记录；前端应阻止常规入口，但链上限制以合约为准。", true),
+		}},
+		{Key: "simulationStatus", LabelZh: "交易预检状态", Strict: true, Description: "生成链上交易参数时的模拟结果。", Options: []models.AdminEnumOption{
+			option("not_run", "未模拟", "尚未执行 eth_call 模拟。", "不得据此直接发送交易。", false),
+			option("blocked_by_approval", "等待授权", "ERC-20 allowance 不足。", "先提交授权交易并确认，再重新请求参数。", false),
+			option("insufficient_balance", "余额不足", "钱包余额小于所需金额。", "禁止提交交易，补充余额后重试。", true),
+			option("contract_wallet_not_allowed", "非 EOA 钱包", "合约限制调用者必须为 EOA。", "当前钱包不能执行该操作。", true),
+			option("passed", "模拟通过", "授权、余额和 eth_call 模拟均通过。", "可按返回的 target/value/calldata 发送钱包交易。", true),
+		}},
+		{Key: "sortOrder", LabelZh: "排序方向", Strict: true, Description: "列表排序方向；未传或非法值会回退 desc。", Options: []models.AdminEnumOption{
+			option("asc", "升序", "从小到大或从早到晚。", "改变列表顺序，不改变数据。", false),
+			option("desc", "降序", "从大到小或从晚到早，默认值。", "改变列表顺序，不改变数据。", false),
+		}},
+	}
+}
+
+func adminAPIConventions() models.AdminAPIConventions {
+	return models.AdminAPIConventions{
+		ResponseEnvelope: "成功固定为 {code:0,message:\"ok\",data}; 失败 data 为 null，401 表示未登录，403 表示 RBAC 权限不足。",
+		Pagination:       "列表统一使用 offset 分页并返回 items/total/limit/offset；total 是当前筛选条件下总数。",
+		TimeFormat:       "数据库时间使用 RFC3339/ISO-8601 字符串；链上时间字段使用 Unix 秒，具体以字段类型为准。",
+		DecimalEncoding:  "Token、稳定币、价格和大整数统一使用十进制字符串，前端不得转 JavaScript Number。",
+		RateUnits:        "BPS: 10000=100%；PPM: 1000000=100%。",
+		AddressFormat:    "EVM 地址为 0x 开头 20 字节十六进制；比较时不区分大小写，展示可使用 checksum。",
+	}
+}
+
+func adminActionDefinitions() []models.AdminActionDefinition {
+	return []models.AdminActionDefinition{
+		{Key: "platform_config_upsert", LabelZh: "更新后台版本化配置", Permission: "admin.write", Effect: "新增配置版本；effectiveAt 之后的新业务事件使用新值，不回写历史数据。", Confirmation: "API 成功即落库，无链上交易。", RiskLevel: "medium"},
+		{Key: "scale_tier_tx_params", LabelZh: "生成档位更新交易", Permission: "admin.write", Effect: "只生成并模拟 setScaleTier calldata，不会自动修改链上配置。", Confirmation: "必须由 platformAdmin 钱包发送并等待交易确认。", RiskLevel: "high"},
+		{Key: "creation_fee_tx_params", LabelZh: "发起创建费多签", Permission: "admin.write", Effect: "只生成 Multisig submit 包装交易，提交后仍需达到多签阈值并执行。", Confirmation: "以多签 execute 成功和链上 creationFee 更新为准。", RiskLevel: "high"},
+		{Key: "platform_announcement", LabelZh: "发布平台公告", Permission: "admin.write", Effect: "写入全平台消息中心，所有用户可见。", Confirmation: "API 成功即发布并记录发布人。", RiskLevel: "medium"},
+		{Key: "graylist_upsert", LabelZh: "设置灰黑名单", Permission: "admin.write", Effect: "更新公开风险名单和判断依据；不会直接修改项目合约状态。", Confirmation: "API 成功即生效并写审计日志。", RiskLevel: "high"},
+		{Key: "admin_target_metadata_upsert", LabelZh: "更新运营标签", Permission: "admin.write", Effect: "更新标签、备注、处理状态和风险等级；不改变链上或登录权限。", Confirmation: "API 成功即生效并写审计日志。", RiskLevel: "low"},
+		{Key: "admin_role_bind", LabelZh: "授予管理角色", Permission: "admin.write", Effect: "立即改变目标钱包可访问的管理接口。", Confirmation: "API 成功后目标管理员下一次请求立即按新权限校验。", RiskLevel: "critical"},
+		{Key: "admin_role_unbind", LabelZh: "撤销管理角色", Permission: "admin.write", Effect: "立即撤销该角色带来的权限；其他角色权限仍保留。", Confirmation: "API 成功后目标管理员下一次请求立即按剩余权限校验。", RiskLevel: "critical"},
+		{Key: "support_update_status", LabelZh: "流转工单状态", Permission: "support.write", Effect: "更新工单待办归属和统计状态，并向相关用户推送更新。", Confirmation: "API 成功即生效。", RiskLevel: "low"},
+	}
+}
+
 func (s *AdminService) UpsertPlatformConfig(req models.UpsertPlatformConfigRequest, operator string) (*models.PlatformConfigActionResponse, error) {
-	if strings.TrimSpace(req.ConfigKey) == "" {
+	req.ConfigKey = strings.TrimSpace(req.ConfigKey)
+	if req.ConfigKey == "" {
 		return nil, errors.New("configKey is required")
 	}
 	if strings.TrimSpace(req.ConfigValueJSON) == "" {
 		return nil, errors.New("configValueJson is required")
+	}
+	if err := validatePointMultiplierConfig(req.ConfigKey, req.ConfigValueJSON); err != nil {
+		return nil, err
+	}
+	if strings.HasPrefix(req.ConfigKey, models.PointMultiplierConfigPrefix) {
+		req.ConfigKey = models.PointMultiplierConfigPrefix + strings.ToLower(strings.TrimPrefix(req.ConfigKey, models.PointMultiplierConfigPrefix))
 	}
 
 	item, err := s.repo().UpsertPlatformConfig(models.UpsertPlatformConfigRequest{ConfigKey: req.ConfigKey, ConfigValueJSON: req.ConfigValueJSON, EffectiveAt: req.EffectiveAt, CreatedBy: operator})
@@ -43,6 +198,28 @@ func (s *AdminService) UpsertPlatformConfig(req models.UpsertPlatformConfigReque
 		return nil, err
 	}
 	return &models.PlatformConfigActionResponse{Executed: true, Config: item}, nil
+}
+
+func validatePointMultiplierConfig(configKey, valueJSON string) error {
+	configKey = strings.TrimSpace(configKey)
+	if !strings.HasPrefix(configKey, models.PointMultiplierConfigPrefix) {
+		return nil
+	}
+	tierID := strings.TrimPrefix(configKey, models.PointMultiplierConfigPrefix)
+	if !regexp.MustCompile(`^0x[0-9a-fA-F]{64}$`).MatchString(tierID) {
+		return errors.New("point multiplier config key must end with a bytes32 scale tier id")
+	}
+	var value struct {
+		Multiplier string `json:"multiplier"`
+	}
+	if err := json.Unmarshal([]byte(valueJSON), &value); err != nil {
+		return errors.New("point multiplier configValueJson must be valid JSON")
+	}
+	multiplier, err := parseDecimalToWei(value.Multiplier)
+	if err != nil || multiplier.Sign() <= 0 {
+		return errors.New("point multiplier must be a positive decimal with at most 18 places")
+	}
+	return nil
 }
 
 func (s *AdminService) PublishPlatformAnnouncement(req models.PublishPlatformAnnouncementRequest, operator string) (*models.PublishPlatformAnnouncementResponse, error) {
@@ -97,8 +274,8 @@ func (s *AdminService) GetDiagnostics() (*models.AdminDiagnosticsResponse, error
 			worker.ConfirmationWindow = configuredConfirmationWindow()
 			response.LatestWorkerRun = worker
 		}
-		if smokeRuns, err := testnetRepo.ListSmokeRuns(1); err == nil && len(smokeRuns) > 0 {
-			response.LatestSmokeRun = smokeRuns[0]
+		if smokeRuns, err := testnetRepo.ListSmokeRuns(1, 0); err == nil && len(smokeRuns.Items) > 0 {
+			response.LatestSmokeRun = smokeRuns.Items[0]
 		}
 		if rpc, err := testnetRepo.LatestRPCHealth(); err == nil {
 			response.LatestRPCHealth = rpc
@@ -160,12 +337,13 @@ func (s *AdminService) graylistRepo() *repositories.GraylistRepository {
 }
 
 // ListGraylist 查询灰名单/黑名单
-func (s *AdminService) ListGraylist(level string) ([]models.ProjectGraylist, error) {
+func (s *AdminService) ListGraylist(level string, limit int, offset int) (*models.PagedResponse[models.ProjectGraylist], error) {
 	repo := s.graylistRepo()
 	if repo.IsAvailable() {
-		return repo.List(level)
+		return repo.List(level, limit, offset)
 	}
-	return []models.ProjectGraylist{}, nil
+	limit, offset = normalizePage(limit, offset, 50, 200)
+	return models.NewPagedResponse([]models.ProjectGraylist{}, 0, limit, offset), nil
 }
 
 // UpsertGraylist 添加或更新灰名单
@@ -201,12 +379,13 @@ func (s *AdminService) RemoveGraylist(projectAddress, operator string) error {
 }
 
 // ListConfigAuditLogs 查询配置变更审计日志
-func (s *AdminService) ListConfigAuditLogs(paramKey string, limit int) ([]models.ConfigAuditLog, error) {
+func (s *AdminService) ListConfigAuditLogs(paramKey string, limit int, offset int) (*models.PagedResponse[models.ConfigAuditLog], error) {
 	repo := s.graylistRepo()
 	if repo.IsAvailable() {
-		return repo.ListConfigAuditLogs(paramKey, limit)
+		return repo.ListConfigAuditLogs(paramKey, limit, offset)
 	}
-	return []models.ConfigAuditLog{}, nil
+	limit, offset = normalizePage(limit, offset, 50, 200)
+	return models.NewPagedResponse([]models.ConfigAuditLog{}, 0, limit, offset), nil
 }
 
 // GetPublicGraylistRules 公开灰名单判定规则 (AC-10-6)
@@ -214,13 +393,13 @@ func (s *AdminService) GetPublicGraylistRules() (interface{}, error) {
 	// 返回所有灰名单/黑名单项目及其判定规则，公开透明
 	repo := s.graylistRepo()
 	if repo.IsAvailable() {
-		items, err := repo.List("")
+		page, err := repo.List("", 200, 0)
 		if err != nil {
 			return nil, err
 		}
 		return map[string]interface{}{
 			"rule":  "灰名单/黑名单由平台运营团队根据项目安全性、合规性和社区反馈判定。所有判定规则和记录均公开透明。",
-			"items": items,
+			"items": page.Items,
 		}, nil
 	}
 	return map[string]interface{}{
@@ -231,7 +410,7 @@ func (s *AdminService) GetPublicGraylistRules() (interface{}, error) {
 
 // GetPublicMultisigMembers 公开多签成员名单 (AC-10-6)
 func (s *AdminService) GetPublicMultisigMembers() (interface{}, error) {
-	overview, err := s.GetMultisigOverview()
+	overview, err := s.GetMultisigOverview(1, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -243,28 +422,31 @@ func (s *AdminService) GetPublicMultisigMembers() (interface{}, error) {
 	}, nil
 }
 
-func (s *AdminService) ListAdminActionAuditLogs(actionType string, actor string, limit int) ([]models.AdminActionAuditLog, error) {
+func (s *AdminService) ListAdminActionAuditLogs(actionType string, actor string, limit int, offset int) (*models.PagedResponse[models.AdminActionAuditLog], error) {
 	repo := s.repo()
 	if repo.IsAvailable() {
-		return repo.ListAdminActionAuditLogs(actionType, actor, limit)
+		return repo.ListAdminActionAuditLogs(actionType, actor, limit, offset)
 	}
-	return []models.AdminActionAuditLog{}, nil
+	limit, offset = normalizePage(limit, offset, 50, 200)
+	return models.NewPagedResponse([]models.AdminActionAuditLog{}, 0, limit, offset), nil
 }
 
-func (s *AdminService) ListAdminRoles() ([]models.AdminRoleItem, error) {
+func (s *AdminService) ListAdminRoles(limit int, offset int) (*models.PagedResponse[models.AdminRoleItem], error) {
 	repo := s.repo()
 	if repo.IsAvailable() {
-		return repo.ListAdminRoles()
+		return repo.ListAdminRoles(limit, offset)
 	}
-	return []models.AdminRoleItem{}, nil
+	limit, offset = normalizePage(limit, offset, 50, 100)
+	return models.NewPagedResponse([]models.AdminRoleItem{}, 0, limit, offset), nil
 }
 
-func (s *AdminService) ListAdminRoleBindings(address string) ([]models.AdminRoleBindingItem, error) {
+func (s *AdminService) ListAdminRoleBindings(address string, limit int, offset int) (*models.PagedResponse[models.AdminRoleBindingItem], error) {
 	repo := s.repo()
 	if repo.IsAvailable() {
-		return repo.ListAdminRoleBindings(address)
+		return repo.ListAdminRoleBindings(address, limit, offset)
 	}
-	return []models.AdminRoleBindingItem{}, nil
+	limit, offset = normalizePage(limit, offset, 50, 200)
+	return models.NewPagedResponse([]models.AdminRoleBindingItem{}, 0, limit, offset), nil
 }
 
 func (s *AdminService) UpsertAdminRoleBinding(req models.AdminRoleBindingRequest, operator string) (*models.AdminRoleBindingResponse, error) {

@@ -49,7 +49,6 @@ type ProjectPreviewRequest struct {
 	Telegram         string `json:"telegram"`
 	Description      string `json:"description"`
 	ScaleTier        string `json:"scaleTier"`
-	NodeSaleDuration uint64 `json:"nodeSaleDuration"`
 	NodeCount        int64  `json:"nodeCount"`
 	NodePrice        string `json:"nodePrice"`
 	BuyFeeRatePPM    uint64 `json:"buyFeeRatePpm"`
@@ -71,6 +70,7 @@ type ProjectPreviewRequest struct {
 
 type ScaleTierSnapshot struct {
 	ScaleTier                    string `json:"scaleTier"`
+	TierName                     string `json:"tierName"`
 	CurveTableAddress            string `json:"curveTableAddress"`
 	GraduationAdapter            string `json:"graduationAdapter"`
 	FOpen                        string `json:"fOpen"`
@@ -81,12 +81,14 @@ type ScaleTierSnapshot struct {
 	DefaultNodePrice             string `json:"defaultNodePrice"`
 	MaxNodePrice                 string `json:"maxNodePrice"`
 	MaxNodePurchaseBps           uint16 `json:"maxNodePurchaseBps"`
+	NodeSaleDuration             uint64 `json:"nodeSaleDuration"`
 	GovernanceVotingPeriod       uint64 `json:"governanceVotingPeriod"`
 	GovernanceTimelock           uint64 `json:"governanceTimelock"`
 	GraduationMinTradingDuration uint64 `json:"graduationMinTradingDuration"`
 	GraduationNotice             uint64 `json:"graduationNotice"`
 	GraduationVolumeWindow       uint64 `json:"graduationVolumeWindow"`
 	CurveParamsHash              string `json:"curveParamsHash"`
+	CurvePointsHash              string `json:"curvePointsHash"`
 	Enabled                      bool   `json:"enabled"`
 }
 
@@ -97,6 +99,7 @@ type ProjectionSummary struct {
 	FloorPrice       string `json:"floorPrice"`
 	MinSingleBuy     string `json:"minSingleBuy"`
 	MaxSingleBuy     string `json:"maxSingleBuy"`
+	NodeSaleDuration uint64 `json:"nodeSaleDuration"`
 }
 
 type ProjectPreviewResponse struct {
@@ -123,25 +126,24 @@ type CreateTxParamsResponse struct {
 	BalanceChecks     []BalanceCheck     `json:"balanceChecks"`
 	Warnings          []string           `json:"warnings"`
 	SnapshotBlock     uint64             `json:"snapshotBlock"`
+	Preflight         TxPreflight        `json:"preflight"`
 }
 
 type ProjectActionTxParamsRequest struct {
-	Action       string         `json:"action"`
-	NodeAmount   int64          `json:"nodeAmount"`
-	CashIn       string         `json:"cashIn"`
-	TokenIn      string         `json:"tokenIn"`
-	PledgeToken  string         `json:"pledgeToken"`
-	BuyToken     string         `json:"buyToken"`
-	TokenAmount  string         `json:"tokenAmount"`
-	MinTokenOut  string         `json:"minTokenOut"`
-	MinCashOut   string         `json:"minCashOut"`
-	ProposalID   FlexibleUint64 `json:"proposalId"`
-	Support      bool           `json:"support"`
-	ParamID      uint8          `json:"paramId"`
-	NewValue     string         `json:"newValue"`
-	SqrtPriceX96 string         `json:"sqrtPriceX96"`
-	TickLower    int32          `json:"tickLower"`
-	TickUpper    int32          `json:"tickUpper"`
+	Action      string         `json:"action"`
+	NodeAmount  int64          `json:"nodeAmount"`
+	CashIn      string         `json:"cashIn"`
+	TokenIn     string         `json:"tokenIn"`
+	PledgeToken string         `json:"pledgeToken"`
+	BuyToken    string         `json:"buyToken"`
+	MaxUserPay  string         `json:"maxUserPay"`
+	TokenAmount string         `json:"tokenAmount"`
+	MinTokenOut string         `json:"minTokenOut"`
+	MinCashOut  string         `json:"minCashOut"`
+	ProposalID  FlexibleUint64 `json:"proposalId"`
+	Support     bool           `json:"support"`
+	ParamID     uint8          `json:"paramId"`
+	NewValue    string         `json:"newValue"`
 }
 
 type ProjectActionTxParamsResponse struct {
@@ -155,21 +157,40 @@ type ProjectActionTxParamsResponse struct {
 	BalanceChecks     []BalanceCheck     `json:"balanceChecks"`
 	Warnings          []string           `json:"warnings"`
 	SnapshotBlock     uint64             `json:"snapshotBlock"`
+	Preflight         TxPreflight        `json:"preflight"`
 }
 
 type RequiredApproval struct {
-	TokenAddress string `json:"tokenAddress"`
-	Spender      string `json:"spender"`
-	Amount       string `json:"amount"`
-	AmountWei    string `json:"amountWei,omitempty"`
-	Reason       string `json:"reason"`
+	TokenAddress        string `json:"tokenAddress"`
+	TokenSymbol         string `json:"tokenSymbol"`
+	TokenDecimals       uint8  `json:"tokenDecimals"`
+	Spender             string `json:"spender"`
+	Amount              string `json:"amount"`
+	AmountWei           string `json:"amountWei"`
+	CurrentAllowanceWei string `json:"currentAllowanceWei"`
+	ApprovalRequired    bool   `json:"approvalRequired"`
+	Reason              string `json:"reason"`
 }
 
 type BalanceCheck struct {
-	TokenAddress string `json:"tokenAddress"`
-	Owner        string `json:"owner,omitempty"`
-	Amount       string `json:"amount"`
-	Reason       string `json:"reason"`
+	TokenAddress      string `json:"tokenAddress"`
+	TokenSymbol       string `json:"tokenSymbol"`
+	TokenDecimals     uint8  `json:"tokenDecimals"`
+	Owner             string `json:"owner,omitempty"`
+	Amount            string `json:"amount"`
+	AmountWei         string `json:"amountWei"`
+	CurrentBalanceWei string `json:"currentBalanceWei"`
+	Sufficient        bool   `json:"sufficient"`
+	ShortfallWei      string `json:"shortfallWei"`
+	Reason            string `json:"reason"`
+}
+
+type TxPreflight struct {
+	ReadyToSubmit     bool   `json:"readyToSubmit"`
+	WalletType        string `json:"walletType"`
+	ApprovalsComplete bool   `json:"approvalsComplete"`
+	SimulationStatus  string `json:"simulationStatus"`
+	EstimatedGas      string `json:"estimatedGas"`
 }
 
 type ProjectListItem struct {
@@ -188,6 +209,7 @@ type ProjectListItem struct {
 	NodeSold             int64  `json:"nodeSold"`
 	NodeCount            int64  `json:"nodeCount"`
 	NodeProgressPct      string `json:"nodeProgressPct"`
+	CreatedAt            string `json:"createdAt"`
 	UpdatedAt            string `json:"updatedAt"`
 	CurveNodeCount       int    `json:"curveNodeCount"`
 	CurveCurrentSupply   string `json:"curveCurrentSupply"`
@@ -216,6 +238,7 @@ type ProjectDetail struct {
 	PlatformPayoutAddr string              `json:"platformPayoutAddr"`
 	AltTokenAddress    string              `json:"altTokenAddress"`
 	AltTokenPerNode    string              `json:"altTokenPerNode"`
+	AltTokenDecimals   uint8               `json:"altTokenDecimals"`
 	NodeCount          int64               `json:"nodeCount"`
 	NodeSold           int64               `json:"nodeSold"`
 	NodePriceStable    string              `json:"nodePriceStable"`
@@ -274,6 +297,7 @@ type UserPosition struct {
 	NodeCount              int64  `json:"nodeCount"`
 	PledgedAmount          string `json:"pledgedAmount"`
 	PledgeDebtStable       string `json:"pledgeDebtStable"`
+	PledgeCostBasisStable  string `json:"pledgeCostBasisStable"`
 	ClaimableFeeStable     string `json:"claimableFeeStable"`
 	ClaimableTaxStable     string `json:"claimableTaxStable"`
 	ClaimableUnlockedToken string `json:"claimableUnlockedToken"`
@@ -293,6 +317,7 @@ type UserPortfolioSummary struct {
 	TotalVotingPower            string          `json:"totalVotingPower"`
 	TotalPledged                string          `json:"totalPledged"`
 	TotalDebtStable             string          `json:"totalDebtStable"`
+	TotalPledgeCostBasisStable  string          `json:"totalPledgeCostBasisStable"`
 	TotalClaimable              string          `json:"totalClaimableStable"`
 	TotalClaimableFeesStable    string          `json:"totalClaimableFeesStable"`
 	TotalClaimableTaxesStable   string          `json:"totalClaimableTaxesStable"`
@@ -342,6 +367,9 @@ type CreatedProjectsSummary struct {
 	TotalEarnedStable                  string               `json:"totalEarnedStable"`
 	TotalCreatorLPFeeDistributedStable string               `json:"totalCreatorLpFeeDistributedStable"`
 	Items                              []CreatedProjectItem `json:"items"`
+	Total                              uint64               `json:"total"`
+	Limit                              int                  `json:"limit"`
+	Offset                             int                  `json:"offset"`
 }
 
 type UserBusinessSummary struct {
@@ -372,6 +400,7 @@ type PortfolioItem struct {
 	NodeCount              int64  `json:"nodeCount"`
 	PledgedAmount          string `json:"pledgedAmount"`
 	PledgeDebtStable       string `json:"pledgeDebtStable"`
+	PledgeCostBasisStable  string `json:"pledgeCostBasisStable"`
 	ClaimableFeeStable     string `json:"claimableFeeStable"`
 	ClaimableTaxStable     string `json:"claimableTaxStable"`
 	ClaimableUnlockedToken string `json:"claimableUnlockedToken"`
@@ -411,6 +440,7 @@ type PledgeHistoryQuery struct {
 	StartBlock uint64
 	EndBlock   uint64
 	Limit      int
+	Offset     int
 }
 
 type GovernanceProposalItem struct {
@@ -431,6 +461,8 @@ type GovernanceProposalItem struct {
 	VoteStartTime       uint64               `json:"voteStartTime"`
 	VoteEndTime         uint64               `json:"voteEndTime"`
 	QueuedTime          uint64               `json:"queuedTime"`
+	SnapshotVotingPower string               `json:"snapshotTotalVotingPower"`
+	SnapshotNodeEpoch   uint64               `json:"snapshotNodeEpoch"`
 	ForVotes            string               `json:"forVotes"`
 	ForVotesDisplay     string               `json:"forVotesDisplay"`
 	AgainstVotes        string               `json:"againstVotes"`
@@ -456,10 +488,16 @@ type GovernanceVoteItem struct {
 }
 
 type ProjectGovernanceResponse struct {
-	ProjectAddress string                   `json:"projectAddress"`
-	ProposalCount  int                      `json:"proposalCount"`
-	Proposals      []GovernanceProposalItem `json:"proposals"`
-	NodeTokenUnit  string                   `json:"nodeTokenUnit"`
+	ProjectAddress      string                   `json:"projectAddress"`
+	ProposalCount       int                      `json:"proposalCount"`
+	Items               []GovernanceProposalItem `json:"items"`
+	Total               uint64                   `json:"total"`
+	Limit               int                      `json:"limit"`
+	Offset              int                      `json:"offset"`
+	NodeTokenUnit       string                   `json:"nodeTokenUnit"`
+	AllowedParamIDs     []uint8                  `json:"allowedParamIds"`
+	RecommendedParamIDs []uint8                  `json:"recommendedParamIds"`
+	UnavailableParamIDs []uint8                  `json:"unavailableParamIds"`
 }
 
 type ProjectIndexingStatus struct {
@@ -488,6 +526,15 @@ type OnChainProjectState struct {
 	ChainID                    int64  `json:"chainId"`
 	BlockNumber                uint64 `json:"blockNumber"`
 	ProjectState               string `json:"projectState"`
+	Issuer                     string `json:"issuer"`
+	PlatformPayout             string `json:"platformPayout"`
+	StableToken                string `json:"stableToken"`
+	CurveTable                 string `json:"curveTable"`
+	CurveParamsHash            string `json:"curveParamsHash"`
+	AltToken                   string `json:"altToken"`
+	AltTokenDecimals           uint8  `json:"altTokenDecimals"`
+	AltTokenPerNode            string `json:"altTokenPerNode"`
+	AltTokenPerNodeWei         string `json:"altTokenPerNodeWei"`
 	CurrentPrice               string `json:"currentPrice"`
 	FloorPrice                 string `json:"floorPrice"`
 	SupplyTotal                string `json:"supplyTotal"`
@@ -507,9 +554,12 @@ type OnChainProjectState struct {
 	NodeSold                   uint64 `json:"nodeSold"`
 	NodeCount                  uint64 `json:"nodeCount"`
 	NodePriceStable            string `json:"nodePriceStable"`
+	NodeTargetStable           string `json:"nodeTargetStable"`
+	NodeTokenUnit              string `json:"nodeTokenUnit"`
+	NodeSaleDeadline           uint64 `json:"nodeSaleDeadline"`
 	NodeProgressPct            string `json:"nodeProgressPct"`
 	TradingStartedAt           uint64 `json:"tradingStartedAt"`
-	Volume30d                  string `json:"volume30d"`
+	GraduationWindowVolume     string `json:"graduationWindowVolume"`
 	MaxNodePurchaseBps         uint64 `json:"maxNodePurchaseBps"`
 	GraduationAnnounceTime     uint64 `json:"graduationAnnounceTime"`
 	GraduatedPoolID            string `json:"graduatedPoolId"`
@@ -534,6 +584,7 @@ type OnChainProjectState struct {
 	LPFeeCreatorBps            string `json:"lpFeeCreatorBps"`
 	LPFeePlatformBps           string `json:"lpFeePlatformBps"`
 	NextProposalID             uint64 `json:"nextProposalId"`
+	NodeVotingEpoch            uint64 `json:"nodeVotingEpoch"`
 	TotalVotingPower           string `json:"totalVotingPower"`
 	LastSyncedAt               string `json:"lastSyncedAt"`
 	DataSource                 string `json:"dataSource"`

@@ -75,6 +75,7 @@ type ProjectCurveResponse struct {
 	ProjectAddress    string       `json:"projectAddress"`
 	CurveTableAddress string       `json:"curveTableAddress"`
 	CurveParamsHash   string       `json:"curveParamsHash"`
+	CurvePointsHash   string       `json:"curvePointsHash"`
 	CurrentSupply     string       `json:"currentSupply"`
 	FloorPrice        string       `json:"floorPrice"`
 	CurrentPrice      string       `json:"currentPrice"`

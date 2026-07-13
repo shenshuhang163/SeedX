@@ -16,7 +16,7 @@ import (
 	"seedx-launchpad/backend/models"
 )
 
-func (s *AdminService) GetMultisigOverview() (*models.AdminMultisigResponse, error) {
+func (s *AdminService) GetMultisigOverview(limit int, offset int) (*models.AdminMultisigResponse, error) {
 	contract := strings.ToLower(strings.TrimSpace(web.AppConfig.DefaultString("platform_multisig_contract", "")))
 	if !common.IsHexAddress(contract) {
 		return nil, errors.New("platform_multisig_contract is not configured")
@@ -54,7 +54,7 @@ func (s *AdminService) GetMultisigOverview() (*models.AdminMultisigResponse, err
 	if err != nil {
 		return nil, err
 	}
-	countValues, err := call("transactionCount")
+	configVersionValues, err := call("configVersion")
 	if err != nil {
 		return nil, err
 	}
@@ -64,44 +64,57 @@ func (s *AdminService) GetMultisigOverview() (*models.AdminMultisigResponse, err
 		signers = append(signers, strings.ToLower(signer.Hex()))
 	}
 	threshold := thresholdValues[0].(*big.Int).Uint64()
-	count := countValues[0].(*big.Int).Uint64()
-	start := uint64(0)
-	if count > 100 {
-		start = count - 100
-	}
-	items := make([]models.MultisigTransactionItem, 0, count-start)
-	for id := start; id < count; id++ {
-		values, callErr := call("transactions", new(big.Int).SetUint64(id))
-		if callErr != nil {
-			return nil, callErr
+	configVersion := configVersionValues[0].(*big.Int).Uint64()
+	limit, offset = normalizePage(limit, offset, 30, 200)
+	page := models.NewPagedResponse([]models.MultisigTransactionItem{}, 0, limit, offset)
+	repo := s.repo()
+	if repo.IsAvailable() {
+		page, err = repo.ListMultisigTransactions(contract, limit, offset)
+		if err != nil {
+			return nil, err
 		}
-		item := models.MultisigTransactionItem{ID: id, Target: strings.ToLower(values[0].(common.Address).Hex()), Value: values[1].(*big.Int).String(), Calldata: "0x" + common.Bytes2Hex(values[2].([]byte)), ApprovalCount: values[3].(*big.Int).Uint64(), CreatedAt: values[4].(*big.Int).Uint64(), Executed: values[5].(bool), ApprovedBy: []string{}}
-		for _, signer := range signerAddresses {
-			approved, approveErr := call("approvedBy", new(big.Int).SetUint64(id), signer)
-			if approveErr != nil {
-				return nil, approveErr
-			}
-			if approved[0].(bool) {
-				item.ApprovedBy = append(item.ApprovedBy, strings.ToLower(signer.Hex()))
-			}
-		}
-		items = append(items, item)
 	}
-	return &models.AdminMultisigResponse{Policy: models.MultisigPolicy{ContractAddress: contract, Signers: signers, Threshold: threshold}, Transactions: items, SnapshotBlock: block}, nil
+	return &models.AdminMultisigResponse{
+		Policy: models.MultisigPolicy{ContractAddress: contract, Signers: signers, Threshold: threshold, ConfigVersion: configVersion},
+		Items:  page.Items, Total: page.Total, Limit: page.Limit, Offset: page.Offset, SnapshotBlock: block,
+	}, nil
 }
 
-func (s *AdminService) BuildMultisigTxParams(req models.MultisigTxParamsRequest) (*models.MultisigTxParamsResponse, error) {
-	overview, err := s.GetMultisigOverview()
+func (s *AdminService) BuildMultisigTxParams(userAddress string, req models.MultisigTxParamsRequest) (*models.MultisigTxParamsResponse, error) {
+	overview, err := s.GetMultisigOverview(1, 0)
 	if err != nil {
 		return nil, err
+	}
+	userAddress = strings.ToLower(strings.TrimSpace(userAddress))
+	isSigner := false
+	for _, signer := range overview.Policy.Signers {
+		if strings.EqualFold(signer, userAddress) {
+			isSigner = true
+			break
+		}
+	}
+	if !isSigner {
+		return nil, errors.New("authenticated wallet is not a multisig signer")
 	}
 	ab, err := chainabi.Multisig()
 	if err != nil {
 		return nil, err
 	}
-	action := strings.TrimSpace(req.Action)
+	action := strings.ToLower(strings.TrimSpace(req.Action))
 	args := map[string]string{}
 	var data []byte
+	packSelfCall := func(method string, values ...interface{}) error {
+		inner, packErr := ab.Pack(method, values...)
+		if packErr != nil {
+			return packErr
+		}
+		data, packErr = ab.Pack("submit", common.HexToAddress(overview.Policy.ContractAddress), big.NewInt(0), inner)
+		if packErr == nil {
+			args["nestedMethod"] = method
+			args["nestedCalldata"] = "0x" + common.Bytes2Hex(inner)
+		}
+		return packErr
+	}
 	switch action {
 	case "submit":
 		if !common.IsHexAddress(req.Target) {
@@ -120,13 +133,42 @@ func (s *AdminService) BuildMultisigTxParams(req models.MultisigTxParamsRequest)
 	case "approve", "execute":
 		data, err = ab.Pack(action, new(big.Int).SetUint64(req.TransactionID))
 		args["transactionId"] = new(big.Int).SetUint64(req.TransactionID).String()
+	case "add_signer", "remove_signer":
+		if !common.IsHexAddress(req.Signer) || strings.EqualFold(req.Signer, zeroHexAddress) {
+			return nil, errors.New("signer must be a non-zero EVM address")
+		}
+		method := map[string]string{"add_signer": "addSigner", "remove_signer": "removeSigner"}[action]
+		err = packSelfCall(method, common.HexToAddress(req.Signer))
+		args["signer"] = strings.ToLower(req.Signer)
+	case "replace_signer":
+		if !common.IsHexAddress(req.OldSigner) || !common.IsHexAddress(req.NewSigner) || strings.EqualFold(req.NewSigner, zeroHexAddress) {
+			return nil, errors.New("oldSigner and newSigner must be valid non-zero EVM addresses")
+		}
+		err = packSelfCall("replaceSigner", common.HexToAddress(req.OldSigner), common.HexToAddress(req.NewSigner))
+		args["oldSigner"] = strings.ToLower(req.OldSigner)
+		args["newSigner"] = strings.ToLower(req.NewSigner)
+	case "update_threshold":
+		if req.NewThreshold == 0 {
+			return nil, errors.New("newThreshold must be positive")
+		}
+		err = packSelfCall("updateThreshold", new(big.Int).SetUint64(req.NewThreshold))
+		args["newThreshold"] = new(big.Int).SetUint64(req.NewThreshold).String()
 	default:
-		return nil, errors.New("action must be submit, approve, or execute")
+		return nil, errors.New("unsupported multisig action")
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &models.MultisigTxParamsResponse{Target: overview.Policy.ContractAddress, Method: action, Calldata: "0x" + common.Bytes2Hex(data), Value: "0", ChainID: chainID(), Args: args, RequiredApprovals: []models.RequiredApproval{}, BalanceChecks: []models.BalanceCheck{}, Warnings: []string{}, SnapshotBlock: overview.SnapshotBlock}, nil
+	calldata := "0x" + common.Bytes2Hex(data)
+	preflight, err := evaluateTxPreflight(userAddress, overview.Policy.ContractAddress, calldata, false, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	method := action
+	if strings.Contains(action, "signer") || action == "update_threshold" {
+		method = "submit"
+	}
+	return &models.MultisigTxParamsResponse{Target: overview.Policy.ContractAddress, Method: method, Calldata: calldata, Value: "0", ChainID: chainID(), Args: args, RequiredApprovals: []models.RequiredApproval{}, BalanceChecks: []models.BalanceCheck{}, Warnings: []string{}, SnapshotBlock: overview.SnapshotBlock, Preflight: preflight}, nil
 }
 
 func multisigAddressPtr(value common.Address) *common.Address { return &value }

@@ -1,5 +1,7 @@
 package models
 
+const PointMultiplierConfigPrefix = "points.scale_tier_multiplier."
+
 type PlatformConfigItem struct {
 	ConfigKey       string `json:"configKey"`
 	ConfigValueJSON string `json:"configValueJson"`
@@ -118,6 +120,56 @@ type AdminRoleBindingResponse struct {
 	Binding AdminRoleBindingItem `json:"binding"`
 }
 
+type AdminCurrentIdentity struct {
+	Address        string   `json:"address"`
+	RoleKeys       []string `json:"roleKeys"`
+	PermissionKeys []string `json:"permissionKeys"`
+}
+
+type AdminEnumOption struct {
+	Value        string `json:"value"`
+	LabelZh      string `json:"labelZh"`
+	Description  string `json:"description"`
+	Terminal     bool   `json:"terminal"`
+	ChangeEffect string `json:"changeEffect"`
+}
+
+type AdminEnumDefinition struct {
+	Key         string            `json:"key"`
+	LabelZh     string            `json:"labelZh"`
+	Strict      bool              `json:"strict"`
+	Description string            `json:"description"`
+	Options     []AdminEnumOption `json:"options"`
+}
+
+type AdminAPIConventions struct {
+	ResponseEnvelope string `json:"responseEnvelope"`
+	Pagination       string `json:"pagination"`
+	TimeFormat       string `json:"timeFormat"`
+	DecimalEncoding  string `json:"decimalEncoding"`
+	RateUnits        string `json:"rateUnits"`
+	AddressFormat    string `json:"addressFormat"`
+}
+
+type AdminActionDefinition struct {
+	Key          string `json:"key"`
+	LabelZh      string `json:"labelZh"`
+	Permission   string `json:"permission"`
+	Effect       string `json:"effect"`
+	Confirmation string `json:"confirmation"`
+	RiskLevel    string `json:"riskLevel"`
+}
+
+type AdminMetadataResponse struct {
+	ProtocolVersion      string                  `json:"protocolVersion"`
+	CurrentAdmin         AdminCurrentIdentity    `json:"currentAdmin"`
+	Roles                []AdminRoleItem         `json:"roles"`
+	AvailablePermissions []AdminPermissionItem   `json:"availablePermissions"`
+	Enums                []AdminEnumDefinition   `json:"enums"`
+	Conventions          AdminAPIConventions     `json:"conventions"`
+	Actions              []AdminActionDefinition `json:"actions"`
+}
+
 type TreasuryIncomeRecord struct {
 	ID              uint64 `json:"id"`
 	IncomeID        string `json:"incomeId"`
@@ -125,6 +177,9 @@ type TreasuryIncomeRecord struct {
 	TokenAddress    string `json:"tokenAddress"`
 	Amount          string `json:"amount"`
 	Source          string `json:"source"`
+	SourceCode      uint8  `json:"sourceCode"`
+	PayerAddress    string `json:"payerAddress"`
+	PayoutAddress   string `json:"payoutAddress"`
 	IncomeReference string `json:"incomeReference"`
 	TxHash          string `json:"txHash"`
 	BlockNumber     uint64 `json:"blockNumber"`
@@ -147,6 +202,28 @@ type ReconcileDiff struct {
 	ChainValue   string `json:"chainValue"`
 	IndexedValue string `json:"indexedValue"`
 	Severity     string `json:"severity"`
+}
+
+type ScaleTierTxParamsRequest struct {
+	ScaleTierSnapshot
+}
+
+type CreationFeeTxParamsRequest struct {
+	NewCreationFee string `json:"newCreationFee"`
+}
+
+type PlatformTxParamsResponse struct {
+	Target         string            `json:"target"`
+	Method         string            `json:"method"`
+	Value          string            `json:"value"`
+	ChainID        int64             `json:"chainId"`
+	Calldata       string            `json:"calldata"`
+	Args           map[string]string `json:"args"`
+	ExpectedCaller string            `json:"expectedCaller"`
+	NestedTarget   string            `json:"nestedTarget,omitempty"`
+	NestedCalldata string            `json:"nestedCalldata,omitempty"`
+	SnapshotBlock  uint64            `json:"snapshotBlock"`
+	Preflight      TxPreflight       `json:"preflight"`
 }
 
 type AdminProjectFullView struct {

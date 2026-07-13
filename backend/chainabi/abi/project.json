@@ -172,6 +172,11 @@
   },
   {
     "inputs": [],
+    "name": "StableTransferMismatch",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "TimelockNotReady",
     "type": "error"
   },
@@ -189,6 +194,25 @@
     "inputs": [],
     "name": "ZeroAddress",
     "type": "error"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "user",
+        "type": "address"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "amount",
+        "type": "uint256"
+      }
+    ],
+    "name": "AltTokenClaimed",
+    "type": "event"
   },
   {
     "anonymous": false,
@@ -1354,6 +1378,13 @@
   },
   {
     "inputs": [],
+    "name": "claimAltToken",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "claimFees",
     "outputs": [],
     "stateMutability": "nonpayable",
@@ -1597,23 +1628,7 @@
     "type": "function"
   },
   {
-    "inputs": [
-      {
-        "internalType": "uint160",
-        "name": "sqrtPriceX96",
-        "type": "uint160"
-      },
-      {
-        "internalType": "int24",
-        "name": "tickLower",
-        "type": "int24"
-      },
-      {
-        "internalType": "int24",
-        "name": "tickUpper",
-        "type": "int24"
-      }
-    ],
+    "inputs": [],
     "name": "executeGraduation",
     "outputs": [],
     "stateMutability": "nonpayable",
@@ -1997,7 +2012,7 @@
             "type": "bytes32"
           }
         ],
-        "internalType": "struct SeedXProject.Config",
+        "internalType": "struct SeedXProjectRules.ProjectConfig",
         "name": "config",
         "type": "tuple"
       }
@@ -2279,6 +2294,19 @@
     "type": "function"
   },
   {
+    "inputs": [],
+    "name": "nodeVotingEpoch",
+    "outputs": [
+      {
+        "internalType": "uint64",
+        "name": "",
+        "type": "uint64"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [
       {
         "internalType": "address",
@@ -2336,11 +2364,35 @@
         "internalType": "uint256",
         "name": "buyToken",
         "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "maxUserPay",
+        "type": "uint256"
       }
     ],
     "name": "pledgeBuy",
     "outputs": [],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "user",
+        "type": "address"
+      }
+    ],
+    "name": "pledgeCostBasis",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -2415,6 +2467,25 @@
         "internalType": "enum SeedXProject.ProjectState",
         "name": "",
         "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "name": "proposalSnapshotNodeEpoch",
+    "outputs": [
+      {
+        "internalType": "uint64",
+        "name": "",
+        "type": "uint64"
       }
     ],
     "stateMutability": "view",

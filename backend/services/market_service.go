@@ -19,16 +19,18 @@ func (s *MarketService) repo() *repositories.MarketRepository {
 	return repositories.NewMarketRepository(app.Store())
 }
 
-func (s *MarketService) OperationLedger(query models.OperationLedgerQuery) ([]models.OperationLedgerItem, error) {
+func (s *MarketService) OperationLedger(query models.OperationLedgerQuery) (*models.PagedResponse[models.OperationLedgerItem], error) {
+	limit, offset := normalizePage(query.Limit, query.Offset, 50, 500)
 	if !s.repo().IsAvailable() {
-		return []models.OperationLedgerItem{}, nil
+		return models.NewPagedResponse([]models.OperationLedgerItem{}, 0, limit, offset), nil
 	}
 	return s.repo().ListOperationLedger(query)
 }
 
-func (s *MarketService) FeeIncomeLedger(query models.FeeIncomeLedgerQuery) ([]models.FeeIncomeLedgerItem, error) {
+func (s *MarketService) FeeIncomeLedger(query models.FeeIncomeLedgerQuery) (*models.PagedResponse[models.FeeIncomeLedgerItem], error) {
+	limit, offset := normalizePage(query.Limit, query.Offset, 50, 500)
 	if !s.repo().IsAvailable() {
-		return []models.FeeIncomeLedgerItem{}, nil
+		return models.NewPagedResponse([]models.FeeIncomeLedgerItem{}, 0, limit, offset), nil
 	}
 	return s.repo().ListFeeIncomeLedger(query)
 }
@@ -57,7 +59,7 @@ func (s *MarketService) UserFeeSummary(address string) models.FeeSummary {
 		return summary
 	}
 	var feePaid, taxPaid, claimedFees, claimedTaxes float64
-	for _, op := range ops {
+	for _, op := range ops.Items {
 		amount, _ := strconv.ParseFloat(op.Amount, 64)
 		switch op.Action {
 		case "buy", "sell", "pledge_buy":
@@ -75,6 +77,19 @@ func (s *MarketService) UserFeeSummary(address string) models.FeeSummary {
 	summary.TotalClaimedFees = formatFloatAmount(claimedFees)
 	summary.TotalClaimedTaxes = formatFloatAmount(claimedTaxes)
 	return summary
+}
+
+func normalizePage(limit, offset, fallback, max int) (int, int) {
+	if limit <= 0 {
+		limit = fallback
+	}
+	if limit > max {
+		limit = max
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	return limit, offset
 }
 
 func (s *MarketService) OperationStats(projectAddress string) models.OperationStats {

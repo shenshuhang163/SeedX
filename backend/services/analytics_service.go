@@ -87,11 +87,23 @@ func (s *AnalyticsService) UpsertTargetMetadata(targetType, targetID, actor stri
 	if !validRiskLevel(req.RiskLevel) {
 		return nil, errors.New("riskLevel must be empty, low, medium, high, or critical")
 	}
+	if !validAdminTargetStatus(req.Status) {
+		return nil, errors.New("status must be empty, normal, watch, restricted, or blocked")
+	}
 	repo := s.repo()
 	if !repo.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
 	return repo.UpsertTargetMetadata(targetType, targetID, actor, req)
+}
+
+func validAdminTargetStatus(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", "normal", "watch", "restricted", "blocked":
+		return true
+	default:
+		return false
+	}
 }
 
 func emptyAnalyticsList[T any](query models.AnalyticsListQuery, fallbackLimit int, source string) *models.AnalyticsListResponse[T] {

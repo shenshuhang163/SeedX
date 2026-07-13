@@ -61,7 +61,7 @@ func (s *MemberService) PublicSummary(address string) (*models.MemberSummary, er
 	return s.GetMe(address)
 }
 
-func (s *MemberService) Activity(address string, limit int) ([]models.MemberActivityLog, error) {
+func (s *MemberService) Activity(address string, limit int, offset int) (*models.PagedResponse[models.MemberActivityLog], error) {
 	address = strings.ToLower(strings.TrimSpace(address))
 	if !isLikelyAddress(address) {
 		return nil, errors.New("invalid wallet address")
@@ -70,10 +70,10 @@ func (s *MemberService) Activity(address string, limit int) ([]models.MemberActi
 	if !repo.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
-	return repo.ListActivity(address, limit)
+	return repo.ListActivity(address, limit, offset)
 }
 
-func (s *MemberService) Notifications(address string, limit int) ([]models.NotificationItem, error) {
+func (s *MemberService) Notifications(address string, limit int, offset int) (*models.PagedResponse[models.NotificationItem], error) {
 	address = strings.ToLower(strings.TrimSpace(address))
 	if !isLikelyAddress(address) {
 		return nil, errors.New("invalid wallet address")
@@ -82,7 +82,7 @@ func (s *MemberService) Notifications(address string, limit int) ([]models.Notif
 	if !repo.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
-	return repo.ListNotifications(address, limit)
+	return repo.ListNotifications(address, limit, offset)
 }
 
 func (s *MemberService) MarkNotificationsRead(address string, ids []uint64) error {
@@ -129,8 +129,8 @@ func (s *MemberService) BusinessSummary(address string, includePrivate bool) (*m
 		summary.Transactions = txHistory.Items
 	}
 	if includePrivate {
-		if notifications, err := s.Notifications(address, 20); err == nil && notifications != nil {
-			summary.Notifications = notifications
+		if notifications, err := s.Notifications(address, 20, 0); err == nil && notifications != nil {
+			summary.Notifications = notifications.Items
 		}
 	}
 	return summary, nil
@@ -153,7 +153,7 @@ func emptyUserPortfolio(address string) *models.UserPortfolioSummary {
 	}
 }
 
-func (s *MemberService) AdminList(keyword, status string, limit, offset int) ([]models.AdminMemberListItem, error) {
+func (s *MemberService) AdminList(keyword, status string, limit, offset int) (*models.PagedResponse[models.AdminMemberListItem], error) {
 	repo := s.repo()
 	if !repo.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
@@ -174,11 +174,19 @@ func (s *MemberService) AdminFull(address string) (*models.AdminMemberFullView, 
 	if err != nil {
 		return nil, err
 	}
-	activity, _ := repo.ListActivity(address, 50)
-	support, _ := repositories.NewSupportRepository(app.Store()).ListConversations(models.SupportConversationQuery{
+	activityPage, _ := repo.ListActivity(address, 50, 0)
+	activity := []models.MemberActivityLog{}
+	if activityPage != nil {
+		activity = activityPage.Items
+	}
+	supportPage, _ := repositories.NewSupportRepository(app.Store()).ListConversations(models.SupportConversationQuery{
 		UserAddress: address,
 		Limit:       20,
 	})
+	support := []models.SupportConversation{}
+	if supportPage != nil {
+		support = supportPage.Items
+	}
 	txHistory, _ := NewUserTransactionService().GetUserTransactions(address, models.UserTransactionQuery{Limit: 20})
 	transactions := []models.UserTransactionItem{}
 	if txHistory != nil {

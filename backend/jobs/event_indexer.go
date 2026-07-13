@@ -30,6 +30,7 @@ type EventIndexer struct {
 
 type chainEventScanner interface {
 	LatestBlock(ctx context.Context) (uint64, error)
+	BlockHash(ctx context.Context, blockNumber uint64) (string, error)
 	Scan(ctx context.Context, contractAddresses []string, fromBlock uint64, toBlock uint64) ([]models.IndexedChainEvent, error)
 }
 
@@ -64,6 +65,11 @@ func (j *EventIndexer) RunOnce(ctx context.Context, projectAddresses []string) e
 	}()
 	allProjects := appendUnique(nil, projectAddresses...)
 	if j.repo != nil && j.repo.IsAvailable() && j.scanner != nil {
+		if err := j.recoverFailedEventProjections(); err != nil {
+			status = "error"
+			errorMessage = err.Error()
+			return err
+		}
 		indexedProjects, err := j.repo.ListProjectAddresses()
 		if err == nil {
 			allProjects = appendUnique(allProjects, indexedProjects...)
@@ -100,6 +106,24 @@ func (j *EventIndexer) RunOnce(ctx context.Context, projectAddresses []string) e
 		if err := j.repo.SaveWorkerStatus("event_indexer", j.chainID, workerSummaryAddress, latestSeenBlock, latestSeenBlock, 0, time.Now()); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func (j *EventIndexer) recoverFailedEventProjections() error {
+	hasFailed, err := j.repo.HasFailedEventProjections(j.chainID)
+	if err != nil || !hasFailed {
+		return err
+	}
+	events, err := j.repo.ListIndexedChainEvents(j.chainID, "")
+	if err != nil {
+		return fmt.Errorf("load events for failed projection recovery: %w", err)
+	}
+	if j.logger != nil {
+		j.logger.Printf("recovering failed event projections by replaying %d indexed events", len(events))
+	}
+	if _, err := j.repo.ReplayIndexedEvents(events, ""); err != nil {
+		return fmt.Errorf("recover failed event projections: %w", err)
 	}
 	return nil
 }
@@ -143,6 +167,9 @@ func (j *EventIndexer) refreshProjectStates(ctx context.Context, projectAddresse
 				}
 				return
 			}
+			if claimableErr := j.refreshProjectClaimables(ctx, state.ProjectAddress, state.BlockNumber); claimableErr != nil && j.logger != nil {
+				j.logger.Printf("indexer claimable refresh partially failed for %s: %v", projectAddress, claimableErr)
+			}
 			if j.logger != nil {
 				j.logger.Printf("indexed chain state for %s at block %d", state.ProjectAddress, state.BlockNumber)
 			}
@@ -155,12 +182,49 @@ func (j *EventIndexer) refreshProjectStates(ctx context.Context, projectAddresse
 	return nil
 }
 
+func (j *EventIndexer) refreshProjectClaimables(ctx context.Context, projectAddress string, blockNumber uint64) error {
+	if j.repo == nil || !j.repo.IsAvailable() {
+		return nil
+	}
+	refreshInterval, limit := configuredClaimableRefreshPolicy()
+	addresses, err := j.repo.ListUserClaimableAddressesDue(projectAddress, refreshInterval, limit)
+	if err != nil {
+		return err
+	}
+	failed := 0
+	var firstErr error
+	for _, address := range addresses {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		feeStable, taxStable, unlockedToken, altToken, pledgeCostBasis, readErr := j.reader.GetUserClaimables(projectAddress, address)
+		if readErr == nil {
+			readErr = j.repo.SaveUserClaimables(projectAddress, address, feeStable, taxStable, unlockedToken, altToken, pledgeCostBasis, blockNumber)
+		}
+		if readErr == nil {
+			continue
+		}
+		failed++
+		if firstErr == nil {
+			firstErr = readErr
+		}
+		if j.logger != nil {
+			j.logger.Printf("claimable refresh failed project=%s address=%s: %v", projectAddress, address, readErr)
+		}
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d/%d claimable refreshes failed: %w", failed, len(addresses), firstErr)
+	}
+	return nil
+}
+
 func (j *EventIndexer) scanAndPersistEvents(ctx context.Context, projectAddresses []string) (uint64, uint64, error) {
 	contracts := []string{}
 	_, shardIndex := configuredIndexerShard()
 	if j.platformAddress != "" && shardIndex == 0 {
 		contracts = append(contracts, j.platformAddress)
 		contracts = appendUnique(contracts, strings.TrimSpace(web.AppConfig.DefaultString("platform_multisig_contract", "")))
+		contracts = appendUnique(contracts, strings.TrimSpace(web.AppConfig.DefaultString("chain_graduation_adapter_contract", "")))
 	}
 	contracts = appendUnique(contracts, projectAddresses...)
 	if len(contracts) == 0 {
@@ -187,9 +251,21 @@ func (j *EventIndexer) scanAndPersistEvents(ctx context.Context, projectAddresse
 	groups := map[uint64][]string{}
 	groupStarts := make([]uint64, 0)
 	for _, contractAddress := range contracts {
-		lastScanned, err := j.repo.GetCheckpoint("bsc_event_indexer", j.chainID, contractAddress)
+		lastScanned, storedHash, err := j.repo.GetCheckpointState("bsc_event_indexer", j.chainID, contractAddress)
 		if err != nil {
 			return 0, totalEventsIndexed, err
+		}
+		if lastScanned > 0 && storedHash != "" && lastScanned <= latest {
+			canonicalHash, hashErr := j.scanner.BlockHash(ctx, lastScanned)
+			if hashErr != nil {
+				return 0, totalEventsIndexed, fmt.Errorf("read checkpoint block hash %d: %w", lastScanned, hashErr)
+			}
+			if !strings.EqualFold(storedHash, canonicalHash) {
+				if recoverErr := j.recoverReorg(lastScanned, storedHash, canonicalHash); recoverErr != nil {
+					return 0, totalEventsIndexed, recoverErr
+				}
+				return latest, totalEventsIndexed, fmt.Errorf("chain reorg recovered from block %d; canonical rescan will continue on the next worker run", lastScanned)
+			}
 		}
 		if scanTarget < lastScanned {
 			_ = j.recordReorgGuard(contractAddress, latest, scanTarget, lastScanned)
@@ -235,23 +311,30 @@ func (j *EventIndexer) scanAndPersistEvents(ctx context.Context, projectAddresse
 						continue
 					}
 					if j.repo != nil && j.repo.IsAvailable() {
-						_ = j.repo.SaveScanProgressBatch("bsc_event_indexer", "event_indexer", j.chainID, contractBatch, latest, fromBlock-1, time.Now())
+						_ = j.repo.SaveScanProgressBatch("bsc_event_indexer", "event_indexer", j.chainID, contractBatch, latest, fromBlock-1, "", time.Now())
 					}
 					return 0, totalEventsIndexed, err
 				}
+				var projectionErr error
 				for _, event := range events {
-					inserted, err := j.repo.InsertChainEvent(event)
+					inserted, shouldProject, err := j.repo.InsertChainEvent(event)
 					if err != nil {
 						_ = j.repo.RecordIndexerEventFailure(event, "insert_chain_event", err)
 						return 0, totalEventsIndexed, err
 					}
-					if !inserted {
+					if inserted {
+						totalEventsIndexed++
+					}
+					if !shouldProject {
 						continue
 					}
-					totalEventsIndexed++
 					if event.EventName == "ProjectCreated" {
 						if err := j.repo.UpsertProjectFromCreatedEvent(event); err != nil {
-							return 0, totalEventsIndexed, err
+							_ = j.repo.RecordIndexerEventFailure(event, "project_created", err)
+							if projectionErr == nil {
+								projectionErr = err
+							}
+							continue
 						}
 						checkpoint := uint64(0)
 						if event.BlockNumber > 0 {
@@ -270,11 +353,26 @@ func (j *EventIndexer) scanAndPersistEvents(ctx context.Context, projectAddresse
 							j.logger.Printf("事件业务处理失败（已隔离） tx=%s log_index=%d event=%s: %v",
 								event.TxHash, event.LogIndex, event.EventName, err)
 						}
+						if projectionErr == nil {
+							projectionErr = err
+						}
 						continue
 					}
-					_ = j.repo.MarkIndexerEventResolved(event)
+					if err := j.repo.MarkIndexerEventResolved(event); err != nil {
+						_ = j.repo.RecordIndexerEventFailure(event, "mark_projection_resolved", err)
+						if projectionErr == nil {
+							projectionErr = err
+						}
+					}
 				}
-				if err := j.repo.SaveScanProgressBatch("bsc_event_indexer", "event_indexer", j.chainID, contractBatch, latest, toBlock, time.Now()); err != nil {
+				if projectionErr != nil {
+					return 0, totalEventsIndexed, fmt.Errorf("one or more event projections failed: %w", projectionErr)
+				}
+				blockHash, err := j.scanner.BlockHash(ctx, toBlock)
+				if err != nil {
+					return 0, totalEventsIndexed, fmt.Errorf("read scanned block hash %d: %w", toBlock, err)
+				}
+				if err := j.repo.SaveScanProgressBatch("bsc_event_indexer", "event_indexer", j.chainID, contractBatch, latest, toBlock, blockHash, time.Now()); err != nil {
 					return 0, totalEventsIndexed, err
 				}
 				if j.logger != nil {
@@ -294,6 +392,46 @@ func (j *EventIndexer) scanAndPersistEvents(ctx context.Context, projectAddresse
 		}
 	}
 	return latest, totalEventsIndexed, nil
+}
+
+func (j *EventIndexer) recoverReorg(checkpoint uint64, storedHash, canonicalHash string) error {
+	rewindBlock := reorgRewindBlock(checkpoint, configuredDeploymentStartBlock(), configuredReorgSafetyBlocks())
+	if j.logger != nil {
+		j.logger.Printf("checkpoint hash mismatch at block %d stored=%s canonical=%s; rewinding to %d", checkpoint, storedHash, canonicalHash, rewindBlock)
+	}
+	if err := j.repo.RewindForReorg(j.chainID, rewindBlock); err != nil {
+		return fmt.Errorf("rewind chain events after reorg: %w", err)
+	}
+	events, err := j.repo.ListIndexedChainEvents(j.chainID, "")
+	if err != nil {
+		return fmt.Errorf("load retained events after reorg: %w", err)
+	}
+	if _, err := j.repo.ReplayIndexedEvents(events, ""); err != nil {
+		return fmt.Errorf("rebuild read models after reorg: %w", err)
+	}
+	return nil
+}
+
+func reorgRewindBlock(checkpoint, deploymentStart, safetyBlocks uint64) uint64 {
+	if safetyBlocks == 0 {
+		safetyBlocks = 128
+	}
+	rewind := uint64(1)
+	if checkpoint > safetyBlocks {
+		rewind = checkpoint - safetyBlocks
+	}
+	if deploymentStart > rewind {
+		return deploymentStart
+	}
+	return rewind
+}
+
+func configuredReorgSafetyBlocks() uint64 {
+	value, err := web.AppConfig.Int64("indexer_reorg_safety_blocks")
+	if err != nil || value <= 0 {
+		return 128
+	}
+	return uint64(value)
 }
 
 func configuredDeploymentStartBlock() uint64 {
@@ -350,6 +488,12 @@ func configuredStateRefreshPolicy() (time.Duration, time.Duration, int) {
 	}
 	limit := configuredPositiveInt("indexer_state_refresh_limit", 200, 10000)
 	return time.Duration(active) * time.Second, time.Duration(idle) * time.Second, limit
+}
+
+func configuredClaimableRefreshPolicy() (time.Duration, int) {
+	seconds := configuredPositiveInt("indexer_claimable_refresh_seconds", 30, 86400)
+	limit := configuredPositiveInt("indexer_claimable_refresh_limit", 10, 500)
+	return time.Duration(seconds) * time.Second, limit
 }
 
 func configuredSnapshotMinInterval() time.Duration {

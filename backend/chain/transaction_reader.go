@@ -177,7 +177,7 @@ func decodeSeedXCustomError(selector []byte) string {
 	if len(selector) != 4 {
 		return ""
 	}
-	parsers := []func() (abi.ABI, error){chainabi.Platform, chainabi.Project, chainabi.Curve, chainabi.Multisig}
+	parsers := []func() (abi.ABI, error){chainabi.Platform, chainabi.Project, chainabi.Curve, chainabi.Multisig, chainabi.Registry, chainabi.GraduationAdapter, chainabi.InfinityHook}
 	for _, parse := range parsers {
 		contractABI, err := parse()
 		if err != nil {
@@ -197,24 +197,33 @@ func decodeSeedXCustomError(selector []byte) string {
 }
 
 var seedXErrorReasons = map[string]string{
-	"InvalidState":        "operation is not allowed in the current project state",
-	"InvalidTradeAmount":  "trade amount is outside the contract limits",
-	"SlippageExceeded":    "minimum output was not met",
-	"SingleTradeLimit":    "single trade exceeds 1% of total supply",
-	"InvalidPledgeAmount": "pledge amount or post-trade pledge ratio is invalid",
-	"SelfPayTooLow":       "pledge-buy self-pay is below the 20% minimum",
-	"InsufficientReserve": "project reserve is insufficient",
-	"NothingToClaim":      "there is currently nothing to claim",
-	"NoVotingPower":       "wallet has no governance voting power",
-	"VotingStillActive":   "voting period has not ended",
-	"VotingClosed":        "voting period has closed",
-	"ProposalNotPassed":   "proposal did not pass",
-	"TimelockNotReady":    "proposal timelock has not elapsed",
-	"GraduationNotReady":  "graduation conditions or notice period are not complete",
-	"PerAddressNodeLimit": "node subscription exceeds the per-address limit",
-	"NodeSaleEnded":       "node sale has ended",
-	"NodeSoldOut":         "node allocation is sold out",
-	"NoRefundAvailable":   "no node-sale refund is available",
+	"InvalidState":              "operation is not allowed in the current project state",
+	"InvalidTradeAmount":        "trade amount is outside the contract limits",
+	"SlippageExceeded":          "minimum output was not met",
+	"SingleTradeLimit":          "single trade exceeds 1% of total supply",
+	"InvalidPledgeAmount":       "pledge amount or post-trade pledge ratio is invalid",
+	"SelfPayTooLow":             "pledge-buy self-pay is below the 20% minimum",
+	"InsufficientReserve":       "project reserve is insufficient",
+	"NothingToClaim":            "there is currently nothing to claim",
+	"NoVotingPower":             "wallet has no governance voting power",
+	"VotingStillActive":         "voting period has not ended",
+	"VotingClosed":              "voting period has closed",
+	"ProposalNotPassed":         "proposal did not pass",
+	"TimelockNotReady":          "proposal timelock has not elapsed",
+	"GraduationNotReady":        "graduation conditions or notice period are not complete",
+	"PerAddressNodeLimit":       "node subscription exceeds the per-address limit",
+	"NodeSaleEnded":             "node sale has ended",
+	"NodeSoldOut":               "node allocation is sold out",
+	"NoRefundAvailable":         "no node-sale refund is available",
+	"StableTransferMismatch":    "stable token transfer amount does not match the requested amount",
+	"AltTokenReceivedTooLittle": "alternative token transfer delivered no usable balance",
+	"InvalidProposal":           "proposal parameter or value is invalid",
+	"AdjustmentTooLarge":        "proposal changes the current value by more than the allowed 20%",
+	"StaleTransaction":          "multisig transaction belongs to an obsolete signer configuration",
+	"InvalidSignerSet":          "multisig signer set is invalid",
+	"InvalidThreshold":          "multisig threshold must satisfy the two-thirds rule",
+	"StableAmountMismatch":      "graduation adapter stable amount does not match",
+	"NonMaximalLiquidity":       "graduation liquidity is not maximal for the supplied stable amount",
 }
 
 func decodeRevertText(text string) string {
@@ -240,6 +249,28 @@ func decodeRevertText(text string) string {
 		return "Contract reverted."
 	}
 	return ""
+}
+
+// DecodeCallError converts RPC revert data into the same user-facing reason used
+// for mined transaction failures.
+func DecodeCallError(err error) string {
+	if err == nil {
+		return ""
+	}
+	type rpcDataError interface {
+		ErrorData() interface{}
+	}
+	if dataErr, ok := err.(rpcDataError); ok {
+		if raw, ok := dataErr.ErrorData().(string); ok {
+			if reason := decodeRevertBytes(common.FromHex(raw)); reason != "" {
+				return reason
+			}
+		}
+	}
+	if reason := decodeRevertText(err.Error()); reason != "" {
+		return reason
+	}
+	return err.Error()
 }
 
 func formatContractFailureReason(raw string) string {

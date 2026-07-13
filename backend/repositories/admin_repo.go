@@ -23,6 +23,71 @@ func (r *AdminRepository) IsAvailable() bool {
 	return r != nil && r.store != nil && r.store.Enabled()
 }
 
+func (r *AdminRepository) ListMultisigTransactions(contractAddress string, limit int, offset int) (*models.PagedResponse[models.MultisigTransactionItem], error) {
+	if !r.IsAvailable() {
+		return nil, errors.New("mysql store unavailable")
+	}
+	if limit <= 0 {
+		limit = 30
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	contractAddress = strings.ToLower(strings.TrimSpace(contractAddress))
+	var total uint64
+	if err := r.store.DB().QueryRow(`SELECT COUNT(1) FROM multisig_transactions WHERE contract_address = ?`, contractAddress).Scan(&total); err != nil {
+		return nil, err
+	}
+	rows, err := r.store.DB().Query(`
+		SELECT transaction_id, target_address, value_wei, calldata, approval_count, config_version, created_at_chain, executed, stale
+		FROM multisig_transactions
+		WHERE contract_address = ?
+		ORDER BY transaction_id DESC
+		LIMIT ? OFFSET ?
+	`, contractAddress, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]models.MultisigTransactionItem, 0, limit)
+	for rows.Next() {
+		var item models.MultisigTransactionItem
+		if err := rows.Scan(&item.ID, &item.Target, &item.Value, &item.Calldata, &item.ApprovalCount, &item.ConfigVersion, &item.CreatedAt, &item.Executed, &item.Stale); err != nil {
+			return nil, err
+		}
+		item.ApprovedBy = []string{}
+		approvalRows, err := r.store.DB().Query(`
+			SELECT signer_address FROM multisig_approvals
+			WHERE contract_address = ? AND transaction_id = ?
+			ORDER BY block_number ASC, id ASC
+		`, contractAddress, item.ID)
+		if err != nil {
+			return nil, err
+		}
+		for approvalRows.Next() {
+			var signer string
+			if err := approvalRows.Scan(&signer); err != nil {
+				approvalRows.Close()
+				return nil, err
+			}
+			item.ApprovedBy = append(item.ApprovedBy, strings.ToLower(signer))
+		}
+		if err := approvalRows.Err(); err != nil {
+			approvalRows.Close()
+			return nil, err
+		}
+		approvalRows.Close()
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return models.NewPagedResponse(items, total, limit, offset), nil
+}
+
 func (r *AdminRepository) ListPlatformConfigs() ([]models.PlatformConfigItem, error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
@@ -268,12 +333,15 @@ func (r *AdminRepository) ListWorkerStatuses() ([]models.WorkerStatusItem, error
 	return items, rows.Err()
 }
 
-func (r *AdminRepository) ListAdminActionAuditLogs(actionType string, actor string, limit int) ([]models.AdminActionAuditLog, error) {
+func (r *AdminRepository) ListAdminActionAuditLogs(actionType string, actor string, limit int, offset int) (*models.PagedResponse[models.AdminActionAuditLog], error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
 	if limit <= 0 || limit > 200 {
 		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
 	}
 	where := []string{"1=1"}
 	args := []any{}
@@ -285,7 +353,15 @@ func (r *AdminRepository) ListAdminActionAuditLogs(actionType string, actor stri
 		where = append(where, "actor_address = ?")
 		args = append(args, strings.ToLower(strings.TrimSpace(actor)))
 	}
-	args = append(args, limit)
+	var total uint64
+	if err := r.store.DB().QueryRow(`
+		SELECT COUNT(1)
+		FROM admin_action_audit_logs
+		WHERE `+strings.Join(where, " AND ")+`
+	`, args...).Scan(&total); err != nil {
+		return nil, err
+	}
+	pageArgs := append(append([]any{}, args...), limit, offset)
 	rows, err := r.store.DB().Query(`
 		SELECT id, actor_address, action_type, target_type, COALESCE(target_id, ''), COALESCE(tx_hash, ''),
 		       COALESCE(CAST(before_json AS CHAR), ''), COALESCE(CAST(after_json AS CHAR), ''),
@@ -293,8 +369,8 @@ func (r *AdminRepository) ListAdminActionAuditLogs(actionType string, actor stri
 		FROM admin_action_audit_logs
 		WHERE `+strings.Join(where, " AND ")+`
 		ORDER BY id DESC
-		LIMIT ?
-	`, args...)
+		LIMIT ? OFFSET ?
+	`, pageArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +387,10 @@ func (r *AdminRepository) ListAdminActionAuditLogs(actionType string, actor stri
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return models.NewPagedResponse(items, total, limit, offset), nil
 }
 
 func (r *AdminRepository) InsertAdminActionAuditLog(actor, actionType, targetType, targetID, txHash, metadataJSON string) error {
@@ -376,18 +455,33 @@ func stringFromJSONValue(value any) string {
 	return strings.TrimSpace(jsonString(value))
 }
 
-func (r *AdminRepository) ListAdminRoles() ([]models.AdminRoleItem, error) {
+func (r *AdminRepository) ListAdminRoles(limit int, offset int) (*models.PagedResponse[models.AdminRoleItem], error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
+	}
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	var total uint64
+	if err := r.store.DB().QueryRow(`SELECT COUNT(1) FROM admin_roles`).Scan(&total); err != nil {
+		return nil, err
 	}
 	rows, err := r.store.DB().Query(`
 		SELECT r.role_key, r.role_name, COALESCE(r.description, ''), r.created_at,
 		       p.permission_key, COALESCE(p.description, '')
-		FROM admin_roles r
+		FROM (
+			SELECT *
+			FROM admin_roles
+			ORDER BY role_key ASC
+			LIMIT ? OFFSET ?
+		) r
 		LEFT JOIN admin_role_permissions rp ON rp.role_key = r.role_key
 		LEFT JOIN admin_permissions p ON p.permission_key = rp.permission_key
 		ORDER BY r.role_key ASC, p.permission_key ASC
-	`)
+	`, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -430,12 +524,18 @@ func (r *AdminRepository) ListAdminRoles() ([]models.AdminRoleItem, error) {
 	for _, key := range order {
 		out = append(out, *byRole[key])
 	}
-	return out, nil
+	return models.NewPagedResponse(out, total, limit, offset), nil
 }
 
-func (r *AdminRepository) ListAdminRoleBindings(address string) ([]models.AdminRoleBindingItem, error) {
+func (r *AdminRepository) ListAdminRoleBindings(address string, limit int, offset int) (*models.PagedResponse[models.AdminRoleBindingItem], error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
 	}
 	where := []string{"1=1"}
 	args := []any{}
@@ -444,13 +544,23 @@ func (r *AdminRepository) ListAdminRoleBindings(address string) ([]models.AdminR
 		where = append(where, "b.admin_address = ?")
 		args = append(args, address)
 	}
+	var total uint64
+	if err := r.store.DB().QueryRow(`
+		SELECT COUNT(1)
+		FROM admin_role_bindings b
+		WHERE `+strings.Join(where, " AND ")+`
+	`, args...).Scan(&total); err != nil {
+		return nil, err
+	}
+	pageArgs := append(append([]any{}, args...), limit, offset)
 	rows, err := r.store.DB().Query(`
 		SELECT b.admin_address, b.role_key, r.role_name, COALESCE(b.granted_by, ''), b.created_at
 		FROM admin_role_bindings b
 		JOIN admin_roles r ON r.role_key = b.role_key
 		WHERE `+strings.Join(where, " AND ")+`
 		ORDER BY b.admin_address ASC, b.role_key ASC
-	`, args...)
+		LIMIT ? OFFSET ?
+	`, pageArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -470,7 +580,10 @@ func (r *AdminRepository) ListAdminRoleBindings(address string) ([]models.AdminR
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return models.NewPagedResponse(items, total, limit, offset), nil
 }
 
 func (r *AdminRepository) UpsertAdminRoleBinding(address string, roleKey string, grantedBy string) (*models.AdminRoleBindingItem, error) {
@@ -496,11 +609,11 @@ func (r *AdminRepository) UpsertAdminRoleBinding(address string, roleKey string,
 		return nil, err
 	}
 	_ = r.InsertAdminActionAuditLog(grantedBy, "admin_role_bind", "admin_role_binding", address+":"+roleKey, "", `{"roleKey":"`+roleKey+`"}`)
-	items, err := r.ListAdminRoleBindings(address)
+	page, err := r.ListAdminRoleBindings(address, 200, 0)
 	if err != nil {
 		return nil, err
 	}
-	for _, item := range items {
+	for _, item := range page.Items {
 		if item.RoleKey == roleKey {
 			return &item, nil
 		}
@@ -525,12 +638,15 @@ func (r *AdminRepository) DeleteAdminRoleBinding(address string, roleKey string,
 	return affected > 0, nil
 }
 
-func (r *AdminRepository) ListTreasuryIncomeRecords(projectAddress, source string, limit int) ([]models.TreasuryIncomeRecord, error) {
+func (r *AdminRepository) ListTreasuryIncomeRecords(projectAddress, source string, limit int, offset int) (*models.PagedResponse[models.TreasuryIncomeRecord], error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
 	if limit <= 0 || limit > 200 {
 		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
 	}
 	where := []string{"1=1"}
 	args := []any{}
@@ -542,15 +658,24 @@ func (r *AdminRepository) ListTreasuryIncomeRecords(projectAddress, source strin
 		where = append(where, "source = ?")
 		args = append(args, strings.TrimSpace(source))
 	}
-	args = append(args, limit)
+	var total uint64
+	if err := r.store.DB().QueryRow(`
+		SELECT COUNT(1)
+		FROM treasury_income_records
+		WHERE `+strings.Join(where, " AND ")+`
+	`, args...).Scan(&total); err != nil {
+		return nil, err
+	}
+	pageArgs := append(append([]any{}, args...), limit, offset)
 	rows, err := r.store.DB().Query(`
-		SELECT id, income_id, COALESCE(project_address, ''), token_address, amount, source,
+		SELECT id, income_id, COALESCE(project_address, ''), token_address, amount, source, source_code,
+		       COALESCE(payer_address, ''), COALESCE(payout_address, ''),
 		       COALESCE(income_reference, ''), tx_hash, block_number, block_time, created_at
 		FROM treasury_income_records
 		WHERE `+strings.Join(where, " AND ")+`
 		ORDER BY block_number DESC, id DESC
-		LIMIT ?
-	`, args...)
+		LIMIT ? OFFSET ?
+	`, pageArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -560,7 +685,7 @@ func (r *AdminRepository) ListTreasuryIncomeRecords(projectAddress, source strin
 		var item models.TreasuryIncomeRecord
 		var blockTime, createdAt sql.NullTime
 		if err := rows.Scan(&item.ID, &item.IncomeID, &item.ProjectAddress, &item.TokenAddress, &item.Amount,
-			&item.Source, &item.IncomeReference, &item.TxHash, &item.BlockNumber, &blockTime, &createdAt); err != nil {
+			&item.Source, &item.SourceCode, &item.PayerAddress, &item.PayoutAddress, &item.IncomeReference, &item.TxHash, &item.BlockNumber, &blockTime, &createdAt); err != nil {
 			return nil, err
 		}
 		if blockTime.Valid {
@@ -571,7 +696,10 @@ func (r *AdminRepository) ListTreasuryIncomeRecords(projectAddress, source strin
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return models.NewPagedResponse(items, total, limit, offset), nil
 }
 
 func (r *AdminRepository) HasPermission(address string, permission string) (bool, error) {

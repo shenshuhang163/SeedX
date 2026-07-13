@@ -18,6 +18,11 @@
       },
       {
         "internalType": "address",
+        "name": "creationFeeAdmin_",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
         "name": "projectImplementation_",
         "type": "address"
       },
@@ -85,6 +90,11 @@
   {
     "inputs": [],
     "name": "ScaleTierNotEnabled",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "StableTransferMismatch",
     "type": "error"
   },
   {
@@ -273,6 +283,12 @@
       {
         "indexed": false,
         "internalType": "uint256",
+        "name": "nodeSaleDuration",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
         "name": "governanceVotingPeriod",
         "type": "uint256"
       },
@@ -304,6 +320,12 @@
         "indexed": false,
         "internalType": "bytes32",
         "name": "curveParamsHash",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "internalType": "bytes32",
+        "name": "curvePointsHash",
         "type": "bytes32"
       },
       {
@@ -362,11 +384,6 @@
           {
             "internalType": "uint256",
             "name": "nodePrice",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "nodeSaleDuration",
             "type": "uint256"
           },
           {
@@ -469,6 +486,19 @@
         "internalType": "uint256",
         "name": "",
         "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "creationFeeAdmin",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
       }
     ],
     "stateMutability": "view",
@@ -607,6 +637,11 @@
       },
       {
         "internalType": "uint256",
+        "name": "nodeSaleDuration",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
         "name": "governanceVotingPeriod",
         "type": "uint256"
       },
@@ -633,6 +668,11 @@
       {
         "internalType": "bytes32",
         "name": "curveParamsHash",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "curvePointsHash",
         "type": "bytes32"
       },
       {
@@ -703,6 +743,11 @@
       },
       {
         "internalType": "uint256",
+        "name": "nodeSaleDuration",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
         "name": "governanceVotingPeriod",
         "type": "uint256"
       },
@@ -729,6 +774,11 @@
       {
         "internalType": "bytes32",
         "name": "curveParamsHash",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "curvePointsHash",
         "type": "bytes32"
       },
       {

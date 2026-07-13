@@ -71,8 +71,8 @@ func (s *TestnetService) Overview() (*models.TestnetOverviewResponse, error) {
 		if value, err := s.repo.GetLatestWorkerRun(); err == nil {
 			worker = value
 		}
-		if runs, err := s.repo.ListSmokeRuns(1); err == nil && len(runs) > 0 {
-			smoke = runs[0]
+		if runs, err := s.repo.ListSmokeRuns(1, 0); err == nil && len(runs.Items) > 0 {
+			smoke = runs.Items[0]
 		}
 		if value, err := s.repo.LatestRPCHealth(); err == nil && value.Status != "not_sampled" {
 			rpc = value
@@ -89,11 +89,11 @@ func (s *TestnetService) Overview() (*models.TestnetOverviewResponse, error) {
 		if value, err := s.projectService.GetProjectIndexingStatus(deployment.LatestProjectAddress); err == nil && value != nil {
 			indexing = *value
 		}
-		if value, err := s.projectService.GetProjectHistory(deployment.LatestProjectAddress); err == nil {
-			if len(value) > 12 {
-				recentEvents = value[:12]
+		if value, err := s.projectService.GetProjectHistory(deployment.LatestProjectAddress, 12, 0); err == nil && value != nil {
+			if len(value.Items) > 12 {
+				recentEvents = value.Items[:12]
 			} else {
-				recentEvents = value
+				recentEvents = value.Items
 			}
 		}
 	}
@@ -133,7 +133,10 @@ func (s *TestnetService) ProjectRuntime(projectAddress string, userAddress strin
 	indexing, _ := s.projectService.GetProjectIndexingStatus(projectAddress)
 	pool, _ := s.ProjectPool(projectAddress)
 	governance, _ := s.ProjectGovernanceSummary(projectAddress, userAddress)
-	events, _ := s.projectService.GetProjectHistory(projectAddress)
+	events := []models.ProjectHistoryItem{}
+	if page, err := s.projectService.GetProjectHistory(projectAddress, 20, 0); err == nil && page != nil {
+		events = page.Items
+	}
 	if len(events) > 20 {
 		events = events[:20]
 	}
@@ -174,13 +177,18 @@ func (s *TestnetService) ProjectPool(projectAddress string) (*models.ProjectPool
 		return nil, err
 	}
 	announcements := []models.GraduationAnnouncement{}
+	var infinityPosition *models.ExternalPoolPosition
 	graylistRepo := repositories.NewGraylistRepository(app.Store())
 	if graylistRepo.IsAvailable() {
 		if items, annErr := graylistRepo.ListGraduationAnnouncements(projectAddress, 10); annErr == nil && items != nil {
 			announcements = items
 		}
+		infinityPosition, _ = graylistRepo.GetExternalPoolPosition(projectAddress)
 	}
-	events, _ := s.projectService.GetProjectHistory(projectAddress)
+	events := []models.ProjectHistoryItem{}
+	if page, err := s.projectService.GetProjectHistory(projectAddress, 20, 0); err == nil && page != nil {
+		events = page.Items
+	}
 	poolEvents := make([]models.ProjectHistoryItem, 0, 8)
 	for _, event := range events {
 		if event.EventType == "GraduationAnnounced" || event.EventType == "GraduationExecuted" || event.EventType == "LPFeeDistributed" {
@@ -210,27 +218,31 @@ func (s *TestnetService) ProjectPool(projectAddress string) (*models.ProjectPool
 		DataSource:             state.DataSource,
 		RecentAnnouncements:    announcements,
 		RecentPoolEvents:       poolEvents,
+		InfinityPosition:       infinityPosition,
 	}, nil
 }
 
 func (s *TestnetService) ProjectGovernanceSummary(projectAddress string, userAddress string) (*models.ProjectGovernanceSummary, error) {
-	resp, err := s.projectService.GetProjectGovernance(projectAddress, 100)
+	resp, err := s.projectService.GetProjectGovernance(projectAddress, 100, 0)
 	if err != nil {
 		return nil, err
 	}
 	state, _ := s.projectService.GetOnChainState(projectAddress)
 	summary := &models.ProjectGovernanceSummary{
-		ProjectAddress: strings.ToLower(projectAddress),
-		ProposalCount:  resp.ProposalCount,
-		CurrentUser:    strings.ToLower(strings.TrimSpace(userAddress)),
-		Proposals:      resp.Proposals,
+		ProjectAddress:      strings.ToLower(projectAddress),
+		ProposalCount:       resp.ProposalCount,
+		CurrentUser:         strings.ToLower(strings.TrimSpace(userAddress)),
+		AllowedParamIDs:     append([]uint8{}, resp.AllowedParamIDs...),
+		RecommendedParamIDs: append([]uint8{}, resp.RecommendedParamIDs...),
+		UnavailableParamIDs: append([]uint8{}, resp.UnavailableParamIDs...),
+		Proposals:           resp.Items,
 	}
 	if state != nil {
 		summary.TotalVotingPower = state.TotalVotingPower
 		summary.TotalVotingPowerDisplay = summary.TotalVotingPower
 		summary.NextProposalID = state.NextProposalID
 	}
-	for _, proposal := range resp.Proposals {
+	for _, proposal := range resp.Items {
 		if proposal.Status == "active" {
 			summary.ActiveCount++
 		}
@@ -238,23 +250,27 @@ func (s *TestnetService) ProjectGovernanceSummary(projectAddress string, userAdd
 			summary.ExecutedCount++
 		}
 	}
-	if summary.CurrentUser != "" {
+	if summary.CurrentUser == "" {
+		summary.CanProposeReason = "authenticated wallet is required"
+	} else {
 		if position, err := s.projectService.GetUserPosition(projectAddress, summary.CurrentUser); err == nil && position != nil {
-			summary.CurrentUserCanPropose = position.IsFullNode && state != nil && strings.EqualFold(state.ProjectState, "trading")
+			stateAllowsProposal := state != nil && (strings.EqualFold(state.ProjectState, "trading") || strings.EqualFold(state.ProjectState, "graduated"))
+			hasAvailableParam := len(summary.AllowedParamIDs) > len(summary.UnavailableParamIDs)
+			summary.CurrentUserCanPropose = position.IsFullNode && stateAllowsProposal && hasAvailableParam
 			summary.CurrentUserVotingPower = position.VotingPower
 			summary.CurrentUserVotingPowerDisplay = position.VotingPower
-		}
-	}
-	if state != nil && !strings.EqualFold(state.ProjectState, "trading") {
-		summary.CurrentUserCanPropose = false
-		summary.CanProposeReason = "only trading projects can create proposals"
-	}
-	for _, proposal := range resp.Proposals {
-		if proposal.Status == "active" || proposal.Status == "pending_tally" || proposal.Status == "passed" {
-			if summary.CanProposeReason == "" {
-				summary.CanProposeReason = "an open proposal is still pending resolution"
+			if !position.IsFullNode {
+				summary.CanProposeReason = "only full nodes can create proposals"
+			} else if !hasAvailableParam {
+				summary.CanProposeReason = "every allowed parameter already has an open proposal"
+			} else if summary.CurrentUserCanPropose {
+				summary.CanProposeReason = "eligible; exclude unavailableParamIds when choosing a proposal category"
 			}
 		}
+	}
+	if state != nil && !strings.EqualFold(state.ProjectState, "trading") && !strings.EqualFold(state.ProjectState, "graduated") {
+		summary.CurrentUserCanPropose = false
+		summary.CanProposeReason = "only trading or graduated projects can create proposals"
 	}
 	return summary, nil
 }
@@ -342,19 +358,27 @@ func (s *TestnetService) AdminProjectFull(projectAddress string) (*models.AdminP
 	}()
 	go func() {
 		defer wg.Done()
-		feeLedger, _ = NewMarketService().FeeIncomeLedger(models.FeeIncomeLedgerQuery{ProjectAddress: projectAddress, Limit: 20})
+		if page, err := NewMarketService().FeeIncomeLedger(models.FeeIncomeLedgerQuery{ProjectAddress: projectAddress, Limit: 20}); err == nil && page != nil {
+			feeLedger = page.Items
+		}
 	}()
 	go func() {
 		defer wg.Done()
-		opLedger, _ = NewMarketService().OperationLedger(models.OperationLedgerQuery{ProjectAddress: projectAddress, Limit: 20})
+		if page, err := NewMarketService().OperationLedger(models.OperationLedgerQuery{ProjectAddress: projectAddress, Limit: 20}); err == nil && page != nil {
+			opLedger = page.Items
+		}
 	}()
 	go func() {
 		defer wg.Done()
-		incomeRecords, _ = s.TreasuryIncomeRecords(projectAddress, "", 20)
+		if page, err := s.TreasuryIncomeRecords(projectAddress, "", 20, 0); err == nil && page != nil {
+			incomeRecords = page.Items
+		}
 	}()
 	go func() {
 		defer wg.Done()
-		auditLogs, _ = repositories.NewAdminRepository(app.Store()).ListAdminActionAuditLogs("", "", 20)
+		if page, err := repositories.NewAdminRepository(app.Store()).ListAdminActionAuditLogs("", "", 20, 0); err == nil && page != nil {
+			auditLogs = page.Items
+		}
 	}()
 	wg.Wait()
 	if runtimeErr != nil {
@@ -454,12 +478,12 @@ func (s *TestnetService) ProjectReconcile(projectAddress string) (*models.Projec
 			})
 		}
 	}
-	if incomeRecords, err := s.TreasuryIncomeRecords(projectAddress, "", 200); err == nil {
-		out.IndexedState["treasury.incomeRecordCount"] = strconv.Itoa(len(incomeRecords))
+	if incomeRecords, err := s.TreasuryIncomeRecords(projectAddress, "", 200, 0); err == nil {
+		out.IndexedState["treasury.incomeRecordCount"] = strconv.FormatUint(incomeRecords.Total, 10)
 	}
 	poolEvents := 0
-	if events, err := s.projectService.GetProjectHistory(projectAddress); err == nil {
-		for _, event := range events {
+	if events, err := s.projectService.GetProjectHistory(projectAddress, 200, 0); err == nil && events != nil {
+		for _, event := range events.Items {
 			if event.EventType == "LPFeeDistributed" {
 				poolEvents++
 			}
@@ -476,12 +500,13 @@ func (s *TestnetService) ProjectReconcile(projectAddress string) (*models.Projec
 	return out, nil
 }
 
-func (s *TestnetService) TreasuryIncomeRecords(projectAddress string, source string, limit int) ([]models.TreasuryIncomeRecord, error) {
+func (s *TestnetService) TreasuryIncomeRecords(projectAddress string, source string, limit int, offset int) (*models.PagedResponse[models.TreasuryIncomeRecord], error) {
 	repo := repositories.NewAdminRepository(app.Store())
+	limit, offset = normalizePage(limit, offset, 50, 200)
 	if !repo.IsAvailable() {
-		return []models.TreasuryIncomeRecord{}, nil
+		return models.NewPagedResponse([]models.TreasuryIncomeRecord{}, 0, limit, offset), nil
 	}
-	return repo.ListTreasuryIncomeRecords(projectAddress, source, limit)
+	return repo.ListTreasuryIncomeRecords(projectAddress, source, limit, offset)
 }
 
 func reconcileStateMap(state models.OnChainProjectState) map[string]string {
@@ -523,23 +548,23 @@ func reconcileSeverity(field string) string {
 	}
 }
 
-func (s *TestnetService) ListSmokeRuns(limit int) ([]models.SmokeRunSummary, error) {
-	return s.repo.ListSmokeRuns(limit)
+func (s *TestnetService) ListSmokeRuns(limit int, offset int) (*models.PagedResponse[models.SmokeRunSummary], error) {
+	return s.repo.ListSmokeRuns(limit, offset)
 }
 
 func (s *TestnetService) RegisterSmokeRun(req models.SmokeRunRegisterRequest) error {
 	return s.repo.UpsertSmokeRun(req)
 }
 
-func (s *TestnetService) ListWorkerRuns(limit int) ([]models.WorkerRunSummary, error) {
-	items, err := s.repo.ListWorkerRuns(limit)
+func (s *TestnetService) ListWorkerRuns(limit int, offset int) (*models.PagedResponse[models.WorkerRunSummary], error) {
+	page, err := s.repo.ListWorkerRuns(limit, offset)
 	if err != nil {
-		return items, err
+		return page, err
 	}
-	for i := range items {
-		items[i].ConfirmationWindow = configuredConfirmationWindow()
+	for i := range page.Items {
+		page.Items[i].ConfirmationWindow = configuredConfirmationWindow()
 	}
-	return items, nil
+	return page, nil
 }
 
 func (s *TestnetService) LatestRPCHealth() (models.RPCHealthSummary, error) {
@@ -600,7 +625,7 @@ func readDeploymentSummary() models.DeploymentSummary {
 		StableTokenAddress:    stringFromAny(contracts["usdtTest"]),
 		PlatformMultisig:      stringFromAny(contracts["platformMultisig"]),
 		ProjectImplementation: stringFromAny(contracts["seedXProjectImplementation"]),
-		DeploymentProfile:     firstNonEmptyService(stringFromAny(payload["protocolVersion"]), "seedx_0627_v2"),
+		DeploymentProfile:     firstNonEmptyService(stringFromAny(payload["protocolVersion"]), "seedx_20260713_9ab494a6"),
 		LatestProjectAddress:  stringFromAny(contracts["demoProjectSDXT"]),
 		LatestProjectSymbol:   "SDXT",
 		DeployedAt:            stringFromAny(payload["deployedAt"]),

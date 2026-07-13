@@ -86,7 +86,7 @@ func (c *MemberController) Activity() {
 		return
 	}
 	limit := parseLimit(c.GetString("limit"), 30)
-	resp, err := c.memberService.Activity(address, limit)
+	resp, err := c.memberService.Activity(address, limit, parseOffset(c.GetString("offset")))
 	if err != nil {
 		c.JSONError(81005, err.Error())
 		return
@@ -100,7 +100,7 @@ func (c *MemberController) Notifications() {
 		return
 	}
 	limit := parseLimit(c.GetString("limit"), 30)
-	resp, err := c.memberService.Notifications(address, limit)
+	resp, err := c.memberService.Notifications(address, limit, parseOffset(c.GetString("offset")))
 	if err != nil {
 		c.JSONError(81006, err.Error())
 		return

@@ -17,6 +17,7 @@ func Curve() (abi.ABI, error)             { return load("abi/curve.json") }
 func Multisig() (abi.ABI, error)          { return load("abi/multisig.json") }
 func Registry() (abi.ABI, error)          { return load("abi/registry.json") }
 func GraduationAdapter() (abi.ABI, error) { return load("abi/graduation_adapter.json") }
+func InfinityHook() (abi.ABI, error)      { return load("abi/infinity_hook.json") }
 
 func load(path string) (abi.ABI, error) {
 	raw, err := files.ReadFile(path)

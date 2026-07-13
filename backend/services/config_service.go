@@ -22,9 +22,17 @@ func (s *ConfigService) GetPublicConfig() (*models.PublicConfigResponse, error) 
 	if err != nil {
 		return nil, err
 	}
-	tier, ok := loadScaleTierConfig(deployment.Params.ScaleTier)
-	if !ok {
-		return nil, errors.New("configured scale tier is unavailable on chain")
+	tiers := make([]models.ScaleTierSnapshot, 0, len(deployment.ScaleTiers))
+	for _, configured := range deployment.ScaleTiers {
+		tier, ok := loadScaleTierConfig(configured.ID)
+		if !ok {
+			return nil, errors.New("configured scale tier is unavailable on chain: " + configured.Name)
+		}
+		tier.TierName = configured.Name
+		tiers = append(tiers, scaleTierSnapshot(tier))
+	}
+	if len(tiers) == 0 {
+		return nil, errors.New("canonical deployment has no scale tiers")
 	}
 	creationFee, err := currentPlatformCreationFee()
 	if err != nil {
@@ -36,17 +44,12 @@ func (s *ConfigService) GetPublicConfig() (*models.PublicConfigResponse, error) 
 		RPCURL: chainRPCURL(), ExplorerURL: deployment.Network.Explorer,
 		StableTokenAddress: strings.ToLower(deployment.Contracts.USDTTest), StableTokenSymbol: "USDTTest", StableTokenDecimals: 18,
 		PlatformAddress: strings.ToLower(deployment.Contracts.SeedXPlatform), PlatformMultisig: strings.ToLower(deployment.Contracts.PlatformMultisig),
-		CurveTableRegistry: strings.ToLower(deployment.Contracts.CurveTableRegistry), ProjectImplementation: strings.ToLower(deployment.Contracts.SeedXProjectImplementation),
-		CreationFee: formatDecimalUnits(creationFee, 18), DeploymentStartBlock: deployment.DeploymentStartBlock,
-		ScaleTiers: []models.ScaleTierSnapshot{{
-			ScaleTier: tier.ScaleTier, CurveTableAddress: tier.CurveTableAddress, GraduationAdapter: tier.GraduationAdapter,
-			FOpen: tier.FOpen, MinNodeCount: tier.MinNodeCount, DefaultNodeCount: tier.DefaultNodeCount, MaxNodeCount: tier.MaxNodeCount,
-			MinNodePrice: tier.MinNodePrice, DefaultNodePrice: tier.DefaultNodePrice, MaxNodePrice: tier.MaxNodePrice,
-			MaxNodePurchaseBps: tier.MaxNodePurchaseBps,
-			GovernanceVotingPeriod: tier.GovernanceVotingPeriod, GovernanceTimelock: tier.GovernanceTimelock,
-			GraduationMinTradingDuration: tier.GraduationMinTradingDuration, GraduationNotice: tier.GraduationNotice, GraduationVolumeWindow: tier.GraduationVolumeWindow,
-			CurveParamsHash: tier.CurveParamsHash, Enabled: tier.Enabled,
-		}},
+		PlatformPayout: strings.ToLower(deployment.Deployer.PlatformPayout), PlatformAdmin: strings.ToLower(deployment.Deployer.PlatformAdmin), CreationFeeAdmin: strings.ToLower(deployment.Deployer.CreationFeeAdmin),
+		CurveTableRegistry: strings.ToLower(deployment.Contracts.CurveTableRegistry), ProjectImplementation: strings.ToLower(deployment.Contracts.SeedXProjectImplementation), ProjectRules: strings.ToLower(deployment.Contracts.SeedXProjectRules),
+		GraduationAdapter: strings.ToLower(deployment.Contracts.PancakeInfinityCLGraduationAdapter), InfinityHook: strings.ToLower(deployment.Contracts.SeedXInfinityHook),
+		InfinityPositionManager: strings.ToLower(deployment.Contracts.PancakeInfinityCLPositionManager), InfinityPoolManager: strings.ToLower(deployment.Contracts.PancakeInfinityCLPoolManager), InfinityPermit2: strings.ToLower(deployment.Contracts.PancakeInfinityPermit2),
+		CreationFee: formatDecimalUnits(creationFee, 18), SourceBundleHash: strings.ToLower(deployment.Build.SourceBundleHash), DeploymentStartBlock: deployment.DeploymentStartBlock,
+		ScaleTiers: tiers,
 		WalletConnect: models.WalletConnectConfig{
 			ProjectID: walletConnectProjectID, RelayURL: strings.TrimSpace(web.AppConfig.DefaultString("walletconnect_relay_url", "wss://relay.walletconnect.com")),
 			Enabled: walletConnectProjectID != "", AppUniversalLink: strings.TrimSpace(web.AppConfig.DefaultString("walletconnect_app_universal_link", "")),
@@ -73,13 +76,39 @@ func loadCanonicalDeployment() (*models.SeedXDeployment, error) {
 	if err := json.Unmarshal(raw, &deployment); err != nil {
 		return nil, errors.New("invalid canonical deployment: " + err.Error())
 	}
-	if deployment.ProtocolVersion != "seedx_0627_v2" || deployment.DeploymentStartBlock == 0 || deployment.Network.ChainID == 0 ||
+	if deployment.ProtocolVersion != "seedx_20260713_9ab494a6" || !strings.EqualFold(deployment.Build.SourceBundleHash, "0x9ab494a62b16fb96dc15699833e59bd3bcc2d99fc8480d8e9ddde5e4d15f2003") || deployment.DeploymentStartBlock == 0 || deployment.Network.ChainID == 0 ||
 		!common.IsHexAddress(deployment.Contracts.SeedXPlatform) || !common.IsHexAddress(deployment.Contracts.USDTTest) ||
-		!common.IsHexAddress(deployment.Contracts.PlatformMultisig) || !common.IsHexAddress(deployment.Contracts.CurveTableRegistry) ||
-		!common.IsHexAddress(deployment.Contracts.SeedXProjectImplementation) || !isBytes32Hex(deployment.Params.ScaleTier) {
-		return nil, errors.New("canonical deployment is missing required SeedX 0627 fields")
+		!common.IsHexAddress(deployment.Contracts.PlatformMultisig) || !common.IsHexAddress(deployment.Contracts.CurveTableRegistry) || !common.IsHexAddress(deployment.Contracts.SeedXProjectRules) ||
+		!common.IsHexAddress(deployment.Contracts.SeedXProjectImplementation) || !common.IsHexAddress(deployment.Contracts.PancakeInfinityCLGraduationAdapter) ||
+		!common.IsHexAddress(deployment.Contracts.SeedXInfinityHook) || !isBytes32Hex(deployment.Params.ScaleTier) {
+		return nil, errors.New("canonical deployment is missing required SeedX 20260713 fields")
 	}
 	return &deployment, nil
+}
+
+func scaleTierSnapshot(tier scaleTierConfig) models.ScaleTierSnapshot {
+	return models.ScaleTierSnapshot{
+		ScaleTier: tier.ScaleTier, TierName: tier.TierName, CurveTableAddress: tier.CurveTableAddress, GraduationAdapter: tier.GraduationAdapter,
+		FOpen: tier.FOpen, MinNodeCount: tier.MinNodeCount, DefaultNodeCount: tier.DefaultNodeCount, MaxNodeCount: tier.MaxNodeCount,
+		MinNodePrice: tier.MinNodePrice, DefaultNodePrice: tier.DefaultNodePrice, MaxNodePrice: tier.MaxNodePrice,
+		MaxNodePurchaseBps: tier.MaxNodePurchaseBps, NodeSaleDuration: tier.NodeSaleDuration,
+		GovernanceVotingPeriod: tier.GovernanceVotingPeriod, GovernanceTimelock: tier.GovernanceTimelock,
+		GraduationMinTradingDuration: tier.GraduationMinTradingDuration, GraduationNotice: tier.GraduationNotice,
+		GraduationVolumeWindow: tier.GraduationVolumeWindow, CurveParamsHash: tier.CurveParamsHash, CurvePointsHash: tier.CurvePointsHash, Enabled: tier.Enabled,
+	}
+}
+
+func canonicalScaleTierName(tierID string) string {
+	deployment, err := loadCanonicalDeployment()
+	if err != nil {
+		return ""
+	}
+	for _, tier := range deployment.ScaleTiers {
+		if strings.EqualFold(tier.ID, tierID) {
+			return tier.Name
+		}
+	}
+	return ""
 }
 
 func isBytes32Hex(value string) bool {

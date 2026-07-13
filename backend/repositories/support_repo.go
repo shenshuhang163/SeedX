@@ -63,7 +63,7 @@ func (r *SupportRepository) CreateConversation(userAddress string, req models.Cr
 	return r.GetConversation(uint64(conversationID), userAddress, false)
 }
 
-func (r *SupportRepository) ListConversations(query models.SupportConversationQuery) ([]models.SupportConversation, error) {
+func (r *SupportRepository) ListConversations(query models.SupportConversationQuery) (*models.PagedResponse[models.SupportConversation], error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
@@ -100,7 +100,15 @@ func (r *SupportRepository) ListConversations(query models.SupportConversationQu
 		like := "%" + query.Keyword + "%"
 		args = append(args, like, like, like)
 	}
-	args = append(args, query.Limit, query.Offset)
+	var total uint64
+	if err := r.store.DB().QueryRow(`
+		SELECT COUNT(1)
+		FROM support_conversations c
+		WHERE `+strings.Join(where, " AND ")+`
+	`, args...).Scan(&total); err != nil {
+		return nil, err
+	}
+	pageArgs := append(append([]any{}, args...), query.Limit, query.Offset)
 	rows, err := r.store.DB().Query(`
 		SELECT c.id, c.conversation_no, c.user_address, c.category, c.priority, c.status, c.subject,
 		       COALESCE(c.assigned_admin, ''), c.last_message_at, c.closed_at, c.created_at, c.updated_at,
@@ -115,7 +123,7 @@ func (r *SupportRepository) ListConversations(query models.SupportConversationQu
 		WHERE `+strings.Join(where, " AND ")+`
 		ORDER BY COALESCE(c.last_message_at, c.updated_at) DESC, c.id DESC
 		LIMIT ? OFFSET ?
-	`, args...)
+	`, pageArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +136,10 @@ func (r *SupportRepository) ListConversations(query models.SupportConversationQu
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return models.NewPagedResponse(items, total, query.Limit, query.Offset), nil
 }
 
 func (r *SupportRepository) GetConversation(id uint64, requester string, admin bool) (*models.SupportConversationDetail, error) {
@@ -336,7 +347,13 @@ func (r *SupportRepository) UpsertCannedReply(req models.UpsertSupportCannedRepl
 	return r.GetCannedReply(req.ID)
 }
 
-func (r *SupportRepository) ListCannedReplies(category string, includeInactive bool) ([]models.SupportCannedReply, error) {
+func (r *SupportRepository) ListCannedReplies(category string, includeInactive bool, limit int, offset int) (*models.PagedResponse[models.SupportCannedReply], error) {
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	if offset < 0 {
+		offset = 0
+	}
 	where := []string{"1=1"}
 	args := []any{}
 	if category != "" {
@@ -346,17 +363,31 @@ func (r *SupportRepository) ListCannedReplies(category string, includeInactive b
 	if !includeInactive {
 		where = append(where, "is_active = 1")
 	}
+	var total uint64
+	if err := r.store.DB().QueryRow(`
+		SELECT COUNT(1)
+		FROM support_canned_replies
+		WHERE `+strings.Join(where, " AND ")+`
+	`, args...).Scan(&total); err != nil {
+		return nil, err
+	}
+	pageArgs := append(append([]any{}, args...), limit, offset)
 	rows, err := r.store.DB().Query(`
 		SELECT id, title, body, category, is_active, created_by, COALESCE(updated_by, ''), created_at, updated_at
 		FROM support_canned_replies
 		WHERE `+strings.Join(where, " AND ")+`
 		ORDER BY category ASC, title ASC
-	`, args...)
+		LIMIT ? OFFSET ?
+	`, pageArgs...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	return scanCannedReplies(rows)
+	items, err := scanCannedReplies(rows)
+	if err != nil {
+		return nil, err
+	}
+	return models.NewPagedResponse(items, total, limit, offset), nil
 }
 
 func (r *SupportRepository) GetCannedReply(id uint64) (*models.SupportCannedReply, error) {

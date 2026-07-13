@@ -47,7 +47,7 @@ func (r *MarketRepository) InsertOperationLedger(item models.OperationLedgerItem
 	return err
 }
 
-func (r *MarketRepository) ListOperationLedger(query models.OperationLedgerQuery) ([]models.OperationLedgerItem, error) {
+func (r *MarketRepository) ListOperationLedger(query models.OperationLedgerQuery) (*models.PagedResponse[models.OperationLedgerItem], error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
@@ -70,7 +70,15 @@ func (r *MarketRepository) ListOperationLedger(query models.OperationLedgerQuery
 		where = append(where, "action = ?")
 		args = append(args, value)
 	}
-	args = append(args, limit, offset)
+	var total uint64
+	if err := r.store.DB().QueryRow(`
+		SELECT COUNT(1)
+		FROM operation_ledger
+		WHERE `+strings.Join(where, " AND ")+`
+	`, args...).Scan(&total); err != nil {
+		return nil, err
+	}
+	pageArgs := append(append([]any{}, args...), limit, offset)
 	rows, err := r.store.DB().Query(`
 		SELECT id, COALESCE(actor_address, ''), actor_role, source, action, target_type, COALESCE(target_id, ''),
 		       COALESCE(project_address, ''), COALESCE(tx_hash, ''), COALESCE(request_id, ''),
@@ -81,7 +89,7 @@ func (r *MarketRepository) ListOperationLedger(query models.OperationLedgerQuery
 		WHERE `+strings.Join(where, " AND ")+`
 		ORDER BY COALESCE(block_number, 0) DESC, id DESC
 		LIMIT ? OFFSET ?
-	`, args...)
+	`, pageArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +112,10 @@ func (r *MarketRepository) ListOperationLedger(query models.OperationLedgerQuery
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return models.NewPagedResponse(items, total, limit, offset), nil
 }
 
 func scanOperationLedgerRows(rows *sql.Rows) ([]models.OperationLedgerItem, error) {
@@ -150,7 +161,7 @@ func (r *MarketRepository) InsertFeeIncomeLedger(item models.FeeIncomeLedgerItem
 	return err
 }
 
-func (r *MarketRepository) ListFeeIncomeLedger(query models.FeeIncomeLedgerQuery) ([]models.FeeIncomeLedgerItem, error) {
+func (r *MarketRepository) ListFeeIncomeLedger(query models.FeeIncomeLedgerQuery) (*models.PagedResponse[models.FeeIncomeLedgerItem], error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
@@ -169,7 +180,15 @@ func (r *MarketRepository) ListFeeIncomeLedger(query models.FeeIncomeLedgerQuery
 		where = append(where, "income_type = ?")
 		args = append(args, value)
 	}
-	args = append(args, limit, offset)
+	var total uint64
+	if err := r.store.DB().QueryRow(`
+		SELECT COUNT(1)
+		FROM fee_income_ledger
+		WHERE `+strings.Join(where, " AND ")+`
+	`, args...).Scan(&total); err != nil {
+		return nil, err
+	}
+	pageArgs := append(append([]any{}, args...), limit, offset)
 	rows, err := r.store.DB().Query(`
 		SELECT id, COALESCE(project_address, ''), recipient_address, income_type, COALESCE(token_address, ''),
 		       token_symbol, CAST(amount AS CHAR), source, COALESCE(source_tx_hash, ''), source_event,
@@ -179,7 +198,7 @@ func (r *MarketRepository) ListFeeIncomeLedger(query models.FeeIncomeLedgerQuery
 		WHERE `+strings.Join(where, " AND ")+`
 		ORDER BY COALESCE(block_number, 0) DESC, id DESC
 		LIMIT ? OFFSET ?
-	`, args...)
+	`, pageArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +220,10 @@ func (r *MarketRepository) ListFeeIncomeLedger(query models.FeeIncomeLedgerQuery
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return models.NewPagedResponse(items, total, limit, offset), nil
 }
 
 func (r *MarketRepository) OperationStats(projectAddress string) (models.OperationStats, error) {

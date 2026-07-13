@@ -60,7 +60,7 @@ func (c *TestnetController) SmokeRuns() {
 		return
 	}
 	limit := parseLimit(c.GetString("limit"), 20)
-	resp, err := c.testnetService.ListSmokeRuns(limit)
+	resp, err := c.testnetService.ListSmokeRuns(limit, parseOffset(c.GetString("offset")))
 	if err != nil {
 		c.JSONError(70005, err.Error())
 		return
@@ -89,7 +89,7 @@ func (c *TestnetController) IndexerRuns() {
 		return
 	}
 	limit := parseLimit(c.GetString("limit"), 30)
-	resp, err := c.testnetService.ListWorkerRuns(limit)
+	resp, err := c.testnetService.ListWorkerRuns(limit, parseOffset(c.GetString("offset")))
 	if err != nil {
 		c.JSONError(70008, err.Error())
 		return

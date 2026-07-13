@@ -102,6 +102,7 @@ type ProjectPoolResponse struct {
 	DataSource             string                   `json:"dataSource"`
 	RecentAnnouncements    []GraduationAnnouncement `json:"recentAnnouncements"`
 	RecentPoolEvents       []ProjectHistoryItem     `json:"recentPoolEvents"`
+	InfinityPosition       *ExternalPoolPosition    `json:"infinityPosition"`
 }
 
 type ProjectGovernanceSummary struct {
@@ -117,6 +118,9 @@ type ProjectGovernanceSummary struct {
 	TotalVotingPowerDisplay       string                   `json:"totalVotingPowerDisplay"`
 	NextProposalID                uint64                   `json:"nextProposalId"`
 	CanProposeReason              string                   `json:"canProposeReason,omitempty"`
+	AllowedParamIDs               []uint8                  `json:"allowedParamIds"`
+	RecommendedParamIDs           []uint8                  `json:"recommendedParamIds"`
+	UnavailableParamIDs           []uint8                  `json:"unavailableParamIds"`
 	Proposals                     []GovernanceProposalItem `json:"proposals"`
 }
 

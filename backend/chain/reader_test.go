@@ -30,3 +30,17 @@ func TestValueAsBigIntSupportsAbiIntegerTypes(t *testing.T) {
 		})
 	}
 }
+
+func TestPendingNodeRewardMatchesContractSettlement(t *testing.T) {
+	wad := new(big.Int).Exp(big.NewInt(10), big.NewInt(18), nil)
+	unreleased := new(big.Int).Mul(big.NewInt(20), wad)
+	accumulated := new(big.Int).Div(new(big.Int).Set(wad), big.NewInt(2))
+	debt := new(big.Int).Mul(big.NewInt(8), wad)
+
+	if got := pendingNodeReward(unreleased, accumulated, debt); got.Cmp(new(big.Int).Mul(big.NewInt(2), wad)) != 0 {
+		t.Fatalf("pending reward = %s, want 2e18", got)
+	}
+	if got := pendingNodeReward(unreleased, accumulated, new(big.Int).Mul(big.NewInt(11), wad)); got.Sign() != 0 {
+		t.Fatalf("negative pending reward must clamp to zero, got %s", got)
+	}
+}

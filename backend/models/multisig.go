@@ -4,6 +4,7 @@ type MultisigPolicy struct {
 	ContractAddress string   `json:"contractAddress"`
 	Signers         []string `json:"signers"`
 	Threshold       uint64   `json:"threshold"`
+	ConfigVersion   uint64   `json:"configVersion"`
 }
 
 type MultisigTransactionItem struct {
@@ -12,14 +13,19 @@ type MultisigTransactionItem struct {
 	Value         string   `json:"value"`
 	Calldata      string   `json:"calldata"`
 	ApprovalCount uint64   `json:"approvalCount"`
+	ConfigVersion uint64   `json:"configVersion"`
 	CreatedAt     uint64   `json:"createdAt"`
 	Executed      bool     `json:"executed"`
+	Stale         bool     `json:"stale"`
 	ApprovedBy    []string `json:"approvedBy"`
 }
 
 type AdminMultisigResponse struct {
 	Policy        MultisigPolicy            `json:"policy"`
-	Transactions  []MultisigTransactionItem `json:"transactions"`
+	Items         []MultisigTransactionItem `json:"items"`
+	Total         uint64                    `json:"total"`
+	Limit         int                       `json:"limit"`
+	Offset        int                       `json:"offset"`
 	SnapshotBlock uint64                    `json:"snapshotBlock"`
 }
 
@@ -29,6 +35,10 @@ type MultisigTxParamsRequest struct {
 	Value         string `json:"value"`
 	Calldata      string `json:"calldata"`
 	TransactionID uint64 `json:"transactionId"`
+	Signer        string `json:"signer"`
+	OldSigner     string `json:"oldSigner"`
+	NewSigner     string `json:"newSigner"`
+	NewThreshold  uint64 `json:"newThreshold"`
 }
 
 type MultisigTxParamsResponse struct {
@@ -42,6 +52,7 @@ type MultisigTxParamsResponse struct {
 	BalanceChecks     []BalanceCheck     `json:"balanceChecks"`
 	Warnings          []string           `json:"warnings"`
 	SnapshotBlock     uint64             `json:"snapshotBlock"`
+	Preflight         TxPreflight        `json:"preflight"`
 }
 
 type PlatformConfigActionResponse struct {

@@ -11,12 +11,14 @@ type AdminOpsController struct {
 	BaseController
 	memberService  *services.MemberService
 	supportService *services.SupportService
+	projectService *services.ProjectService
 	testnetService *services.TestnetService
 }
 
 func (c *AdminOpsController) Prepare() {
 	c.memberService = services.NewMemberService()
 	c.supportService = services.NewSupportService()
+	c.projectService = services.NewProjectService()
 	c.testnetService = services.NewTestnetService()
 }
 
@@ -41,15 +43,12 @@ func (c *AdminOpsController) Projects() {
 		return
 	}
 	limit := parseLimit(c.GetString("limit"), 30)
-	overview, err := c.testnetService.Overview()
+	resp, err := c.projectService.ListProjectsPage(c.GetString("keyword"), c.GetString("status"), limit, parseOffset(c.GetString("offset")))
 	if err != nil {
 		c.JSONError(83002, err.Error())
 		return
 	}
-	if len(overview.RecentProjects) > limit {
-		overview.RecentProjects = overview.RecentProjects[:limit]
-	}
-	c.JSONOK(overview.RecentProjects)
+	c.JSONOK(resp)
 }
 
 func (c *AdminOpsController) ProjectFull() {
@@ -93,7 +92,7 @@ func (c *AdminOpsController) TreasuryIncomeRecords() {
 	if _, ok := c.RequireAdminPermission("treasury.read"); !ok {
 		return
 	}
-	resp, err := c.testnetService.TreasuryIncomeRecords(c.GetString("projectAddress"), c.GetString("source"), parseLimit(c.GetString("limit"), 50))
+	resp, err := c.testnetService.TreasuryIncomeRecords(c.GetString("projectAddress"), c.GetString("source"), parseLimit(c.GetString("limit"), 50), parseOffset(c.GetString("offset")))
 	if err != nil {
 		c.JSONError(83026, err.Error())
 		return
@@ -247,7 +246,7 @@ func (c *AdminOpsController) CannedReplies() {
 		return
 	}
 	includeInactive := c.GetString("includeInactive") == "true"
-	resp, err := c.supportService.ListCannedReplies(c.GetString("category"), includeInactive)
+	resp, err := c.supportService.ListCannedReplies(c.GetString("category"), includeInactive, parseLimit(c.GetString("limit"), 30), parseOffset(c.GetString("offset")))
 	if err != nil {
 		c.JSONError(83019, err.Error())
 		return

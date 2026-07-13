@@ -20,7 +20,7 @@ func (s *MessageService) repo() *repositories.MessageRepository {
 	return repositories.NewMessageRepository(app.Store())
 }
 
-func (s *MessageService) ListMessages(projectAddress string, messageType string, limit string) ([]models.MessageItem, error) {
+func (s *MessageService) ListMessages(projectAddress string, messageType string, limit string, offset int) (*models.PagedResponse[models.MessageItem], error) {
 	pageSize := 20
 	if limit != "" {
 		if parsed, err := strconv.Atoi(limit); err == nil {
@@ -30,7 +30,7 @@ func (s *MessageService) ListMessages(projectAddress string, messageType string,
 
 	repo := s.repo()
 	if repo.IsAvailable() {
-		return repo.ListMessages(projectAddress, messageType, pageSize)
+		return repo.ListMessages(projectAddress, messageType, pageSize, offset)
 	}
 	return nil, errors.New("mysql store unavailable")
 }

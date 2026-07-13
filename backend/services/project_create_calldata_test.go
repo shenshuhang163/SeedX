@@ -1,0 +1,91 @@
+package services
+
+import (
+	"bytes"
+	"math/big"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
+
+	"seedx-launchpad/backend/chainabi"
+	"seedx-launchpad/backend/models"
+)
+
+func TestBuildCreateProjectCalldataAcceptsDisabledAltToken(t *testing.T) {
+	tests := []struct {
+		name    string
+		address string
+		amount  string
+	}{
+		{name: "empty address and empty amount"},
+		{name: "empty address and zero amount", amount: "0"},
+		{name: "zero address and zero amount", address: zeroHexAddress, amount: "0"},
+		{name: "zero address and decimal zero amount", address: zeroHexAddress, amount: "0.0"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := models.CreateTxParamsRequest{ProjectPreviewRequest: models.ProjectPreviewRequest{
+				TokenName:        "Rise AI Network",
+				TokenSymbol:      "RISEAI",
+				ScaleTier:        "0x8ba13e97c182dded16b38dca767cb7eec95abf53928bb8e0159c1d24ea7b18e4",
+				NodeCount:        100,
+				NodePrice:        "100",
+				BuyFeeRatePPM:    20_000,
+				SellFeeRatePPM:   20_000,
+				ProfitTaxRatePPM: 100_000,
+				MinSingleBuy:     "1",
+				MaxSingleBuy:     "100000",
+				AltTokenAddress:  tc.address,
+				AltTokenPerNode:  tc.amount,
+				FeeFloorBps:      7_000,
+				FeeNodeBps:       1_500,
+				FeeIssuerBps:     750,
+				FeePlatformBps:   750,
+				TaxFloorBps:      7_000,
+				TaxNodeBps:       1_500,
+				TaxIssuerBps:     750,
+				TaxPlatformBps:   750,
+			}}
+
+			calldata, err := buildCreateProjectCalldata(req)
+			if err != nil {
+				t.Fatalf("build create project calldata: %v", err)
+			}
+			if !strings.HasPrefix(calldata, "0x") || len(calldata) <= 10 {
+				t.Fatalf("unexpected calldata: %q", calldata)
+			}
+			parsedABI, err := chainabi.Platform()
+			if err != nil {
+				t.Fatalf("parse platform ABI: %v", err)
+			}
+			method := parsedABI.Methods["createProject"]
+			raw, err := hexutil.Decode(calldata)
+			if err != nil {
+				t.Fatalf("decode calldata: %v", err)
+			}
+			if len(raw) < 4 || !bytes.Equal(raw[:4], method.ID) {
+				t.Fatalf("unexpected createProject selector: %x", raw[:4])
+			}
+			values, err := method.Inputs.Unpack(raw[4:])
+			if err != nil || len(values) != 1 {
+				t.Fatalf("unpack createProject params: values=%d err=%v", len(values), err)
+			}
+			params := reflect.ValueOf(values[0])
+			if params.Kind() == reflect.Ptr {
+				params = params.Elem()
+			}
+			altToken, ok := params.FieldByName("AltToken").Interface().(common.Address)
+			if !ok || altToken != (common.Address{}) {
+				t.Fatalf("altToken = %v, want zero address", altToken)
+			}
+			altTokenPerNode, ok := params.FieldByName("AltTokenPerNode").Interface().(*big.Int)
+			if !ok || altTokenPerNode.Sign() != 0 {
+				t.Fatalf("altTokenPerNode = %v, want 0", altTokenPerNode)
+			}
+		})
+	}
+}

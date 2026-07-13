@@ -58,6 +58,11 @@
   },
   {
     "inputs": [],
+    "name": "StaleTransaction",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "ThresholdNotMet",
     "type": "error"
   },
@@ -114,6 +119,25 @@
       }
     ],
     "name": "SignerRemoved",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "oldSigner",
+        "type": "address"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "newSigner",
+        "type": "address"
+      }
+    ],
+    "name": "SignerReplaced",
     "type": "event"
   },
   {
@@ -273,6 +297,19 @@
     "type": "function"
   },
   {
+    "inputs": [],
+    "name": "configVersion",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [
       {
         "internalType": "uint256",
@@ -326,6 +363,24 @@
       }
     ],
     "name": "removeSigner",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "oldSigner",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "newSigner",
+        "type": "address"
+      }
+    ],
+    "name": "replaceSigner",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -413,6 +468,11 @@
       {
         "internalType": "uint256",
         "name": "approvalCount",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "configVersion",
         "type": "uint256"
       },
       {

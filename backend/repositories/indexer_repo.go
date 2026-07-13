@@ -90,27 +90,102 @@ func (r *IndexerRepository) ListProjectAddressesDueForRefresh(activeInterval, id
 	return addresses, rows.Err()
 }
 
-func (r *IndexerRepository) GetCheckpoint(indexerName string, chainID int64, contractAddress string) (uint64, error) {
+func (r *IndexerRepository) ListUserClaimableAddressesDue(projectAddress string, refreshInterval time.Duration, limit int) ([]string, error) {
 	if !r.IsAvailable() {
-		return 0, errors.New("mysql store unavailable")
+		return nil, errors.New("mysql store unavailable")
+	}
+	if refreshInterval <= 0 {
+		refreshInterval = 30 * time.Second
+	}
+	if limit <= 0 {
+		limit = 10
+	}
+	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	refreshBefore := time.Now().Add(-refreshInterval)
+	rows, err := r.store.DB().Query(`
+		SELECT refs.address
+		FROM (
+			SELECT address FROM user_project_positions WHERE project_address = ?
+			UNION
+			SELECT issuer_address FROM projects WHERE project_address = ?
+			UNION
+			SELECT platform_payout_addr FROM projects WHERE project_address = ?
+		) refs
+		LEFT JOIN user_project_positions upp
+			ON upp.project_address = ? AND upp.address = refs.address
+		WHERE refs.address <> ''
+		  AND refs.address <> '0x0000000000000000000000000000000000000000'
+		  AND (upp.claimables_synced_at IS NULL OR upp.claimables_synced_at <= ?)
+		ORDER BY upp.claimables_synced_at IS NULL DESC, upp.claimables_synced_at ASC, refs.address ASC
+		LIMIT ?
+	`, projectAddress, projectAddress, projectAddress, projectAddress, refreshBefore, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	addresses := make([]string, 0, limit)
+	for rows.Next() {
+		var address string
+		if err := rows.Scan(&address); err != nil {
+			return nil, err
+		}
+		addresses = append(addresses, strings.ToLower(strings.TrimSpace(address)))
+	}
+	return addresses, rows.Err()
+}
+
+func (r *IndexerRepository) SaveUserClaimables(projectAddress, address, feeStable, taxStable, unlockedToken, altToken, pledgeCostBasis string, blockNumber uint64) error {
+	if !r.IsAvailable() {
+		return errors.New("mysql store unavailable")
+	}
+	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	address = strings.ToLower(strings.TrimSpace(address))
+	_, _ = r.store.DB().Exec(`INSERT IGNORE INTO users (address) VALUES (?)`, address)
+	_, err := r.store.DB().Exec(`
+		INSERT INTO user_project_positions (
+			address, project_address, claimable_fee_stable, claimable_tax_stable,
+			claimable_unlocked_token, claimable_alt_token, pledge_cost_basis_stable,
+			claimables_synced_at, updated_block
+		) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3), ?)
+		ON DUPLICATE KEY UPDATE
+			claimable_fee_stable = VALUES(claimable_fee_stable),
+			claimable_tax_stable = VALUES(claimable_tax_stable),
+			claimable_unlocked_token = VALUES(claimable_unlocked_token),
+			claimable_alt_token = VALUES(claimable_alt_token),
+			pledge_cost_basis_stable = VALUES(pledge_cost_basis_stable),
+			claimables_synced_at = CURRENT_TIMESTAMP(3),
+			updated_block = GREATEST(updated_block, VALUES(updated_block))
+	`, address, projectAddress, feeStable, taxStable, unlockedToken, altToken, pledgeCostBasis, blockNumber)
+	return err
+}
+
+func (r *IndexerRepository) GetCheckpoint(indexerName string, chainID int64, contractAddress string) (uint64, error) {
+	block, _, err := r.GetCheckpointState(indexerName, chainID, contractAddress)
+	return block, err
+}
+
+func (r *IndexerRepository) GetCheckpointState(indexerName string, chainID int64, contractAddress string) (uint64, string, error) {
+	if !r.IsAvailable() {
+		return 0, "", errors.New("mysql store unavailable")
 	}
 	contractAddress = strings.ToLower(strings.TrimSpace(contractAddress))
 	var block sql.NullInt64
+	var blockHash sql.NullString
 	err := r.store.DB().QueryRow(`
-		SELECT last_scanned_block
+		SELECT last_scanned_block, last_scanned_block_hash
 		FROM indexer_checkpoints
 		WHERE indexer_name = ? AND chain_id = ? AND contract_address = ?
-	`, indexerName, chainID, contractAddress).Scan(&block)
+	`, indexerName, chainID, contractAddress).Scan(&block, &blockHash)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
+		return 0, "", nil
 	}
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	if !block.Valid || block.Int64 < 0 {
-		return 0, nil
+		return 0, "", nil
 	}
-	return uint64(block.Int64), nil
+	return uint64(block.Int64), strings.ToLower(strings.TrimSpace(blockHash.String)), nil
 }
 
 func (r *IndexerRepository) SaveCheckpoint(indexerName string, chainID int64, contractAddress string, blockNumber uint64) error {
@@ -142,7 +217,7 @@ func (r *IndexerRepository) EnsureCheckpoint(indexerName string, chainID int64, 
 	return err
 }
 
-func (r *IndexerRepository) SaveScanProgressBatch(indexerName, workerName string, chainID int64, contractAddresses []string, latestSeenBlock, lastScannedBlock uint64, lastRunAt time.Time) error {
+func (r *IndexerRepository) SaveScanProgressBatch(indexerName, workerName string, chainID int64, contractAddresses []string, latestSeenBlock, lastScannedBlock uint64, lastScannedBlockHash string, lastRunAt time.Time) error {
 	if !r.IsAvailable() {
 		return errors.New("mysql store unavailable")
 	}
@@ -172,7 +247,7 @@ func (r *IndexerRepository) SaveScanProgressBatch(indexerName, workerName string
 	defer tx.Rollback()
 
 	checkpointValues := make([]string, 0, len(addresses))
-	checkpointArgs := make([]interface{}, 0, len(addresses)*5)
+	checkpointArgs := make([]interface{}, 0, len(addresses)*6)
 	statusValues := make([]string, 0, len(addresses))
 	statusArgs := make([]interface{}, 0, len(addresses)*7)
 	lag := uint64(0)
@@ -180,17 +255,18 @@ func (r *IndexerRepository) SaveScanProgressBatch(indexerName, workerName string
 		lag = latestSeenBlock - lastScannedBlock
 	}
 	for _, address := range addresses {
-		checkpointValues = append(checkpointValues, "(?, ?, ?, ?, ?)")
-		checkpointArgs = append(checkpointArgs, indexerName, chainID, address, lastScannedBlock, lastScannedBlock)
+		checkpointValues = append(checkpointValues, "(?, ?, ?, ?, ?, ?)")
+		checkpointArgs = append(checkpointArgs, indexerName, chainID, address, lastScannedBlock, nullableString(strings.ToLower(strings.TrimSpace(lastScannedBlockHash))), lastScannedBlock)
 		statusValues = append(statusValues, "(?, ?, ?, ?, ?, ?, ?)")
 		statusArgs = append(statusArgs, workerName, chainID, address, latestSeenBlock, lastScannedBlock, lag, lastRunAt)
 	}
 	if _, err := tx.Exec(`
 		INSERT INTO indexer_checkpoints (
-			indexer_name, chain_id, contract_address, last_scanned_block, last_finalized_block
+			indexer_name, chain_id, contract_address, last_scanned_block, last_scanned_block_hash, last_finalized_block
 		) VALUES `+strings.Join(checkpointValues, ",")+`
 		ON DUPLICATE KEY UPDATE
 			last_scanned_block = VALUES(last_scanned_block),
+			last_scanned_block_hash = VALUES(last_scanned_block_hash),
 			last_finalized_block = VALUES(last_finalized_block),
 			updated_at = CURRENT_TIMESTAMP(3)
 	`, checkpointArgs...); err != nil {
@@ -207,6 +283,39 @@ func (r *IndexerRepository) SaveScanProgressBatch(indexerName, workerName string
 			last_run_at = VALUES(last_run_at),
 			updated_at = CURRENT_TIMESTAMP(3)
 	`, statusArgs...); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (r *IndexerRepository) RewindForReorg(chainID int64, rewindBlock uint64) error {
+	if !r.IsAvailable() {
+		return errors.New("mysql store unavailable")
+	}
+	if rewindBlock == 0 {
+		rewindBlock = 1
+	}
+	tx, err := r.store.DB().Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM indexer_event_failures WHERE chain_id = ? AND block_number >= ?`, chainID, rewindBlock); err != nil && !isMissingDiagnosticTable(err) {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM chain_events WHERE chain_id = ? AND block_number >= ?`, chainID, rewindBlock); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM projects WHERE created_block >= ?`, rewindBlock); err != nil {
+		return err
+	}
+	rewindCheckpoint := rewindBlock - 1
+	if _, err := tx.Exec(`
+		UPDATE indexer_checkpoints
+		SET last_scanned_block = ?, last_scanned_block_hash = NULL,
+		    last_finalized_block = ?, updated_at = CURRENT_TIMESTAMP(3)
+		WHERE chain_id = ?
+	`, rewindCheckpoint, rewindCheckpoint, chainID); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -276,6 +385,23 @@ func (r *IndexerRepository) UpsertProjectFromCreatedEvent(event models.IndexedCh
 		TokenName      string `json:"tokenName"`
 		TokenSymbol    string `json:"tokenSymbol"`
 		ScaleTier      string `json:"scaleTier"`
+		CreateParams   struct {
+			AltToken        string `json:"altToken"`
+			AltTokenPerNode string `json:"altTokenPerNode"`
+			BuyFeeRate      string `json:"buyFeeRate"`
+			SellFeeRate     string `json:"sellFeeRate"`
+			ProfitTaxRate   string `json:"profitTaxRate"`
+			MinSingleBuy    string `json:"minSingleBuy"`
+			MaxSingleBuy    string `json:"maxSingleBuy"`
+			FeeFloorBps     uint16 `json:"feeFloorBps"`
+			FeeNodeBps      uint16 `json:"feeNodeBps"`
+			FeeIssuerBps    uint16 `json:"feeIssuerBps"`
+			FeePlatformBps  uint16 `json:"feePlatformBps"`
+			TaxFloorBps     uint16 `json:"taxFloorBps"`
+			TaxNodeBps      uint16 `json:"taxNodeBps"`
+			TaxIssuerBps    uint16 `json:"taxIssuerBps"`
+			TaxPlatformBps  uint16 `json:"taxPlatformBps"`
+		} `json:"createParams"`
 	}
 	_ = json.Unmarshal([]byte(event.RawJSON), &payload)
 	if payload.ProjectAddress == "" {
@@ -284,21 +410,39 @@ func (r *IndexerRepository) UpsertProjectFromCreatedEvent(event models.IndexedCh
 	_, err := r.store.DB().Exec(`
 		INSERT INTO projects (
 			project_address, protocol_version, token_name, token_symbol, issuer_address, scale_tier, state,
-			platform_payout_addr, created_tx_hash, created_block, created_at
+			platform_payout_addr, alt_token_address, alt_token_per_node_wei,
+			buy_fee_rate, sell_fee_rate, profit_tax_rate,
+			fee_floor_bps, fee_node_bps, fee_issuer_bps, fee_platform_bps,
+			tax_floor_bps, tax_node_bps, tax_issuer_bps, tax_platform_bps,
+			min_single_buy_stable, max_single_buy_stable, created_tx_hash, created_block, created_at
 		)
-		VALUES (?, 'seedx_0627_v2', ?, ?, ?, ?, 'node_sale', '', ?, ?, ?)
+		VALUES (?, 'seedx_20260713_9ab494a6', ?, ?, ?, ?, 'node_sale', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE
+			protocol_version = VALUES(protocol_version),
 			token_name = COALESCE(NULLIF(VALUES(token_name), ''), token_name),
 			token_symbol = COALESCE(NULLIF(VALUES(token_symbol), ''), token_symbol),
 			issuer_address = COALESCE(NULLIF(VALUES(issuer_address), ''), issuer_address),
 			scale_tier = COALESCE(NULLIF(VALUES(scale_tier), ''), scale_tier),
+			alt_token_address = VALUES(alt_token_address),
+			alt_token_per_node_wei = VALUES(alt_token_per_node_wei),
+			buy_fee_rate = VALUES(buy_fee_rate), sell_fee_rate = VALUES(sell_fee_rate), profit_tax_rate = VALUES(profit_tax_rate),
+			fee_floor_bps = VALUES(fee_floor_bps), fee_node_bps = VALUES(fee_node_bps), fee_issuer_bps = VALUES(fee_issuer_bps), fee_platform_bps = VALUES(fee_platform_bps),
+			tax_floor_bps = VALUES(tax_floor_bps), tax_node_bps = VALUES(tax_node_bps), tax_issuer_bps = VALUES(tax_issuer_bps), tax_platform_bps = VALUES(tax_platform_bps),
+			min_single_buy_stable = VALUES(min_single_buy_stable), max_single_buy_stable = VALUES(max_single_buy_stable),
 			created_tx_hash = COALESCE(created_tx_hash, VALUES(created_tx_hash)),
 			created_block = COALESCE(created_block, VALUES(created_block)),
 			updated_at = CURRENT_TIMESTAMP(3)
 	`, strings.ToLower(payload.ProjectAddress), payload.TokenName, strings.ToUpper(payload.TokenSymbol),
-		strings.ToLower(payload.Issuer), payload.ScaleTier, event.TxHash, event.BlockNumber, event.BlockTime)
+		strings.ToLower(payload.Issuer), payload.ScaleTier, nullableAddress(payload.CreateParams.AltToken), defaultStringRepo(payload.CreateParams.AltTokenPerNode, "0"),
+		decimalMulDiv(defaultStringRepo(payload.CreateParams.BuyFeeRate, "0"), "1", "1000000"),
+		decimalMulDiv(defaultStringRepo(payload.CreateParams.SellFeeRate, "0"), "1", "1000000"),
+		decimalMulDiv(defaultStringRepo(payload.CreateParams.ProfitTaxRate, "0"), "1", "1000000"),
+		payload.CreateParams.FeeFloorBps, payload.CreateParams.FeeNodeBps, payload.CreateParams.FeeIssuerBps, payload.CreateParams.FeePlatformBps,
+		payload.CreateParams.TaxFloorBps, payload.CreateParams.TaxNodeBps, payload.CreateParams.TaxIssuerBps, payload.CreateParams.TaxPlatformBps,
+		decimalFromWeiString(payload.CreateParams.MinSingleBuy), decimalFromWeiString(payload.CreateParams.MaxSingleBuy),
+		event.TxHash, event.BlockNumber, event.BlockTime)
 	if err != nil {
-		return err
+		return fmt.Errorf("upsert project from ProjectCreated: %w", err)
 	}
 	return r.applyPendingProjectMetadata(strings.ToLower(payload.ProjectAddress), strings.ToLower(payload.Issuer), strings.ToUpper(payload.TokenSymbol), event.TxHash)
 }
@@ -362,9 +506,9 @@ func (r *IndexerRepository) applyPendingProjectMetadata(projectAddress string, i
 	return err
 }
 
-func (r *IndexerRepository) InsertChainEvent(event models.IndexedChainEvent) (bool, error) {
+func (r *IndexerRepository) InsertChainEvent(event models.IndexedChainEvent) (bool, bool, error) {
 	if !r.IsAvailable() {
-		return false, errors.New("mysql store unavailable")
+		return false, false, errors.New("mysql store unavailable")
 	}
 	result, err := r.store.DB().Exec(`
 		INSERT INTO chain_events (
@@ -372,15 +516,22 @@ func (r *IndexerRepository) InsertChainEvent(event models.IndexedChainEvent) (bo
 			block_time, project_address, user_address, raw_json
 		)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON))
-		ON DUPLICATE KEY UPDATE event_status = 'confirmed'
+		ON DUPLICATE KEY UPDATE event_status = VALUES(event_status)
 	`, event.ChainID, strings.ToLower(event.ContractAddress), event.EventName, event.TxHash,
 		event.LogIndex, event.BlockNumber, event.BlockTime, nullableAddress(event.ProjectAddress),
 		nullableAddress(event.UserAddress), event.RawJSON)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	affected, _ := result.RowsAffected()
-	return affected == 1, nil
+	inserted := affected == 1
+	var projectionStatus string
+	if err := r.store.DB().QueryRow(`
+		SELECT projection_status FROM chain_events WHERE tx_hash = ? AND log_index = ?
+	`, strings.ToLower(event.TxHash), event.LogIndex).Scan(&projectionStatus); err != nil {
+		return inserted, false, err
+	}
+	return inserted, projectionStatus != "applied", nil
 }
 
 func (r *IndexerRepository) RecordIndexerEventFailure(event models.IndexedChainEvent, stage string, cause error) error {
@@ -391,6 +542,11 @@ func (r *IndexerRepository) RecordIndexerEventFailure(event models.IndexedChainE
 	if stage == "" {
 		stage = "unknown"
 	}
+	_, _ = r.store.DB().Exec(`
+		UPDATE chain_events
+		SET projection_status = 'failed', projection_error = ?, projected_at = NULL
+		WHERE tx_hash = ? AND log_index = ?
+	`, cause.Error(), strings.ToLower(event.TxHash), event.LogIndex)
 	rawJSON := strings.TrimSpace(event.RawJSON)
 	if rawJSON == "" {
 		rawJSON = "{}"
@@ -418,6 +574,13 @@ func (r *IndexerRepository) MarkIndexerEventResolved(event models.IndexedChainEv
 	if !r.IsAvailable() {
 		return nil
 	}
+	if _, err := r.store.DB().Exec(`
+		UPDATE chain_events
+		SET projection_status = 'applied', projection_error = NULL, projected_at = CURRENT_TIMESTAMP(3)
+		WHERE tx_hash = ? AND log_index = ?
+	`, strings.ToLower(event.TxHash), event.LogIndex); err != nil {
+		return err
+	}
 	_, err := r.store.DB().Exec(`
 		UPDATE indexer_event_failures
 		SET resolved_at = CURRENT_TIMESTAMP(3)
@@ -427,6 +590,17 @@ func (r *IndexerRepository) MarkIndexerEventResolved(event models.IndexedChainEv
 		return nil
 	}
 	return err
+}
+
+func (r *IndexerRepository) HasFailedEventProjections(chainID int64) (bool, error) {
+	if !r.IsAvailable() {
+		return false, errors.New("mysql store unavailable")
+	}
+	var count int
+	err := r.store.DB().QueryRow(`
+		SELECT COUNT(1) FROM chain_events WHERE chain_id = ? AND projection_status = 'failed'
+	`, chainID).Scan(&count)
+	return count > 0, err
 }
 
 func (r *IndexerRepository) ListIndexedChainEvents(chainID int64, projectAddress string) ([]models.IndexedChainEvent, error) {
@@ -496,6 +670,48 @@ func (r *IndexerRepository) ResetIndexedDerivedReadModels(projectAddress string)
 	defer tx.Rollback()
 
 	if projectAddress == "" {
+		if _, err := tx.Exec(`DELETE FROM multisig_approvals`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM multisig_transactions`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM external_pool_positions`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM graduation_announcements`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM treasury_income_records`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM operation_ledger WHERE source = 'chain'`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM fee_income_ledger WHERE source = 'chain'`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM project_fee_snapshots WHERE source = 'chain_event'`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM project_onchain_snapshots`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM project_pool_snapshots`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM project_runtime_summaries`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM scale_tier_configs WHERE created_by = 'chain-indexer'`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM config_audit_logs WHERE source = 'chain-indexer'`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM admin_action_audit_logs WHERE actor_address = '0x0000000000000000000000000000000000000000' AND tx_hash IS NOT NULL`); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`DELETE FROM project_governance_votes`); err != nil {
 			return err
 		}
@@ -521,6 +737,33 @@ func (r *IndexerRepository) ResetIndexedDerivedReadModels(projectAddress string)
 	}
 
 	if _, err := tx.Exec(`DELETE FROM user_project_positions WHERE project_address = ?`, projectAddress); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM external_pool_positions WHERE project_address = ?`, projectAddress); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM graduation_announcements WHERE project_address = ?`, projectAddress); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM treasury_income_records WHERE project_address = ?`, projectAddress); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM operation_ledger WHERE project_address = ? AND source = 'chain'`, projectAddress); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM fee_income_ledger WHERE project_address = ? AND source = 'chain'`, projectAddress); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM project_fee_snapshots WHERE project_address = ? AND source = 'chain_event'`, projectAddress); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM project_onchain_snapshots WHERE project_address = ?`, projectAddress); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM project_pool_snapshots WHERE project_address = ?`, projectAddress); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM project_runtime_summaries WHERE project_address = ?`, projectAddress); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM project_governance_votes WHERE project_address = ?`, projectAddress); err != nil {
@@ -581,6 +824,11 @@ func (r *IndexerRepository) ReplayIndexedEvents(events []models.IndexedChainEven
 			_ = r.insertReplayRun(startedAt, "failed", report, err)
 			return nil, err
 		}
+		if err := r.MarkIndexerEventResolved(event); err != nil {
+			_ = r.RecordIndexerEventFailure(event, "replay_mark_resolved", err)
+			_ = r.insertReplayRun(startedAt, "failed", report, err)
+			return nil, err
+		}
 		report.AppliedEvents++
 		report.EventCounts[event.EventName]++
 		report.LastBlockNumber = event.BlockNumber
@@ -632,7 +880,20 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 	}
 
 	switch event.EventName {
+	case "ScaleTierUpdated":
+		return r.upsertScaleTierFromEvent(event)
+	case "CreationFeeUpdated":
+		return r.insertChainConfigAudit(event, "creation_fee")
+	case "TransactionSubmitted", "TransactionApproved", "TransactionExecuted":
+		return r.applyMultisigEvent(event)
+	case "SignerAdded", "SignerRemoved", "SignerReplaced", "ThresholdUpdated":
+		return r.applyMultisigConfigEvent(event)
+	case "InfinityGraduated":
+		return r.upsertInfinityPosition(event)
 	case "ProjectCreated":
+		if err := r.updateUserPositionForAddress(event, event.UserAddress, "0", "0", 0, "0", "0", "0", "0", "0"); err != nil {
+			return err
+		}
 		if err := r.insertMessage(event, "project_created", "项目已创建", "项目已在测试网上创建，并进入节点认购阶段。"); err != nil {
 			return err
 		}
@@ -653,7 +914,8 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		if err := r.applyNodeLifecycleLock(event, event.UserAddress, nodeTokenAmount); err != nil {
 			return err
 		}
-		if err := r.applyAltTokenLocked(event, intFromPayload(event.RawJSON, "nodes")); err != nil {
+		altAmount := r.projectAltTokenAmount(event, stringFromPayload(event.RawJSON, "altTokenAmount"))
+		if err := r.applyAltTokenLocked(event, altAmount); err != nil {
 			return err
 		}
 		r.insertUserTransaction(event, event.UserAddress, "subscribe_node", decimalFromWeiString(stringFromPayload(event.RawJSON, "usdtAmount")), nodeTokenAmount)
@@ -746,17 +1008,24 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		return r.insertMessage(event, "node_locked", "已锁定节点", "用户代币已锁定为节点份额。")
 	case "UnlockedClaimed":
 		amount := decimalFromWeiString(stringFromPayload(event.RawJSON, "tokenAmount"))
-		altAmount := decimalFromWeiString(stringFromPayload(event.RawJSON, "altTokenAmount"))
-		if err := r.updateUserPosition(event, amount, "-"+amount, 0, "0", "0", "0", "0", "-"+amount); err != nil {
+		if err := r.updateUserPosition(event, amount, "-"+amount, 0, "0", "0", "0", "0", "0"); err != nil {
 			return err
 		}
-		if altAmount != "0" {
-			if err := r.applyAltTokenClaimed(event, altAmount); err != nil {
-				return err
-			}
+		if err := r.resetClaimableCacheField(event, "unlocked"); err != nil {
+			return err
 		}
 		r.insertUserTransaction(event, event.UserAddress, "claim_unlocked", "", amount)
 		return r.insertMessage(event, "unlocked_claimed", "已领取解锁代币", "已领取解锁后的节点代币。")
+	case "AltTokenClaimed":
+		amount := r.projectAltTokenAmount(event, stringFromPayload(event.RawJSON, "amount"))
+		if err := r.applyAltTokenClaimed(event, amount); err != nil {
+			return err
+		}
+		if err := r.resetClaimableCacheField(event, "alt"); err != nil {
+			return err
+		}
+		r.insertUserTransaction(event, event.UserAddress, "claim_alt_token", "", amount)
+		return r.insertMessage(event, "alt_token_claimed", "已领取附带资产", "已领取当前已归属的附带资产。")
 	case "CostBasisUpdated":
 		costBasis := decimalFromWeiString(stringFromPayload(event.RawJSON, "costBasis"))
 		if err := r.setCostBasis(event, event.UserAddress, costBasis); err != nil {
@@ -765,14 +1034,20 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		return nil
 	case "FeesClaimed":
 		amount := decimalFromWeiString(stringFromPayload(event.RawJSON, "amount"))
-		if err := r.updateUserPosition(event, "0", "0", 0, "0", "0", "-"+amount, "0", "0"); err != nil {
+		if err := r.updateUserPosition(event, "0", "0", 0, "0", "0", "0", "0", "0"); err != nil {
+			return err
+		}
+		if err := r.resetClaimableCacheField(event, "fee"); err != nil {
 			return err
 		}
 		r.insertUserTransaction(event, event.UserAddress, "claim_fees", amount, "")
 		return r.insertMessage(event, "fees_claimed", "已领取手续费", "可领取的项目手续费已提取。")
 	case "TaxesClaimed":
 		amount := decimalFromWeiString(stringFromPayload(event.RawJSON, "amount"))
-		if err := r.updateUserPosition(event, "0", "0", 0, "0", "0", "0", "-"+amount, "0"); err != nil {
+		if err := r.updateUserPosition(event, "0", "0", 0, "0", "0", "0", "0", "0"); err != nil {
+			return err
+		}
+		if err := r.resetClaimableCacheField(event, "tax"); err != nil {
 			return err
 		}
 		r.insertUserTransaction(event, event.UserAddress, "claim_taxes", amount, "")
@@ -804,6 +1079,9 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		if err := r.markGovernanceProposalExecuted(event); err != nil {
 			return err
 		}
+		if err := r.applyExecutedGovernancePolicy(event); err != nil {
+			return err
+		}
 		return r.insertMessage(event, "proposal_executed", "提案已执行", "治理提案已执行完成。")
 	case "ProposalTallied":
 		if err := r.markGovernanceProposalTallied(event); err != nil {
@@ -811,49 +1089,29 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		}
 		return r.insertMessage(event, "proposal_tallied", "提案已计票", "治理提案已在链上完成计票。")
 	case "FeePolicyUpdated":
-		if err := r.insertFeePolicySnapshotFromEvent(event); err != nil {
-			return err
-		}
+		// ProposalExecuted carries the paramId that disambiguates fee and tax splits.
+		// The shared FeePolicyUpdated event shape cannot be projected safely by itself.
 		return r.insertMessage(event, "fee_policy_updated", "费率参数已更新", "项目费率参数更新已写入后台。")
-	case "PlatformPayoutUpdated":
-		if err := r.applyPlatformPayoutUpdated(event); err != nil {
-			return err
-		}
-		return r.insertMessage(event, "platform_payout_updated", "平台收款地址已更新", "项目的平台收款地址已更新。")
 	case "GraduationAnnounced":
 		// Record the graduation notice in the DB (Req 16.5)
 		graylistRepo := NewGraylistRepository(r.store)
 		if graylistRepo.IsAvailable() {
-			_ = graylistRepo.InsertGraduationAnnouncement(event.ProjectAddress, event.TxHash, event.BlockTime)
+			if err := graylistRepo.InsertGraduationAnnouncementFromEvent(event); err != nil {
+				return err
+			}
 		}
 		return r.insertMessage(event, "graduation_announced", "毕业公告已发布", "项目已进入毕业公告等待期。")
 	case "ExternalPoolMigrationCreated":
 		return r.insertMessage(event, "amm_migration_created", "外部池迁移已创建", "毕业适配器已创建外部流动性池迁移。")
 	case "GraduationExecuted":
-		// Update the graduation execution record
-		graylistRepo := NewGraylistRepository(r.store)
-		if graylistRepo.IsAvailable() {
-			price := stringFromPayload(event.RawJSON, "graduationPrice")
-			if price == "" {
-				price = stringFromPayload(event.RawJSON, "pledgedBurned")
-			}
-			_ = graylistRepo.UpdateGraduationExecution(
-				event.ProjectAddress,
-				event.TxHash,
-				event.BlockTime,
-				price,
-				stringFromPayload(event.RawJSON, "migratedCash"),
-			)
-		}
-		if r.IsAvailable() {
-			_, _ = r.store.DB().Exec(`
-				UPDATE user_project_positions
-				SET pledged_amount = 0, pledge_debt_stable = 0, updated_block = ?, updated_at = CURRENT_TIMESTAMP(3)
-				WHERE project_address = ?
-			`, event.BlockNumber, strings.ToLower(event.ProjectAddress))
+		if err := r.applyGraduationExecuted(event); err != nil {
+			return err
 		}
 		return r.insertMessage(event, "graduated", "项目已毕业", "项目已完成 SeedX v1 毕业迁移流程。")
 	case "LPFeeDistributed":
+		if _, err := r.store.DB().Exec(`UPDATE external_pool_positions SET stable_dust = 0 WHERE project_address = ?`, strings.ToLower(event.ProjectAddress)); err != nil {
+			return err
+		}
 		if err := r.insertLPFeeDistribution(event); err != nil {
 			return err
 		}
@@ -907,6 +1165,33 @@ func (r *IndexerRepository) updateUserPositionForAddress(event models.IndexedCha
 	return err
 }
 
+func (r *IndexerRepository) resetClaimableCacheField(event models.IndexedChainEvent, claimableType string) error {
+	if event.ProjectAddress == "" || event.UserAddress == "" {
+		return nil
+	}
+	column := ""
+	switch claimableType {
+	case "fee":
+		column = "claimable_fee_stable"
+	case "tax":
+		column = "claimable_tax_stable"
+	case "unlocked":
+		column = "claimable_unlocked_token"
+	case "alt":
+		column = "claimable_alt_token"
+	default:
+		return fmt.Errorf("unsupported claimable cache type %q", claimableType)
+	}
+	_, err := r.store.DB().Exec(fmt.Sprintf(`
+		UPDATE user_project_positions
+		SET %s = 0,
+		    claimables_synced_at = NULL,
+		    updated_block = GREATEST(updated_block, ?)
+		WHERE address = ? AND project_address = ?
+	`, column), event.BlockNumber, strings.ToLower(strings.TrimSpace(event.UserAddress)), strings.ToLower(strings.TrimSpace(event.ProjectAddress)))
+	return err
+}
+
 func (r *IndexerRepository) applyNodeLifecycleLock(event models.IndexedChainEvent, address string, lockedTotalDelta string) error {
 	if event.ProjectAddress == "" || address == "" || normalizeDecimal(lockedTotalDelta) == "0" {
 		return nil
@@ -935,8 +1220,6 @@ func (r *IndexerRepository) resetRefundedNodePosition(event models.IndexedChainE
 		    node_locked_total = 0,
 		    node_count = 0,
 		    claimable_unlocked_token = 0,
-		    alt_token_locked = 0,
-		    alt_token_claimed = 0,
 		    node_started_at = NULL,
 		    updated_block = GREATEST(updated_block, ?),
 		    updated_at = CURRENT_TIMESTAMP(3)
@@ -1006,31 +1289,40 @@ func (r *IndexerRepository) setCostBasis(event models.IndexedChainEvent, address
 	return err
 }
 
-func (r *IndexerRepository) applyAltTokenLocked(event models.IndexedChainEvent, nodes int64) error {
-	if event.ProjectAddress == "" || event.UserAddress == "" || nodes <= 0 {
-		return nil
-	}
-	altTokenPerNode, err := r.projectAltTokenPerNode(event.ProjectAddress)
-	if err != nil {
-		return err
-	}
-	if normalizeDecimal(altTokenPerNode) == "0" {
-		return nil
-	}
-	altRequired := decimalMul(altTokenPerNode, strconv.FormatInt(nodes, 10))
-	if normalizeDecimal(altRequired) == "0" {
+func (r *IndexerRepository) applyAltTokenLocked(event models.IndexedChainEvent, amount string) error {
+	if event.ProjectAddress == "" || event.UserAddress == "" || normalizeDecimal(amount) == "0" {
 		return nil
 	}
 	_, _ = r.store.DB().Exec(`INSERT IGNORE INTO users (address) VALUES (?)`, strings.ToLower(event.UserAddress))
-	_, err = r.store.DB().Exec(`
+	_, err := r.store.DB().Exec(`
 		INSERT INTO user_project_positions (address, project_address, alt_token_locked, updated_block)
 		VALUES (?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE
 			alt_token_locked = GREATEST(0, alt_token_locked + VALUES(alt_token_locked)),
 			updated_block = GREATEST(updated_block, VALUES(updated_block)),
 			updated_at = CURRENT_TIMESTAMP(3)
-	`, strings.ToLower(event.UserAddress), strings.ToLower(event.ProjectAddress), altRequired, event.BlockNumber)
+	`, strings.ToLower(event.UserAddress), strings.ToLower(event.ProjectAddress), normalizeDecimal(amount), event.BlockNumber)
 	return err
+}
+
+func (r *IndexerRepository) projectAltTokenAmount(event models.IndexedChainEvent, rawAmount string) string {
+	decimals := uint8(0)
+	hasDecimals := false
+	payload := map[string]interface{}{}
+	if json.Unmarshal([]byte(event.RawJSON), &payload) == nil {
+		if raw, ok := payload["altTokenDecimals"]; ok {
+			if parsed, err := strconv.ParseUint(fmt.Sprint(raw), 10, 8); err == nil {
+				decimals = uint8(parsed)
+				hasDecimals = true
+			}
+		}
+	}
+	if !hasDecimals {
+		if err := r.store.DB().QueryRow(`SELECT alt_token_decimals FROM projects WHERE project_address = ?`, strings.ToLower(event.ProjectAddress)).Scan(&decimals); err != nil {
+			decimals = 18
+		}
+	}
+	return decimalFromUnitsString(rawAmount, decimals)
 }
 
 func (r *IndexerRepository) applyAltTokenClaimed(event models.IndexedChainEvent, amount string) error {
@@ -1072,15 +1364,18 @@ func (r *IndexerRepository) upsertGovernanceProposal(event models.IndexedChainEv
 	voteStartTime := uintFromPayload(event.RawJSON, "voteStartTime")
 	voteEndTime := uintFromPayload(event.RawJSON, "voteEndTime")
 	queuedTime := uintFromPayload(event.RawJSON, "queuedTime")
+	snapshotVotingPower := decimalFromWeiString(stringFromPayload(event.RawJSON, "snapshotTotalVotingPower"))
+	snapshotNodeEpoch := uintFromPayload(event.RawJSON, "snapshotNodeEpoch")
 
 	_, _ = r.store.DB().Exec(`INSERT IGNORE INTO users (address) VALUES (?)`, proposer)
 	_, err := r.store.DB().Exec(`
 		INSERT INTO project_governance_proposals (
 			project_address, proposal_id, proposer_address, action, param_id, param_key, param_label,
 			value_unit, old_value, new_value, old_value_display, new_value_display, change_summary, metadata_uri,
-			vote_start_time, vote_end_time, queued_time, status, created_tx_hash, created_at
+			vote_start_time, vote_end_time, queued_time, snapshot_total_voting_power, snapshot_node_epoch,
+			status, created_tx_hash, created_at
 		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
 		ON DUPLICATE KEY UPDATE
 			proposer_address = VALUES(proposer_address),
 			action = VALUES(action),
@@ -1097,12 +1392,14 @@ func (r *IndexerRepository) upsertGovernanceProposal(event models.IndexedChainEv
 			vote_start_time = VALUES(vote_start_time),
 			vote_end_time = VALUES(vote_end_time),
 			queued_time = VALUES(queued_time),
+			snapshot_total_voting_power = VALUES(snapshot_total_voting_power),
+			snapshot_node_epoch = VALUES(snapshot_node_epoch),
 			created_tx_hash = VALUES(created_tx_hash),
 			created_at = VALUES(created_at),
 			updated_at = CURRENT_TIMESTAMP(3)
 	`, strings.ToLower(event.ProjectAddress), proposalID, proposer, governanceParamActionLabel(paramID),
 		paramID, paramKey, paramLabel, valueUnit, oldValue, newValue, oldDisplay, newDisplay, changeSummary,
-		"", voteStartTime, voteEndTime, queuedTime,
+		"", voteStartTime, voteEndTime, queuedTime, snapshotVotingPower, snapshotNodeEpoch,
 		strings.ToLower(event.TxHash), event.BlockTime)
 	return err
 }
@@ -1122,18 +1419,6 @@ func (r *IndexerRepository) insertGovernanceVote(event models.IndexedChainEvent)
 	if voter == "" {
 		return nil
 	}
-	var existing int
-	if err := r.store.DB().QueryRow(`
-		SELECT COUNT(1)
-		FROM project_governance_votes
-		WHERE project_address = ? AND proposal_id = ? AND voter_address = ?
-	`, strings.ToLower(event.ProjectAddress), proposalID, voter).Scan(&existing); err != nil {
-		return err
-	}
-	if existing > 0 {
-		return nil
-	}
-
 	weight := decimalFromWeiString(stringFromPayload(event.RawJSON, "weight"))
 	support := boolFromPayload(event.RawJSON, "support")
 	_, _ = r.store.DB().Exec(`INSERT IGNORE INTO users (address) VALUES (?)`, voter)
@@ -1142,21 +1427,34 @@ func (r *IndexerRepository) insertGovernanceVote(event models.IndexedChainEvent)
 			project_address, proposal_id, voter_address, support, weight, tx_hash, block_number, block_time
 		)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON DUPLICATE KEY UPDATE
+			support = VALUES(support),
+			weight = VALUES(weight),
+			tx_hash = VALUES(tx_hash),
+			block_number = VALUES(block_number),
+			block_time = VALUES(block_time)
 	`, strings.ToLower(event.ProjectAddress), proposalID, voter, support, weight,
 		strings.ToLower(event.TxHash), event.BlockNumber, event.BlockTime); err != nil {
 		return err
 	}
 
-	voteColumn := "against_votes"
-	if support {
-		voteColumn = "for_votes"
+	var forVotes, againstVotes string
+	if err := r.store.DB().QueryRow(`
+		SELECT
+			COALESCE(SUM(CASE WHEN support = 1 THEN weight ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN support = 0 THEN weight ELSE 0 END), 0)
+		FROM project_governance_votes
+		WHERE project_address = ? AND proposal_id = ?
+	`, strings.ToLower(event.ProjectAddress), proposalID).Scan(&forVotes, &againstVotes); err != nil {
+		return err
 	}
 	_, err := r.store.DB().Exec(`
 		UPDATE project_governance_proposals
-		SET `+voteColumn+` = `+voteColumn+` + ?,
+		SET for_votes = ?,
+		    against_votes = ?,
 		    updated_at = CURRENT_TIMESTAMP(3)
 		WHERE project_address = ? AND proposal_id = ?
-	`, weight, strings.ToLower(event.ProjectAddress), proposalID)
+	`, forVotes, againstVotes, strings.ToLower(event.ProjectAddress), proposalID)
 	return err
 }
 
@@ -1206,8 +1504,7 @@ func (r *IndexerRepository) markGovernanceProposalTallied(event models.IndexedCh
 	return err
 }
 
-// governanceParamActionLabel derives the governance action label from a paramId (uint8 emitted
-// by the 0627+ contract version). The paramId directly encodes the target parameter.
+// governanceParamActionLabel derives the governance action label from the 20260713 paramId.
 func governanceParamActionLabel(paramID uint64) string {
 	switch paramID {
 	case 1:
@@ -1540,7 +1837,25 @@ func (r *IndexerRepository) insertPoints(event models.IndexedChainEvent, sourceT
 }
 
 func (r *IndexerRepository) pointMultiplier(projectAddress, eventTime string) string {
-	return "1"
+	var tierID sql.NullString
+	if err := r.store.DB().QueryRow(`
+		SELECT scale_tier FROM projects WHERE project_address = ?
+	`, strings.ToLower(strings.TrimSpace(projectAddress))).Scan(&tierID); err != nil || !tierID.Valid {
+		return "1"
+	}
+	configKey := models.PointMultiplierConfigPrefix + strings.ToLower(strings.TrimSpace(tierID.String))
+	var multiplier sql.NullString
+	err := r.store.DB().QueryRow(`
+		SELECT JSON_UNQUOTE(JSON_EXTRACT(config_value_json, '$.multiplier'))
+		FROM platform_configs
+		WHERE config_key = ? AND effective_at <= ?
+		ORDER BY effective_at DESC, version DESC
+		LIMIT 1
+	`, configKey, parseIndexedEventTime(eventTime)).Scan(&multiplier)
+	if err != nil || !multiplier.Valid || decimalSign(multiplier.String) <= 0 {
+		return "1"
+	}
+	return normalizeDecimal(multiplier.String)
 }
 
 func (r *IndexerRepository) pledgePointBase(projectAddress, borrowed, userPay string) string {
@@ -1676,6 +1991,7 @@ func (r *IndexerRepository) SaveOnChainStateWithHistoryInterval(state models.OnC
 	if state.BlockNumber == 0 {
 		return errors.New("on-chain state missing block number")
 	}
+	r.hydratePrivatePolicyState(&state)
 	raw, _ := json.Marshal(state)
 	projectAddress := strings.ToLower(state.ProjectAddress)
 	writeOnChainSnapshot, err := r.shouldPersistStateSnapshot("project_onchain_snapshots", state, minHistoryInterval, false)
@@ -1758,12 +2074,35 @@ func (r *IndexerRepository) SaveOnChainStateWithHistoryInterval(state models.OnC
 	_, err = r.store.DB().Exec(`
 		UPDATE projects
 		SET state = ?,
+		    issuer_address = CASE WHEN ? <> '' THEN ? ELSE issuer_address END,
+		    platform_payout_addr = CASE WHEN ? <> '' THEN ? ELSE platform_payout_addr END,
+		    stable_token_address = CASE WHEN ? <> '' THEN ? ELSE stable_token_address END,
+		    curve_table_address = CASE WHEN ? <> '' THEN ? ELSE curve_table_address END,
+		    graduation_adapter_address = CASE WHEN ? <> '' THEN ? ELSE graduation_adapter_address END,
+		    alt_token_address = CASE WHEN ? <> '' THEN ? ELSE alt_token_address END,
+		    alt_token_per_node = CASE WHEN ? <> '' THEN ? ELSE alt_token_per_node END,
+		    alt_token_per_node_wei = CASE WHEN ? <> '' THEN ? ELSE alt_token_per_node_wei END,
+		    alt_token_decimals = ?,
 		    node_sold = ?,
 		    node_count = CASE WHEN ? > 0 THEN ? ELSE node_count END,
 		    node_price_stable = CASE WHEN CAST(? AS DECIMAL(36,18)) > 0 THEN ? ELSE node_price_stable END,
+		    node_target_stable = CASE WHEN CAST(? AS DECIMAL(36,18)) > 0 THEN ? ELSE node_target_stable END,
+		    node_token_unit = CASE WHEN CAST(? AS DECIMAL(36,18)) > 0 THEN ? ELSE node_token_unit END,
+		    node_sale_deadline = CASE WHEN ? > 0 THEN ? ELSE node_sale_deadline END,
+		    min_single_buy_stable = CASE WHEN CAST(? AS DECIMAL(36,18)) > 0 THEN ? ELSE min_single_buy_stable END,
+		    max_single_buy_stable = CASE WHEN CAST(? AS DECIMAL(36,18)) > 0 THEN ? ELSE max_single_buy_stable END,
 		    updated_at = CURRENT_TIMESTAMP(3)
 		WHERE project_address = ?
-	`, state.ProjectState, state.NodeSold, state.NodeCount, state.NodeCount, state.NodePriceStable, state.NodePriceStable, projectAddress)
+	`, state.ProjectState,
+		state.Issuer, state.Issuer, state.PlatformPayout, state.PlatformPayout, state.StableToken, state.StableToken,
+		state.CurveTable, state.CurveTable, state.GraduationAdapter, state.GraduationAdapter, state.AltToken, state.AltToken,
+		state.AltTokenPerNode, state.AltTokenPerNode,
+		state.AltTokenPerNodeWei, state.AltTokenPerNodeWei,
+		state.AltTokenDecimals,
+		state.NodeSold, state.NodeCount, state.NodeCount, state.NodePriceStable, state.NodePriceStable,
+		state.NodeTargetStable, state.NodeTargetStable, state.NodeTokenUnit, state.NodeTokenUnit,
+		state.NodeSaleDeadline, state.NodeSaleDeadline, state.MinSingleBuyStable, state.MinSingleBuyStable,
+		state.MaxSingleBuyStable, state.MaxSingleBuyStable, projectAddress)
 	if err != nil {
 		return err
 	}
@@ -1842,6 +2181,34 @@ func (r *IndexerRepository) SaveOnChainStateWithHistoryInterval(state models.OnC
 	return err
 }
 
+func (r *IndexerRepository) hydratePrivatePolicyState(state *models.OnChainProjectState) {
+	if state == nil {
+		return
+	}
+	var taxFloor, taxNode, taxIssuer, taxPlatform, lpNode, lpCreator, lpPlatform uint64
+	if err := r.store.DB().QueryRow(`
+		SELECT tax_floor_bps, tax_node_bps, tax_issuer_bps, tax_platform_bps,
+		       lp_fee_node_bps, lp_fee_creator_bps, lp_fee_platform_bps
+		FROM projects WHERE project_address = ?
+	`, strings.ToLower(state.ProjectAddress)).Scan(&taxFloor, &taxNode, &taxIssuer, &taxPlatform, &lpNode, &lpCreator, &lpPlatform); err == nil {
+		state.TaxFloorBps = strconv.FormatUint(taxFloor, 10)
+		state.TaxNodeBps = strconv.FormatUint(taxNode, 10)
+		state.TaxIssuerBps = strconv.FormatUint(taxIssuer, 10)
+		state.TaxPlatformBps = strconv.FormatUint(taxPlatform, 10)
+		state.LPFeeNodeBps = strconv.FormatUint(lpNode, 10)
+		state.LPFeeCreatorBps = strconv.FormatUint(lpCreator, 10)
+		state.LPFeePlatformBps = strconv.FormatUint(lpPlatform, 10)
+	}
+	var executedAt sql.NullTime
+	if err := r.store.DB().QueryRow(`
+		SELECT execute_time FROM graduation_announcements
+		WHERE project_address = ? AND status = 'executed'
+		ORDER BY id DESC LIMIT 1
+	`, strings.ToLower(state.ProjectAddress)).Scan(&executedAt); err == nil && executedAt.Valid {
+		state.GraduatedAt = uint64(executedAt.Time.Unix())
+	}
+}
+
 func (r *IndexerRepository) shouldPersistStateSnapshot(table string, state models.OnChainProjectState, minInterval time.Duration, poolOnly bool) (bool, error) {
 	if minInterval <= 0 {
 		return true, nil
@@ -1898,6 +2265,251 @@ func poolSnapshotChanged(previous, current models.OnChainProjectState) bool {
 		previous.LPFeePlatformBps != current.LPFeePlatformBps
 }
 
+func (r *IndexerRepository) upsertScaleTierFromEvent(event models.IndexedChainEvent) error {
+	tierID := strings.ToLower(stringFromPayload(event.RawJSON, "scaleTier"))
+	if tierID == "" {
+		return errors.New("ScaleTierUpdated missing scaleTier")
+	}
+	version := 1
+	_ = r.store.DB().QueryRow(`SELECT COALESCE(MAX(version), 0) + 1 FROM scale_tier_configs WHERE tier_id = ?`, tierID).Scan(&version)
+	tierName := tierID
+	switch tierID {
+	case "0x8ba13e97c182dded16b38dca767cb7eec95abf53928bb8e0159c1d24ea7b18e4":
+		tierName = "standard-debug"
+	case "0xcd2aa7726975e19f85c4a04a29ea2c90d911a003655ac0866882809559548f9c":
+		tierName = "standard-prod-sim"
+	}
+	_, err := r.store.DB().Exec(`
+		INSERT INTO scale_tier_configs (
+			tier_id, tier_name, curve_table_address, graduation_adapter, f_open,
+			min_node_count, default_node_count, max_node_count,
+			min_node_price, default_node_price, max_node_price, max_node_purchase_bps, node_sale_duration,
+			governance_voting_period, governance_timelock, graduation_min_trading_duration,
+			graduation_notice, graduation_volume_window, curve_params_hash, curve_points_hash, enabled,
+			version, effective_block, tx_hash, log_index, effective_at, created_by
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'chain-indexer')
+		ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), effective_at = VALUES(effective_at)
+	`, tierID, tierName, payloadAddress(event.RawJSON, "curveTable"), payloadAddress(event.RawJSON, "graduationAdapter"),
+		decimalFromWeiString(stringFromPayload(event.RawJSON, "fOpen")),
+		stringFromPayload(event.RawJSON, "minNodeCount"), stringFromPayload(event.RawJSON, "defaultNodeCount"), stringFromPayload(event.RawJSON, "maxNodeCount"),
+		decimalFromWeiString(stringFromPayload(event.RawJSON, "minNodePrice")), decimalFromWeiString(stringFromPayload(event.RawJSON, "defaultNodePrice")), decimalFromWeiString(stringFromPayload(event.RawJSON, "maxNodePrice")),
+		stringFromPayload(event.RawJSON, "maxNodePurchaseBps"), stringFromPayload(event.RawJSON, "nodeSaleDuration"),
+		stringFromPayload(event.RawJSON, "governanceVotingPeriod"), stringFromPayload(event.RawJSON, "governanceTimelock"), stringFromPayload(event.RawJSON, "graduationMinTradingDuration"),
+		stringFromPayload(event.RawJSON, "graduationNotice"), stringFromPayload(event.RawJSON, "graduationVolumeWindow"), strings.ToLower(stringFromPayload(event.RawJSON, "curveParamsHash")), strings.ToLower(stringFromPayload(event.RawJSON, "curvePointsHash")), boolFromPayload(event.RawJSON, "enabled"),
+		version, event.BlockNumber, strings.ToLower(event.TxHash), event.LogIndex, event.BlockTime)
+	return err
+}
+
+func (r *IndexerRepository) insertChainConfigAudit(event models.IndexedChainEvent, key string) error {
+	_, err := r.store.DB().Exec(`
+		INSERT INTO config_audit_logs (param_key, old_value, new_value, operator_address, source, tx_hash, log_index)
+		VALUES (?, ?, ?, ?, 'chain-indexer', ?, ?)
+		ON DUPLICATE KEY UPDATE new_value = VALUES(new_value), operator_address = VALUES(operator_address)
+	`, key, stringFromPayload(event.RawJSON, "oldFee"), stringFromPayload(event.RawJSON, "newFee"), strings.ToLower(event.ContractAddress), strings.ToLower(event.TxHash), event.LogIndex)
+	return err
+}
+
+func (r *IndexerRepository) applyMultisigEvent(event models.IndexedChainEvent) error {
+	contract := strings.ToLower(event.ContractAddress)
+	txID := stringFromPayload(event.RawJSON, "transactionId")
+	configVersion := defaultStringRepo(stringFromPayload(event.RawJSON, "configVersion"), "0")
+	switch event.EventName {
+	case "TransactionSubmitted":
+		_, err := r.store.DB().Exec(`
+			INSERT INTO multisig_transactions (
+				contract_address, transaction_id, proposer_address, target_address, value_wei, calldata,
+				approval_count, config_version, created_at_chain, executed, stale, submitted_tx_hash, updated_block
+			) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, 0, 0, ?, ?)
+			ON DUPLICATE KEY UPDATE target_address = VALUES(target_address), value_wei = VALUES(value_wei), calldata = VALUES(calldata), config_version = VALUES(config_version), stale = 0, updated_block = VALUES(updated_block)
+		`, contract, txID, payloadAddress(event.RawJSON, "proposer"), payloadAddress(event.RawJSON, "target"),
+			defaultStringRepo(stringFromPayload(event.RawJSON, "value"), "0"), defaultStringRepo(stringFromPayload(event.RawJSON, "data"), "0x"), configVersion, parseIndexedEventTime(event.BlockTime).Unix(), strings.ToLower(event.TxHash), event.BlockNumber)
+		return err
+	case "TransactionApproved":
+		signer := payloadAddress(event.RawJSON, "signer")
+		count := stringFromPayload(event.RawJSON, "approvalCount")
+		if _, err := r.store.DB().Exec(`
+			INSERT INTO multisig_approvals (contract_address, transaction_id, signer_address, approval_count, tx_hash, block_number, block_time)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
+			ON DUPLICATE KEY UPDATE approval_count = VALUES(approval_count), tx_hash = VALUES(tx_hash), block_number = VALUES(block_number), block_time = VALUES(block_time)
+		`, contract, txID, signer, count, strings.ToLower(event.TxHash), event.BlockNumber, event.BlockTime); err != nil {
+			return err
+		}
+		_, err := r.store.DB().Exec(`UPDATE multisig_transactions SET approval_count = ?, updated_block = ? WHERE contract_address = ? AND transaction_id = ?`, count, event.BlockNumber, contract, txID)
+		return err
+	case "TransactionExecuted":
+		_, err := r.store.DB().Exec(`UPDATE multisig_transactions SET executed = 1, stale = 0, executed_tx_hash = ?, updated_block = ? WHERE contract_address = ? AND transaction_id = ?`, strings.ToLower(event.TxHash), event.BlockNumber, contract, txID)
+		return err
+	}
+	return nil
+}
+
+func (r *IndexerRepository) applyMultisigConfigEvent(event models.IndexedChainEvent) error {
+	contract := strings.ToLower(event.ContractAddress)
+	configVersion := defaultStringRepo(stringFromPayload(event.RawJSON, "configVersion"), "0")
+	_, err := r.store.DB().Exec(`
+		UPDATE multisig_transactions
+		SET stale = CASE WHEN config_version <> ? THEN 1 ELSE 0 END,
+		    updated_block = GREATEST(updated_block, ?)
+		WHERE contract_address = ? AND executed = 0
+	`, configVersion, event.BlockNumber, contract)
+	return err
+}
+
+func (r *IndexerRepository) upsertInfinityPosition(event models.IndexedChainEvent) error {
+	_, err := r.store.DB().Exec(`
+		INSERT INTO external_pool_positions (
+			project_address, adapter_address, pool_id, token_id, stable_amount, stable_used, stable_dust,
+			sqrt_price_x96, tick_lower, tick_upper, tx_hash, block_number, block_time, raw_json
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON))
+		ON DUPLICATE KEY UPDATE token_id = VALUES(token_id), stable_amount = VALUES(stable_amount), stable_used = VALUES(stable_used), stable_dust = VALUES(stable_dust),
+			sqrt_price_x96 = VALUES(sqrt_price_x96), tick_lower = VALUES(tick_lower), tick_upper = VALUES(tick_upper), raw_json = VALUES(raw_json)
+	`, strings.ToLower(event.ProjectAddress), strings.ToLower(event.ContractAddress), strings.ToLower(stringFromPayload(event.RawJSON, "poolId")),
+		stringFromPayload(event.RawJSON, "tokenId"), decimalFromWeiString(stringFromPayload(event.RawJSON, "stableAmount")), decimalFromWeiString(stringFromPayload(event.RawJSON, "stableUsed")), decimalSub(decimalFromWeiString(stringFromPayload(event.RawJSON, "stableAmount")), decimalFromWeiString(stringFromPayload(event.RawJSON, "stableUsed"))),
+		stringFromPayload(event.RawJSON, "sqrtPriceX96"), stringFromPayload(event.RawJSON, "tickLower"), stringFromPayload(event.RawJSON, "tickUpper"),
+		strings.ToLower(event.TxHash), event.BlockNumber, event.BlockTime, event.RawJSON)
+	return err
+}
+
+func (r *IndexerRepository) initializeLPFeePolicy(event models.IndexedChainEvent) error {
+	var nodeBps, issuerBps, platformBps uint64
+	if err := r.store.DB().QueryRow(`SELECT fee_node_bps, fee_issuer_bps, fee_platform_bps FROM projects WHERE project_address = ?`, strings.ToLower(event.ProjectAddress)).Scan(&nodeBps, &issuerBps, &platformBps); err != nil {
+		return err
+	}
+	nonFloor := nodeBps + issuerBps + platformBps
+	lpNode, lpCreator, lpPlatform := uint64(5000), uint64(2500), uint64(2500)
+	if nonFloor > 0 {
+		lpNode = nodeBps * 10000 / nonFloor
+		lpCreator = issuerBps * 10000 / nonFloor
+		lpPlatform = 10000 - lpNode - lpCreator
+	}
+	_, err := r.store.DB().Exec(`UPDATE projects SET lp_fee_node_bps = ?, lp_fee_creator_bps = ?, lp_fee_platform_bps = ? WHERE project_address = ?`, lpNode, lpCreator, lpPlatform, strings.ToLower(event.ProjectAddress))
+	return err
+}
+
+func (r *IndexerRepository) applyGraduationExecuted(event models.IndexedChainEvent) error {
+	projectAddress := strings.ToLower(strings.TrimSpace(event.ProjectAddress))
+	if projectAddress == "" {
+		return errors.New("GraduationExecuted missing project address")
+	}
+	tx, err := r.store.DB().Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	graduationPrice := stringFromPayload(event.RawJSON, "graduationPrice")
+	migratedCash := decimalFromWeiString(stringFromPayload(event.RawJSON, "migratedCash"))
+	poolID := strings.ToLower(stringFromPayload(event.RawJSON, "poolId"))
+	pledgedBurned := decimalFromWeiString(stringFromPayload(event.RawJSON, "pledgedBurned"))
+	result, err := tx.Exec(`
+		UPDATE graduation_announcements
+		SET execute_tx_hash = ?, execute_time = ?, graduation_price = ?, r_cash_migrated = ?,
+		    graduated_pool_id = ?, pledged_burned = ?, status = 'executed'
+		WHERE project_address = ? AND status = 'announced'
+		ORDER BY id DESC LIMIT 1
+	`, strings.ToLower(event.TxHash), event.BlockTime, graduationPrice, migratedCash, poolID, pledgedBurned, projectAddress)
+	if err != nil {
+		return err
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		if _, err := tx.Exec(`
+			INSERT INTO graduation_announcements (
+				project_address, announce_tx_hash, announce_time, execute_tx_hash, execute_time,
+				graduation_price, r_cash_migrated, graduated_pool_id, pledged_burned, status
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'executed')
+			ON DUPLICATE KEY UPDATE execute_tx_hash = VALUES(execute_tx_hash), execute_time = VALUES(execute_time),
+				graduation_price = VALUES(graduation_price), r_cash_migrated = VALUES(r_cash_migrated),
+				graduated_pool_id = VALUES(graduated_pool_id), pledged_burned = VALUES(pledged_burned), status = 'executed'
+		`, projectAddress, strings.ToLower(event.TxHash), event.BlockTime, strings.ToLower(event.TxHash), event.BlockTime,
+			graduationPrice, migratedCash, poolID, pledgedBurned); err != nil {
+			return err
+		}
+	}
+
+	var nodeBps, issuerBps, platformBps uint64
+	if err := tx.QueryRow(`SELECT fee_node_bps, fee_issuer_bps, fee_platform_bps FROM projects WHERE project_address = ?`, projectAddress).Scan(&nodeBps, &issuerBps, &platformBps); err != nil {
+		return err
+	}
+	nonFloor := nodeBps + issuerBps + platformBps
+	lpNode, lpCreator, lpPlatform := uint64(5000), uint64(2500), uint64(2500)
+	if nonFloor > 0 {
+		lpNode = nodeBps * 10000 / nonFloor
+		lpCreator = issuerBps * 10000 / nonFloor
+		lpPlatform = 10000 - lpNode - lpCreator
+	}
+	if _, err := tx.Exec(`
+		UPDATE projects
+		SET lp_fee_node_bps = ?, lp_fee_creator_bps = ?, lp_fee_platform_bps = ?, updated_at = CURRENT_TIMESTAMP(3)
+		WHERE project_address = ?
+	`, lpNode, lpCreator, lpPlatform, projectAddress); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`
+		UPDATE user_project_positions
+		SET pledged_amount = 0, pledge_debt_stable = 0, pledge_cost_basis_stable = 0,
+		    updated_block = ?, updated_at = CURRENT_TIMESTAMP(3)
+		WHERE project_address = ?
+	`, event.BlockNumber, projectAddress); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (r *IndexerRepository) applyExecutedGovernancePolicy(event models.IndexedChainEvent) error {
+	paramID := intFromPayload(event.RawJSON, "paramId")
+	newValue := defaultStringRepo(stringFromPayload(event.RawJSON, "newValue"), "0")
+	project := strings.ToLower(event.ProjectAddress)
+	switch paramID {
+	case 1:
+		_, err := r.store.DB().Exec(`UPDATE projects SET buy_fee_rate = ? / 1000000 WHERE project_address = ?`, newValue, project)
+		return err
+	case 2:
+		_, err := r.store.DB().Exec(`UPDATE projects SET sell_fee_rate = ? / 1000000 WHERE project_address = ?`, newValue, project)
+		return err
+	case 3:
+		_, err := r.store.DB().Exec(`UPDATE projects SET profit_tax_rate = ? / 1000000 WHERE project_address = ?`, newValue, project)
+		return err
+	}
+	var feeFloor, feeIssuer, feePlatform, taxFloor, taxIssuer, taxPlatform, lpCreator, lpPlatform uint64
+	if err := r.store.DB().QueryRow(`
+		SELECT fee_floor_bps, fee_issuer_bps, fee_platform_bps, tax_floor_bps, tax_issuer_bps, tax_platform_bps, lp_fee_creator_bps, lp_fee_platform_bps
+		FROM projects WHERE project_address = ?
+	`, project).Scan(&feeFloor, &feeIssuer, &feePlatform, &taxFloor, &taxIssuer, &taxPlatform, &lpCreator, &lpPlatform); err != nil {
+		return err
+	}
+	value, _ := strconv.ParseUint(newValue, 10, 64)
+	switch paramID {
+	case 4:
+		feeFloor = value
+	case 5:
+		feeIssuer = value
+	case 6:
+		feePlatform = value
+	case 7:
+		taxFloor = value
+	case 8:
+		taxIssuer = value
+	case 9:
+		taxPlatform = value
+	case 10:
+		lpCreator = value
+	case 11:
+		lpPlatform = value
+	default:
+		return nil
+	}
+	feeNode := uint64(10000) - feeFloor - feeIssuer - feePlatform
+	taxNode := uint64(10000) - taxFloor - taxIssuer - taxPlatform
+	lpNode := uint64(10000) - lpCreator - lpPlatform
+	_, err := r.store.DB().Exec(`
+		UPDATE projects SET fee_floor_bps = ?, fee_node_bps = ?, fee_issuer_bps = ?, fee_platform_bps = ?,
+			tax_floor_bps = ?, tax_node_bps = ?, tax_issuer_bps = ?, tax_platform_bps = ?,
+			lp_fee_node_bps = ?, lp_fee_creator_bps = ?, lp_fee_platform_bps = ?
+		WHERE project_address = ?
+	`, feeFloor, feeNode, feeIssuer, feePlatform, taxFloor, taxNode, taxIssuer, taxPlatform, lpNode, lpCreator, lpPlatform, project)
+	return err
+}
+
 func (r *IndexerRepository) insertPlatformIncomeRecord(event models.IndexedChainEvent) error {
 	raw := event.RawJSON
 	if strings.TrimSpace(raw) == "" {
@@ -1913,31 +2525,36 @@ func (r *IndexerRepository) insertPlatformIncomeRecord(event models.IndexedChain
 		token = strings.ToLower(strings.TrimSpace(web.AppConfig.DefaultString("chain_stable_token", "")))
 	}
 	amount := decimalFromWeiString(stringFromPayload(raw, "amount"))
-	source := strings.TrimSpace(stringFromPayload(raw, "source"))
-	if source == "" {
-		source = "project_creation_fee"
+	sourceCode := strings.TrimSpace(stringFromPayload(raw, "source"))
+	source := "project_creation_fee"
+	if sourceCode == "" {
+		sourceCode = "0"
 	}
+	payer := payloadAddress(raw, "payer")
+	payout := payloadAddress(raw, "payout")
 	incomeReference := stringFromPayload(raw, "incomeReference")
 	_, err := r.store.DB().Exec(`
 		INSERT INTO treasury_income_records (
-			income_id, project_address, token_address, amount, source, income_reference,
+			income_id, project_address, token_address, amount, source, source_code, payer_address, payout_address, income_reference,
 			tx_hash, block_number, block_time, raw_json
 		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON))
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON))
 		ON DUPLICATE KEY UPDATE
 			project_address = VALUES(project_address),
 			token_address = VALUES(token_address),
 			amount = VALUES(amount),
 			source = VALUES(source),
+			source_code = VALUES(source_code),
+			payer_address = VALUES(payer_address), payout_address = VALUES(payout_address),
 			income_reference = VALUES(income_reference),
 			block_number = VALUES(block_number),
 			block_time = VALUES(block_time),
 			raw_json = VALUES(raw_json)
-	`, incomeID, nullableString(project), token, amount, source, nullableString(incomeReference),
+	`, incomeID, nullableString(project), token, amount, source, sourceCode, nullableAddress(payer), nullableAddress(payout), nullableString(incomeReference),
 		strings.ToLower(event.TxHash), event.BlockNumber, event.BlockTime, raw)
 	if err == nil {
 		_, _ = r.store.DB().Exec(`
-			INSERT INTO admin_action_audit_logs (actor_address, action_type, target_type, target_id, tx_hash, metadata_json)
+			INSERT IGNORE INTO admin_action_audit_logs (actor_address, action_type, target_type, target_id, tx_hash, metadata_json)
 			VALUES ('0x0000000000000000000000000000000000000000', 'treasury_income_indexed', 'treasury_income', ?, ?, CAST(? AS JSON))
 		`, incomeID, strings.ToLower(event.TxHash), raw)
 	}
@@ -2179,42 +2796,6 @@ func (r *IndexerRepository) insertFeePolicySnapshotFromEvent(event models.Indexe
 	return err
 }
 
-func (r *IndexerRepository) applyPlatformPayoutUpdated(event models.IndexedChainEvent) error {
-	newPayout := payloadAddress(event.RawJSON, "newPayout")
-	if newPayout == "" || newPayout == zeroAddress() {
-		return nil
-	}
-	_, err := r.store.DB().Exec(`
-		UPDATE projects SET platform_payout_addr = ?, updated_at = CURRENT_TIMESTAMP(3)
-		WHERE project_address = ?
-	`, newPayout, strings.ToLower(event.ProjectAddress))
-	if err != nil {
-		return err
-	}
-	ctx := r.latestFeeSplitContext(event.ProjectAddress)
-	ctx.Platform = newPayout
-	var nextVersion int
-	if err := r.store.DB().QueryRow(`
-		SELECT COALESCE(MAX(version), 0) + 1 FROM project_fee_snapshots WHERE project_address = ?
-	`, strings.ToLower(event.ProjectAddress)).Scan(&nextVersion); err != nil {
-		return err
-	}
-	_, err = r.store.DB().Exec(`
-		INSERT IGNORE INTO project_fee_snapshots (
-			project_address, version, status, source, buy_fee_rate, sell_fee_rate, profit_tax_rate,
-			fee_floor_bps, fee_node_bps, fee_issuer_bps, fee_platform_bps,
-			lp_fee_node_bps, lp_fee_creator_bps, lp_fee_platform_bps, platform_payout_addr,
-			effective_block, effective_tx_hash, effective_at, created_by, metadata_json
-		)
-		SELECT project_address, ?, 'active', 'chain_event', buy_fee_rate, sell_fee_rate, profit_tax_rate,
-		       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON)
-		FROM projects WHERE project_address = ?
-	`, nextVersion, ctx.FloorBps, ctx.NodeBps, ctx.IssuerBps, ctx.PlatformBps,
-		ctx.LPNodeBps, ctx.LPCreatorBps, ctx.LPPlatformBps, ctx.Platform,
-		event.BlockNumber, strings.ToLower(event.TxHash), nullableTimeString(event.BlockTime), zeroAddress(), event.RawJSON, strings.ToLower(event.ProjectAddress))
-	return err
-}
-
 func (r *IndexerRepository) latestFeeSplitContext(projectAddress string) feeSplitContext {
 	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
 	ctx := feeSplitContext{
@@ -2250,7 +2831,7 @@ func operationActionFromEvent(eventName string) string {
 		"Buy", "buy", "Sell", "sell", "ProfitTaxCharged", "profit_tax", "PledgeCreated", "pledge_buy",
 		"Unpledged", "unpledge", "FeesClaimed", "claim_fees", "TaxesClaimed", "claim_taxes",
 		"LPFeeDistributed", "lp_fee_distributed", "PlatformIncomeRecorded", "treasury_income",
-		"FeePolicyUpdated", "fee_policy_updated", "PlatformPayoutUpdated", "platform_payout_updated")
+		"FeePolicyUpdated", "fee_policy_updated")
 	action := replacer.Replace(eventName)
 	if action == eventName {
 		return strings.ToLower(eventName)
@@ -2272,6 +2853,12 @@ func operationAmountFromEvent(event models.IndexedChainEvent) string {
 		return decimalFromWeiString(stringFromPayload(event.RawJSON, "distributedUsdt"))
 	case "PlatformIncomeRecorded", "FeesClaimed", "TaxesClaimed":
 		return decimalFromWeiString(stringFromPayload(event.RawJSON, "amount"))
+	case "AltTokenClaimed":
+		decimals := uintFromPayload(event.RawJSON, "altTokenDecimals")
+		if decimals > 255 {
+			decimals = 18
+		}
+		return decimalFromUnitsString(stringFromPayload(event.RawJSON, "amount"), uint8(decimals))
 	default:
 		return ""
 	}
@@ -2281,6 +2868,8 @@ func operationTokenSymbol(eventName string) string {
 	switch eventName {
 	case "Buy", "Sell", "ProfitTaxCharged", "NodeSubscribed", "PledgeCreated", "LPFeeDistributed", "PlatformIncomeRecorded", "FeesClaimed", "TaxesClaimed":
 		return "Stable"
+	case "AltTokenClaimed":
+		return "AltToken"
 	default:
 		return ""
 	}
@@ -2293,6 +2882,13 @@ func firstNonEmptyRepo(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func defaultStringRepo(value string, fallback string) string {
+	if strings.TrimSpace(value) == "" {
+		return fallback
+	}
+	return strings.TrimSpace(value)
 }
 
 func nullableAddress(address string) interface{} {
@@ -2384,6 +2980,10 @@ func jsonValueToString(value interface{}) string {
 }
 
 func decimalFromWeiString(value string) string {
+	return decimalFromUnitsString(value, 18)
+}
+
+func decimalFromUnitsString(value string, decimals uint8) string {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return "0"
@@ -2397,9 +2997,9 @@ func decimalFromWeiString(value string) string {
 	if !ok {
 		return "0"
 	}
-	rat := new(big.Rat).SetFrac(integer, new(big.Int).Exp(big.NewInt(10), big.NewInt(18), nil))
-	out := rat.FloatString(18)
-	if sign == "-" && out != "0.000000000000000000" {
+	rat := new(big.Rat).SetFrac(integer, new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(decimals)), nil))
+	out := rat.FloatString(int(decimals))
+	if sign == "-" && trimDecimal(out) != "0" {
 		return "-" + trimDecimal(out)
 	}
 	return trimDecimal(out)

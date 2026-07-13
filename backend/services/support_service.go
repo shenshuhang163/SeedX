@@ -51,7 +51,7 @@ func (s *SupportService) CreateConversation(userAddress string, req models.Creat
 	return detail, nil
 }
 
-func (s *SupportService) ListUserConversations(userAddress string, limit, offset int) ([]models.SupportConversation, error) {
+func (s *SupportService) ListUserConversations(userAddress string, limit, offset int) (*models.PagedResponse[models.SupportConversation], error) {
 	if !isLikelyAddress(userAddress) {
 		return nil, errors.New("invalid wallet address")
 	}
@@ -125,7 +125,7 @@ func (s *SupportService) ReopenUserConversation(userAddress string, id uint64) e
 	return nil
 }
 
-func (s *SupportService) AdminList(query models.SupportConversationQuery) ([]models.SupportConversation, error) {
+func (s *SupportService) AdminList(query models.SupportConversationQuery) (*models.PagedResponse[models.SupportConversation], error) {
 	return s.repo().ListConversations(query)
 }
 
@@ -220,8 +220,8 @@ func (s *SupportService) Metrics() (models.SupportMetrics, error) {
 	return s.repo().Metrics()
 }
 
-func (s *SupportService) ListCannedReplies(category string, includeInactive bool) ([]models.SupportCannedReply, error) {
-	return s.repo().ListCannedReplies(category, includeInactive)
+func (s *SupportService) ListCannedReplies(category string, includeInactive bool, limit int, offset int) (*models.PagedResponse[models.SupportCannedReply], error) {
+	return s.repo().ListCannedReplies(category, includeInactive, limit, offset)
 }
 
 func (s *SupportService) UpsertCannedReply(req models.UpsertSupportCannedReplyRequest, actor string) (*models.SupportCannedReply, error) {
