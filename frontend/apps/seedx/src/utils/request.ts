@@ -45,7 +45,9 @@ request.interceptors.response.use(
     return Promise.reject(data);
   },
   (err) => {
-    message.error(err.message);
+    if (err.config.showError !== false) {
+      message.error(err.response?.data?.message || err.message);
+    }
 
     return Promise.reject(err);
   },

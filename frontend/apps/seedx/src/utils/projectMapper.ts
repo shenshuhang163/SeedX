@@ -1,8 +1,8 @@
 import { formatAddress } from '@packages/utils';
 
 import type {
-  GraduationAnnouncement,
   GovernanceProposalItem,
+  GraduationAnnouncement,
   ProjectDetail,
   ProjectFees,
   ProjectListItem,
@@ -115,6 +115,13 @@ function toUnixSeconds(value?: string | number | null) {
 }
 
 function resolveNodeCount(item: ProjectListItem | ProjectDetail) {
+  if (
+    'onChainState' in item &&
+    item.onChainState?.nodeCount != null &&
+    item.onChainState.nodeCount > 0
+  ) {
+    return Number(item.onChainState.nodeCount);
+  }
   if ('nodeCount' in item && item.nodeCount != null && item.nodeCount > 0) {
     return item.nodeCount;
   }
@@ -132,6 +139,14 @@ function resolveNodePrice(item: ProjectListItem | ProjectDetail) {
     const price = toNumber(item.nodePriceStable);
     if (price > 0) return price;
   }
+  if (
+    'onChainState' in item &&
+    item.onChainState?.nodePriceStable != null &&
+    item.onChainState.nodePriceStable !== ''
+  ) {
+    const price = toNumber(item.onChainState.nodePriceStable);
+    if (price > 0) return price;
+  }
   if ('scaleTierSnapshot' in item && item.scaleTierSnapshot?.defaultNodePrice) {
     const price = toNumber(item.scaleTierSnapshot.defaultNodePrice);
     if (price > 0) return price;
@@ -139,37 +154,73 @@ function resolveNodePrice(item: ProjectListItem | ProjectDetail) {
   return 100;
 }
 
-function resolveSoldNodes(item: ProjectListItem | ProjectDetail) {
+/** Raw sold count without deriving from progress %, to avoid circular fallback. */
+function resolveSoldNodesRaw(item: ProjectListItem | ProjectDetail): number | null {
+  const candidates: number[] = [];
+
+  // nodeSold only increases — take the max across sources so a stale/zero
+  // onChainState value cannot wipe a correct indexed count (and vice versa).
+  if (
+    'onChainState' in item &&
+    item.onChainState?.nodeSold != null &&
+    item.onChainState.nodeSold >= 0
+  ) {
+    candidates.push(Number(item.onChainState.nodeSold));
+  }
   if ('nodeSold' in item && item.nodeSold != null && item.nodeSold >= 0) {
-    return Number(item.nodeSold);
+    candidates.push(Number(item.nodeSold));
   }
   if ('metrics' in item && item.metrics?.nodeSold != null && item.metrics.nodeSold >= 0) {
-    return Number(item.metrics.nodeSold);
+    candidates.push(Number(item.metrics.nodeSold));
   }
 
-  const totalNodes = resolveNodeCount(item);
-  const nodeProgress = resolveNodeProgressPct(item, totalNodes);
-  return Math.round((nodeProgress / 100) * totalNodes);
+  if (candidates.length === 0) return null;
+  return Math.max(...candidates);
 }
 
-function resolveNodeProgressPct(item: ProjectListItem | ProjectDetail, totalNodes?: number) {
+function resolveSoldNodes(item: ProjectListItem | ProjectDetail) {
+  const sold = resolveSoldNodesRaw(item);
+  if (sold != null) return sold;
+
+  const totalNodes = resolveNodeCount(item);
+  if (totalNodes <= 0) return 0;
+
+  const explicitPct = resolveExplicitNodeProgressPct(item);
+  if (explicitPct == null) return 0;
+  return Math.round((explicitPct / 100) * totalNodes);
+}
+
+function resolveExplicitNodeProgressPct(item: ProjectListItem | ProjectDetail): number | null {
+  if (
+    'onChainState' in item &&
+    item.onChainState?.nodeProgressPct != null &&
+    item.onChainState.nodeProgressPct !== ''
+  ) {
+    return toNumber(item.onChainState.nodeProgressPct);
+  }
   if ('nodeProgressPct' in item && item.nodeProgressPct) {
     return toNumber(item.nodeProgressPct);
   }
   if ('metrics' in item && item.metrics?.nodeProgressPct) {
     return toNumber(item.metrics.nodeProgressPct);
   }
+  return null;
+}
 
+function resolveNodeProgressPct(item: ProjectListItem | ProjectDetail, totalNodes?: number) {
   const total = totalNodes ?? resolveNodeCount(item);
-  if (total <= 0) return 0;
+  const sold = resolveSoldNodesRaw(item);
 
-  const sold =
-    'nodeSold' in item && item.nodeSold != null
-      ? Number(item.nodeSold)
-      : 'metrics' in item && item.metrics?.nodeSold != null
-        ? Number(item.metrics.nodeSold)
-        : 0;
-  return (sold / total) * 100;
+  // Prefer deriving from sold/total so progress stays consistent with soldNodes
+  // (metrics.nodeProgressPct can lag behind nodeSold after a subscribe tx).
+  if (sold != null && total > 0) {
+    return (sold / total) * 100;
+  }
+
+  const explicitPct = resolveExplicitNodeProgressPct(item);
+  if (explicitPct != null) return explicitPct;
+
+  return 0;
 }
 
 function resolveUpdatedAt(item: ProjectListItem | ProjectDetail) {
@@ -196,6 +247,33 @@ function resolveRaisedAmount(item: ProjectListItem | ProjectDetail, metrics?: Pr
   return resolveSoldNodes(item) * resolveNodePrice(item);
 }
 
+function resolveSupplyTotal(
+  detail: ProjectDetail | ProjectListItem,
+  metrics?: ProjectMetrics,
+): number {
+  if ('onChainState' in detail && detail.onChainState?.supplyTotal != null) {
+    const onChain = toNumber(detail.onChainState.supplyTotal);
+    if (onChain > 0) return onChain;
+  }
+  if (metrics?.supplyTotal != null) {
+    const fromMetrics = toNumber(metrics.supplyTotal);
+    if (fromMetrics > 0) return fromMetrics;
+  }
+  if ('currentSupply' in detail && detail.currentSupply != null) {
+    return toNumber(detail.currentSupply);
+  }
+  if ('curveCurrentSupply' in detail && detail.curveCurrentSupply != null) {
+    return toNumber(detail.curveCurrentSupply);
+  }
+  if ('onChainState' in detail && detail.onChainState?.supplyNode != null) {
+    return toNumber(detail.onChainState.supplyNode);
+  }
+  if (metrics?.supplyNode != null) {
+    return toNumber(metrics.supplyNode);
+  }
+  return 0;
+}
+
 function resolveMaxSupply(_item: ProjectListItem | ProjectDetail) {
   return 10_000_000;
 }
@@ -212,7 +290,7 @@ function resolveMetricPrice(
   if (field === 'currentPrice') {
     return toNumber(
       ('currentPrice' in item ? item.currentPrice : undefined) ||
-        ('curveCurrentPrice' in item ? item.curveCurrentPrice : undefined),
+      ('curveCurrentPrice' in item ? item.curveCurrentPrice : undefined),
       fallback,
     );
   }
@@ -338,7 +416,7 @@ export function mapProjectDetail(
     radialBg: theme.radialBg,
     currentPrice,
     floorPrice: resolveMetricPrice(detail, metrics, 'floorPrice'),
-    supply: toNumber(metrics?.supplyTotal),
+    supply: resolveSupplyTotal(detail, metrics),
     maxSupply: resolveMaxSupply(detail),
     raisedAmount: resolveRaisedAmount(detail, metrics),
     targetAmount: totalNodes * nodePrice,
@@ -370,6 +448,7 @@ export function mapProjectDetail(
     ageString: formatRelativeTime(updatedAt),
     isVerified: true,
     lifecycleState,
+    nodeSaleDeadline: toUnixSeconds(onChainState?.nodeSaleDeadline),
     tradingStartedAt: toUnixSeconds(onChainState?.tradingStartedAt),
     volume30d: onChainState?.volume30d,
     graduationAnnounceTime: toUnixSeconds(
@@ -504,17 +583,75 @@ export function suggestPledgeBuyToken(
   return suggested;
 }
 
+/** 质押量上限：可用余额与目标买入量取较小值（buyToken 未填时仅看余额） */
+export function resolvePledgeTokenMax(freeBalance: number, buyToken: number): number {
+  const balanceCap = Math.max(0, freeBalance);
+  if (!(buyToken > 0)) return balanceCap;
+  return Math.max(0, Math.min(balanceCap, buyToken));
+}
+
+/**
+ * 目标买入量有效范围：
+ * - 下限：满足 C≤N、自付≥20%、单笔最小买入的推荐值
+ * - 上限：总供应量 1%，以及按地板价估算的单笔最大买入
+ */
+export function resolveBuyTokenRange(
+  pledgeToken: number,
+  project?: Pick<
+    Project,
+    'floorPrice' | 'buyFeeRate' | 'minSingleBuyStable' | 'maxSingleBuyStable' | 'supply'
+  >,
+): { min: number; max: number | null } {
+  const min =
+    suggestPledgeBuyToken(pledgeToken, project) ||
+    (pledgeToken > 0 ? Math.max(1, Math.ceil(pledgeToken)) : 1);
+
+  const supply = project?.supply ?? 0;
+  const maxBySupply = supply > 0 ? Math.floor(supply / 100) : null;
+
+  const floorPrice = project?.floorPrice ?? 0;
+  const buyFeeRate = project?.buyFeeRate ?? 0.02;
+  const maxSingleBuy = project?.maxSingleBuyStable ?? 0;
+  let maxBySingle: number | null = null;
+  if (floorPrice > 0 && maxSingleBuy > 0) {
+    maxBySingle = Math.max(1, Math.floor(maxSingleBuy / (floorPrice * (1 + buyFeeRate)) + 1e-9));
+  }
+
+  const caps = [maxBySupply, maxBySingle].filter((v): v is number => v != null && Number.isFinite(v));
+  if (!caps.length) return { min, max: null };
+
+  const max = Math.max(min, Math.min(...caps));
+  return { min, max };
+}
+
 export function resolvePledgePreviewError(
   error: { code?: number; message?: string },
   lang: 'zh' | 'en',
 ): string {
-  if (error.code === 30008) {
+  const message = String(error.message || '').toLowerCase();
+  // @ts-expect-error - axios error shape
+  const responseMessage = String(error?.response?.data?.message || '').toLowerCase();
+  const combined = `${message} ${responseMessage}`;
+
+  if (combined.includes('requires project state trading')) {
+    return lang === 'zh'
+      ? '当前项目尚未进入曲线交易阶段，节点售罄后才可质押买入。'
+      : 'Pledge buy is only available after the project enters trading. Complete node sale first.';
+  }
+
+  if (
+    combined.includes('single-buy') ||
+    combined.includes('single buy') ||
+    combined.includes('min_single_buy') ||
+    combined.includes('max_single_buy')
+  ) {
     return lang === 'zh'
       ? '目标买入量过小：曲线成本 + 手续费需落在项目单笔买入限额内，请提高 buyToken。'
       : 'Target buy amount is too small: curve cost + fee must stay within the project single-buy limits. Increase buyToken.';
   }
 
-  return error.message || (lang === 'zh' ? '质押报价失败' : 'Pledge quote failed');
+  // @ts-expect-error - error is an unknown type
+  return error?.response?.data?.message || error.message || (lang === 'zh' ? '质押报价失败' : 'Pledge quote failed');
 }
 
 function buildEventMessage(event: RuntimeEvent) {
@@ -587,6 +724,11 @@ function resolveUserVoteSupport(
   return vote ? vote.support : null;
 }
 
+function formatUnixSeconds(value?: number | null): string {
+  if (value == null || !Number.isFinite(Number(value)) || Number(value) <= 0) return '';
+  return new Date(Number(value) * 1000).toISOString();
+}
+
 export function mapGovernanceProposal(
   proposal: GovernanceProposalItem | Record<string, unknown>,
   project: Pick<Project, 'id' | 'symbol'>,
@@ -615,6 +757,12 @@ export function mapGovernanceProposal(
   const hasValueChange =
     !!(normalized.newValueDisplay || normalized.newValue) && formattedNewValue !== '-';
 
+  const voteEndTime =
+    normalized.voteEndTime != null ? Number(normalized.voteEndTime) : undefined;
+  const voteStartTime =
+    normalized.voteStartTime != null ? Number(normalized.voteStartTime) : undefined;
+  const queuedTime = normalized.queuedTime != null ? Number(normalized.queuedTime) : undefined;
+
   return {
     id: String(normalized.proposalId),
     projectId: project.id,
@@ -639,8 +787,18 @@ export function mapGovernanceProposal(
     votesAgainst: parseGovernanceAmount(normalized.againstVotes),
     votesForDisplay: normalized.forVotesDisplay,
     votesAgainstDisplay: normalized.againstVotesDisplay,
-    endTime: normalized.endTime || normalized.executedAt || '',
-    createdAt: normalized.createdAt || '',
+    // 0714：以 voteEndTime 作为投票截止；兼容旧 endTime 字段
+    endTime:
+      formatUnixSeconds(voteEndTime) ||
+      normalized.endTime ||
+      normalized.executedAt ||
+      '',
+    voteStartTime,
+    voteEndTime,
+    queuedTime,
+    snapshotNodeEpoch:
+      normalized.snapshotNodeEpoch != null ? Number(normalized.snapshotNodeEpoch) : undefined,
+    createdAt: normalized.createdAt || formatUnixSeconds(voteStartTime) || '',
     action: normalized.action,
     proposer: normalized.proposerAddress || '',
     category: paramOption?.category === 'fee_split' ? 'fee_split' : 'parameter',

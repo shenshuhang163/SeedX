@@ -1,35 +1,6 @@
 <template>
   <div class="animate-fade-in space-y-8 py-2 text-left">
-    <div
-      class="flex flex-col items-center justify-between gap-6 rounded-3xl border p-6 transition-all duration-300 sm:p-8 md:flex-row"
-      :class="[theme.cardBg, theme.cardBorder]"
-    >
-      <div>
-        <h2 class="font-mono text-sm tracking-widest text-slate-400 uppercase">
-          {{ t('launchpad.portfolio.title') }}
-        </h2>
-        <div
-          class="flex items-center gap-1.5 pt-1.5 font-mono text-3xl font-bold transition-colors sm:text-5xl"
-          :class="theme.isLight ? 'text-slate-900' : 'text-white'"
-        >
-          <DollarSign class="h-8 w-8 shrink-0 animate-pulse text-emerald-500 sm:h-12 sm:w-12" />
-          <span>
-            {{
-              totalPortfolioValue.toLocaleString(undefined, {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })
-            }}
-          </span>
-          <span class="pl-2 font-sans text-xs font-normal text-slate-400 uppercase">
-            {{ t('launchpad.portfolio.usdValuation') }}
-          </span>
-        </div>
-        <p class="max-w-xl pt-2 text-xs text-slate-400">
-          {{ t('launchpad.portfolio.desc') }}
-        </p>
-      </div>
-
+    <div class="flex justify-end">
       <button
         type="button"
         class="flex cursor-pointer items-center gap-1 rounded-xl px-5 py-3 font-mono text-xs transition-all duration-300"
@@ -262,7 +233,7 @@
 
 <script setup lang="ts">
 import { message } from 'ant-design-vue';
-import { DollarSign, Key, RefreshCw, Sparkles } from 'lucide-vue-next';
+import { Key, RefreshCw, Sparkles } from 'lucide-vue-next';
 import { storeToRefs } from 'pinia';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -290,7 +261,6 @@ const { theme } = useLaunchpadTheme();
 const { isZh } = useLaunchpadLocalize();
 const store = useLaunchpadStore();
 const {
-  walletBalance,
   portfolio,
   walletConnected,
   walletConnecting,
@@ -369,11 +339,6 @@ const calcClaimable = computed(() => {
   const taxes = Number(portfolio.value?.totalClaimableTaxesStable || 0);
   return fees + taxes;
 });
-
-const holdingAvmVal = computed(
-  () => Number(portfolio.value?.totalBalance || walletBalance.value.avm) * 1,
-);
-const totalPortfolioValue = computed(() => walletBalance.value.usdt + holdingAvmVal.value);
 
 const nodeCards = computed(() =>
   (portfolio.value?.positions || [])

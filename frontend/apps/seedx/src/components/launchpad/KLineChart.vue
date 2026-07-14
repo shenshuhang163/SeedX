@@ -99,7 +99,7 @@ async function loadKlines() {
 }
 
 watch(
-  () => [props.project?.id, timeframe.value] as const,
+  [() => props.project?.id, timeframe],
   () => {
     hoverIndex.value = null;
     mouseY.value = null;

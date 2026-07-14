@@ -1,12 +1,15 @@
 import { formatAddress } from '@packages/utils';
 import {
+  applyPublicWeb3Config,
   connectWallet,
   disconnectWallet,
   ensureCorrectChain,
   executeTxFlow,
+  EXPECTED_PROTOCOL_VERSION,
   getChainId,
   getTokenBalance,
   getUsdtBalance,
+  isCreateProjectRefreshError,
   mintTestUsdt,
   personalSign,
 } from '@packages/web3';
@@ -42,6 +45,7 @@ import {
 import { initialAdminStatus, mockAuditLogs, mockBadges, mockMessages } from '@/data/launchpad';
 import type {
   BindReferrerPayload,
+  CreateProjectTxParams,
   MemberProfile,
   ProjectAction,
   ProjectGovernance,
@@ -70,8 +74,8 @@ import {
   validateGovernanceProposalInput,
 } from '@/utils/governance';
 import {
-  mapGraduationAnnouncements,
   mapGovernanceProposal,
+  mapGraduationAnnouncements,
   mapProjectDetail,
   mapProjectListItem,
   mapRuntimeEvents,
@@ -115,6 +119,8 @@ export const useLaunchpadStore = defineStore('launchpad', {
     loadingProjects: false,
     walletConnecting: false,
     actionLoading: false,
+    protocolMismatch: false,
+    protocolMismatchReason: '',
   }),
 
   getters: {
@@ -183,6 +189,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
 
       try {
         this.publicConfig = await fetchPublicConfig();
+        this.applyPublicConfig(this.publicConfig);
       } catch (error) {
         console.error('Failed to load public config', error);
       }
@@ -203,6 +210,43 @@ export const useLaunchpadStore = defineStore('launchpad', {
 
       await this.fetchProjects();
       this.initialized = true;
+    },
+
+    applyPublicConfig(config: PublicConfig) {
+      applyPublicWeb3Config({
+        chainId: config.chainId,
+        chainName: config.chainName,
+        rpcUrl: config.rpcUrl,
+        explorerUrl: config.explorerUrl,
+        stableTokenAddress: config.stableTokenAddress,
+        stableTokenDecimals: config.stableTokenDecimals,
+        platformAddress: config.platformAddress,
+      });
+
+      const mismatches: string[] = [];
+      if (config.protocolVersion && config.protocolVersion !== EXPECTED_PROTOCOL_VERSION) {
+        mismatches.push(
+          `协议版本不匹配：后端 ${config.protocolVersion}，前端期望 ${EXPECTED_PROTOCOL_VERSION}`,
+        );
+      }
+      if (!config.stableTokenAddress || !config.platformAddress) {
+        mismatches.push('公共配置缺少 stableTokenAddress 或 platformAddress');
+      }
+
+      this.protocolMismatch = mismatches.length > 0;
+      this.protocolMismatchReason = mismatches.join('；');
+      if (this.protocolMismatch) {
+        console.warn('[SeedX] protocol gate:', this.protocolMismatchReason);
+      }
+    },
+
+    assertWritableProtocol() {
+      if (this.protocolMismatch) {
+        throw new Error(
+          this.protocolMismatchReason ||
+            '协议版本或合约地址与当前前端不兼容，请刷新页面或联系平台',
+        );
+      }
     },
 
     async fetchProjects() {
@@ -257,6 +301,15 @@ export const useLaunchpadStore = defineStore('launchpad', {
       }
 
       this.positionByProject[address] = runtime.userPosition ?? null;
+      if (runtime.userPosition?.tokenBalance != null && runtime.userPosition.tokenBalance !== '') {
+        const tokenBal = Number(runtime.userPosition.tokenBalance);
+        if (Number.isFinite(tokenBal)) {
+          this.walletBalance = {
+            ...this.walletBalance,
+            avm: tokenBal,
+          };
+        }
+      }
 
       return { detail, runtime };
     },
@@ -613,26 +666,65 @@ export const useLaunchpadStore = defineStore('launchpad', {
       return previewProject(payload);
     },
 
-    async createProject(payload: ProjectPreviewPayload) {
+    async createProject(
+      payload: ProjectPreviewPayload,
+      options?: {
+        confirm?: (txParams: CreateProjectTxParams) => Promise<boolean>;
+      },
+    ) {
       if (!this.walletConnected) {
         throw new Error('Wallet is not connected');
       }
 
+      this.assertWritableProtocol();
       await ensureCorrectChain();
-      const txParams = await fetchCreateProjectTxParams(payload);
-      const receipt = await executeTxFlow(txParams);
-      const txHash = receipt.transactionHash as string;
 
-      await waitForTxIndexed(txHash);
-      await this.fetchProjects();
+      const maxAttempts = 2;
+      let lastError: unknown;
 
-      const txStatus = await fetchTxStatus(txHash);
-      const createdEvent = txStatus.events?.find((item) => item.eventName === 'ProjectCreated');
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        try {
+          const txParams = await fetchCreateProjectTxParams(payload);
+          if (options?.confirm) {
+            const confirmed = await options.confirm(txParams);
+            if (!confirmed) {
+              throw new Error('用户取消创建交易');
+            }
+          }
+          const receipt = await executeTxFlow(txParams);
+          const txHash = receipt.transactionHash as string;
 
-      return {
-        txHash,
-        projectAddress: (createdEvent?.projectAddress || txStatus.projectAddress)?.toLowerCase(),
-      };
+          await waitForTxIndexed(txHash);
+          await this.fetchProjects();
+
+          const txStatus = await fetchTxStatus(txHash);
+          const createdEvent = txStatus.events?.find((item) => item.eventName === 'ProjectCreated');
+
+          return {
+            txHash,
+            projectAddress: (createdEvent?.projectAddress || txStatus.projectAddress)?.toLowerCase(),
+            maxCreationFee: txParams.maxCreationFee,
+            expectedTierVersion: txParams.expectedTierVersion,
+            deadline: txParams.deadline,
+            scaleTierSnapshot: txParams.scaleTierSnapshot,
+          };
+        } catch (error: any) {
+          lastError = error;
+          const msg = String(error?.message || error || '');
+          if (msg.includes('用户取消')) {
+            throw error;
+          }
+          if (attempt < maxAttempts && isCreateProjectRefreshError(msg)) {
+            message.warning(
+              '建项费 / 档位版本 / 交易有效期已变化，正在刷新参数后重试，请再次确认',
+            );
+            continue;
+          }
+          throw error;
+        }
+      }
+
+      throw lastError instanceof Error ? lastError : new Error(String(lastError || '创建失败'));
     },
 
     async quoteBuy(projectAddress: string, cashIn: string): Promise<QuoteBuyResult> {
@@ -668,6 +760,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
         throw new Error('Wallet is not connected');
       }
 
+      this.assertWritableProtocol();
       this.actionLoading = true;
       try {
         await ensureCorrectChain();

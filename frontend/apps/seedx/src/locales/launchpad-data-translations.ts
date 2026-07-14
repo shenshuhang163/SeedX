@@ -3,7 +3,7 @@ export const proposalTranslations = {
     'prop-1': {
       title: '提高节点质押激励配额分配上限到 45%',
       description:
-        '优化 AVM 创世池在 Uniswap 毕业后的 LP 分红参数，从平台运营池缩减 5% 配给质押节点运营商，使得运营商分红比例到达 45% 以最大限度鼓励多点去中心保障。',
+        '优化 AVM 创世池在毕业后的 LP 分红参数，从平台运营池缩减 5% 配给质押节点运营商，使得运营商分红比例到达 45% 以最大限度鼓励多点去中心保障。',
     },
     'prop-2': {
       title: '优化 RiseAI 轻量边缘节点验证出块周期',
@@ -18,7 +18,7 @@ export const proposalTranslations = {
     'prop-4': {
       title: '拟定 Floor Anchor 外部迁移后 LP 收益结构比例',
       description:
-        '在代币触发 100% 募资毕业向 Uniswap 跃迁后，重新规划分成：创始人 50%、节点 Staker 35%，剩余 15% 锁定为抗压保险保证金资产部。',
+        '在代币触发 100% 募资毕业向外部池跃迁后，重新规划分成：创始人 50%、节点 Staker 35%，剩余 15% 锁定为抗压保险保证金资产部。',
     },
     'prop-5': {
       title: '审查批准 LayerZero 多链消息桥接通道插件接口',
@@ -97,7 +97,7 @@ export const badgeTranslations = {
     },
     'badge-3': {
       name: '飞速腾飞者',
-      description: '持有代币并亲自见证了通证储备突破上限，成功跃升 Uniswap 永续分润池。',
+      description: '持有代币并亲自见证了通证储备突破上限，成功跃升外部永续分润池。',
     },
     'badge-4': {
       name: '民主发言人',
@@ -124,7 +124,7 @@ export const badgeTranslations = {
     'badge-3': {
       name: 'Direct Graduater',
       description:
-        'Held token positions active when the reserve scaled from Curve to graduated Uniswap Pool.',
+        'Held token positions active when the reserve scaled from Curve to graduated external pool.',
     },
     'badge-4': {
       name: 'Democratic Voice',

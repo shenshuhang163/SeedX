@@ -48,6 +48,7 @@ export interface Project {
   ageString?: string;
   isVerified?: boolean;
   lifecycleState?: string;
+  nodeSaleDeadline?: number;
   tradingStartedAt?: number;
   volume30d?: string;
   graduationAnnounceTime?: number;
@@ -77,7 +78,12 @@ export interface Proposal {
   votesAgainst: number;
   votesForDisplay?: string;
   votesAgainstDisplay?: string;
+  /** 投票截止展示时间（ISO 或本地化字符串） */
   endTime: string;
+  voteStartTime?: number;
+  voteEndTime?: number;
+  queuedTime?: number;
+  snapshotNodeEpoch?: number;
   createdAt?: string;
   action?: string;
   proposer: string;

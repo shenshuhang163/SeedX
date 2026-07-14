@@ -635,7 +635,7 @@
 </template>
 
 <script setup lang="ts">
-import { message } from 'ant-design-vue';
+import { message, Modal } from 'ant-design-vue';
 import {
   AlertOctagon,
   Check,
@@ -648,13 +648,14 @@ import {
   Upload,
 } from 'lucide-vue-next';
 import { storeToRefs } from 'pinia';
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, h, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
 import { uploadLogo } from '@/api';
 import { useLaunchpadLocalize } from '@/composables/useLaunchpadLocalize';
 import { useLaunchpadStore } from '@/stores/launchpad';
+import type { CreateProjectTxParams } from '@/types/api';
 import { captureReferralFromLocation } from '@/utils/referral';
 
 const { t } = useI18n();
@@ -693,12 +694,14 @@ function parseTierNumber(value?: string, fallback = 0) {
   return Number.isFinite(num) && num >= 0 ? num : fallback;
 }
 
-function formatTierLabel(scaleTier?: string) {
-  if (!scaleTier) return 'standard';
-  if (scaleTier.startsWith('0x') && scaleTier.length > 10) {
-    return `${scaleTier.slice(0, 6)}…${scaleTier.slice(-4)}`;
-  }
-  return scaleTier;
+function formatTierLabel(tier: { scaleTier?: string; tierName?: string; version?: number }) {
+  const name =
+    tier.tierName ||
+    (tier.scaleTier?.startsWith('0x') && (tier.scaleTier?.length || 0) > 10
+      ? `${tier.scaleTier.slice(0, 6)}…${tier.scaleTier.slice(-4)}`
+      : tier.scaleTier) ||
+    'standard';
+  return tier.version != null ? `${name} (v${tier.version})` : name;
 }
 
 function pctToPpm(pct: number) {
@@ -721,7 +724,7 @@ const selectedTier = computed(
 const tierSelectOptions = computed(() =>
   enabledTiers.value.map((tier) => ({
     value: tier.scaleTier,
-    label: formatTierLabel(tier.scaleTier),
+    label: formatTierLabel(tier),
   })),
 );
 
@@ -923,6 +926,16 @@ function handleDrop(e: DragEvent) {
 }
 
 function triggerLaunchSimulation() {
+  if (store.protocolMismatch) {
+    message.error(
+      store.protocolMismatchReason ||
+        (isZh.value
+          ? '协议版本与当前前端不兼容，请刷新后重试。'
+          : 'Protocol version mismatch. Please refresh and try again.'),
+    );
+    return;
+  }
+
   if (!form.name || !form.symbol || !form.description) {
     message.warning(
       isZh.value
@@ -1057,10 +1070,12 @@ async function submitCreateProject() {
     }
 
     loadStatus.value = isZh.value
-      ? '等待钱包签名创建交易...'
-      : 'Awaiting wallet signature for deployment...';
+      ? '等待确认建项费与档位版本...'
+      : 'Confirm creation fee and tier version...';
 
-    const result = await store.createProject(payload);
+    const result = await store.createProject(payload, {
+      confirm: (txParams) => confirmCreateGuards(txParams),
+    });
 
     loadStatus.value = isZh.value ? '项目创建成功，索引已同步。' : 'Project created and indexed.';
 
@@ -1073,10 +1088,58 @@ async function submitCreateProject() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } catch (error: any) {
     console.error('Create project error', error);
-    message.error(error?.message || (isZh.value ? '发布失败' : 'Deployment failed'));
+    const msg = String(error?.message || '');
+    if (msg.includes('用户取消')) {
+      message.info(isZh.value ? '已取消发布' : 'Deployment cancelled');
+    } else {
+      message.error(error?.message || (isZh.value ? '发布失败' : 'Deployment failed'));
+    }
   } finally {
     loading.value = false;
   }
+}
+
+function confirmCreateGuards(txParams: CreateProjectTxParams): Promise<boolean> {
+  const fee = txParams.maxCreationFee || store.publicConfig?.creationFee || '-';
+  const tierVersion =
+    txParams.expectedTierVersion ??
+    (txParams.scaleTierSnapshot as { version?: number } | undefined)?.version ??
+    '-';
+  const deadlineText = txParams.deadline
+    ? new Date(Number(txParams.deadline) * 1000).toLocaleString()
+    : '-';
+  const stable = store.stableTokenSymbol || 'USDTTest';
+
+  return new Promise((resolve) => {
+    Modal.confirm({
+      title: isZh.value ? '确认创建项目交易参数' : 'Confirm create-project guards',
+      content: h('div', { class: '!mt-4 space-y-2 text-sm' }, [
+        h(
+          'p',
+          null,
+          isZh.value
+            ? `最高建项费 maxCreationFee：${fee} ${stable}`
+            : `maxCreationFee: ${fee} ${stable}`,
+        ),
+        h(
+          'p',
+          null,
+          isZh.value
+            ? `档位版本 expectedTierVersion：${tierVersion}`
+            : `expectedTierVersion: ${tierVersion}`,
+        ),
+        h(
+          'p',
+          null,
+          isZh.value ? `交易截止 deadline：${deadlineText}` : `deadline: ${deadlineText}`,
+        ),
+      ]),
+      okText: isZh.value ? '确认并签名' : 'Confirm & sign',
+      cancelText: isZh.value ? '取消' : 'Cancel',
+      onOk: () => resolve(true),
+      onCancel: () => resolve(false),
+    });
+  });
 }
 </script>
 

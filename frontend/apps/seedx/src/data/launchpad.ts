@@ -579,7 +579,7 @@ export const mockActivityTimeline: TimelineEvent[] = [
     "projId": "avm-token",
     "type": "Graduation",
     "name": "Pool Graduation",
-    "msg": "AVM Genesis Protocol hit target supply reserves. Graduated pool migrated to Uniswap V3.",
+    "msg": "AVM Genesis Protocol hit target supply reserves. Graduated pool migrated to external pool.",
     "time": "2 hours ago",
     "icon": "Award"
   },
@@ -642,7 +642,7 @@ export const mockActivityTimeline: TimelineEvent[] = [
     "projId": "nexus-index",
     "type": "Graduation",
     "name": "Pool Graduation",
-    "msg": "Nexus pool successfully created at Uniswap V3. Dynamic Fee Adapters configured.",
+    "msg": "Nexus pool successfully created at graduated external pool. Dynamic Fee Adapters configured.",
     "time": "1 day ago",
     "icon": "Award"
   },
@@ -678,7 +678,7 @@ export const mockActivityTimeline: TimelineEvent[] = [
     "projId": "avm-token",
     "type": "Buy",
     "name": "Trade Executed",
-    "msg": "0xd8d8...EE09 bought 2,400 AVM from Uniswap graduated pool.",
+    "msg": "0xd8d8...EE09 bought 2,400 AVM from graduated external pool.",
     "time": "2 days ago",
     "icon": "Zap"
   },
@@ -1027,7 +1027,7 @@ export const mockBadges: Badge[] = [
   {
     "id": "badge-3",
     "name": "Direct Graduater",
-    "description": "Held token positions active when the reserve scaled from Curve to graduated Uniswap Pool.",
+    "description": "Held token positions active when the reserve scaled from Curve to graduated external pool.",
     "unlocked": true,
     "unlockedAt": "2026-06-09",
     "icon": "Award"

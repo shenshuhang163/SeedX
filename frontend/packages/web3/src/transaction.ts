@@ -1,6 +1,6 @@
 import Web3 from 'web3';
 
-import { SeedXProjectAbi } from './abi';
+import { SeedXPlatformAbi, SeedXProjectAbi } from './abi';
 import { approveToken, getAllowance, getErc20Balance, getProjectContract } from './contract';
 import { config, walletAddress, web3 } from './core';
 import { movePointLeft, movePointRight } from './utils';
@@ -77,6 +77,10 @@ const REVERT_MESSAGES: Record<string, string> = {
   ExistingNode: '当前地址已有未释放节点，不能重复主动锁定',
   NothingToClaim: '当前没有可领取资产',
   InvariantViolation: '合约安全校验未通过，请停止重试并联系平台排查',
+  CreationFeeSlippage: '建项费已上调，请刷新参数后重新确认',
+  ScaleTierChanged: '规模档位配置已变更，请刷新参数后重新确认',
+  TransactionExpired: '交易已过期，请刷新参数后重新确认',
+  StableTransferMismatch: '稳定币实际到账与预期不符，请确认代币无转账税',
   ERC20InsufficientAllowance: 'Stable 代币授权不足，请重试',
   ERC20InsufficientBalance: 'Stable 代币余额不足',
   NotFullNode: '仅完整节点持有人可发起提案',
@@ -92,9 +96,24 @@ const REVERT_MESSAGES: Record<string, string> = {
   TimelockNotReady: 'Timelock 尚未结束',
 };
 
+const CREATE_PROJECT_REFRESH_ERRORS = new Set([
+  'CreationFeeSlippage',
+  'ScaleTierChanged',
+  'TransactionExpired',
+]);
+
+export function isCreateProjectRefreshError(message: string): boolean {
+  return (
+    CREATE_PROJECT_REFRESH_ERRORS.has(message) ||
+    /建项费已上调|规模档位配置已变更|交易已过期|CreationFeeSlippage|ScaleTierChanged|TransactionExpired/.test(
+      message,
+    )
+  );
+}
+
 const CUSTOM_ERROR_SELECTORS = (() => {
   const map: Record<string, string> = {};
-  for (const item of SeedXProjectAbi) {
+  for (const item of [...SeedXProjectAbi, ...SeedXPlatformAbi]) {
     if (item.type !== 'error' || !item.name) continue;
     const types = (item.inputs || []).map((input) => input.type).join(',');
     const signature = `${item.name}(${types})`;

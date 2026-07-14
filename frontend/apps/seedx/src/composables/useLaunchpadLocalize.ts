@@ -174,8 +174,8 @@ export function useLaunchpadLocalize() {
 
     if (item.type === 'Graduation' && lang.value === 'zh') {
       localizedMsg = localizedMsg.replace(
-        'Protocol hit target supply reserves. Graduated pool migrated to Uniswap V3.',
-        '达到目标储备，池子顺利毕业迁移至 Uniswap V3。',
+        'Protocol hit target supply reserves. Graduated pool migrated to external pool.',
+        '达到目标储备，池子顺利毕业迁移至外部池。',
       );
     }
 

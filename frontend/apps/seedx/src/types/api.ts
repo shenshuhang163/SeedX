@@ -13,6 +13,8 @@ export interface PaginatedResponse<T> {
 
 export interface PublicConfigScaleTier {
   scaleTier: string;
+  tierName?: string;
+  version?: number;
   curveTableAddress: string;
   graduationAdapter: string;
   fOpen: string;
@@ -30,6 +32,7 @@ export interface PublicConfigScaleTier {
   graduationNotice: number;
   graduationVolumeWindow?: number;
   curveParamsHash: string;
+  curvePointsHash?: string;
   enabled: boolean;
 }
 
@@ -44,9 +47,19 @@ export interface PublicConfig {
   stableTokenDecimals: number;
   platformAddress: string;
   platformMultisig: string;
+  platformPayout?: string;
+  platformAdmin?: string;
+  creationFeeAdmin?: string;
   curveTableRegistry: string;
   projectImplementation: string;
+  projectRules?: string;
+  graduationAdapter?: string;
+  infinityHook?: string;
+  infinityPositionManager?: string;
+  infinityPoolManager?: string;
+  infinityPermit2?: string;
   creationFee: string;
+  sourceBundleHash?: string;
   deploymentStartBlock: number;
   scaleTiers: PublicConfigScaleTier[];
   walletConnect?: {
@@ -59,6 +72,8 @@ export interface PublicConfig {
 
 export interface ScaleTierSnapshot {
   scaleTier: string;
+  tierName?: string;
+  version?: number;
   curveTableAddress?: string;
   graduationAdapter?: string;
   fOpen: string;
@@ -76,6 +91,7 @@ export interface ScaleTierSnapshot {
   graduationNotice?: number;
   graduationVolumeWindow?: number;
   curveParamsHash?: string;
+  curvePointsHash?: string;
   enabled?: boolean;
   m1?: string;
   m2?: string;
@@ -181,6 +197,7 @@ export interface OnChainProjectState {
   nodeCount?: number;
   nodePriceStable?: string;
   nodeProgressPct?: string;
+  nodeSaleDeadline?: number;
   tradingStartedAt?: number;
   volume30d?: string;
   maxNodePurchaseBps?: number;
@@ -197,6 +214,7 @@ export interface OnChainProjectState {
   graduationVolumeWindow?: number;
   votingPeriodDuration?: number;
   timelockDelayDuration?: number;
+  nodeVotingEpoch?: number;
   feeFloorBps?: string;
   feeNodeBps?: string;
   feeIssuerBps?: string;
@@ -358,8 +376,15 @@ export interface GovernanceProposalItem {
   paramLabel?: string;
   valueUnit?: string;
   metadataUri?: string;
+  /** @deprecated 0714 基线改用 voteStartTime / voteEndTime */
   startBlock?: number;
+  /** @deprecated 0714 基线改用 voteStartTime / voteEndTime */
   endBlock?: number;
+  voteStartTime?: number;
+  voteEndTime?: number;
+  queuedTime?: number;
+  snapshotTotalVotingPower?: string;
+  snapshotNodeEpoch?: number;
   forVotes: string;
   forVotesDisplay?: string;
   againstVotes: string;
@@ -454,6 +479,13 @@ export interface ApiTxApproval {
   required?: boolean;
 }
 
+export interface TxPreflight {
+  readyToSubmit?: boolean;
+  approvalsComplete?: boolean;
+  simulationStatus?: string;
+  estimatedGas?: string;
+}
+
 export interface TxParamsPayload {
   target: string;
   method?: string;
@@ -472,12 +504,21 @@ export interface TxParamsPayload {
   checks?: Record<string, unknown>;
   quote?: Record<string, unknown>;
   creationFee?: string;
-  scaleTierSnapshot?: Record<string, string>;
+  scaleTierSnapshot?: ScaleTierSnapshot | Record<string, string | number | boolean>;
   warnings?: string[];
   snapshotBlock?: number;
+  preflight?: TxPreflight;
 }
 
 export interface CreateProjectTxParams extends TxParamsPayload {
+  /** 用户本次签名接受的最高建项费（可读 Stable） */
+  maxCreationFee?: string;
+  /** 编码进 createProject.maxCreationFee 的原始 uint256 */
+  maxCreationFeeWei?: string;
+  /** 编码进 createProject.expectedTierVersion */
+  expectedTierVersion?: number;
+  /** Unix 秒；后端为快照时间 +30 分钟 */
+  deadline?: number;
   nativeFee?: {
     required: boolean;
     tokenSymbol: string;

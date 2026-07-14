@@ -213,6 +213,12 @@
               {{ isZh ? '发起于 ' : 'Created ' }}{{ formatEndTime(prop.createdAt) }}
             </span>
           </div>
+          <div
+            v-if="prop.status === 'passed' && executableAtText(prop)"
+            class="text-[11px] text-slate-500"
+          >
+            {{ isZh ? '可执行参考时间 ' : 'Executable after ' }}{{ executableAtText(prop) }}
+          </div>
         </div>
 
         <div v-if="prop.status === 'active'">
@@ -655,6 +661,14 @@ function formatEndTime(value: string) {
     minute: '2-digit',
     hour12: false,
   });
+}
+
+function executableAtText(prop: Proposal) {
+  if (prop.queuedTime == null || prop.queuedTime <= 0) return '';
+  // 0714：可执行参考时间 = queuedTime + governanceTimelock
+  const timelock =
+    Number(store.publicConfig?.scaleTiers?.find((tier) => tier.enabled)?.governanceTimelock) || 0;
+  return formatEndTime(new Date((prop.queuedTime + timelock) * 1000).toISOString());
 }
 
 function ensureWallet() {

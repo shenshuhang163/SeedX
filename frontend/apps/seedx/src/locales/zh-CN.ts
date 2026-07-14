@@ -58,8 +58,8 @@ export default {
         foot: "动态联合曲线自动兑算",
       },
       card3: {
-        title: "毕业迁移 Uniswap",
-        desc: "当代币交易触达设定的供给阶段，智能托管将销毁所有未售供给，并自动全额转移托管流动性至 Uniswap V3 形成永续分润胶囊。",
+        title: "毕业迁移外部池",
+        desc: "当代币交易触达设定的供给阶段，智能托管将销毁所有未售供给，并自动全额转移托管流动性至外部毕业池形成永续分润胶囊。",
         foot: "LP 分润和外部池迁移桥接",
       },
     },
@@ -179,7 +179,7 @@ export default {
     lifecycle: {
       tag: "永续生命周期网络",
       title: "通证从创始到永续 LP 分发路径",
-      sub: "系统清晰地展示了资产如何在平台上趋于饱满：从配比标定、验证节点托管、曲线交易爆发，直到触顶清算并注入永续 Uniswap LP 分配手续费的完整成熟周期。",
+      sub: "系统清晰地展示了资产如何在平台上趋于饱满：从配比标定、验证节点托管、曲线交易爆发，直到触顶清算并注入永续外部池 LP 分配手续费的完整成熟周期。",
       step1: {
         title: "创设配置编码",
         desc: "设定通证设定、联合价格涨幅、节点限制与毕业 LP 折算收益分成配比。",
@@ -198,7 +198,7 @@ export default {
       },
       step5: {
         title: "溢顶毕业迁移",
-        desc: "触及上限后多余通证销毁。所有质押流及保证金自动重构跃进 Uniswap V3 分红池。",
+        desc: "触及上限后多余通证销毁。所有质押流及保证金自动重构跃进外部毕业池。",
       },
       step6: {
         title: "社区红利收益",
@@ -378,7 +378,7 @@ export default {
       feeSplit: "资金池收益 LP 毕业分税 (%)",
       parameter: "协议发动机核心参数调整",
       proposalTitle: "提案主题标题",
-      proposalTitlePlaceholder: "例如：微调 Uniswap LP 分配比例以激励核心验证者。",
+      proposalTitlePlaceholder: "例如：微调毕业池 LP 分配比例以激励核心验证者。",
       proposalDesc: "详细理由陈述故事 (阐明治理动机)",
       proposalDescPlaceholder: "阐释本次参数细调对生态验证节点 stakers 或项目创作者的长期驱动增益作用。",
       splitTitle: "LP 分红结算池配比精密拨盘",

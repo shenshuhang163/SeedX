@@ -59,7 +59,7 @@ export default {
       },
       card3: {
         title: "Graduation Pool Adapter",
-        desc: "Once the curve capacity is reached, the system auto-migrates pooled reserves to Uniswap V3, burning excess tokens and creating dynamic staker fee capsules.",
+        desc: "Once the curve capacity is reached, the system auto-migrates pooled reserves to the graduated external pool, burning excess tokens and creating dynamic staker fee capsules.",
         foot: "Graduation Pool Adapter",
       },
     },
@@ -94,7 +94,7 @@ export default {
       tag: {
         nodesale: "Node Offering Stage",
         curve: "Bonding Swapping Stage",
-        graduated: "Graduated Uniswap Pool",
+        graduated: "Graduated External Pool",
       },
     },
     create: {
@@ -198,7 +198,7 @@ export default {
       },
       step5: {
         title: "Graduation",
-        desc: "Token hitting supply cap auto-graduates. Reserve transfers to Uniswap pool. Base tokens locked forever.",
+        desc: "Token hitting supply cap auto-graduates. Reserve transfers to the graduated external pool. Base tokens locked forever.",
       },
       step6: {
         title: "Split Governance",
