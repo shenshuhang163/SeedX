@@ -2,10 +2,12 @@
 pragma solidity ^0.8.24;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ICurveTable} from "../interfaces/ICurveTable.sol";
 import {SeedXProject} from "../project/SeedXProject.sol";
+import {SeedXProjectRules} from "../libraries/SeedXProjectRules.sol";
 
 contract SeedXPlatform {
     using SafeERC20 for IERC20;
@@ -21,12 +23,14 @@ contract SeedXPlatform {
         uint256 defaultNodePrice;
         uint256 maxNodePrice;
         uint16 maxNodePurchaseBps;
+        uint256 nodeSaleDuration;
         uint256 governanceVotingPeriod;
         uint256 governanceTimelock;
         uint256 graduationMinTradingDuration;
         uint256 graduationNotice;
         uint256 graduationVolumeWindow;
         bytes32 curveParamsHash;
+        bytes32 curvePointsHash;
         bool enabled;
     }
 
@@ -36,7 +40,6 @@ contract SeedXPlatform {
         bytes32 scaleTier;
         uint256 nodeCount;
         uint256 nodePrice;
-        uint256 nodeSaleDuration;
         address altToken;
         uint256 altTokenPerNode;
         uint256 buyFeeRate;
@@ -52,15 +55,20 @@ contract SeedXPlatform {
         uint16 taxNodeBps;
         uint16 taxIssuerBps;
         uint16 taxPlatformBps;
+        uint256 maxCreationFee;
+        uint64 expectedTierVersion;
+        uint256 deadline;
     }
 
     IERC20 public immutable stableToken;
     address public immutable platformPayout;
     address public immutable platformAdmin;
+    address public immutable creationFeeAdmin;
     address public immutable projectImplementation;
     uint256 public creationFee;
 
     mapping(bytes32 => ScaleTierConfig) public scaleTiers;
+    mapping(bytes32 => uint64) public scaleTierVersion;
     mapping(bytes32 => address) public projectBySymbol;
     address[] public allProjects;
 
@@ -76,14 +84,17 @@ contract SeedXPlatform {
         uint256 defaultNodePrice,
         uint256 maxNodePrice,
         uint16 maxNodePurchaseBps,
+        uint256 nodeSaleDuration,
         uint256 governanceVotingPeriod,
         uint256 governanceTimelock,
         uint256 graduationMinTradingDuration,
         uint256 graduationNotice,
         uint256 graduationVolumeWindow,
         bytes32 curveParamsHash,
+        bytes32 curvePointsHash,
         bool enabled
     );
+    event ScaleTierVersionUpdated(bytes32 indexed scaleTier, uint64 version);
     event CreationFeeUpdated(uint256 oldFee, uint256 newFee);
     event ProjectCreated(
         address indexed project,
@@ -103,6 +114,10 @@ contract SeedXPlatform {
     error ScaleTierNotEnabled();
     error LaunchNotFeasible();
     error ContractCaller();
+    error StableTransferMismatch();
+    error CreationFeeSlippage();
+    error ScaleTierChanged();
+    error TransactionExpired();
 
     modifier onlyEOA() {
         if (msg.sender.code.length != 0 || msg.sender != tx.origin) revert ContractCaller();
@@ -114,10 +129,16 @@ contract SeedXPlatform {
         _;
     }
 
+    modifier onlyCreationFeeAdmin() {
+        if (msg.sender != creationFeeAdmin) revert Unauthorized();
+        _;
+    }
+
     constructor(
         address stableToken_,
         address platformPayout_,
         address platformAdmin_,
+        address creationFeeAdmin_,
         address projectImplementation_,
         uint256 creationFee_
     ) {
@@ -125,13 +146,19 @@ contract SeedXPlatform {
             stableToken_ == address(0) ||
             platformPayout_ == address(0) ||
             platformAdmin_ == address(0) ||
+            creationFeeAdmin_ == address(0) ||
             projectImplementation_ == address(0)
         ) {
             revert ZeroAddress();
         }
+        if (
+            stableToken_.code.length == 0 || projectImplementation_.code.length == 0
+                || IERC20Metadata(stableToken_).decimals() != 18
+        ) revert InvalidConfig();
         stableToken = IERC20(stableToken_);
         platformPayout = platformPayout_;
         platformAdmin = platformAdmin_;
+        creationFeeAdmin = creationFeeAdmin_;
         projectImplementation = projectImplementation_;
         creationFee = creationFee_;
     }
@@ -148,12 +175,14 @@ contract SeedXPlatform {
         uint256 defaultNodePrice,
         uint256 maxNodePrice,
         uint16 maxNodePurchaseBps,
+        uint256 nodeSaleDuration,
         uint256 governanceVotingPeriod,
         uint256 governanceTimelock,
         uint256 graduationMinTradingDuration,
         uint256 graduationNotice,
         uint256 graduationVolumeWindow,
         bytes32 curveParamsHash,
+        bytes32 curvePointsHash,
         bool enabled
     ) external onlyPlatformAdmin {
         if (scaleTier == bytes32(0)) revert InvalidConfig();
@@ -171,17 +200,30 @@ contract SeedXPlatform {
                 maxNodePurchaseBps == 0 ||
                 maxNodePurchaseBps > 10_000 ||
                 minNodeCount * maxNodePurchaseBps / 10_000 == 0 ||
+                nodeSaleDuration == 0 ||
                 governanceVotingPeriod == 0 ||
                 governanceTimelock == 0 ||
                 graduationMinTradingDuration == 0 ||
                 graduationNotice == 0 ||
                 graduationVolumeWindow == 0 ||
-                curveParamsHash == bytes32(0)
+                curveParamsHash == bytes32(0) ||
+                curvePointsHash == bytes32(0) ||
+                curveTable.code.length == 0 ||
+                graduationAdapter.code.length == 0
             ) {
                 revert InvalidConfig();
             }
+            if (
+                ICurveTable(curveTable).paramsHash() != curveParamsHash ||
+                ICurveTable(curveTable).pointsHash() != curvePointsHash ||
+                ICurveTable(curveTable).rawPriceAtSupply(0) != fOpen ||
+                (ICurveTable(curveTable).productionTable() && ICurveTable(curveTable).pointCount() < 513)
+            ) revert InvalidConfig();
             _validateLaunchFeasibility(curveTable, fOpen, defaultNodeCount, defaultNodePrice);
             _validateLaunchFeasibility(curveTable, fOpen, maxNodeCount, maxNodePrice);
+            _validateReferencePoint(curveTable, fOpen, minNodeCount, minNodePrice);
+            _validateReferencePoint(curveTable, fOpen, defaultNodeCount, defaultNodePrice);
+            _validateReferencePoint(curveTable, fOpen, maxNodeCount, maxNodePrice);
         }
 
         scaleTiers[scaleTier] = ScaleTierConfig({
@@ -195,14 +237,18 @@ contract SeedXPlatform {
             defaultNodePrice: defaultNodePrice,
             maxNodePrice: maxNodePrice,
             maxNodePurchaseBps: maxNodePurchaseBps,
+            nodeSaleDuration: nodeSaleDuration,
             governanceVotingPeriod: governanceVotingPeriod,
             governanceTimelock: governanceTimelock,
             graduationMinTradingDuration: graduationMinTradingDuration,
             graduationNotice: graduationNotice,
             graduationVolumeWindow: graduationVolumeWindow,
             curveParamsHash: curveParamsHash,
+            curvePointsHash: curvePointsHash,
             enabled: enabled
         });
+        uint64 version = scaleTierVersion[scaleTier] + 1;
+        scaleTierVersion[scaleTier] = version;
 
         emit ScaleTierUpdated(
             scaleTier,
@@ -216,27 +262,41 @@ contract SeedXPlatform {
             defaultNodePrice,
             maxNodePrice,
             maxNodePurchaseBps,
+            nodeSaleDuration,
             governanceVotingPeriod,
             governanceTimelock,
             graduationMinTradingDuration,
             graduationNotice,
             graduationVolumeWindow,
             curveParamsHash,
+            curvePointsHash,
             enabled
         );
+        emit ScaleTierVersionUpdated(scaleTier, version);
     }
 
-    function updateCreationFee(uint256 newFee) external onlyPlatformAdmin {
+    function updateCreationFee(uint256 newFee) external onlyCreationFeeAdmin {
         uint256 oldFee = creationFee;
         creationFee = newFee;
         emit CreationFeeUpdated(oldFee, newFee);
     }
 
     function createProject(CreateProjectParams calldata params) external onlyEOA returns (address project) {
+        if (block.timestamp > params.deadline) revert TransactionExpired();
+        if (creationFee > params.maxCreationFee) revert CreationFeeSlippage();
+
         bytes32 symbolKey = _validateAndHashSymbol(params.tokenSymbol);
         if (projectBySymbol[symbolKey] != address(0)) revert SymbolAlreadyUsed();
+        if (
+            bytes(params.tokenName).length == 0 || bytes(params.tokenName).length > 32
+                || params.minSingleBuy < 1 ether || params.maxSingleBuy < params.minSingleBuy
+                || params.buyFeeRate < 100 || params.buyFeeRate > 50_000 || params.buyFeeRate % 100 != 0
+                || params.sellFeeRate < 100 || params.sellFeeRate > 50_000 || params.sellFeeRate % 100 != 0
+                || params.profitTaxRate > 300_000 || params.profitTaxRate % 100 != 0
+        ) revert InvalidConfig();
 
         ScaleTierConfig memory tier = scaleTiers[params.scaleTier];
+        if (scaleTierVersion[params.scaleTier] != params.expectedTierVersion) revert ScaleTierChanged();
         if (!tier.enabled) revert ScaleTierNotEnabled();
         if (params.altToken == address(stableToken)) revert InvalidConfig();
         if ((params.altToken == address(0)) != (params.altTokenPerNode == 0)) revert InvalidConfig();
@@ -248,7 +308,7 @@ contract SeedXPlatform {
         if (nodePrice < tier.minNodePrice || nodePrice > tier.maxNodePrice) revert InvalidConfig();
         _validateLaunchFeasibility(tier.curveTable, tier.fOpen, nodeCount, nodePrice);
 
-        SeedXProject.Config memory config = SeedXProject.Config({
+        SeedXProjectRules.ProjectConfig memory config = SeedXProjectRules.ProjectConfig({
             issuer: msg.sender,
             platformPayout: platformPayout,
             stableToken: address(stableToken),
@@ -260,7 +320,7 @@ contract SeedXPlatform {
             nodeCount: nodeCount,
             nodePrice: nodePrice,
             fOpen: tier.fOpen,
-            nodeSaleDuration: params.nodeSaleDuration,
+            nodeSaleDuration: tier.nodeSaleDuration,
             maxNodePurchaseBps: tier.maxNodePurchaseBps,
             governanceVotingPeriod: tier.governanceVotingPeriod,
             governanceTimelock: tier.governanceTimelock,
@@ -286,11 +346,24 @@ contract SeedXPlatform {
 
         project = Clones.clone(projectImplementation);
         SeedXProject(project).initialize(config);
+        if (
+            SeedXProject(project).issuer() != msg.sender
+                || address(SeedXProject(project).stableToken()) != address(stableToken)
+                || SeedXProject(project).curveTable() != tier.curveTable
+        ) revert InvalidConfig();
         projectBySymbol[symbolKey] = project;
         allProjects.push(project);
 
         if (creationFee > 0) {
+            uint256 payerBefore = stableToken.balanceOf(msg.sender);
+            uint256 payoutBefore = stableToken.balanceOf(platformPayout);
             stableToken.safeTransferFrom(msg.sender, platformPayout, creationFee);
+            uint256 payerAfter = stableToken.balanceOf(msg.sender);
+            uint256 payoutAfter = stableToken.balanceOf(platformPayout);
+            if (
+                payoutAfter < payoutBefore || payoutAfter - payoutBefore != creationFee || payerAfter > payerBefore
+                    || payerBefore - payerAfter != creationFee
+            ) revert StableTransferMismatch();
             emit PlatformIncomeRecorded(0, project, msg.sender, creationFee, platformPayout);
         }
 
@@ -339,5 +412,13 @@ contract SeedXPlatform {
         uint256 floorPrice = nodeTarget * 1e18 / nodeSupply;
         uint256 liability = ICurveTable(curveTable).effectiveAreaBetween(0, nodeSupply, floorPrice);
         if (nodeTarget < liability) revert LaunchNotFeasible();
+    }
+
+    function _validateReferencePoint(address curveTable, uint256 fOpen, uint256 nodeCount, uint256 nodePrice)
+        internal
+        view
+    {
+        uint256 nodeSupply = nodeCount * (nodePrice * 1e18 / fOpen);
+        if (ICurveTable(curveTable).rawPriceAtSupply(nodeSupply * 10) != fOpen * 10) revert InvalidConfig();
     }
 }

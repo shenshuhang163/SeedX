@@ -37,9 +37,23 @@ type onChainQuoteContext struct {
 	minSingleBuy  *big.Int
 	maxSingleBuy  *big.Int
 	reserveCash   *big.Int
+	floorPool     *big.Int
+	supplyNode    *big.Int
 	supplyPledged *big.Int
+	feeFloorBps   *big.Int
+	feeNodeBps    *big.Int
+	feeIssuerBps  *big.Int
+	taxFloorBps   *big.Int
+	taxNodeBps    *big.Int
+	taxIssuerBps  *big.Int
 	projectState  uint8
 	snapshotBlock uint64
+}
+
+var quoteProjectSnapshotMethods = []string{
+	"totalSupply", "floorPrice", "currentPrice", "buyFeeRate", "sellFeeRate", "profitTaxRate",
+	"minSingleBuy", "maxSingleBuy", "reserveCash", "floorPool", "supplyNode", "supplyPledged",
+	"feeFloorBps", "feeNodeBps", "feeIssuerBps", "projectState", "curveTable",
 }
 
 func loadOnChainQuoteContext(ctx context.Context, address string) (*onChainQuoteContext, error) {
@@ -54,7 +68,7 @@ func loadOnChainQuoteContext(ctx context.Context, address string) (*onChainQuote
 	if err != nil {
 		return nil, err
 	}
-	client, err := chain.GetSharedClient(chainRPCURL())
+	client, err := chain.GetSharedClient(chainRPCURL(), chainID())
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +77,7 @@ func loadOnChainQuoteContext(ctx context.Context, address string) (*onChainQuote
 		return nil, err
 	}
 
-	methods := []string{"totalSupply", "floorPrice", "currentPrice", "buyFeeRate", "sellFeeRate", "profitTaxRate", "minSingleBuy", "maxSingleBuy", "reserveCash", "supplyPledged", "projectState", "curveTable"}
+	methods := quoteProjectSnapshotMethods
 	results := make([]hexutil.Bytes, len(methods))
 	batch := make([]rpc.BatchElem, len(methods))
 	for i, method := range methods {
@@ -131,9 +145,39 @@ func loadOnChainQuoteContext(ctx context.Context, address string) (*onChainQuote
 	if q.reserveCash, ok = quoteBigInt(decoded["reserveCash"][0]); !ok {
 		return nil, errors.New("invalid reserveCash response")
 	}
+	if q.floorPool, ok = quoteBigInt(decoded["floorPool"][0]); !ok {
+		return nil, errors.New("invalid floorPool response")
+	}
+	if q.supplyNode, ok = quoteBigInt(decoded["supplyNode"][0]); !ok {
+		return nil, errors.New("invalid supplyNode response")
+	}
 	if q.supplyPledged, ok = quoteBigInt(decoded["supplyPledged"][0]); !ok {
 		return nil, errors.New("invalid supplyPledged response")
 	}
+	if q.feeFloorBps, ok = quoteBigInt(decoded["feeFloorBps"][0]); !ok {
+		return nil, errors.New("invalid feeFloorBps response")
+	}
+	if q.feeNodeBps, ok = quoteBigInt(decoded["feeNodeBps"][0]); !ok {
+		return nil, errors.New("invalid feeNodeBps response")
+	}
+	if q.feeIssuerBps, ok = quoteBigInt(decoded["feeIssuerBps"][0]); !ok {
+		return nil, errors.New("invalid feeIssuerBps response")
+	}
+	feeStateRepo := repositories.NewProjectRepository(app.Store())
+	if !feeStateRepo.IsAvailable() {
+		return nil, errors.New("project tax split requires mysql indexing")
+	}
+	feeState, err := feeStateRepo.GetProjectFeeState(address)
+	if err != nil {
+		return nil, fmt.Errorf("read indexed project tax split: %w", err)
+	}
+	taxTotal := uint64(feeState.TaxFloorBps) + uint64(feeState.TaxNodeBps) + uint64(feeState.TaxIssuerBps) + uint64(feeState.TaxPlatformBps)
+	if taxTotal != 10_000 {
+		return nil, fmt.Errorf("indexed project tax split totals %d bps, expected 10000", taxTotal)
+	}
+	q.taxFloorBps = new(big.Int).SetUint64(uint64(feeState.TaxFloorBps))
+	q.taxNodeBps = new(big.Int).SetUint64(uint64(feeState.TaxNodeBps))
+	q.taxIssuerBps = new(big.Int).SetUint64(uint64(feeState.TaxIssuerBps))
 	state, ok := quoteBigInt(decoded["projectState"][0])
 	if !ok {
 		return nil, errors.New("invalid projectState response")
@@ -201,7 +245,7 @@ func (q *onChainQuoteContext) call(ctx context.Context, contractABI abi.ABI, tar
 	if err != nil {
 		return nil, err
 	}
-	out, err := q.client.CallContract(ctx, ethereum.CallMsg{To: &target, Data: data}, nil)
+	out, err := q.client.CallContract(ctx, ethereum.CallMsg{To: &target, Data: data}, new(big.Int).SetUint64(q.snapshotBlock))
 	if err != nil {
 		return nil, err
 	}
@@ -220,6 +264,39 @@ func ceilPPM(amount, rate *big.Int) *big.Int {
 	n := new(big.Int).Mul(amount, rate)
 	n.Add(n, big.NewInt(999999))
 	return n.Div(n, big.NewInt(1000000))
+}
+
+func splitQuoteAmount(amount, floorBps, nodeBps, issuerBps *big.Int) (floorPart, nodePart, issuerPart, platformPart *big.Int) {
+	floorPart = new(big.Int).Div(new(big.Int).Mul(new(big.Int).Set(amount), floorBps), big.NewInt(10000))
+	nodePart = new(big.Int).Div(new(big.Int).Mul(new(big.Int).Set(amount), nodeBps), big.NewInt(10000))
+	issuerPart = new(big.Int).Div(new(big.Int).Mul(new(big.Int).Set(amount), issuerBps), big.NewInt(10000))
+	platformPart = new(big.Int).Sub(new(big.Int).Sub(new(big.Int).Sub(new(big.Int).Set(amount), floorPart), nodePart), issuerPart)
+	return
+}
+
+func nodeDistributedQuote(amount, supplyNode *big.Int) *big.Int {
+	if amount.Sign() == 0 || supplyNode.Sign() == 0 {
+		return new(big.Int)
+	}
+	increment := new(big.Int).Div(new(big.Int).Mul(new(big.Int).Set(amount), quoteWAD), supplyNode)
+	return new(big.Int).Div(new(big.Int).Mul(increment, supplyNode), quoteWAD)
+}
+
+func (q *onChainQuoteContext) priceAfterRatchet(ctx context.Context, newSupply, newPledged, newFloorPool *big.Int) (*big.Int, error) {
+	price, err := q.curveCall(ctx, "effectivePriceAtSupply", newSupply, q.floor)
+	if err != nil {
+		return nil, err
+	}
+	redeemable := new(big.Int).Sub(new(big.Int).Set(newSupply), newPledged)
+	if redeemable.Sign() <= 0 {
+		return price, nil
+	}
+	candidate := new(big.Int).Div(new(big.Int).Mul(new(big.Int).Set(newFloorPool), quoteWAD), redeemable)
+	threshold := new(big.Int).Div(new(big.Int).Mul(new(big.Int).Set(q.floor), big.NewInt(120)), big.NewInt(100))
+	if candidate.Cmp(threshold) >= 0 && price.Cmp(candidate) < 0 {
+		return candidate, nil
+	}
+	return price, nil
 }
 
 func (s *QuoteService) previewBuyOnChain(req models.BuyQuoteRequest) (*models.BuyQuoteResponse, error) {
@@ -259,7 +336,15 @@ func (s *QuoteService) previewBuyOnChain(req models.BuyQuoteRequest) (*models.Bu
 		return nil, errors.New("buy exceeds the 1% single-trade limit")
 	}
 	newSupply := new(big.Int).Add(q.supply, tokenOut)
-	newPrice, _ := q.curveCall(ctx, "effectivePriceAtSupply", newSupply, q.floor)
+	floorPart, nodePart, _, _ := splitQuoteAmount(fee, q.feeFloorBps, q.feeNodeBps, q.feeIssuerBps)
+	nodeDistributed := nodeDistributedQuote(nodePart, q.supplyNode)
+	newFloorPool := new(big.Int).Add(new(big.Int).Set(q.floorPool), new(big.Int).Div(new(big.Int).Mul(tokenOut, q.floor), quoteWAD))
+	newFloorPool.Add(newFloorPool, floorPart)
+	newFloorPool.Add(newFloorPool, new(big.Int).Sub(nodePart, nodeDistributed))
+	newPrice, err := q.priceAfterRatchet(ctx, newSupply, q.supplyPledged, newFloorPool)
+	if err != nil {
+		return nil, err
+	}
 	return &models.BuyQuoteResponse{
 		TokenOut: formatWAD(tokenOut, 12), FeeStable: formatWAD(fee, 12), NetCash: formatWAD(net, 12),
 		CurrentPrice: formatWAD(q.currentPrice, 12), NewPrice: formatWAD(newPrice, 12),
@@ -317,7 +402,21 @@ func (s *QuoteService) previewSellOnChain(req models.SellQuoteRequest) (*models.
 		return nil, errors.New("sell exceeds available project reserve")
 	}
 	newSupply := new(big.Int).Sub(q.supply, tokenIn)
-	newPrice, _ := q.curveCall(ctx, "effectivePriceAtSupply", newSupply, q.floor)
+	feeFloorPart, feeNodePart, _, _ := splitQuoteAmount(fee, q.feeFloorBps, q.feeNodeBps, q.feeIssuerBps)
+	taxFloorPart, taxNodePart, _, _ := splitQuoteAmount(tax, q.taxFloorBps, q.taxNodeBps, q.taxIssuerBps)
+	floorRelease := new(big.Int).Div(new(big.Int).Mul(tokenIn, q.floor), quoteWAD)
+	newFloorPool := new(big.Int).Sub(new(big.Int).Set(q.floorPool), floorRelease)
+	if newFloorPool.Sign() < 0 {
+		newFloorPool.SetInt64(0)
+	}
+	newFloorPool.Add(newFloorPool, feeFloorPart)
+	newFloorPool.Add(newFloorPool, taxFloorPart)
+	newFloorPool.Add(newFloorPool, new(big.Int).Sub(feeNodePart, nodeDistributedQuote(feeNodePart, q.supplyNode)))
+	newFloorPool.Add(newFloorPool, new(big.Int).Sub(taxNodePart, nodeDistributedQuote(taxNodePart, q.supplyNode)))
+	newPrice, err := q.priceAfterRatchet(ctx, newSupply, q.supplyPledged, newFloorPool)
+	if err != nil {
+		return nil, err
+	}
 	return &models.SellQuoteResponse{
 		GrossStable: formatWAD(gross, 12), FeeStable: formatWAD(fee, 12), ProfitStable: formatWAD(profit, 12), ProfitTaxStable: formatWAD(tax, 12), CashOut: formatWAD(cashOut, 12),
 		CurrentPrice: formatWAD(q.currentPrice, 12), NewPrice: formatWAD(newPrice, 12), AveragePrice: formatWAD(averagePriceFixed(cashOut, tokenIn), 12),

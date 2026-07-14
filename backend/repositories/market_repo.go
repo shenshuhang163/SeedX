@@ -273,6 +273,7 @@ func (r *MarketRepository) ProjectFeeIncomeSummary(projectAddress string) (model
 		SELECT COALESCE(CAST(SUM(amount) AS CHAR), '0')
 		FROM fee_income_ledger
 		WHERE project_address = ?
+		  AND (income_type = 'project_creation_fee' OR RIGHT(income_type, 9) = '_platform')
 	`, out.ProjectAddress).Scan(&total)
 	out.TotalPlatformIncome = defaultString(nullSQLString(total), "0")
 	return out, nil
@@ -331,15 +332,15 @@ func (r *MarketRepository) ProjectMarketCatalog(query models.ProjectMarketQuery)
 		FROM projects p
 		LEFT JOIN project_metrics pm ON pm.project_address = p.project_address
 		LEFT JOIN (
-			SELECT project_address, CAST(SUM(volume_stable) AS CHAR) AS volume24h, SUM(trade_count) AS tradeCount24h
-			FROM price_candles
-			WHERE interval_type IN ('1m','5m','15m','1h') AND open_time >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
+			SELECT project_address, CAST(SUM(amount_stable) AS CHAR) AS volume24h, COUNT(1) AS tradeCount24h
+			FROM kline_trade_events
+			WHERE block_time >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
 			GROUP BY project_address
 		) c24 ON c24.project_address = p.project_address
 		LEFT JOIN (
-			SELECT project_address, CAST(SUM(volume_stable) AS CHAR) AS volume7d
-			FROM price_candles
-			WHERE open_time >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+			SELECT project_address, CAST(SUM(amount_stable) AS CHAR) AS volume7d
+			FROM kline_trade_events
+			WHERE block_time >= DATE_SUB(NOW(), INTERVAL 7 DAY)
 			GROUP BY project_address
 		) c7 ON c7.project_address = p.project_address
 		LEFT JOIN (

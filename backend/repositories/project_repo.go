@@ -460,7 +460,7 @@ func (r *ProjectRepository) GetOnChainState(projectAddress string) (models.OnCha
 	} else {
 		state.ChainID = 56
 	}
-	state.CurveSupply = state.SupplyUserTotal
+	state.CurveSupply = state.SupplyTotal
 	state.DataSource = "mysql-snapshot"
 	if syncedAt.Valid {
 		state.LastSyncedAt = syncedAt.Time.Format(timeLayout)
@@ -749,29 +749,29 @@ func (r *ProjectRepository) GetCreatedProjects(address string) (*models.CreatedP
 				WHERE p.issuer_address = ?
 			), 0),
 			COALESCE((
-				SELECT SUM(CASE WHEN ce.event_name = 'FeesClaimed' THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(ce.raw_json, '$.amount')) AS DECIMAL(65,18)) ELSE 0 END)
+				SELECT SUM(COALESCE(ut.amount_stable, 0))
 				FROM projects p
-				LEFT JOIN chain_events ce
-					ON ce.project_address = p.project_address
-					AND ce.user_address = p.issuer_address
-					AND ce.event_name = 'FeesClaimed'
+				LEFT JOIN user_transactions ut
+					ON ut.project_address = p.project_address
+					AND ut.address = p.issuer_address
+					AND ut.tx_type = 'claim_fees'
 				WHERE p.issuer_address = ?
 			), 0),
 			COALESCE((
-				SELECT SUM(CASE WHEN ce.event_name = 'TaxesClaimed' THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(ce.raw_json, '$.amount')) AS DECIMAL(65,18)) ELSE 0 END)
+				SELECT SUM(COALESCE(ut.amount_stable, 0))
 				FROM projects p
-				LEFT JOIN chain_events ce
-					ON ce.project_address = p.project_address
-					AND ce.user_address = p.issuer_address
-					AND ce.event_name = 'TaxesClaimed'
+				LEFT JOIN user_transactions ut
+					ON ut.project_address = p.project_address
+					AND ut.address = p.issuer_address
+					AND ut.tx_type = 'claim_taxes'
 				WHERE p.issuer_address = ?
 			), 0),
 			COALESCE((
-				SELECT SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(ce.raw_json, '$.creatorPart')) AS DECIMAL(65,18)))
+				SELECT SUM(COALESCE(fil.amount, 0))
 				FROM projects p
-				LEFT JOIN chain_events ce
-					ON ce.project_address = p.project_address
-					AND ce.event_name = 'LPFeeDistributed'
+				LEFT JOIN fee_income_ledger fil
+					ON fil.project_address = p.project_address
+					AND fil.income_type = 'lp_fee_creator'
 				WHERE p.issuer_address = ?
 			), 0)
 	`, address, address, address, address, address).Scan(&totalClaimableFee, &totalClaimableTax, &totalClaimedFee, &totalClaimedTax, &totalCreatorLP); err != nil {
@@ -818,19 +818,19 @@ func (r *ProjectRepository) GetCreatedProjects(address string) (*models.CreatedP
 		LEFT JOIN (
 			SELECT
 				project_address,
-				SUM(CASE WHEN event_name = 'FeesClaimed' THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(raw_json, '$.amount')) AS DECIMAL(65,18)) ELSE 0 END) AS claimed_fee_stable,
-				SUM(CASE WHEN event_name = 'TaxesClaimed' THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(raw_json, '$.amount')) AS DECIMAL(65,18)) ELSE 0 END) AS claimed_tax_stable
-			FROM chain_events
-			WHERE user_address = ?
-				AND event_name IN ('FeesClaimed', 'TaxesClaimed')
+				SUM(CASE WHEN tx_type = 'claim_fees' THEN COALESCE(amount_stable, 0) ELSE 0 END) AS claimed_fee_stable,
+				SUM(CASE WHEN tx_type = 'claim_taxes' THEN COALESCE(amount_stable, 0) ELSE 0 END) AS claimed_tax_stable
+			FROM user_transactions
+			WHERE address = ?
+				AND tx_type IN ('claim_fees', 'claim_taxes')
 			GROUP BY project_address
 		) claims ON claims.project_address = p.project_address
 		LEFT JOIN (
 			SELECT
 				project_address,
-				SUM(CAST(JSON_UNQUOTE(JSON_EXTRACT(raw_json, '$.creatorPart')) AS DECIMAL(65,18))) AS creator_lp_fee_distributed_stable
-			FROM chain_events
-			WHERE event_name = 'LPFeeDistributed'
+				SUM(COALESCE(amount, 0)) AS creator_lp_fee_distributed_stable
+			FROM fee_income_ledger
+			WHERE income_type = 'lp_fee_creator'
 			GROUP BY project_address
 		) lp ON lp.project_address = p.project_address
 		WHERE p.issuer_address = ?
@@ -1000,12 +1000,15 @@ func (r *ProjectRepository) GetUserPledgeHistory(projectAddress string, address 
 		switch item.EventType {
 		case "PledgeCreated":
 			item.TokenAmount = decimalFromWeiString(stringFromPayload(rawJSON, "pledgedToken"))
+			item.BoughtToken = decimalFromWeiString(stringFromPayload(rawJSON, "boughtToken"))
 			item.BorrowedStable = decimalFromWeiString(stringFromPayload(rawJSON, "borrowed"))
 			item.UserPayStable = decimalFromWeiString(stringFromPayload(rawJSON, "userPay"))
+			item.FloorPrice = decimalFromWeiString(stringFromPayload(rawJSON, "floorPrice"))
 			item.Summary = "已发起质押买入：质押代币已转入项目合约，并同步记录本次稳定币债务。"
 		case "Unpledged":
 			item.TokenAmount = decimalFromWeiString(stringFromPayload(rawJSON, "tokenAmount"))
 			item.UnlockCostStable = decimalFromWeiString(stringFromPayload(rawJSON, "unlockCost"))
+			item.FloorPrice = decimalFromWeiString(stringFromPayload(rawJSON, "floorPrice"))
 			item.Summary = "已解除部分质押：按比例偿还稳定币债务后，对应质押代币已解锁。"
 		default:
 			item.Summary = item.EventType
@@ -1418,17 +1421,19 @@ func (r *ProjectRepository) getScaleTierSnapshot(scaleTier string) models.ScaleT
 	}
 
 	_ = r.store.DB().QueryRow(`
-		SELECT tier_id, tier_name, curve_table_address, graduation_adapter, f_open,
+		SELECT tier_id, tier_name, version, curve_table_address, graduation_adapter, f_open,
 		       min_node_count, default_node_count, max_node_count,
 		       min_node_price, default_node_price, max_node_price, max_node_purchase_bps, node_sale_duration,
 		       governance_voting_period, governance_timelock, graduation_min_trading_duration, graduation_notice, graduation_volume_window,
 		       curve_params_hash, curve_points_hash, enabled
 		FROM scale_tier_configs
-		WHERE tier_id = ? AND enabled = 1
+		WHERE tier_id = ?
+		ORDER BY effective_block DESC, version DESC
 		LIMIT 1
 	`, scaleTier).Scan(
 		&snapshot.ScaleTier,
 		&snapshot.TierName,
+		&snapshot.Version,
 		&snapshot.CurveTableAddress,
 		&snapshot.GraduationAdapter,
 		&snapshot.FOpen,

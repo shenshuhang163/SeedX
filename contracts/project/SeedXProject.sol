@@ -7,6 +7,7 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {ICurveTable} from "../interfaces/ICurveTable.sol";
 import {IGraduationAdapter} from "../interfaces/IGraduationAdapter.sol";
 import {SeedXERC20} from "../token/SeedXERC20.sol";
+import {SeedXProjectRules} from "../libraries/SeedXProjectRules.sol";
 
 contract SeedXProject is SeedXERC20 {
     using SafeERC20 for IERC20;
@@ -18,6 +19,7 @@ contract SeedXProject is SeedXERC20 {
     uint256 public constant RATCHET_NUMERATOR = 120;
     uint256 public constant RATCHET_DENOMINATOR = 100;
     uint256 public constant VOLUME_BUCKET_COUNT = 30;
+    uint256 private constant VOLUME_BUCKET_SLOTS = VOLUME_BUCKET_COUNT + 1;
 
     enum ProjectState {
         NodeSale,
@@ -25,42 +27,6 @@ contract SeedXProject is SeedXERC20 {
         Trading,
         Graduating,
         Graduated
-    }
-
-    struct Config {
-        address issuer;
-        address platformPayout;
-        address stableToken;
-        address curveTable;
-        address graduationAdapter;
-        address altToken;
-        string tokenName;
-        string tokenSymbol;
-        uint256 nodeCount;
-        uint256 nodePrice;
-        uint256 fOpen;
-        uint256 nodeSaleDuration;
-        uint16 maxNodePurchaseBps;
-        uint256 governanceVotingPeriod;
-        uint256 governanceTimelock;
-        uint256 graduationMinTradingDuration;
-        uint256 graduationNotice;
-        uint256 graduationVolumeWindow;
-        uint256 altTokenPerNode;
-        uint256 buyFeeRate;
-        uint256 sellFeeRate;
-        uint256 profitTaxRate;
-        uint256 minSingleBuy;
-        uint256 maxSingleBuy;
-        uint16 feeFloorBps;
-        uint16 feeNodeBps;
-        uint16 feeIssuerBps;
-        uint16 feePlatformBps;
-        uint16 taxFloorBps;
-        uint16 taxNodeBps;
-        uint16 taxIssuerBps;
-        uint16 taxPlatformBps;
-        bytes32 curveParamsHash;
     }
 
     struct NodeInfo {
@@ -126,6 +92,7 @@ contract SeedXProject is SeedXERC20 {
     uint256 public accFeePerNode;
     uint256 public accTaxPerNode;
     uint256 public nextProposalId;
+    uint64 public nodeVotingEpoch;
     uint256 public tradingStartedAt;
     uint256 public volume30d;
     uint256 public graduationAnnounceTime;
@@ -156,18 +123,23 @@ contract SeedXProject is SeedXERC20 {
     mapping(address => uint256) public claimableNodeTaxes;
     mapping(address => uint256) private _pledgedAmount;
     mapping(address => uint256) private _pledgeDebt;
+    mapping(address => uint256) private _pledgeCostBasis;
+    mapping(address => uint256) private _voteLockedUntil;
+    mapping(address => uint64) private _nodeEligibilityEpoch;
     uint256 public totalPledgeDebt;
-    uint256[VOLUME_BUCKET_COUNT] private _volumeBuckets;
-    uint64[VOLUME_BUCKET_COUNT] private _volumeBucketIds;
+    uint256[VOLUME_BUCKET_SLOTS] private _volumeBuckets;
+    uint64[VOLUME_BUCKET_SLOTS] private _volumeBucketIds;
     mapping(uint256 => Proposal) public proposals;
     mapping(uint256 => mapping(address => bool)) public proposalVoted;
     mapping(uint256 => mapping(address => bool)) public proposalSupport;
     mapping(uint256 => mapping(address => uint256)) public proposalVoteWeight;
+    mapping(uint256 => uint64) public proposalSnapshotNodeEpoch;
 
     event NodeSubscribed(address indexed user, uint256 nodes, uint256 usdtAmount, uint256 tokenAmount, uint256 altTokenAmount);
     event TradingStarted(uint256 floorPrice, uint256 nodeSupply, uint256 floorPool, uint256 reserveCash);
     event LaunchFailed(uint256 timestamp);
     event RefundClaimed(address indexed user, uint256 usdtAmount, uint256 altTokenAmount);
+    event AltTokenClaimed(address indexed user, uint256 amount);
     event NodeLocked(address indexed user, uint256 amount);
     event UnlockedClaimed(address indexed user, uint256 tokenAmount, uint256 altTokenAmount);
     event Buy(address indexed buyer, uint256 cashIn, uint256 tokenOut, uint256 fee, uint256 floorPrice, uint256 currentPrice, uint256 totalSupply, uint256 floorPool, uint256 reserveCash);
@@ -201,7 +173,8 @@ contract SeedXProject is SeedXERC20 {
     error SlippageExceeded();
     error SingleTradeLimit();
     error InsufficientReserve();
-    error InvariantViolation();
+    error InvariantViolation(uint8 invariantId);
+    error AltTokenTransferMismatch();
     error NothingToClaim();
     error InvalidPledgeAmount();
     error SelfPayTooLow();
@@ -216,55 +189,16 @@ contract SeedXProject is SeedXERC20 {
     error TimelockNotReady();
     error AdjustmentTooLarge();
     error GraduationNotReady();
+    error StableTransferMismatch();
 
     modifier onlyEOA() {
-        if (msg.sender.code.length != 0) revert InvalidConfig();
+        if (msg.sender.code.length != 0 || msg.sender != tx.origin) revert InvalidConfig();
         _;
     }
 
-    function initialize(Config memory config) external {
+    function initialize(SeedXProjectRules.ProjectConfig memory config) external {
+        SeedXProjectRules.validateProjectConfig(config);
         __SeedXERC20_init(config.tokenName, config.tokenSymbol);
-        if (
-            config.issuer == address(0) ||
-            config.platformPayout == address(0) ||
-            config.stableToken == address(0) ||
-            config.curveTable == address(0) ||
-            config.graduationAdapter == address(0)
-        ) {
-            revert ZeroAddress();
-        }
-        if (
-            bytes(config.tokenName).length == 0 ||
-            bytes(config.tokenSymbol).length == 0 ||
-            config.nodeCount < 100 ||
-            config.nodePrice < 100 ether ||
-            config.fOpen == 0 ||
-            config.nodeSaleDuration == 0 ||
-            config.maxNodePurchaseBps == 0 ||
-            config.maxNodePurchaseBps > BPS_DENOMINATOR ||
-            config.nodeCount * config.maxNodePurchaseBps / BPS_DENOMINATOR == 0 ||
-            config.governanceVotingPeriod == 0 ||
-            config.governanceTimelock == 0 ||
-            config.graduationMinTradingDuration == 0 ||
-            config.graduationNotice == 0 ||
-            config.graduationVolumeWindow == 0 ||
-            config.minSingleBuy == 0 ||
-            config.maxSingleBuy < config.minSingleBuy ||
-            config.buyFeeRate > 50_000 ||
-            config.sellFeeRate > 50_000 ||
-            config.profitTaxRate > 300_000
-        ) {
-            revert InvalidConfig();
-        }
-        _validateFeeSplit(config.feeFloorBps, config.feeNodeBps, config.feeIssuerBps, config.feePlatformBps);
-        _validateFeeSplit(config.taxFloorBps, config.taxNodeBps, config.taxIssuerBps, config.taxPlatformBps);
-        if ((config.altToken == address(0)) != (config.altTokenPerNode == 0)) {
-            revert InvalidConfig();
-        }
-        if (config.altToken == config.stableToken || config.altToken == address(this)) {
-            revert InvalidConfig();
-        }
-        if (config.altToken != address(0) && config.altToken.code.length == 0) revert InvalidConfig();
 
         issuer = config.issuer;
         platformPayout = config.platformPayout;
@@ -311,21 +245,24 @@ contract SeedXProject is SeedXERC20 {
         if (nodeSoldBy[msg.sender] + amount > maxByAddress) revert PerAddressNodeLimit();
 
         uint256 usdtAmount = amount * nodePrice;
-        stableToken.safeTransferFrom(msg.sender, address(this), usdtAmount);
+        _pullStable(msg.sender, usdtAmount);
 
         uint256 altAmount = 0;
         if (address(altToken) != address(0)) {
-            altAmount = amount * altTokenPerNode;
+            uint256 requestedAltAmount = amount * altTokenPerNode;
             uint256 beforeBalance = altToken.balanceOf(address(this));
-            altToken.safeTransferFrom(msg.sender, address(this), altAmount);
-            uint256 received = altToken.balanceOf(address(this)) - beforeBalance;
-            if (received < altAmount) revert AltTokenReceivedTooLittle();
-            altTokenLocked[msg.sender] += received;
-            totalAltTokenLocked += received;
+            altToken.safeTransferFrom(msg.sender, address(this), requestedAltAmount);
+            altAmount = altToken.balanceOf(address(this)) - beforeBalance;
+            if (altAmount == 0) revert AltTokenReceivedTooLittle();
+            altTokenLocked[msg.sender] += altAmount;
+            totalAltTokenLocked += altAmount;
         }
 
         uint256 tokenAmount = amount * nodeTokenUnit;
         nodeSold += amount;
+        if (nodeSoldBy[msg.sender] == 0) {
+            _nodeEligibilityEpoch[msg.sender] = ++nodeVotingEpoch;
+        }
         nodeSoldBy[msg.sender] += amount;
 
         NodeInfo storage info = nodes[msg.sender];
@@ -363,19 +300,8 @@ contract SeedXProject is SeedXERC20 {
         nodeCostBasisTotal[msg.sender] = 0;
         nodeCostBasisClaimed[msg.sender] = 0;
 
-        stableToken.safeTransfer(msg.sender, usdtAmount);
-
-        uint256 altAmount = altTokenLocked[msg.sender] - altTokenClaimed[msg.sender];
-        if (altAmount > 0) {
-            totalAltTokenLocked -= altTokenLocked[msg.sender];
-            totalAltTokenClaimed -= altTokenClaimed[msg.sender];
-            altTokenLocked[msg.sender] = 0;
-            altTokenClaimed[msg.sender] = 0;
-            altToken.safeTransfer(msg.sender, altAmount);
-        }
-
-        emit RefundClaimed(msg.sender, usdtAmount, altAmount);
-        _checkAltTokenInvariant();
+        _pushStable(msg.sender, usdtAmount);
+        emit RefundClaimed(msg.sender, usdtAmount, 0);
     }
 
     function buy(uint256 cashIn, uint256 minTokenOut) external onlyEOA {
@@ -385,19 +311,19 @@ contract SeedXProject is SeedXERC20 {
         uint256 fTx = floorPrice;
         uint256 fee = _ceilMul(cashIn, buyFeeRate);
         uint256 net = cashIn - fee;
-        uint256 tokenOut = ICurveTable(curveTable).tokensForCash(totalSupply(), net, fTx);
+        uint256 tokenOut = SeedXProjectRules.boundedTokensForCash(curveTable, totalSupply(), net, fTx);
         if (tokenOut == 0) revert InvalidTradeAmount();
         if (tokenOut < minTokenOut) revert SlippageExceeded();
         if (tokenOut > totalSupply() / 100) revert SingleTradeLimit();
 
-        stableToken.safeTransferFrom(msg.sender, address(this), cashIn);
+        _pullStable(msg.sender, cashIn);
 
         (uint256 floorPart, uint256 nodePart, uint256 issuerPart, uint256 platformPart) = _splitFeeAmount(fee);
-        floorPool += tokenOut * fTx / WAD + floorPart;
-        _distributeNodeFees(nodePart);
+        uint256 nodeDistributed = _distributeNodeFees(nodePart);
+        floorPool += tokenOut * fTx / WAD + floorPart + nodePart - nodeDistributed;
         claimableFees[issuer] += issuerPart;
         claimableFees[platformPayout] += platformPart;
-        reserveCash += cashIn - nodePart - issuerPart - platformPart;
+        reserveCash += cashIn - nodeDistributed - issuerPart - platformPart;
 
         supplyUserTotal += tokenOut;
         _mintWithCostBasis(msg.sender, tokenOut, cashIn);
@@ -435,17 +361,19 @@ contract SeedXProject is SeedXERC20 {
         uint256 floorRelease = tokenIn * fTx / WAD;
         floorPool = floorPool > floorRelease ? floorPool - floorRelease : 0;
         floorPool += feeFloorPart + taxFloorPart;
-        _distributeNodeFees(feeNodePart);
-        _distributeNodeTaxes(taxNodePart);
+        uint256 feeNodeDistributed = _distributeNodeFees(feeNodePart);
+        uint256 taxNodeDistributed = _distributeNodeTaxes(taxNodePart);
+        floorPool += feeNodePart - feeNodeDistributed + taxNodePart - taxNodeDistributed;
         claimableFees[issuer] += feeIssuerPart;
         claimableFees[platformPayout] += feePlatformPart;
         claimableTaxes[issuer] += taxIssuerPart;
         claimableTaxes[platformPayout] += taxPlatformPart;
 
-        uint256 nonReserveParts = feeNodePart + feeIssuerPart + feePlatformPart + taxNodePart + taxIssuerPart + taxPlatformPart;
+        uint256 nonReserveParts = feeNodeDistributed + feeIssuerPart + feePlatformPart + taxNodeDistributed
+            + taxIssuerPart + taxPlatformPart;
         if (reserveCash < cashOut + nonReserveParts) revert InsufficientReserve();
         reserveCash -= cashOut + nonReserveParts;
-        stableToken.safeTransfer(msg.sender, cashOut);
+        _pushStable(msg.sender, cashOut);
 
         _syncPrice();
         _ratchet();
@@ -456,7 +384,7 @@ contract SeedXProject is SeedXERC20 {
         _checkCoreInvariant();
     }
 
-    function pledgeBuy(uint256 pledgeToken, uint256 buyToken) external onlyEOA {
+    function pledgeBuy(uint256 pledgeToken, uint256 buyToken, uint256 maxUserPay) external onlyEOA {
         if (projectState != ProjectState.Trading) revert InvalidState();
         if (pledgeToken == 0 || buyToken == 0 || pledgeToken > balanceOf(msg.sender) || pledgeToken > buyToken) {
             revert InvalidPledgeAmount();
@@ -469,12 +397,18 @@ contract SeedXProject is SeedXERC20 {
         uint256 borrowed = borrowLimit < curveCost ? borrowLimit : curveCost;
         uint256 userPay = curveCost - borrowed + fee;
         if (userPay < curveCost * 20 / 100) revert SelfPayTooLow();
+        if (userPay > maxUserPay) revert SlippageExceeded();
+        if (curveCost + fee < minSingleBuy || curveCost + fee > maxSingleBuy) revert InvalidTradeAmount();
+        if (buyToken > totalSupply() / 100) revert SingleTradeLimit();
 
-        stableToken.safeTransferFrom(msg.sender, address(this), userPay);
+        _pullStable(msg.sender, userPay);
+        uint256 pledgedCost = _consumeCostBasis(msg.sender, pledgeToken);
         _protocolTransferWithoutCostBasis(msg.sender, address(this), pledgeToken);
+        _emitCostBasis(msg.sender);
 
         _pledgedAmount[msg.sender] += pledgeToken;
         _pledgeDebt[msg.sender] += borrowed;
+        _pledgeCostBasis[msg.sender] += pledgedCost;
         totalPledgeDebt += borrowed;
         supplyUserTotal -= pledgeToken;
         supplyPledged += pledgeToken;
@@ -482,11 +416,11 @@ contract SeedXProject is SeedXERC20 {
         (uint256 floorPart, uint256 nodePart, uint256 issuerPart, uint256 platformPart) = _splitFeeAmount(fee);
 
         floorPool = floorPool > (pledgeToken * fTx / WAD) ? floorPool - (pledgeToken * fTx / WAD) : 0;
-        floorPool += buyToken * fTx / WAD + floorPart;
-        _distributeNodeFees(nodePart);
+        uint256 nodeDistributed = _distributeNodeFees(nodePart);
+        floorPool += buyToken * fTx / WAD + floorPart + nodePart - nodeDistributed;
         claimableFees[issuer] += issuerPart;
         claimableFees[platformPayout] += platformPart;
-        reserveCash += userPay - nodePart - issuerPart - platformPart;
+        reserveCash += userPay - nodeDistributed - issuerPart - platformPart;
 
         supplyUserTotal += buyToken;
         _mintWithCostBasis(msg.sender, buyToken, userPay - fee);
@@ -496,6 +430,7 @@ contract SeedXProject is SeedXERC20 {
         _syncPrice();
         _ratchet();
         emit PledgeCreated(msg.sender, pledgeToken, buyToken, borrowed, userPay, fTx);
+        _updateVolume(curveCost);
         _checkCoreInvariant();
     }
 
@@ -505,12 +440,17 @@ contract SeedXProject is SeedXERC20 {
         if (tokenAmount == 0 || tokenAmount > userPledged) revert InvalidPledgeAmount();
 
         uint256 unlockCost = _pledgeDebt[msg.sender].mulDiv(tokenAmount, userPledged, Math.Rounding.Ceil);
+        uint256 userPledgeCost = _pledgeCostBasis[msg.sender];
+        uint256 restoredCost = tokenAmount == userPledged
+            ? userPledgeCost
+            : userPledgeCost.mulDiv(tokenAmount, userPledged);
         uint256 fTx = floorPrice;
 
-        stableToken.safeTransferFrom(msg.sender, address(this), unlockCost);
+        _pullStable(msg.sender, unlockCost);
 
         _pledgedAmount[msg.sender] = userPledged - tokenAmount;
         _pledgeDebt[msg.sender] -= unlockCost;
+        _pledgeCostBasis[msg.sender] = userPledgeCost - restoredCost;
         totalPledgeDebt -= unlockCost;
         supplyPledged -= tokenAmount;
         supplyUserTotal += tokenAmount;
@@ -518,6 +458,7 @@ contract SeedXProject is SeedXERC20 {
         reserveCash += unlockCost;
 
         _protocolTransferWithoutCostBasis(address(this), msg.sender, tokenAmount);
+        _increaseCostBasis(msg.sender, restoredCost);
 
         emit Unpledged(msg.sender, tokenAmount, unlockCost, fTx);
         _checkCoreInvariant();
@@ -533,13 +474,18 @@ contract SeedXProject is SeedXERC20 {
         return _pledgeDebt[user];
     }
 
+    function pledgeCostBasis(address user) public view returns (uint256) {
+        if (projectState == ProjectState.Graduated) return 0;
+        return _pledgeCostBasis[user];
+    }
+
     function claimFees() external {
         _updateNodeRewards(msg.sender);
         uint256 amount = claimableFees[msg.sender] + claimableNodeFees[msg.sender];
         if (amount == 0) revert NothingToClaim();
         claimableFees[msg.sender] = 0;
         claimableNodeFees[msg.sender] = 0;
-        stableToken.safeTransfer(msg.sender, amount);
+        _pushStable(msg.sender, amount);
         emit FeesClaimed(msg.sender, amount);
     }
 
@@ -549,28 +495,33 @@ contract SeedXProject is SeedXERC20 {
         if (amount == 0) revert NothingToClaim();
         claimableTaxes[msg.sender] = 0;
         claimableNodeTaxes[msg.sender] = 0;
-        stableToken.safeTransfer(msg.sender, amount);
+        _pushStable(msg.sender, amount);
         emit TaxesClaimed(msg.sender, amount);
     }
 
-    function lockNode(uint256 amount) external {
+    function lockNode(uint256 amount) external onlyEOA {
         if (projectState != ProjectState.Trading && projectState != ProjectState.Graduated) revert InvalidState();
         if (amount < nodeTokenUnit) revert NodeAmountTooSmall();
-        if (_nodeUnreleased(msg.sender) > 0) revert ExistingNode();
+        if (
+            _nodeUnreleased(msg.sender) > 0 || altTokenClaimed[msg.sender] < altTokenLocked[msg.sender]
+        ) revert ExistingNode();
         if (amount > balanceOf(msg.sender)) revert InvalidTradeAmount();
 
         _updateNodeRewards(msg.sender);
 
+        uint256 lockedCost = _consumeCostBasis(msg.sender, amount);
         _protocolTransferWithoutCostBasis(msg.sender, address(this), amount);
+        _emitCostBasis(msg.sender);
         supplyUserTotal -= amount;
         supplyNode += amount;
+        _nodeEligibilityEpoch[msg.sender] = ++nodeVotingEpoch;
 
         NodeInfo storage info = nodes[msg.sender];
         info.totalLocked = amount;
         info.claimed = 0;
         info.lockStart = block.timestamp;
         info.isPresaleNode = false;
-        nodeCostBasisTotal[msg.sender] = 0;
+        nodeCostBasisTotal[msg.sender] = lockedCost;
         nodeCostBasisClaimed[msg.sender] = 0;
         _syncNodeRewardDebt(msg.sender);
 
@@ -579,6 +530,7 @@ contract SeedXProject is SeedXERC20 {
     }
 
     function claimUnlocked() external {
+        if (block.timestamp < _voteLockedUntil[msg.sender]) revert VotingStillActive();
         uint256 claimable = claimableUnlocked(msg.sender);
         if (claimable == 0) revert NothingToClaim();
 
@@ -593,10 +545,9 @@ contract SeedXProject is SeedXERC20 {
         _protocolTransferWithoutCostBasis(address(this), msg.sender, claimable);
         _increaseCostBasis(msg.sender, releasedCostBasis);
 
-        uint256 altAmount = _claimAltToken(msg.sender);
         _syncNodeRewardDebt(msg.sender);
 
-        emit UnlockedClaimed(msg.sender, claimable, altAmount);
+        emit UnlockedClaimed(msg.sender, claimable, 0);
         _checkCoreInvariant();
     }
 
@@ -609,6 +560,9 @@ contract SeedXProject is SeedXERC20 {
 
     function claimableAltToken(address user) public view returns (uint256) {
         if (address(altToken) == address(0)) return 0;
+        if (projectState == ProjectState.LaunchFailed) {
+            return altTokenLocked[user] - altTokenClaimed[user];
+        }
         NodeInfo memory info = nodes[user];
         if (info.totalLocked == 0 || altTokenLocked[user] == 0) return 0;
         uint256 vested = _vestedNodeAmount(user);
@@ -617,11 +571,19 @@ contract SeedXProject is SeedXERC20 {
         return cumulative - altTokenClaimed[user];
     }
 
+    function claimAltToken() external {
+        uint256 amount = claimableAltToken(msg.sender);
+        if (amount == 0) revert NothingToClaim();
+        altTokenClaimed[msg.sender] += amount;
+        totalAltTokenClaimed += amount;
+        _transferAltToken(msg.sender, amount);
+        emit AltTokenClaimed(msg.sender, amount);
+    }
+
     function createProposal(uint8 paramId, uint256 newValue) external returns (uint256 proposalId) {
         if (projectState != ProjectState.Trading && projectState != ProjectState.Graduated) revert InvalidState();
         if (!_isFullNode(msg.sender)) revert NotFullNode();
         _validateGovernanceParam(paramId, newValue);
-        _validateAdjustmentLimit(paramId, newValue);
 
         proposalId = ++nextProposalId;
         Proposal storage proposal = proposals[proposalId];
@@ -631,6 +593,7 @@ contract SeedXProject is SeedXERC20 {
         proposal.voteStartTime = block.timestamp;
         proposal.voteEndTime = block.timestamp + governanceVotingPeriod;
         proposal.snapshotTotalVotingPower = supplyNode;
+        proposalSnapshotNodeEpoch[proposalId] = nodeVotingEpoch;
 
         emit ProposalCreated(
             proposalId,
@@ -648,6 +611,7 @@ contract SeedXProject is SeedXERC20 {
         if (proposal.proposer == address(0) || proposal.executed || proposal.tallied) revert InvalidProposal();
         if (block.timestamp >= proposal.voteEndTime) revert VotingClosed();
 
+        if (_nodeEligibilityEpoch[msg.sender] > proposalSnapshotNodeEpoch[proposalId]) revert NoVotingPower();
         uint256 weight = _nodeUnreleased(msg.sender);
         if (weight == 0) revert NoVotingPower();
 
@@ -664,6 +628,9 @@ contract SeedXProject is SeedXERC20 {
 
         proposalSupport[proposalId][msg.sender] = support;
         proposalVoteWeight[proposalId][msg.sender] = weight;
+        if (_voteLockedUntil[msg.sender] < proposal.voteEndTime) {
+            _voteLockedUntil[msg.sender] = proposal.voteEndTime;
+        }
         if (support) {
             proposal.yesVotes += weight;
         } else {
@@ -694,7 +661,6 @@ contract SeedXProject is SeedXERC20 {
         if (block.timestamp < proposal.queuedTime + governanceTimelock) revert TimelockNotReady();
 
         _validateGovernanceParam(proposal.paramId, proposal.newValue);
-        _validateAdjustmentLimit(proposal.paramId, proposal.newValue);
         _applyGovernanceParam(proposal.paramId, proposal.newValue);
         proposal.executed = true;
 
@@ -706,16 +672,20 @@ contract SeedXProject is SeedXERC20 {
         if (block.timestamp < tradingStartedAt + graduationMinTradingDuration) revert GraduationNotReady();
 
         uint256 totalValue = totalSupply() * currentPrice / WAD;
-        volume30d = _currentRollingVolume();
+        volume30d = SeedXProjectRules.currentRollingVolume(
+            graduationVolumeWindow, _volumeBucketIds, _volumeBuckets
+        );
         uint256 turnoverRate = totalValue == 0 ? 0 : volume30d * BPS_DENOMINATOR / totalValue;
         if (turnoverRate >= 1_000) revert GraduationNotReady();
 
+        (lpFeeNodeBps, lpFeeCreatorBps, lpFeePlatformBps) =
+            SeedXProjectRules.deriveLpFeeSplit(feeNodeBps, feeIssuerBps, feePlatformBps);
         projectState = ProjectState.Graduating;
         graduationAnnounceTime = block.timestamp;
         emit GraduationAnnounced(msg.sender, block.timestamp, block.timestamp + graduationNotice, volume30d, turnoverRate);
     }
 
-    function executeGraduation(uint160 sqrtPriceX96, int24 tickLower, int24 tickUpper) external {
+    function executeGraduation() external {
         if (projectState != ProjectState.Graduating) revert InvalidState();
         if (block.timestamp < graduationAnnounceTime + graduationNotice) revert GraduationNotReady();
 
@@ -737,15 +707,11 @@ contract SeedXProject is SeedXERC20 {
             address(this),
             address(stableToken),
             migratedCash,
-            0,
-            sqrtPriceX96,
-            tickLower,
-            tickUpper
+            graduationPrice
         );
         graduatedPoolId = poolId;
         graduationHookOrLock = hookOrLock;
         projectState = ProjectState.Graduated;
-        _deriveLpFeeSplit();
 
         emit ExternalPoolMigrationCreated(poolId, address(graduationAdapter), hookOrLock, migratedCash, 0);
         emit GraduationExecuted(poolId, graduationPrice, migratedCash, pledgedBurned);
@@ -759,6 +725,7 @@ contract SeedXProject is SeedXERC20 {
 
         if (tokenFees > 0) {
             _burn(address(this), tokenFees);
+            supplyUserTotal -= tokenFees;
         }
 
         uint256 nodePart = 0;
@@ -772,13 +739,16 @@ contract SeedXProject is SeedXERC20 {
                 platformPart += nodePart;
                 nodePart = 0;
             } else {
-                _distributeNodeFees(nodePart);
+                uint256 nodeDistributed = _distributeNodeFees(nodePart);
+                platformPart += nodePart - nodeDistributed;
+                nodePart = nodeDistributed;
             }
             claimableFees[issuer] += creatorPart;
             claimableFees[platformPayout] += platformPart;
         }
 
         emit LPFeeDistributed(tokenFees, stableFees, nodePart, creatorPart, platformPart);
+        _checkCoreInvariant();
     }
 
     function _finalizeNodeSale() internal {
@@ -794,17 +764,6 @@ contract SeedXProject is SeedXERC20 {
         _mint(address(this), nodeSupply);
         emit TradingStarted(floorPrice, nodeSupply, floorPool, reserveCash);
         _checkCoreInvariant();
-    }
-
-    function _validateFeeSplit(uint16 floorBps, uint16 nodeBps, uint16 issuerBps, uint16 platformBps) internal pure {
-        if (floorBps + nodeBps + issuerBps + platformBps != BPS_DENOMINATOR) revert InvalidConfig();
-        if (floorBps < 5_000) revert InvalidConfig();
-        if (issuerBps + platformBps > 2_500) revert InvalidConfig();
-    }
-
-    function _validateLpFeeSplit(uint16 nodeBps, uint16 creatorBps, uint16 platformBps) internal pure {
-        if (nodeBps + creatorBps + platformBps != BPS_DENOMINATOR) revert InvalidProposal();
-        if (creatorBps + platformBps < 1_000) revert InvalidProposal();
     }
 
     function _splitFeeAmount(uint256 amount)
@@ -839,22 +798,18 @@ contract SeedXProject is SeedXERC20 {
         return costBasis[user] * tokenAmount / balanceBefore;
     }
 
-    function _distributeNodeFees(uint256 amount) internal {
-        if (amount == 0) return;
-        if (supplyNode == 0) {
-            floorPool += amount;
-            return;
-        }
-        accFeePerNode += amount * WAD / supplyNode;
+    function _distributeNodeFees(uint256 amount) internal returns (uint256 distributed) {
+        if (amount == 0 || supplyNode == 0) return 0;
+        uint256 increment = amount * WAD / supplyNode;
+        accFeePerNode += increment;
+        distributed = increment * supplyNode / WAD;
     }
 
-    function _distributeNodeTaxes(uint256 amount) internal {
-        if (amount == 0) return;
-        if (supplyNode == 0) {
-            floorPool += amount;
-            return;
-        }
-        accTaxPerNode += amount * WAD / supplyNode;
+    function _distributeNodeTaxes(uint256 amount) internal returns (uint256 distributed) {
+        if (amount == 0 || supplyNode == 0) return 0;
+        uint256 increment = amount * WAD / supplyNode;
+        accTaxPerNode += increment;
+        distributed = increment * supplyNode / WAD;
     }
 
     function _updateNodeRewards(address user) internal {
@@ -911,56 +866,19 @@ contract SeedXProject is SeedXERC20 {
         nodeCostBasisClaimed[user] = cumulativeCost;
     }
 
-    function _claimAltToken(address user) internal returns (uint256 amount) {
-        amount = claimableAltToken(user);
-        if (amount == 0) return 0;
-        altTokenClaimed[user] += amount;
-        totalAltTokenClaimed += amount;
-        altToken.safeTransfer(user, amount);
+    function _transferAltToken(address to, uint256 amount) internal {
+        uint256 balanceBefore = altToken.balanceOf(address(this));
+        altToken.safeTransfer(to, amount);
+        uint256 balanceAfter = altToken.balanceOf(address(this));
+        if (balanceAfter > balanceBefore || balanceBefore - balanceAfter != amount) {
+            revert AltTokenTransferMismatch();
+        }
     }
 
     function _updateVolume(uint256 amount) internal {
-        uint256 bucketSize = _volumeBucketSize();
-        uint256 bucketId = block.timestamp / bucketSize;
-        uint256 index = bucketId % VOLUME_BUCKET_COUNT;
-        if (_volumeBucketIds[index] != bucketId) {
-            _volumeBucketIds[index] = uint64(bucketId);
-            _volumeBuckets[index] = 0;
-        }
-        _volumeBuckets[index] += amount;
-        volume30d = _currentRollingVolume();
-    }
-
-    function _currentRollingVolume() internal view returns (uint256 rollingVolume) {
-        uint256 bucketSize = _volumeBucketSize();
-        uint256 earliest = block.timestamp > graduationVolumeWindow ? block.timestamp - graduationVolumeWindow : 0;
-        for (uint256 i = 0; i < VOLUME_BUCKET_COUNT; i++) {
-            uint256 bucketId = _volumeBucketIds[i];
-            if (bucketId == 0 && _volumeBuckets[i] == 0) continue;
-            uint256 bucketEnd = (bucketId + 1) * bucketSize;
-            if (bucketEnd > earliest) {
-                rollingVolume += _volumeBuckets[i];
-            }
-        }
-    }
-
-    function _volumeBucketSize() internal view returns (uint256) {
-        uint256 bucketSize = graduationVolumeWindow / VOLUME_BUCKET_COUNT;
-        return bucketSize == 0 ? 1 : bucketSize;
-    }
-
-    function _deriveLpFeeSplit() internal {
-        uint256 nonFloor = uint256(feeNodeBps) + uint256(feeIssuerBps) + uint256(feePlatformBps);
-        if (nonFloor == 0) {
-            lpFeeNodeBps = 5_000;
-            lpFeeCreatorBps = 2_500;
-            lpFeePlatformBps = 2_500;
-            return;
-        }
-        lpFeeNodeBps = uint16(uint256(feeNodeBps) * BPS_DENOMINATOR / nonFloor);
-        lpFeeCreatorBps = uint16(uint256(feeIssuerBps) * BPS_DENOMINATOR / nonFloor);
-        lpFeePlatformBps = uint16(BPS_DENOMINATOR - lpFeeNodeBps - lpFeeCreatorBps);
-        _validateLpFeeSplit(lpFeeNodeBps, lpFeeCreatorBps, lpFeePlatformBps);
+        volume30d = SeedXProjectRules.updateRollingVolume(
+            amount, graduationVolumeWindow, _volumeBucketIds, _volumeBuckets
+        );
     }
 
     function _isFullNode(address user) internal view returns (bool) {
@@ -968,49 +886,22 @@ contract SeedXProject is SeedXERC20 {
     }
 
     function _validateGovernanceParam(uint8 paramId, uint256 newValue) internal view {
-        if (paramId == 1) {
-            if (newValue > 50_000) revert InvalidProposal();
-        } else if (paramId == 2) {
-            if (newValue > 50_000) revert InvalidProposal();
-        } else if (paramId == 3) {
-            if (newValue > 300_000) revert InvalidProposal();
-        } else if (paramId == 4) {
-            if (newValue < 5_000 || newValue > BPS_DENOMINATOR) revert InvalidProposal();
-            uint256 nextNode = BPS_DENOMINATOR - newValue - feeIssuerBps - feePlatformBps;
-            _validateFeeSplit(uint16(newValue), uint16(nextNode), feeIssuerBps, feePlatformBps);
-        } else if (paramId == 5) {
-            if (newValue > 2_500) revert InvalidProposal();
-            uint256 nextNode = BPS_DENOMINATOR - feeFloorBps - newValue - feePlatformBps;
-            _validateFeeSplit(feeFloorBps, uint16(nextNode), uint16(newValue), feePlatformBps);
-        } else if (paramId == 6) {
-            if (newValue > 2_500) revert InvalidProposal();
-            uint256 nextNode = BPS_DENOMINATOR - feeFloorBps - feeIssuerBps - newValue;
-            _validateFeeSplit(feeFloorBps, uint16(nextNode), feeIssuerBps, uint16(newValue));
-        } else if (paramId >= 7 && paramId <= 9) {
-            (uint16 floorBps, uint16 issuerBps, uint16 platformBps) = _previewTaxSplit(paramId, newValue);
-            _validateFeeSplit(floorBps, uint16(BPS_DENOMINATOR - floorBps - issuerBps - platformBps), issuerBps, platformBps);
-        } else if (paramId == 10) {
-            if (projectState != ProjectState.Graduated || newValue > BPS_DENOMINATOR) revert InvalidProposal();
-            if (newValue + lpFeePlatformBps > BPS_DENOMINATOR) revert InvalidProposal();
-            _validateLpFeeSplit(uint16(BPS_DENOMINATOR - newValue - lpFeePlatformBps), uint16(newValue), lpFeePlatformBps);
-        } else if (paramId == 11) {
-            if (projectState != ProjectState.Graduated || newValue > BPS_DENOMINATOR) revert InvalidProposal();
-            if (newValue + lpFeeCreatorBps > BPS_DENOMINATOR) revert InvalidProposal();
-            _validateLpFeeSplit(uint16(BPS_DENOMINATOR - lpFeeCreatorBps - newValue), lpFeeCreatorBps, uint16(newValue));
-        } else {
-            revert InvalidProposal();
-        }
-    }
-
-    function _validateAdjustmentLimit(uint8 paramId, uint256 newValue) internal view {
-        uint256 current = _currentParamValue(paramId);
-        uint256 hardCap = _paramHardCap(paramId);
-        uint256 maxChange = current == 0 ? hardCap / 100 : current * 20 / 100;
-        if (newValue > current) {
-            if (newValue - current > maxChange) revert AdjustmentTooLarge();
-        } else if (current - newValue > maxChange) {
-            revert AdjustmentTooLarge();
-        }
+        SeedXProjectRules.validateGovernanceParam(
+            paramId,
+            newValue,
+            projectState == ProjectState.Graduated,
+            buyFeeRate,
+            sellFeeRate,
+            profitTaxRate,
+            feeFloorBps,
+            feeIssuerBps,
+            feePlatformBps,
+            taxFloorBps,
+            taxIssuerBps,
+            taxPlatformBps,
+            lpFeeCreatorBps,
+            lpFeePlatformBps
+        );
     }
 
     function _previewTaxSplit(uint8 paramId, uint256 newValue)
@@ -1025,36 +916,6 @@ contract SeedXProject is SeedXERC20 {
         if (newValue > 2_500) revert InvalidProposal();
         if (paramId == 8) return (taxFloorBps, uint16(newValue), taxPlatformBps);
         return (taxFloorBps, taxIssuerBps, uint16(newValue));
-    }
-
-    function _currentParamValue(uint8 paramId) internal view returns (uint256) {
-        if (paramId == 1) return buyFeeRate;
-        if (paramId == 2) return sellFeeRate;
-        if (paramId == 3) return profitTaxRate;
-        if (paramId == 4) return feeFloorBps;
-        if (paramId == 5) return feeIssuerBps;
-        if (paramId == 6) return feePlatformBps;
-        if (paramId == 7) return taxFloorBps;
-        if (paramId == 8) return taxIssuerBps;
-        if (paramId == 9) return taxPlatformBps;
-        if (paramId == 10) return lpFeeCreatorBps;
-        if (paramId == 11) return lpFeePlatformBps;
-        revert InvalidProposal();
-    }
-
-    function _paramHardCap(uint8 paramId) internal pure returns (uint256) {
-        if (paramId == 1) return 50_000;
-        if (paramId == 2) return 50_000;
-        if (paramId == 3) return 300_000;
-        if (paramId == 4) return BPS_DENOMINATOR;
-        if (paramId == 5) return 2_500;
-        if (paramId == 6) return 2_500;
-        if (paramId == 7) return BPS_DENOMINATOR;
-        if (paramId == 8) return 2_500;
-        if (paramId == 9) return 2_500;
-        if (paramId == 10) return BPS_DENOMINATOR;
-        if (paramId == 11) return BPS_DENOMINATOR;
-        revert InvalidProposal();
     }
 
     function _applyGovernanceParam(uint8 paramId, uint256 newValue) internal {
@@ -1086,25 +947,16 @@ contract SeedXProject is SeedXERC20 {
             revert InvalidProposal();
         }
 
-        if (paramId <= 6) {
-            emit FeePolicyUpdated(
+        if (paramId <= 9) {
+            bool taxPolicy = paramId >= 7;
+            SeedXProjectRules.emitFeePolicyUpdated(
                 buyFeeRate,
                 sellFeeRate,
                 profitTaxRate,
-                feeFloorBps,
-                feeNodeBps,
-                feeIssuerBps,
-                feePlatformBps
-            );
-        } else if (paramId <= 9) {
-            emit FeePolicyUpdated(
-                buyFeeRate,
-                sellFeeRate,
-                profitTaxRate,
-                taxFloorBps,
-                taxNodeBps,
-                taxIssuerBps,
-                taxPlatformBps
+                taxPolicy ? taxFloorBps : feeFloorBps,
+                taxPolicy ? taxNodeBps : feeNodeBps,
+                taxPolicy ? taxIssuerBps : feeIssuerBps,
+                taxPolicy ? taxPlatformBps : feePlatformBps
             );
         }
     }
@@ -1129,42 +981,24 @@ contract SeedXProject is SeedXERC20 {
     }
 
     function _checkCoreInvariant() internal view {
-        if (totalSupply() != supplyUserTotal + supplyNode + supplyPledged) {
-            revert InvariantViolation();
-        }
-        if (projectState == ProjectState.LaunchFailed || projectState == ProjectState.Graduated) {
-            _checkAltTokenInvariant();
-            return;
-        }
-        uint256 redeemable = totalSupply() - supplyPledged;
-        if (redeemable > 0 && floorPool < floorPrice * redeemable / WAD) {
-            revert InvariantViolation();
-        }
-        if (redeemable > 0) {
-            uint256 committedFloor = floorPrice * redeemable / WAD;
-            uint256 floorRemainder = floorPool - committedFloor;
-            uint256 maxRemainder = floorPrice.mulDiv(redeemable, 5 * WAD, Math.Rounding.Floor) + redeemable;
-            if (floorRemainder >= maxRemainder) {
-                revert InvariantViolation();
-            }
-        }
-        uint256 liability = ICurveTable(curveTable).effectiveAreaBetween(0, totalSupply(), floorPrice);
-        uint256 pledgedCredit = floorPrice * supplyPledged / WAD;
-        uint256 lCash = liability > pledgedCredit ? liability - pledgedCredit : 0;
-        if (reserveCash < lCash) {
-            revert InvariantViolation();
-        }
-        if (supplyPledged * 100 > totalSupply() * 70) {
-            revert InvariantViolation();
-        }
-        _checkAltTokenInvariant();
+        SeedXProjectRules.checkCoreInvariant(
+            projectState == ProjectState.LaunchFailed || projectState == ProjectState.Graduated,
+            totalSupply(),
+            supplyUserTotal,
+            supplyNode,
+            supplyPledged,
+            floorPool,
+            floorPrice,
+            reserveCash,
+            curveTable
+        );
     }
 
-    function _checkAltTokenInvariant() internal view {
-        if (address(altToken) == address(0)) return;
-        uint256 outstanding = totalAltTokenLocked - totalAltTokenClaimed;
-        if (altToken.balanceOf(address(this)) < outstanding) {
-            revert InvariantViolation();
-        }
+    function _pullStable(address from, uint256 amount) internal {
+        SeedXProjectRules.pullStableExact(address(stableToken), from, amount);
+    }
+
+    function _pushStable(address to, uint256 amount) internal {
+        SeedXProjectRules.pushStableExact(address(stableToken), to, amount);
     }
 }

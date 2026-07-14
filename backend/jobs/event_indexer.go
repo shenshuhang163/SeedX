@@ -197,7 +197,7 @@ func (j *EventIndexer) refreshProjectClaimables(ctx context.Context, projectAddr
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		feeStable, taxStable, unlockedToken, altToken, pledgeCostBasis, readErr := j.reader.GetUserClaimables(projectAddress, address)
+		feeStable, taxStable, unlockedToken, altToken, pledgeCostBasis, readErr := j.reader.GetUserClaimables(projectAddress, address, blockNumber)
 		if readErr == nil {
 			readErr = j.repo.SaveUserClaimables(projectAddress, address, feeStable, taxStable, unlockedToken, altToken, pledgeCostBasis, blockNumber)
 		}
@@ -328,14 +328,19 @@ func (j *EventIndexer) scanAndPersistEvents(ctx context.Context, projectAddresse
 					if !shouldProject {
 						continue
 					}
-					if event.EventName == "ProjectCreated" {
-						if err := j.repo.UpsertProjectFromCreatedEvent(event); err != nil {
-							_ = j.repo.RecordIndexerEventFailure(event, "project_created", err)
-							if projectionErr == nil {
-								projectionErr = err
-							}
-							continue
+					applied, err := j.repo.ApplyEventProjection(event)
+					if err != nil {
+						_ = j.repo.RecordIndexerEventFailure(event, "event_projection", err)
+						if j.logger != nil {
+							j.logger.Printf("event projection failed and was isolated tx=%s log_index=%d event=%s: %v",
+								event.TxHash, event.LogIndex, event.EventName, err)
 						}
+						if projectionErr == nil {
+							projectionErr = err
+						}
+						continue
+					}
+					if event.EventName == "ProjectCreated" && applied {
 						checkpoint := uint64(0)
 						if event.BlockNumber > 0 {
 							checkpoint = event.BlockNumber - 1
@@ -344,25 +349,6 @@ func (j *EventIndexer) scanAndPersistEvents(ctx context.Context, projectAddresse
 							return 0, totalEventsIndexed, err
 						}
 						projectAddresses = appendUnique(projectAddresses, event.ProjectAddress)
-					}
-					if err := j.repo.ApplyBusinessEffects(event); err != nil {
-						// 将单个事件标记失败并隔离，不终止整批扫描
-						// 避免一个异常事件阻塞所有后续事件的索引
-						_ = j.repo.RecordIndexerEventFailure(event, "business_effects", err)
-						if j.logger != nil {
-							j.logger.Printf("事件业务处理失败（已隔离） tx=%s log_index=%d event=%s: %v",
-								event.TxHash, event.LogIndex, event.EventName, err)
-						}
-						if projectionErr == nil {
-							projectionErr = err
-						}
-						continue
-					}
-					if err := j.repo.MarkIndexerEventResolved(event); err != nil {
-						_ = j.repo.RecordIndexerEventFailure(event, "mark_projection_resolved", err)
-						if projectionErr == nil {
-							projectionErr = err
-						}
 					}
 				}
 				if projectionErr != nil {

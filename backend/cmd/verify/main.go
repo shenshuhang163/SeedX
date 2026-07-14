@@ -24,8 +24,8 @@ import (
 )
 
 const (
-	expectedProtocolVersion  = "seedx_20260713_9ab494a6"
-	expectedSourceBundleHash = "0x9ab494a62b16fb96dc15699833e59bd3bcc2d99fc8480d8e9ddde5e4d15f2003"
+	expectedProtocolVersion  = "seedx_20260714_9db55ede"
+	expectedSourceBundleHash = "0x9db55ede060394925c36c5b302ba91cdfe5721cc642dbde79cf665f7178fbac7"
 )
 
 type deploymentRecord struct {
@@ -120,7 +120,7 @@ func main() {
 	}
 	storage, _ := health["storage"].(string)
 	if !strings.EqualFold(storage, "mysql") {
-		logger.Fatalf("health check failed: SeedX 20260713 verification requires mysql storage, got %s", storage)
+		logger.Fatalf("health check failed: SeedX 20260714 verification requires mysql storage, got %s", storage)
 	}
 	checks = append(checks, checkResult{name: "health", ok: true, note: fmt.Sprintf("storage=%s", storage)})
 
@@ -215,12 +215,12 @@ func main() {
 		checks = append(checks, checkResult{name: "user-position", ok: userOK, note: fmt.Sprintf("token=%s pledgeDebt=%s", stringValue(userPos["tokenBalance"]), stringValue(userPos["pledgeDebtStable"]))})
 	}
 
-	userBusiness, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/users/%s/business-summary", deployment.User))
+	userBusinessStatus, err := requestStatus(client, http.MethodGet, *baseURL, fmt.Sprintf("/api/users/%s/business-summary", deployment.User), nil, nil)
 	if err != nil {
-		logger.Fatalf("user business summary check failed: %v", err)
+		logger.Fatalf("user business summary privacy check failed: %v", err)
 	}
-	businessOK := strings.EqualFold(stringValue(userBusiness["address"]), deployment.User) && userBusiness["portfolio"] != nil && userBusiness["transactions"] != nil
-	checks = append(checks, checkResult{name: "user-business-summary", ok: businessOK, note: fmt.Sprintf("source=%s", stringValue(userBusiness["dataSource"]))})
+	businessPrivate := userBusinessStatus == http.StatusBadRequest || userBusinessStatus == http.StatusUnauthorized || userBusinessStatus == http.StatusForbidden
+	checks = append(checks, checkResult{name: "user-business-summary-auth", ok: businessPrivate, note: fmt.Sprintf("unauthenticatedStatus=%d", userBusinessStatus)})
 
 	txStatus, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/transactions/%s/status", deployment.CreateTx))
 	if err != nil {

@@ -23,7 +23,7 @@ import (
 type ProjectChainReader interface {
 	GetProjectState(projectAddress string) (*models.OnChainProjectState, error)
 	GetUserPosition(projectAddress string, userAddress string) (*models.UserPosition, error)
-	GetUserClaimables(projectAddress string, userAddress string) (feeStable string, taxStable string, unlockedToken string, altToken string, pledgeCostBasis string, err error)
+	GetUserClaimables(projectAddress string, userAddress string, blockNumber uint64) (feeStable string, taxStable string, unlockedToken string, altToken string, pledgeCostBasis string, err error)
 	GetNodeTokenUnit(projectAddress string) (string, error)
 }
 
@@ -57,13 +57,17 @@ func (r *RPCProjectChainReader) batchProjectCalls(ctx context.Context, projectAd
 	}
 	values := make(map[string][]interface{}, len(calls))
 	for i, call := range calls {
-		if batch[i].Error != nil || len(results[i]) == 0 {
-			continue
+		if batch[i].Error != nil {
+			return nil, fmt.Errorf("%s eth_call failed: %w", call.method, batch[i].Error)
+		}
+		if len(results[i]) == 0 {
+			return nil, fmt.Errorf("%s eth_call returned an empty result", call.method)
 		}
 		decoded, err := r.abi.Unpack(call.method, results[i])
-		if err == nil {
-			values[call.method] = decoded
+		if err != nil {
+			return nil, fmt.Errorf("decode %s result: %w", call.method, err)
 		}
+		values[call.method] = decoded
 	}
 	return values, nil
 }
@@ -77,7 +81,7 @@ func NewRPCProjectChainReader(rpcURL string, chainID int64) (*RPCProjectChainRea
 	if err != nil {
 		return nil, err
 	}
-	client, err := GetSharedClient(rpcURL)
+	client, err := GetSharedClient(rpcURL, chainID)
 	if err != nil {
 		return nil, err
 	}
@@ -205,21 +209,41 @@ func (r *RPCProjectChainReader) GetUserPosition(projectAddress string, userAddre
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	user := common.HexToAddress(userAddress)
-	read := func(method string) *big.Int {
-		value, err := r.callBigInt(ctx, projectAddress, method, user)
-		if err != nil {
-			return big.NewInt(0)
-		}
-		return value
-	}
-	tokenBalance, err := r.callBigInt(ctx, projectAddress, "balanceOf", user)
+	blockNumber, err := r.client.BlockNumber(ctx)
 	if err != nil {
 		return nil, err
 	}
-	nodeValues, err := r.callView(ctx, projectAddress, "nodes", user)
-	if err != nil || len(nodeValues) < 4 {
+	user := common.HexToAddress(userAddress)
+	userMethods := []string{
+		"balanceOf", "nodes", "claimableUnlocked", "nodeSoldBy", "claimableFees", "claimableNodeFees",
+		"nodeFeeDebt", "claimableTaxes", "claimableNodeTaxes", "nodeTaxDebt", "pledgedAmount", "pledgeDebt",
+		"pledgeCostBasis", "costBasis", "claimableAltToken", "altTokenLocked", "altTokenClaimed",
+		"nodeCostBasisTotal", "nodeCostBasisClaimed",
+	}
+	calls := make([]projectViewCall, 0, len(userMethods)+4)
+	for _, method := range userMethods {
+		calls = append(calls, projectViewCall{method: method, args: []interface{}{user}})
+	}
+	calls = append(calls, projectViewCall{method: "nodeTokenUnit"}, projectViewCall{method: "accFeePerNode"},
+		projectViewCall{method: "accTaxPerNode"}, projectViewCall{method: "altToken"})
+	views, err := r.batchProjectCalls(ctx, projectAddress, blockNumber, calls)
+	if err != nil {
+		return nil, err
+	}
+	read := func(method string) (*big.Int, error) {
+		values := views[method]
+		if len(values) == 0 {
+			return nil, fmt.Errorf("missing %s response", method)
+		}
+		return valueAsBigInt(values[0]), nil
+	}
+	nodeValues := views["nodes"]
+	if len(nodeValues) < 4 {
 		return nil, errors.New("cannot read node position")
+	}
+	mustRead := func(method string) *big.Int {
+		value, _ := read(method)
+		return value
 	}
 	totalLocked := valueAsBigInt(nodeValues[0])
 	claimed := valueAsBigInt(nodeValues[1])
@@ -228,34 +252,36 @@ func (r *RPCProjectChainReader) GetUserPosition(projectAddress string, userAddre
 	if unreleased.Sign() < 0 {
 		unreleased.SetInt64(0)
 	}
-	claimableUnlocked := read("claimableUnlocked")
-	nodeUnit, _ := r.callBigInt(ctx, projectAddress, "nodeTokenUnit")
-	nodeSoldBy := read("nodeSoldBy")
-	claimableFee := new(big.Int).Add(read("claimableFees"), read("claimableNodeFees"))
-	claimableFee.Add(claimableFee, pendingNodeReward(unreleased, read("accFeePerNode"), read("nodeFeeDebt")))
-	claimableTax := new(big.Int).Add(read("claimableTaxes"), read("claimableNodeTaxes"))
-	claimableTax.Add(claimableTax, pendingNodeReward(unreleased, read("accTaxPerNode"), read("nodeTaxDebt")))
+	claimableUnlocked := mustRead("claimableUnlocked")
+	nodeUnit := mustRead("nodeTokenUnit")
+	nodeSoldBy := mustRead("nodeSoldBy")
+	claimableFee := new(big.Int).Add(mustRead("claimableFees"), mustRead("claimableNodeFees"))
+	claimableFee.Add(claimableFee, pendingNodeReward(unreleased, mustRead("accFeePerNode"), mustRead("nodeFeeDebt")))
+	claimableTax := new(big.Int).Add(mustRead("claimableTaxes"), mustRead("claimableNodeTaxes"))
+	claimableTax.Add(claimableTax, pendingNodeReward(unreleased, mustRead("accTaxPerNode"), mustRead("nodeTaxDebt")))
 	altTokenDecimals := uint8(18)
-	if values, altErr := r.callView(ctx, projectAddress, "altToken"); altErr == nil && len(values) > 0 {
-		altTokenDecimals = r.readTokenDecimals(ctx, valueAsAddress(values[0]), nil)
+	if values := views["altToken"]; len(values) > 0 {
+		altTokenDecimals = r.readTokenDecimals(ctx, valueAsAddress(values[0]), new(big.Int).SetUint64(blockNumber))
 	}
 	progress := "0.000000"
 	if totalLocked.Sign() > 0 {
 		progress = formatPercentRatio(claimed, totalLocked, 6)
 	}
 	return &models.UserPosition{
-		Address: userAddress, TokenBalance: formatWeiDecimal(tokenBalance, 18, 18),
-		CostBasisStable: formatWeiDecimal(read("costBasis"), 18, 6), NodeTokenAmount: formatWeiDecimal(unreleased, 18, 18),
+		Address: userAddress, TokenBalance: formatWeiDecimal(mustRead("balanceOf"), 18, 18),
+		CostBasisStable: formatWeiDecimal(mustRead("costBasis"), 18, 6), NodeTokenAmount: formatWeiDecimal(unreleased, 18, 18),
 		NodeLockedTotal: formatWeiDecimal(totalLocked, 18, 18), UnreleasedNodeToken: formatWeiDecimal(unreleased, 18, 18),
 		NodeReleaseProgressPct: progress, NodeStartedAt: time.Unix(lockStart.Int64(), 0).UTC().Format(time.RFC3339),
 		VotingPower: normalizeVotingPowerWithUnit(unreleased, nodeUnit), IsFullNode: nodeUnit.Sign() > 0 && unreleased.Cmp(nodeUnit) >= 0,
-		NodeCount: nodeSoldBy.Int64(), PledgedAmount: formatWeiDecimal(read("pledgedAmount"), 18, 18),
-		PledgeDebtStable: formatWeiDecimal(read("pledgeDebt"), 18, 6), PledgeCostBasisStable: formatWeiDecimal(read("pledgeCostBasis"), 18, 6), ClaimableFeeStable: formatWeiDecimal(claimableFee, 18, 6),
+		NodeCount: nodeSoldBy.Int64(), PledgedAmount: formatWeiDecimal(mustRead("pledgedAmount"), 18, 18),
+		PledgeDebtStable: formatWeiDecimal(mustRead("pledgeDebt"), 18, 6), PledgeCostBasisStable: formatWeiDecimal(mustRead("pledgeCostBasis"), 18, 6), ClaimableFeeStable: formatWeiDecimal(claimableFee, 18, 6),
 		ClaimableTaxStable: formatWeiDecimal(claimableTax, 18, 6), ClaimableUnlockedToken: formatWeiDecimal(claimableUnlocked, 18, 18),
-		ClaimableAltToken: formatWeiDecimal(read("claimableAltToken"), int(altTokenDecimals), int(altTokenDecimals)),
-		AltTokenLocked:    formatWeiDecimal(read("altTokenLocked"), int(altTokenDecimals), int(altTokenDecimals)),
-		AltTokenClaimed:   formatWeiDecimal(read("altTokenClaimed"), int(altTokenDecimals), int(altTokenDecimals)),
-		Points:            "0",
+		ClaimableAltToken:    formatWeiDecimal(mustRead("claimableAltToken"), int(altTokenDecimals), int(altTokenDecimals)),
+		AltTokenLocked:       formatWeiDecimal(mustRead("altTokenLocked"), int(altTokenDecimals), int(altTokenDecimals)),
+		AltTokenClaimed:      formatWeiDecimal(mustRead("altTokenClaimed"), int(altTokenDecimals), int(altTokenDecimals)),
+		NodeCostBasisTotal:   formatWeiDecimal(mustRead("nodeCostBasisTotal"), 18, 6),
+		NodeCostBasisClaimed: formatWeiDecimal(mustRead("nodeCostBasisClaimed"), 18, 6),
+		Points:               "0",
 	}, nil
 }
 
@@ -274,7 +300,7 @@ func pendingNodeReward(unreleased, accumulatedPerNode, rewardDebt *big.Int) *big
 	return accrued
 }
 
-func (r *RPCProjectChainReader) GetUserClaimables(projectAddress string, userAddress string) (string, string, string, string, string, error) {
+func (r *RPCProjectChainReader) GetUserClaimables(projectAddress string, userAddress string, blockNumber uint64) (string, string, string, string, string, error) {
 	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
 	userAddress = strings.ToLower(strings.TrimSpace(userAddress))
 	if !common.IsHexAddress(projectAddress) || !common.IsHexAddress(userAddress) {
@@ -282,9 +308,8 @@ func (r *RPCProjectChainReader) GetUserClaimables(projectAddress string, userAdd
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	blockNumber, err := r.client.BlockNumber(ctx)
-	if err != nil {
-		return "", "", "", "", "", err
+	if blockNumber == 0 {
+		return "", "", "", "", "", errors.New("claimable snapshot block is required")
 	}
 	user := common.HexToAddress(userAddress)
 	methodsWithUser := []string{

@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"math/big"
 	"regexp"
 	"strings"
@@ -13,6 +14,13 @@ import (
 	"seedx-launchpad/backend/chain"
 	"seedx-launchpad/backend/chainabi"
 )
+
+type curveProjectionSnapshot struct {
+	TenXMarketPrice  *big.Int
+	TenXCurveCost    *big.Int
+	OpeningLiability *big.Int
+	BlockNumber      uint64
+}
 
 func loadScaleTierConfig(tierID string) (scaleTierConfig, bool) {
 	return fetchScaleTierConfigFromChain(strings.ToLower(strings.TrimSpace(tierID)))
@@ -32,14 +40,26 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 	if err != nil {
 		return scaleTierConfig{}, false
 	}
+	versionCallData, err := parsedABI.Pack("scaleTierVersion", tier)
+	if err != nil {
+		return scaleTierConfig{}, false
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	client, err := chain.GetSharedClient(chainRPCURL())
+	client, err := chain.GetSharedClient(chainRPCURL(), chainID())
 	if err != nil {
 		return scaleTierConfig{}, false
 	}
 	target := common.HexToAddress(chainPlatformContract())
-	output, err := client.CallContract(ctx, ethereum.CallMsg{To: &target, Data: callData}, nil)
+	header, err := client.HeaderByNumber(ctx, nil)
+	if err != nil || header == nil || header.Number == nil {
+		return scaleTierConfig{}, false
+	}
+	output, err := client.CallContract(ctx, ethereum.CallMsg{To: &target, Data: callData}, header.Number)
+	if err != nil {
+		return scaleTierConfig{}, false
+	}
+	versionOutput, err := client.CallContract(ctx, ethereum.CallMsg{To: &target, Data: versionCallData}, header.Number)
 	if err != nil {
 		return scaleTierConfig{}, false
 	}
@@ -47,6 +67,11 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 	if err != nil || len(values) != 19 {
 		return scaleTierConfig{}, false
 	}
+	versionValues, err := parsedABI.Unpack("scaleTierVersion", versionOutput)
+	if err != nil || len(versionValues) != 1 {
+		return scaleTierConfig{}, false
+	}
+	version, okVersion := versionValues[0].(uint64)
 
 	curveTable, ok1 := values[0].(common.Address)
 	adapter, ok2 := values[1].(common.Address)
@@ -67,12 +92,13 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 	curveHash, ok17 := values[16].([32]byte)
 	curvePointsHash, ok18 := values[17].([32]byte)
 	enabled, ok19 := values[18].(bool)
-	if !(ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 && ok8 && ok9 && ok10 && ok11 && ok12 && ok13 && ok14 && ok15 && ok16 && ok17 && ok18 && ok19) || !enabled {
+	if !(okVersion && version > 0 && ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 && ok8 && ok9 && ok10 && ok11 && ok12 && ok13 && ok14 && ok15 && ok16 && ok17 && ok18 && ok19) || !enabled {
 		return scaleTierConfig{}, false
 	}
 
 	return scaleTierConfig{
 		ScaleTier:                    tierID,
+		Version:                      version,
 		CurveTableAddress:            strings.ToLower(curveTable.Hex()),
 		GraduationAdapter:            strings.ToLower(adapter.Hex()),
 		FOpen:                        formatDecimalUnits(fOpen, 18),
@@ -93,4 +119,72 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 		CurvePointsHash:              common.BytesToHash(curvePointsHash[:]).Hex(),
 		Enabled:                      enabled,
 	}, true
+}
+
+func fetchCurveProjectionSnapshot(curveTableAddress string, openingSupply, tenXSupply, floorPrice *big.Int) (curveProjectionSnapshot, error) {
+	if !common.IsHexAddress(curveTableAddress) || common.HexToAddress(curveTableAddress) == (common.Address{}) {
+		return curveProjectionSnapshot{}, fmt.Errorf("invalid scale tier curve table address")
+	}
+	if openingSupply == nil || openingSupply.Sign() <= 0 || tenXSupply == nil || tenXSupply.Cmp(openingSupply) <= 0 || floorPrice == nil || floorPrice.Sign() <= 0 {
+		return curveProjectionSnapshot{}, fmt.Errorf("invalid curve projection inputs")
+	}
+	parsedABI, err := chainabi.Curve()
+	if err != nil {
+		return curveProjectionSnapshot{}, err
+	}
+	client, err := chain.GetSharedClient(chainRPCURL(), chainID())
+	if err != nil {
+		return curveProjectionSnapshot{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	header, err := client.HeaderByNumber(ctx, nil)
+	if err != nil || header == nil || header.Number == nil {
+		if err == nil {
+			err = fmt.Errorf("latest block header is unavailable")
+		}
+		return curveProjectionSnapshot{}, err
+	}
+	target := common.HexToAddress(curveTableAddress)
+	callBig := func(method string, args ...interface{}) (*big.Int, error) {
+		data, packErr := parsedABI.Pack(method, args...)
+		if packErr != nil {
+			return nil, packErr
+		}
+		output, callErr := client.CallContract(ctx, ethereum.CallMsg{To: &target, Data: data}, header.Number)
+		if callErr != nil {
+			return nil, fmt.Errorf("curve %s call failed: %w", method, callErr)
+		}
+		values, unpackErr := parsedABI.Unpack(method, output)
+		if unpackErr != nil || len(values) != 1 {
+			if unpackErr == nil {
+				unpackErr = fmt.Errorf("unexpected output count %d", len(values))
+			}
+			return nil, fmt.Errorf("decode curve %s: %w", method, unpackErr)
+		}
+		value, ok := values[0].(*big.Int)
+		if !ok || value == nil || value.Sign() < 0 {
+			return nil, fmt.Errorf("curve %s returned an invalid uint256", method)
+		}
+		return new(big.Int).Set(value), nil
+	}
+
+	tenXPrice, err := callBig("rawPriceAtSupply", tenXSupply)
+	if err != nil {
+		return curveProjectionSnapshot{}, err
+	}
+	tenXCost, err := callBig("buyCost", openingSupply, new(big.Int).Sub(tenXSupply, openingSupply), floorPrice)
+	if err != nil {
+		return curveProjectionSnapshot{}, err
+	}
+	openingLiability, err := callBig("effectiveAreaBetween", big.NewInt(0), openingSupply, floorPrice)
+	if err != nil {
+		return curveProjectionSnapshot{}, err
+	}
+	return curveProjectionSnapshot{
+		TenXMarketPrice:  tenXPrice,
+		TenXCurveCost:    tenXCost,
+		OpeningLiability: openingLiability,
+		BlockNumber:      header.Number.Uint64(),
+	}, nil
 }

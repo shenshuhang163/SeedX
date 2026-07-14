@@ -16,6 +16,9 @@ func (c *PointController) Prepare() {
 
 func (c *PointController) UserPoints() {
 	address := c.Ctx.Input.Param(":address")
+	if _, ok := c.RequireSessionAddress(address); !ok {
+		return
+	}
 	resp, err := c.pointService.GetUserPoints(address)
 	if err != nil {
 		c.JSONError(40001, err.Error())

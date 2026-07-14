@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/beego/beego/v2/server/web"
 	"github.com/gorilla/websocket"
 
 	"seedx-launchpad/backend/services"
@@ -16,8 +17,22 @@ var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
 	CheckOrigin: func(r *http.Request) bool {
-		return true // Allow all origins (should restrict in production)
+		return websocketOriginAllowed(r)
 	},
+}
+
+func websocketOriginAllowed(request *http.Request) bool {
+	origin := strings.TrimSpace(request.Header.Get("Origin"))
+	if origin == "" {
+		return true
+	}
+	for _, allowed := range strings.Split(web.AppConfig.DefaultString("cors_allowed_origins", ""), ",") {
+		allowed = strings.TrimSpace(allowed)
+		if allowed == "*" || strings.EqualFold(allowed, origin) {
+			return true
+		}
+	}
+	return false
 }
 
 // WebSocketController WebSocket controller
@@ -42,22 +57,22 @@ func (c *WebSocketController) HandleWebSocket() {
 		SupportConversations: make(map[uint64]bool),
 	}
 	token := c.Ctx.Input.Header("Authorization")
-	if token == "" {
-		token = c.GetString("token")
-	}
 	if session := services.NewAuthService().Session(token); session.Authenticated {
 		client.Address = strings.ToLower(session.Address)
-		client.IsAdmin = websocketAddressIsAdmin(client.Address)
+		client.CanAccessSupport = func(conversationID uint64) bool {
+			current := services.NewAuthService().Session(token)
+			if !current.Authenticated || !strings.EqualFold(current.Address, client.Address) {
+				return false
+			}
+			return services.NewAdminService().HasPermission(client.Address, "support.read") ||
+				services.NewSupportService().CanAccessConversation(client.Address, conversationID, false)
+		}
 	}
 
 	services.GlobalWebSocketHub.RegisterClient(client)
 
 	go clientWritePump(client)
 	go clientReadPump(client)
-}
-
-func websocketAddressIsAdmin(address string) bool {
-	return services.NewAdminService().HasPermission(address, "support.read")
 }
 
 func clientReadPump(client *services.Client) {
@@ -94,7 +109,7 @@ func clientReadPump(client *services.Client) {
 				if msg.ConversationID == 0 {
 					continue
 				}
-				if client.IsAdmin || services.NewSupportService().CanAccessConversation(client.Address, msg.ConversationID, false) {
+				if client.CanAccessSupportConversation(msg.ConversationID) {
 					client.SubscribeSupportConversation(msg.ConversationID)
 				}
 			case "unsubscribe_support":
@@ -103,7 +118,7 @@ func clientReadPump(client *services.Client) {
 				}
 			case "subscribe_support_string":
 				if parsed, err := strconv.ParseUint(msg.Project, 10, 64); err == nil {
-					if client.IsAdmin || services.NewSupportService().CanAccessConversation(client.Address, parsed, false) {
+					if client.CanAccessSupportConversation(parsed) {
 						client.SubscribeSupportConversation(parsed)
 					}
 				}

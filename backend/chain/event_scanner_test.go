@@ -115,10 +115,131 @@ func TestEnrichMultisigTransactionUsesSubmittedConfigVersion(t *testing.T) {
 		EventName: "TransactionSubmitted", ContractAddress: "0x2222222222222222222222222222222222222222",
 		RawJSON: `{"transactionId":"7"}`,
 	}
-	if err := scanner.enrichMultisigConfigVersion(context.Background(), &event, 123); err != nil {
+	if err := scanner.enrichMultisigConfigVersion(context.Background(), &event, common.Hash{}); err != nil {
 		t.Fatalf("enrich config version: %v", err)
 	}
 	if !strings.Contains(event.RawJSON, `"configVersion":"3"`) {
 		t.Fatalf("unexpected enriched payload: %s", event.RawJSON)
+	}
+}
+
+func TestImmutableEventEnrichmentsUseLatestState(t *testing.T) {
+	projectABI, err := chainabi.Project()
+	if err != nil {
+		t.Fatal(err)
+	}
+	altTokenCall, err := projectABI.Pack("altToken")
+	if err != nil {
+		t.Fatal(err)
+	}
+	proposalCall, err := projectABI.Pack("proposalSnapshotNodeEpoch", big.NewInt(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	altTokenOutput, err := projectABI.Methods["altToken"].Outputs.Pack(common.Address{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proposalOutput, err := projectABI.Methods["proposalSnapshotNodeEpoch"].Outputs.Pack(uint64(2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		var call struct {
+			ID     json.RawMessage   `json:"id"`
+			Method string            `json:"method"`
+			Params []json.RawMessage `json:"params"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&call); err != nil {
+			t.Errorf("decode RPC request: %v", err)
+			return
+		}
+		var callArg struct {
+			Data  string `json:"data"`
+			Input string `json:"input"`
+		}
+		var blockTag string
+		if call.Method != "eth_call" || len(call.Params) != 2 || json.Unmarshal(call.Params[0], &callArg) != nil || json.Unmarshal(call.Params[1], &blockTag) != nil {
+			t.Errorf("unexpected RPC request: method=%s params=%s", call.Method, call.Params)
+			return
+		}
+		if blockTag != "latest" {
+			t.Errorf("block tag=%q, want latest", blockTag)
+		}
+		calldata := callArg.Data
+		if calldata == "" {
+			calldata = callArg.Input
+		}
+		var output []byte
+		switch strings.ToLower(strings.TrimPrefix(calldata, "0x")) {
+		case common.Bytes2Hex(altTokenCall):
+			output = altTokenOutput
+		case common.Bytes2Hex(proposalCall):
+			output = proposalOutput
+		default:
+			t.Errorf("unexpected calldata %s", calldata)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"jsonrpc": "2.0", "id": json.RawMessage(call.ID), "result": "0x" + common.Bytes2Hex(output),
+		})
+	}))
+	defer server.Close()
+
+	rpcClient, err := rpc.DialHTTP(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rpcClient.Close()
+	scanner := EventScanner{client: ethclient.NewClient(rpcClient), projectABI: projectABI}
+	projectAddress := "0x2222222222222222222222222222222222222222"
+	altTokenEvent := models.IndexedChainEvent{ProjectAddress: projectAddress, RawJSON: `{}`}
+	if err := scanner.enrichAltTokenDecimals(context.Background(), &altTokenEvent); err != nil {
+		t.Fatalf("enrich alt token decimals: %v", err)
+	}
+	if !strings.Contains(altTokenEvent.RawJSON, `"altTokenDecimals":18`) {
+		t.Fatalf("unexpected alt-token payload: %s", altTokenEvent.RawJSON)
+	}
+	proposalEvent := models.IndexedChainEvent{ProjectAddress: projectAddress, RawJSON: `{"proposalId":"1"}`}
+	if err := scanner.enrichProposalSnapshotEpoch(context.Background(), &proposalEvent); err != nil {
+		t.Fatalf("enrich proposal snapshot: %v", err)
+	}
+	if !strings.Contains(proposalEvent.RawJSON, `"snapshotNodeEpoch":"2"`) {
+		t.Fatalf("unexpected proposal payload: %s", proposalEvent.RawJSON)
+	}
+}
+
+func TestFindScaleTierVersionInReceipt(t *testing.T) {
+	platformABI, err := chainabi.Platform()
+	if err != nil {
+		t.Fatal(err)
+	}
+	versionEvent := platformABI.Events["ScaleTierVersionUpdated"]
+	tierID := common.HexToHash("0x8ba13e97c182dded16b38dca767cb7eec95abf53928bb8e0159c1d24ea7b18e4")
+	target := common.HexToAddress("0x32004ee686de901aD85359A1d2c12181fb8FdFB6")
+	data, err := versionEvent.Inputs.NonIndexed().Pack(uint64(7))
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := &types.Receipt{Logs: []*types.Log{{
+		Address: target,
+		Topics:  []common.Hash{versionEvent.ID, tierID},
+		Data:    data,
+		Index:   12,
+	}}}
+	version, err := findScaleTierVersionInReceipt(platformABI, receipt, target, tierID, 11)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if version.Uint64() != 7 {
+		t.Fatalf("version=%s, want 7", version)
+	}
+}
+
+func TestStringifyBigIntsPreservesUint64Precision(t *testing.T) {
+	value := uint64(1<<63 + 17)
+	result := stringifyBigInts(map[string]interface{}{"version": value})
+	if got := result["version"]; got != "9223372036854775825" {
+		t.Fatalf("expected exact uint64 string, got %#v", got)
 	}
 }

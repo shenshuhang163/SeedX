@@ -89,6 +89,9 @@ func (r *PointRepository) GetUserPoints(address string) (*models.UserPointsSumma
 	summary.DownlinePoints = nullString(downlinePoints)
 	summary.NetworkSummary = r.loadNetworkSummary(address)
 	summary.RecentActivity = r.loadRecentActivitySummary(address)
+	if err := r.store.DB().QueryRow(`SELECT COUNT(1) FROM users WHERE referrer_address = ?`, address).Scan(&summary.DirectReferralCount); err != nil {
+		return nil, err
+	}
 
 	referralRows, err := r.store.DB().Query(`
 		SELECT u.address,
@@ -126,8 +129,6 @@ func (r *PointRepository) GetUserPoints(address string) (*models.UserPointsSumma
 	if err := referralRows.Err(); err != nil {
 		return nil, err
 	}
-	summary.DirectReferralCount = len(summary.DirectReferrals)
-
 	rows, err := r.store.DB().Query(`
 		SELECT project_address, source_type, COALESCE(source_tx_hash, ''), points, referrer_points, created_at
 		FROM points_ledger

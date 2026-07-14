@@ -141,6 +141,39 @@ func TestGovernanceProposalValueMatchesContractLimits(t *testing.T) {
 	}
 }
 
+func TestFeeSplitRequiresValidDerivedGraduationLPSplit(t *testing.T) {
+	toBig := func(value int64) *big.Int { return big.NewInt(value) }
+	if err := validateFourWaySplitBPS(toBig(7_000), toBig(1_500), toBig(750), toBig(750), "fee", true); err != nil {
+		t.Fatalf("valid fee split rejected: %v", err)
+	}
+	invalidBaseSplits := []struct {
+		name                          string
+		floor, node, issuer, platform int64
+	}{
+		{name: "total", floor: 7_000, node: 1_499, issuer: 750, platform: 750},
+		{name: "floor", floor: 4_999, node: 3_001, issuer: 1_000, platform: 1_000},
+		{name: "issuer and platform", floor: 5_000, node: 2_499, issuer: 1_251, platform: 1_250},
+	}
+	for _, test := range invalidBaseSplits {
+		if err := validateFourWaySplitBPS(toBig(test.floor), toBig(test.node), toBig(test.issuer), toBig(test.platform), "fee", false); err == nil {
+			t.Fatalf("split with invalid %s constraint unexpectedly accepted", test.name)
+		}
+	}
+	if err := validateFourWaySplitBPS(toBig(5_000), toBig(4_900), toBig(50), toBig(50), "fee", false); err != nil {
+		t.Fatalf("base four-way split should be valid without LP derivation: %v", err)
+	}
+	if err := validateFourWaySplitBPS(toBig(5_000), toBig(4_900), toBig(50), toBig(50), "fee", true); err == nil {
+		t.Fatal("fee split with less than 10% derived creator/platform LP share unexpectedly accepted")
+	}
+
+	state := models.OnChainProjectState{
+		FeeFloorBps: "5000", FeeNodeBps: "4900", FeeIssuerBps: "50", FeePlatformBps: "50",
+	}
+	if err := validateGovernanceProposalValue(state, 4, "5000"); err == nil {
+		t.Fatal("governance fee proposal with invalid derived LP split unexpectedly accepted")
+	}
+}
+
 func TestGovernanceParamIDsMatchContractStates(t *testing.T) {
 	trading, tradingRecommended := governanceParamIDsForState("Trading")
 	if len(trading) != 9 || !containsGovernanceParamID(trading, 9) || containsGovernanceParamID(trading, 10) || len(tradingRecommended) != 9 {

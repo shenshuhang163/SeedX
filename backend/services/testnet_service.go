@@ -625,7 +625,7 @@ func readDeploymentSummary() models.DeploymentSummary {
 		StableTokenAddress:    stringFromAny(contracts["usdtTest"]),
 		PlatformMultisig:      stringFromAny(contracts["platformMultisig"]),
 		ProjectImplementation: stringFromAny(contracts["seedXProjectImplementation"]),
-		DeploymentProfile:     firstNonEmptyService(stringFromAny(payload["protocolVersion"]), "seedx_20260713_9ab494a6"),
+		DeploymentProfile:     firstNonEmptyService(stringFromAny(payload["protocolVersion"]), "seedx_20260714_9db55ede"),
 		LatestProjectAddress:  stringFromAny(contracts["demoProjectSDXT"]),
 		LatestProjectSymbol:   "SDXT",
 		DeployedAt:            stringFromAny(payload["deployedAt"]),

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -30,9 +31,8 @@ type memoryNonce struct {
 }
 
 type memorySession struct {
-	Address   string
-	ExpiresAt time.Time
-	Revoked   bool
+	Address string
+	Revoked bool
 }
 
 var (
@@ -107,7 +107,22 @@ func (s *AuthService) Login(req models.LoginRequest) (*models.LoginResponse, err
 	if parsed.Nonce == "" {
 		return nil, errors.New("siwe nonce is required")
 	}
-	if !parsed.ExpirationTime.IsZero() && time.Now().UTC().After(parsed.ExpirationTime) {
+	if parsed.Version != "1" {
+		return nil, errors.New("siwe version must be 1")
+	}
+	if parsed.ChainID != chainID() {
+		return nil, fmt.Errorf("siwe chain id mismatch: got %d, expected %d", parsed.ChainID, chainID())
+	}
+	if parsed.IssuedAt.IsZero() || parsed.ExpirationTime.IsZero() {
+		return nil, errors.New("siwe issuedAt and expirationTime are required")
+	}
+	if parsed.IssuedAt.After(time.Now().UTC().Add(2 * time.Minute)) {
+		return nil, errors.New("siwe issuedAt is in the future")
+	}
+	if !parsed.ExpirationTime.After(parsed.IssuedAt) {
+		return nil, errors.New("siwe expirationTime must be after issuedAt")
+	}
+	if time.Now().UTC().After(parsed.ExpirationTime) {
 		return nil, errors.New("siwe message expired")
 	}
 	recovered, err := recoverPersonalSignAddress(message, signature)
@@ -138,7 +153,6 @@ func (s *AuthService) Login(req models.LoginRequest) (*models.LoginResponse, err
 	if err != nil {
 		return nil, err
 	}
-	expiresAt := time.Now().UTC().Add(24 * time.Hour)
 	repo := s.repo()
 	if repo.IsAvailable() {
 		invitationRepo := repositories.NewInvitationRepository(app.Store())
@@ -150,19 +164,19 @@ func (s *AuthService) Login(req models.LoginRequest) (*models.LoginResponse, err
 				return nil, err
 			}
 		}
-		if err := repo.SaveSession(address, token, expiresAt); err != nil {
+		if err := repo.SaveSession(address, token); err != nil {
 			return nil, err
 		}
 	} else {
 		authMemoryMu.Lock()
-		memoryTokens[token] = memorySession{Address: address, ExpiresAt: expiresAt}
+		memoryTokens[token] = memorySession{Address: address}
 		authMemoryMu.Unlock()
 	}
 
 	return &models.LoginResponse{
 		Address:   address,
 		Token:     token,
-		ExpiresAt: expiresAt.Format(time.RFC3339),
+		ExpiresAt: "",
 	}, nil
 }
 
@@ -209,7 +223,7 @@ func (s *AuthService) Session(token string) *models.SessionResponse {
 	authMemoryMu.Lock()
 	session, ok := memoryTokens[token]
 	authMemoryMu.Unlock()
-	if !ok || session.Revoked || time.Now().UTC().After(session.ExpiresAt) {
+	if !ok || session.Revoked {
 		return &models.SessionResponse{Authenticated: false}
 	}
 	return &models.SessionResponse{Authenticated: true, Address: session.Address, Token: token}
@@ -237,6 +251,8 @@ type siweFields struct {
 	Nonce          string
 	Domain         string
 	URI            string
+	Version        string
+	ChainID        int64
 	IssuedAt       time.Time
 	ExpirationTime time.Time
 }
@@ -277,6 +293,17 @@ func parseSIWEMessage(message string) (siweFields, error) {
 		}
 		if strings.HasPrefix(line, "URI:") {
 			fields.URI = strings.TrimSpace(strings.TrimPrefix(line, "URI:"))
+		}
+		if strings.HasPrefix(line, "Version:") {
+			fields.Version = strings.TrimSpace(strings.TrimPrefix(line, "Version:"))
+		}
+		if strings.HasPrefix(line, "Chain ID:") {
+			chainIDText := strings.TrimSpace(strings.TrimPrefix(line, "Chain ID:"))
+			chainIDValue, err := strconv.ParseInt(chainIDText, 10, 64)
+			if err != nil || chainIDValue <= 0 {
+				return fields, errors.New("invalid siwe chainId")
+			}
+			fields.ChainID = chainIDValue
 		}
 		if strings.HasPrefix(line, "Nonce:") {
 			fields.Nonce = strings.TrimSpace(strings.TrimPrefix(line, "Nonce:"))
@@ -379,10 +406,9 @@ func (s *AuthService) AdminPasswordLogin(username string, password string) (*mod
 	if err != nil {
 		return nil, err
 	}
-	expiresAt := time.Now().UTC().Add(24 * time.Hour)
 	repo := s.repo()
 	if repo.IsAvailable() {
-		if err := repo.SaveSession(adminAddress, token, expiresAt); err != nil {
+		if err := repo.SaveSession(adminAddress, token); err != nil {
 			return nil, err
 		}
 		if _, err := repositories.NewInvitationRepository(app.Store()).EnsureUserInviteCode(adminAddress); err != nil {
@@ -390,13 +416,13 @@ func (s *AuthService) AdminPasswordLogin(username string, password string) (*mod
 		}
 	} else {
 		authMemoryMu.Lock()
-		memoryTokens[token] = memorySession{Address: adminAddress, ExpiresAt: expiresAt}
+		memoryTokens[token] = memorySession{Address: adminAddress}
 		authMemoryMu.Unlock()
 	}
 
 	return &models.LoginResponse{
 		Address:   adminAddress,
 		Token:     token,
-		ExpiresAt: expiresAt.Format(time.RFC3339),
+		ExpiresAt: "",
 	}, nil
 }

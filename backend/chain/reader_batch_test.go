@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -77,6 +78,39 @@ func TestBatchProjectViewsUsesSingleJSONRPCBatch(t *testing.T) {
 	}
 	if values["projectState"][0].(uint8) != 2 || values["currentPrice"][0].(*big.Int).Cmp(big.NewInt(123)) != 0 {
 		t.Fatalf("unexpected decoded values: %#v", values)
+	}
+}
+
+func TestBatchProjectViewsRejectsPartialRPCFailure(t *testing.T) {
+	parsedABI, err := chainabi.Project()
+	if err != nil {
+		t.Fatalf("parse ABI: %v", err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		var calls []struct {
+			ID json.RawMessage `json:"id"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&calls); err != nil {
+			t.Errorf("decode batch: %v", err)
+			return
+		}
+		responses := []map[string]interface{}{
+			{"jsonrpc": "2.0", "id": json.RawMessage(calls[0].ID), "error": map[string]interface{}{"code": -32000, "message": "upstream read failed"}},
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(responses)
+	}))
+	defer server.Close()
+
+	rpcClient, err := rpc.DialHTTP(server.URL)
+	if err != nil {
+		t.Fatalf("dial mock RPC: %v", err)
+	}
+	defer rpcClient.Close()
+	reader := &RPCProjectChainReader{client: ethclient.NewClient(rpcClient), chainID: 97, abi: parsedABI}
+	_, err = reader.batchProjectViews(context.Background(), "0x1111111111111111111111111111111111111111", 123, []string{"projectState"})
+	if err == nil || !strings.Contains(err.Error(), "projectState eth_call failed") {
+		t.Fatalf("partial RPC failure was not propagated: %v", err)
 	}
 }
 

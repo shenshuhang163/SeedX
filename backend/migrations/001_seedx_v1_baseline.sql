@@ -1,4 +1,4 @@
--- SeedX 20260713 source bundle 9ab494a6 baseline schema. Fresh databases only.
+-- SeedX 20260714 source bundle 9db55ede baseline schema. Fresh databases only.
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS=0;
 
@@ -56,7 +56,7 @@ CREATE TABLE `auth_nonces` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `address` char(42) COLLATE utf8mb4_unicode_ci NOT NULL,
   `nonce` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `expires_at` datetime(3) NOT NULL,
+  `expires_at` datetime(3) DEFAULT NULL,
   `consumed_at` datetime(3) DEFAULT NULL,
   `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`id`),
@@ -634,7 +634,7 @@ CREATE TABLE `project_runtime_summaries` (
 CREATE TABLE `projects` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `project_address` char(42) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `protocol_version` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'seedx_20260713_9ab494a6',
+  `protocol_version` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'seedx_20260714_9db55ede',
   `token_name` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL,
   `token_symbol` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL,
   `issuer_address` char(42) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -760,7 +760,7 @@ CREATE TABLE `scale_tier_configs` (
   `curve_params_hash` char(66) COLLATE utf8mb4_unicode_ci NOT NULL,
   `curve_points_hash` char(66) COLLATE utf8mb4_unicode_ci NOT NULL,
   `enabled` tinyint(1) NOT NULL DEFAULT '1',
-  `version` int NOT NULL DEFAULT '1',
+  `version` bigint unsigned NOT NULL DEFAULT '1',
 	`effective_block` bigint unsigned NOT NULL DEFAULT '0',
 	`tx_hash` char(66) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
 	`log_index` int unsigned NOT NULL DEFAULT '0',

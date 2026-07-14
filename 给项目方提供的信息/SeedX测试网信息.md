@@ -1,3 +1,13 @@
+# SeedX 测试网信息
+
+## DAPP
+
+http://47.236.43.234/
+
+管理后台
+
+http://47.236.43.234/admin/#/auth/login
+
 ## 网络
 
 | 项       | 值                                                           |
@@ -6,31 +16,36 @@
 | chainId  | `97`                                                         |
 | RPC      | `https://data-seed-prebsc-1-s1.binance.org:8545`             |
 | Explorer | `https://testnet.bscscan.com/`                               |
-| 编译器   | Solidity `0.8.24`, optimizer `true`, runs `0`, viaIR `true` |
+| 编译器   | Solidity `0.8.24`, optimizer `true`, runs `0`, viaIR `true`, EVM `paris` |
 
 ## 合约地址
 
 | 名称                        | 地址                                         | 说明                                    |
 | --------------------------- | -------------------------------------------- | --------------------------------------- |
-| usdtTest                    | `0xB6Bce3E48E8f0818680EfC80CBdBFBc15e620110` | 测试 USDT，18 decimals，开放 `mint`     |
-| CurveTableRegistry          | `0xF2F3E945292488c901d3F9Ad21E6394EC8C40Dcc` | 曲线表注册表                            |
-| Standard Debug CurveTable   | `0xF6A141f77390e36F697D955840CC937FF51f524B` | `standard-debug`，4 点调试曲线          |
-| Standard Prod-Sim CurveTable | `0x44e66665D5ba73CB3DA2b814B39b02A415D7C4AB` | `standard-prod-sim`，513 点生产模拟曲线 |
-| MockGraduationAdapter       | `0x5203c5e814985a1342fc6641797a2fa8fB4ebce4` | 测试网毕业迁移 mock adapter             |
-| PancakeV3GraduationAdapter  | `0x589a00979A686685FDF725aE99C1dbC0cf36b32b` | 本次选用的真实 Pancake V3 adapter       |
-| SeedXProject Implementation | `0x4d49Cd50c9aCc3f8D2E47F15B104dA0bBa35B919` | 项目 clone 实现合约，不直接作为项目使用 |
-| PlatformMultisig            | `0x8E37e50E95D2D2d7D1bb5337311E7b1F439B3651` | 平台收款与平台参数多签                  |
-| SeedXPlatform               | `0x31d666d81Ce420cb8a30C00AF207bD17c7b08298` | 创建项目入口                            |
-| Demo Project SDXT           | `0xdc72a19e5F866b51A86B8b0808Fd3d3Bc4dEC5E9` | 已完成 Pancake V3 毕业演练的测试项目    |
+| usdtTest                    | `0x358F89cf7891d5953401ca2AC5A3923dc59360B1` | 测试 USDT，18 decimals，开放 `mint`     |
+| CurveTableRegistry          | `0x2d55ef9EEc73D5614bB04A0ae8ccee2b9332dCC5` | 曲线表注册表                            |
+| Standard Debug CurveTable   | `0x90802B28125521c6115cC8Dda22960eeE0deEac1` | `standard-debug`，5 点调试曲线          |
+| Standard Prod-Sim CurveTable | `0x250261EDe122613c76a46fEf061B462bd1D589a2` | `standard-prod-sim`，513 点生产模拟曲线 |
+| PancakeInfinityCLGraduationAdapter | `0x85a60360AaB59bFE62Bc78731710E0E5A56F6952` | 唯一毕业迁移 adapter |
+| SeedXInfinityHook           | `0x2B19a8bDC5EA363d745Aab03c5d0C313b9A56350` | 永久拒绝减少流动性 |
+| Pancake Infinity CLPositionManager | `0x77DedB52EC6260daC4011313DBEE09616d30d122` | Pancake 官方测试网合约 |
+| Pancake Infinity CLPoolManager | `0x36A12c70c9Cf64f24E89ee132BF93Df2DCD199d4` | Pancake 官方测试网合约 |
+| Pancake Infinity Permit2 | `0x31c2F6fcFf4F8759b3Bd5Bf0e1084A055615c768` | Pancake 官方测试网授权合约 |
+| SeedXProjectRules           | `0xa69deA150B7f6E80FCef258f9B316670F12838c1` | Project 链接规则与不变式库              |
+| SeedXProject Implementation | `0x1cd628f56c4D5162384731402919cdca41867607` | 项目 clone 实现合约，不直接作为项目使用 |
+| PlatformMultisig            | `0x4CBa45ab8576F6494Debf7efD25B92CA4279886c` | 创建费管理与平台收款多签                |
+| SeedXPlatform               | `0xEb6e879663EDFAa5dE3696aBE1a9A363297a6f66` | 创建项目入口                            |
+| Demo Project SDXT           | `0x49880Ed2a8DFCa4Db7A4168E7C46aE5EcF2F308c` | 已完成完整 Infinity 闭环的项目          |
 
 ## 平台权限地址
 
 | 参数 | 地址 | 说明 |
 | ---- | ---- | ---- |
-| `platformPayout` | `0x8E37e50E95D2D2d7D1bb5337311E7b1F439B3651` | 平台收款和项目平台分润地址 |
-| `platformAdmin` | `0x8E37e50E95D2D2d7D1bb5337311E7b1F439B3651` | 平台档位和创建费管理地址 |
+| `platformPayout` | `0x4CBa45ab8576F6494Debf7efD25B92CA4279886c` | 平台收款和项目平台分润地址 |
+| `platformAdmin` | `0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92` | 非资金档位配置管理员 |
+| `creationFeeAdmin` | `0x4CBa45ab8576F6494Debf7efD25B92CA4279886c` | 项目创建费管理员 |
 
-`platformAdmin` 和 `platformPayout` 当前都是 `PlatformMultisig` 合约地址，不是 EOA 钱包地址，没有私钥。测试网多签配置：
+`platformAdmin` 是 Owner EOA，直接调用 `setScaleTier()`。`creationFeeAdmin` 和 `platformPayout` 是 PlatformMultisig。测试网多签配置：
 
 | 项 | 值 |
 | ---- | ---- |
@@ -40,13 +55,14 @@
 | UserA | `0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a` |
 | UserB | `0x64321Ee59D40DC177d16481637a987539ed9B39D` |
 
-测试平台参数修改时，需要用 signer 钱包调用 `PlatformMultisig.submit(target, value, data)` 提交交易，再由另一个 signer 调用 `PlatformMultisig.approve(txId)`；达到阈值后由多签合约执行目标调用。
+Scale Tier 等非资金参数由 `platformAdmin` 直接修改；只有创建费修改走 PlatformMultisig 的 `submit/approve`。
 
 ## 测试网节点认购配置
 
 | 参数 | 值 | 含义 |
 | ---- | ---- | ---- |
 | `maxNodePurchaseBps` | `10000` | 单地址最多可认购 100% 节点 |
+| `nodeSaleDuration` | `604800` | 节点预售 7 天 |
 | Demo 项目单地址上限 | `100` 个节点 | 默认 `nodeCount = 100` |
 | 节点数量范围 | `100 / 100 / 200` | min / default / max |
 | 节点价格范围 | `100 / 100 / 150 USDTTest` | min / default / max |
@@ -62,7 +78,7 @@
 
 ## 测试用户地址
 
-UserA
+UserA（拥有管理后台权限）
 
 地址：0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a
 

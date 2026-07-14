@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {
+    InfinityPoolKey,
+    IPancakeInfinityCLPoolManager,
+    IPancakeInfinityCLPositionManager,
+    IPancakePermit2
+} from "../interfaces/IPancakeInfinity.sol";
+import {IGraduationAdapter} from "../interfaces/IGraduationAdapter.sol";
+import {InfinityCLMath} from "../libraries/InfinityCLMath.sol";
+import {SeedXInfinityHook} from "./SeedXInfinityHook.sol";
+
+contract PancakeInfinityCLGraduationAdapter is IGraduationAdapter {
+    using SafeERC20 for IERC20;
+
+    uint8 private constant CL_DECREASE_LIQUIDITY = 0x01;
+    uint8 private constant CL_MINT_POSITION = 0x02;
+    uint8 private constant CLOSE_CURRENCY = 0x12;
+
+    struct Position {
+        address project;
+        address token;
+        address stableToken;
+        uint256 tokenId;
+        bool stableIsCurrency0;
+        int24 tickLower;
+        int24 tickUpper;
+        uint256 stableDust;
+    }
+
+    IPancakeInfinityCLPositionManager public immutable positionManager;
+    IPancakeInfinityCLPoolManager public immutable poolManager;
+    IPancakePermit2 public immutable permit2;
+    SeedXInfinityHook public immutable hook;
+    uint24 public immutable poolFee;
+    int24 public immutable tickSpacing;
+    bool public minting;
+
+    mapping(bytes32 => Position) public positions;
+
+    event InfinityGraduated(
+        bytes32 indexed poolId,
+        address indexed project,
+        uint256 indexed tokenId,
+        uint256 stableAmount,
+        uint256 stableUsed,
+        uint160 sqrtPriceX96,
+        int24 tickLower,
+        int24 tickUpper
+    );
+
+    error InvalidConfig();
+    error InvalidCaller();
+    error InvalidPosition();
+    error StableAmountMismatch(uint256 expected, uint256 actual);
+    error NonMaximalLiquidity();
+
+    constructor(
+        address positionManager_,
+        address poolManager_,
+        address permit2_,
+        uint24 poolFee_,
+        int24 tickSpacing_
+    ) {
+        if (
+            positionManager_ == address(0) || poolManager_ == address(0) || permit2_ == address(0)
+                || poolFee_ > 1_000_000 || tickSpacing_ <= 0 || tickSpacing_ > type(int16).max
+        ) revert InvalidConfig();
+        if (positionManager_.code.length == 0 || poolManager_.code.length == 0 || permit2_.code.length == 0) {
+            revert InvalidConfig();
+        }
+
+        positionManager = IPancakeInfinityCLPositionManager(positionManager_);
+        poolManager = IPancakeInfinityCLPoolManager(poolManager_);
+        permit2 = IPancakePermit2(permit2_);
+        if (positionManager.clPoolManager() != poolManager_) revert InvalidConfig();
+        poolFee = poolFee_;
+        tickSpacing = tickSpacing_;
+        hook = new SeedXInfinityHook(poolManager_, positionManager_, address(this));
+    }
+
+    function graduate(
+        address project,
+        address token,
+        address stableToken,
+        uint256 stableAmount,
+        uint256 graduationPrice
+    ) external returns (bytes32 poolId, address hookOrLock) {
+        if (msg.sender != project) revert InvalidCaller();
+        if (
+            project == address(0) || token != project || stableToken == address(0) || token == stableToken
+                || stableAmount == 0 || graduationPrice == 0 || stableAmount > type(uint128).max
+        ) revert InvalidConfig();
+
+        bool stableIsCurrency0 = stableToken < token;
+        uint160 sqrtPriceX96 = InfinityCLMath.sqrtPriceX96(graduationPrice, token < stableToken);
+        InfinityPoolKey memory key = _poolKey(token, stableToken);
+        poolId = keccak256(abi.encode(key));
+        if (positions[poolId].project != address(0)) revert InvalidPosition();
+
+        uint256 projectBalanceBefore = IERC20(stableToken).balanceOf(project);
+        uint256 adapterBalanceBefore = IERC20(stableToken).balanceOf(address(this));
+        IERC20(stableToken).safeTransferFrom(project, address(this), stableAmount);
+        uint256 projectBalanceAfter = IERC20(stableToken).balanceOf(project);
+        uint256 adapterBalanceAfter = IERC20(stableToken).balanceOf(address(this));
+        if (
+            adapterBalanceAfter < adapterBalanceBefore || adapterBalanceAfter - adapterBalanceBefore != stableAmount
+                || projectBalanceAfter > projectBalanceBefore || projectBalanceBefore - projectBalanceAfter != stableAmount
+        ) {
+            uint256 received = adapterBalanceAfter > adapterBalanceBefore ? adapterBalanceAfter - adapterBalanceBefore : 0;
+            revert StableAmountMismatch(stableAmount, received);
+        }
+        IERC20(stableToken).forceApprove(address(permit2), type(uint256).max);
+        permit2.approve(stableToken, address(positionManager), type(uint160).max, type(uint48).max);
+
+        int24 initializedTick = poolManager.initialize(key, sqrtPriceX96);
+        (int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 expectedStableUsed) =
+            _singleSidedPosition(initializedTick, stableIsCurrency0, stableAmount);
+
+        uint256 tokenId = positionManager.nextTokenId();
+        uint256 balanceBeforeMint = IERC20(stableToken).balanceOf(address(this));
+        minting = true;
+        positionManager.modifyLiquidities(
+            _mintPayload(key, tickLower, tickUpper, liquidity, stableIsCurrency0, uint128(stableAmount)),
+            block.timestamp
+        );
+        minting = false;
+
+        if (positionManager.ownerOf(tokenId) != address(this) || positionManager.getPositionLiquidity(tokenId) == 0) {
+            revert InvalidPosition();
+        }
+        uint256 stableUsed = balanceBeforeMint - IERC20(stableToken).balanceOf(address(this));
+        if (stableUsed != expectedStableUsed) revert StableAmountMismatch(expectedStableUsed, stableUsed);
+        uint256 remaining = stableAmount - stableUsed;
+
+        positions[poolId] = Position({
+            project: project,
+            token: token,
+            stableToken: stableToken,
+            tokenId: tokenId,
+            stableIsCurrency0: stableIsCurrency0,
+            tickLower: tickLower,
+            tickUpper: tickUpper,
+            stableDust: remaining
+        });
+        hookOrLock = address(hook);
+        emit InfinityGraduated(
+            poolId, project, tokenId, stableAmount, stableUsed, sqrtPriceX96, tickLower, tickUpper
+        );
+    }
+
+    function collectFees(bytes32 poolId) external returns (uint256 stableFees, uint256 tokenFees) {
+        Position memory position = positions[poolId];
+        if (position.project == address(0) || msg.sender != position.project) revert InvalidCaller();
+
+        uint256 stableBefore = IERC20(position.stableToken).balanceOf(address(this));
+        uint256 tokenBefore = IERC20(position.token).balanceOf(address(this));
+        positionManager.modifyLiquidities(_collectPayload(position), block.timestamp);
+        stableFees = IERC20(position.stableToken).balanceOf(address(this)) - stableBefore + position.stableDust;
+        tokenFees = IERC20(position.token).balanceOf(address(this)) - tokenBefore;
+        if (position.stableDust > 0) positions[poolId].stableDust = 0;
+
+        if (stableFees > 0) IERC20(position.stableToken).safeTransfer(msg.sender, stableFees);
+        if (tokenFees > 0) IERC20(position.token).safeTransfer(msg.sender, tokenFees);
+    }
+
+    function _poolKey(address token, address stableToken) private view returns (InfinityPoolKey memory key) {
+        (address currency0, address currency1) = token < stableToken ? (token, stableToken) : (stableToken, token);
+        bytes32 parameters = bytes32(
+            uint256(hook.HOOK_BITMAP()) | (uint256(uint24(tickSpacing)) << 16)
+        );
+        key = InfinityPoolKey({
+            currency0: currency0,
+            currency1: currency1,
+            hooks: address(hook),
+            poolManager: address(poolManager),
+            fee: poolFee,
+            parameters: parameters
+        });
+    }
+
+    function _singleSidedPosition(int24 currentTick, bool stableIsCurrency0, uint256 stableAmount)
+        private
+        view
+        returns (int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 stableUsed)
+    {
+        if (stableIsCurrency0) {
+            tickLower = InfinityCLMath.floorToSpacing(currentTick, tickSpacing) + tickSpacing;
+            tickUpper = InfinityCLMath.maxUsableTick(tickSpacing);
+            if (tickLower >= tickUpper) revert InvalidPosition();
+            uint160 sqrtLower = InfinityCLMath.sqrtRatioAtTick(tickLower);
+            uint160 sqrtUpper = InfinityCLMath.sqrtRatioAtTick(tickUpper);
+            liquidity = InfinityCLMath.liquidityForAmount0(sqrtLower, sqrtUpper, stableAmount);
+            stableUsed = InfinityCLMath.amount0ForLiquidityRoundingUp(sqrtLower, sqrtUpper, liquidity);
+            if (
+                liquidity < type(uint128).max
+                    && InfinityCLMath.amount0ForLiquidityRoundingUp(sqrtLower, sqrtUpper, liquidity + 1) <= stableAmount
+            ) revert NonMaximalLiquidity();
+        } else {
+            tickLower = InfinityCLMath.minUsableTick(tickSpacing);
+            tickUpper = InfinityCLMath.floorToSpacing(currentTick, tickSpacing);
+            if (tickLower >= tickUpper) revert InvalidPosition();
+            uint160 sqrtLower = InfinityCLMath.sqrtRatioAtTick(tickLower);
+            uint160 sqrtUpper = InfinityCLMath.sqrtRatioAtTick(tickUpper);
+            liquidity = InfinityCLMath.liquidityForAmount1(sqrtLower, sqrtUpper, stableAmount);
+            stableUsed = InfinityCLMath.amount1ForLiquidityRoundingUp(sqrtLower, sqrtUpper, liquidity);
+            if (
+                liquidity < type(uint128).max
+                    && InfinityCLMath.amount1ForLiquidityRoundingUp(sqrtLower, sqrtUpper, liquidity + 1) <= stableAmount
+            ) revert NonMaximalLiquidity();
+        }
+    }
+
+    function _mintPayload(
+        InfinityPoolKey memory key,
+        int24 tickLower,
+        int24 tickUpper,
+        uint128 liquidity,
+        bool stableIsCurrency0,
+        uint128 stableAmount
+    ) private view returns (bytes memory) {
+        bytes memory actions = abi.encodePacked(CL_MINT_POSITION, CLOSE_CURRENCY, CLOSE_CURRENCY);
+        bytes[] memory params = new bytes[](3);
+        params[0] = abi.encode(
+            key,
+            tickLower,
+            tickUpper,
+            uint256(liquidity),
+            stableIsCurrency0 ? stableAmount : 0,
+            stableIsCurrency0 ? 0 : stableAmount,
+            address(this),
+            bytes("")
+        );
+        params[1] = abi.encode(key.currency0);
+        params[2] = abi.encode(key.currency1);
+        return abi.encode(actions, params);
+    }
+
+    function _collectPayload(Position memory position) private view returns (bytes memory) {
+        bytes memory actions = abi.encodePacked(CL_DECREASE_LIQUIDITY, CLOSE_CURRENCY, CLOSE_CURRENCY);
+        bytes[] memory params = new bytes[](3);
+        params[0] = abi.encode(position.tokenId, uint256(0), uint128(0), uint128(0), bytes(""));
+        InfinityPoolKey memory key = _poolKey(position.token, position.stableToken);
+        params[1] = abi.encode(key.currency0);
+        params[2] = abi.encode(key.currency1);
+        return abi.encode(actions, params);
+    }
+}

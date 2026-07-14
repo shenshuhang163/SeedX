@@ -68,6 +68,8 @@ abstract contract SeedXERC20 is IERC20, IERC20Metadata {
         address owner = msg.sender;
         _consumeTransferCostBasis(owner, to, value);
         _transfer(owner, to, value);
+        _emitCostBasis(owner);
+        if (to != owner) _emitCostBasis(to);
         return true;
     }
 
@@ -81,6 +83,8 @@ abstract contract SeedXERC20 is IERC20, IERC20Metadata {
 
         _consumeTransferCostBasis(from, to, value);
         _transfer(from, to, value);
+        _emitCostBasis(from);
+        if (to != from) _emitCostBasis(to);
         return true;
     }
 
@@ -92,6 +96,7 @@ abstract contract SeedXERC20 is IERC20, IERC20Metadata {
     function _burnWithCostBasis(address from, uint256 amount) internal returns (uint256 costBasisPortion) {
         costBasisPortion = _consumeCostBasis(from, amount);
         _burn(from, amount);
+        _emitCostBasis(from);
     }
 
     /// @dev Used for pledge/lock/claim paths whose cost-basis behavior is defined by Project logic.
@@ -148,9 +153,8 @@ abstract contract SeedXERC20 is IERC20, IERC20Metadata {
     }
 
     function _consumeTransferCostBasis(address from, address to, uint256 amount) internal {
-        if (from == to || amount == 0) revert InvalidTransferAmount();
+        if (from == to || amount == 0) return;
         _consumeCostBasis(from, amount);
-        _emitCostBasis(to);
     }
 
     function _consumeCostBasis(address user, uint256 tokenAmount) internal returns (uint256 costBasisPortion) {
@@ -169,7 +173,6 @@ abstract contract SeedXERC20 is IERC20, IERC20Metadata {
         if (balanceBefore == tokenAmount) {
             costBasis[user] = 0;
         }
-        _emitCostBasis(user);
     }
 
     function _increaseCostBasis(address user, uint256 amount) internal {

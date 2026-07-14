@@ -71,6 +71,7 @@ type ProjectPreviewRequest struct {
 type ScaleTierSnapshot struct {
 	ScaleTier                    string `json:"scaleTier"`
 	TierName                     string `json:"tierName"`
+	Version                      uint64 `json:"version"`
 	CurveTableAddress            string `json:"curveTableAddress"`
 	GraduationAdapter            string `json:"graduationAdapter"`
 	FOpen                        string `json:"fOpen"`
@@ -93,13 +94,28 @@ type ScaleTierSnapshot struct {
 }
 
 type ProjectionSummary struct {
-	NodeTargetStable string `json:"nodeTargetStable"`
-	NodeTokenUnit    string `json:"nodeTokenUnit"`
-	NodeSupply       string `json:"nodeSupply"`
-	FloorPrice       string `json:"floorPrice"`
-	MinSingleBuy     string `json:"minSingleBuy"`
-	MaxSingleBuy     string `json:"maxSingleBuy"`
-	NodeSaleDuration uint64 `json:"nodeSaleDuration"`
+	NodeCount                    string `json:"nodeCount"`
+	NodePrice                    string `json:"nodePrice"`
+	NodeTargetStable             string `json:"nodeTargetStable"`
+	OpeningTotalSupply           string `json:"openingTotalSupply"`
+	TenXMarketPrice              string `json:"tenXMarketPrice"`
+	TenXTotalSupply              string `json:"tenXTotalSupply"`
+	TenXMarketCap                string `json:"tenXMarketCap"`
+	TenXAdditionalStable         string `json:"tenXAdditionalStable"`
+	TenXFloorPrice               string `json:"tenXFloorPrice"`
+	TenXFloorPool                string `json:"tenXFloorPool"`
+	TenXMarketPool               string `json:"tenXMarketPool"`
+	TenXFloorToPriceRatio        string `json:"tenXFloorToPriceRatio"`
+	TenXExternalStableWithPledge string `json:"tenXExternalStableWithPledge"`
+	NodeTokenUnit                string `json:"nodeTokenUnit"`
+	NodeSupply                   string `json:"nodeSupply"`
+	FloorPrice                   string `json:"floorPrice"`
+	MinSingleBuy                 string `json:"minSingleBuy"`
+	MaxSingleBuy                 string `json:"maxSingleBuy"`
+	NodeSaleDuration             uint64 `json:"nodeSaleDuration"`
+	CurveSnapshotBlock           uint64 `json:"curveSnapshotBlock"`
+	CurveTableVerified           bool   `json:"curveTableVerified"`
+	ProjectionModel              string `json:"projectionModel"`
 }
 
 type ProjectPreviewResponse struct {
@@ -115,18 +131,22 @@ type CreateTxParamsRequest struct {
 }
 
 type CreateTxParamsResponse struct {
-	Target            string             `json:"target"`
-	Method            string             `json:"method"`
-	Value             string             `json:"value"`
-	ChainID           int64              `json:"chainId"`
-	Calldata          string             `json:"calldata"`
-	Args              map[string]string  `json:"args"`
-	ScaleTierSnapshot ScaleTierSnapshot  `json:"scaleTierSnapshot"`
-	RequiredApprovals []RequiredApproval `json:"requiredApprovals"`
-	BalanceChecks     []BalanceCheck     `json:"balanceChecks"`
-	Warnings          []string           `json:"warnings"`
-	SnapshotBlock     uint64             `json:"snapshotBlock"`
-	Preflight         TxPreflight        `json:"preflight"`
+	Target              string             `json:"target"`
+	Method              string             `json:"method"`
+	Value               string             `json:"value"`
+	ChainID             int64              `json:"chainId"`
+	Calldata            string             `json:"calldata"`
+	Args                map[string]string  `json:"args"`
+	MaxCreationFee      string             `json:"maxCreationFee"`
+	MaxCreationFeeWei   string             `json:"maxCreationFeeWei"`
+	ExpectedTierVersion uint64             `json:"expectedTierVersion"`
+	Deadline            uint64             `json:"deadline"`
+	ScaleTierSnapshot   ScaleTierSnapshot  `json:"scaleTierSnapshot"`
+	RequiredApprovals   []RequiredApproval `json:"requiredApprovals"`
+	BalanceChecks       []BalanceCheck     `json:"balanceChecks"`
+	Warnings            []string           `json:"warnings"`
+	SnapshotBlock       uint64             `json:"snapshotBlock"`
+	Preflight           TxPreflight        `json:"preflight"`
 }
 
 type ProjectActionTxParamsRequest struct {
@@ -186,11 +206,14 @@ type BalanceCheck struct {
 }
 
 type TxPreflight struct {
-	ReadyToSubmit     bool   `json:"readyToSubmit"`
-	WalletType        string `json:"walletType"`
-	ApprovalsComplete bool   `json:"approvalsComplete"`
-	SimulationStatus  string `json:"simulationStatus"`
-	EstimatedGas      string `json:"estimatedGas"`
+	ReadyToSubmit           bool   `json:"readyToSubmit"`
+	WalletType              string `json:"walletType"`
+	ApprovalsComplete       bool   `json:"approvalsComplete"`
+	SimulationStatus        string `json:"simulationStatus"`
+	EstimatedGas            string `json:"estimatedGas"`
+	NativeBalanceWei        string `json:"nativeBalanceWei"`
+	EstimatedGasCostWei     string `json:"estimatedGasCostWei"`
+	NativeBalanceSufficient bool   `json:"nativeBalanceSufficient"`
 }
 
 type ProjectListItem struct {
@@ -304,6 +327,8 @@ type UserPosition struct {
 	ClaimableAltToken      string `json:"claimableAltToken"`
 	AltTokenLocked         string `json:"altTokenLocked"`
 	AltTokenClaimed        string `json:"altTokenClaimed"`
+	NodeCostBasisTotal     string `json:"nodeCostBasisTotal"`
+	NodeCostBasisClaimed   string `json:"nodeCostBasisClaimed"`
 	Points                 string `json:"points"`
 	ReferrerAddress        string `json:"referrerAddress"`
 }
@@ -407,6 +432,8 @@ type PortfolioItem struct {
 	ClaimableAltToken      string `json:"claimableAltToken"`
 	AltTokenLocked         string `json:"altTokenLocked"`
 	AltTokenClaimed        string `json:"altTokenClaimed"`
+	NodeCostBasisTotal     string `json:"nodeCostBasisTotal"`
+	NodeCostBasisClaimed   string `json:"nodeCostBasisClaimed"`
 }
 
 type ProjectHistoryItem struct {
@@ -429,6 +456,8 @@ type PledgeHistoryItem struct {
 	BlockTime        string `json:"blockTime"`
 	Address          string `json:"address"`
 	TokenAmount      string `json:"tokenAmount"`
+	BoughtToken      string `json:"boughtToken,omitempty"`
+	FloorPrice       string `json:"floorPrice"`
 	BorrowedStable   string `json:"borrowedStable,omitempty"`
 	UserPayStable    string `json:"userPayStable,omitempty"`
 	UnlockCostStable string `json:"unlockCostStable,omitempty"`

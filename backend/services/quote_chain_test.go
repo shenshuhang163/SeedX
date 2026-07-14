@@ -3,6 +3,8 @@ package services
 import (
 	"math/big"
 	"testing"
+
+	"seedx-launchpad/backend/chainabi"
 )
 
 func TestQuoteBigIntNormalizesABIIntegerTypes(t *testing.T) {
@@ -29,5 +31,23 @@ func TestQuoteBigIntNormalizesABIIntegerTypes(t *testing.T) {
 
 	if _, ok := quoteBigInt("100"); ok {
 		t.Fatal("quoteBigInt accepted a non-integer ABI value")
+	}
+}
+
+func TestQuoteSnapshotMethodsMatchCanonicalProjectABI(t *testing.T) {
+	projectABI, err := chainabi.Project()
+	if err != nil {
+		t.Fatal(err)
+	}
+	privateTaxMethods := map[string]bool{
+		"taxFloorBps": true, "taxNodeBps": true, "taxIssuerBps": true, "taxPlatformBps": true,
+	}
+	for _, method := range quoteProjectSnapshotMethods {
+		if privateTaxMethods[method] {
+			t.Fatalf("private project state %s must come from the indexed policy projection", method)
+		}
+		if _, ok := projectABI.Methods[method]; !ok {
+			t.Fatalf("quote snapshot method %s is absent from canonical project ABI", method)
+		}
 	}
 }

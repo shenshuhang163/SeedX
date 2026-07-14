@@ -321,7 +321,7 @@ func (r *InvitationRepository) currentInviteCode(address string) (string, error)
 	return nullString(code), nil
 }
 
-func (r *InvitationRepository) assertNoReferralCycleTx(tx *sql.Tx, address, referrerAddress string) error {
+func (r *InvitationRepository) assertNoReferralCycleTx(tx sqlRunner, address, referrerAddress string) error {
 	ancestor := referrerAddress
 	for depth := 0; depth < referralMaxDepth; depth++ {
 		if ancestor == "" {
@@ -358,7 +358,7 @@ func (r *InvitationRepository) insertReferralAudit(address, oldReferrer, newRefe
 	return err
 }
 
-func insertReferralAuditTx(tx *sql.Tx, address, oldReferrer, newReferrer, inviteCode, source, status, errorMessage string) error {
+func insertReferralAuditTx(tx sqlRunner, address, oldReferrer, newReferrer, inviteCode, source, status, errorMessage string) error {
 	_, err := tx.Exec(`
 		INSERT INTO referral_bind_audit_logs
 			(address, old_referrer_address, new_referrer_address, invite_code, source, status, error_message)

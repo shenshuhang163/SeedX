@@ -19,11 +19,12 @@ func TestDecimalFloorMulUsesRequirementReferralRule(t *testing.T) {
 }
 
 func TestPledgePointBaseExcludesBorrowedCashAndFee(t *testing.T) {
-	// total cash is 100, fee is 1, but only the user's net 19 earns points.
-	if got := pledgePointBaseFromRate("80", "20", "0.01"); got != "19" {
-		t.Fatalf("pledge point base = %s, want 19", got)
+	// curveCost=100, fee=1, borrowed=80 and userPay=21: only net self-pay 20 earns points.
+	got, err := pledgePointBaseFromRate("80000000000000000000", "21000000000000000000", "0.01")
+	if err != nil || got != "20" {
+		t.Fatalf("pledge point base = %s, err=%v, want 20", got, err)
 	}
-	if got := pledgePointBaseFromRate("100", "1", "0.02"); got != "0" {
-		t.Fatalf("negative point base must clamp to zero, got %s", got)
+	if _, err := pledgePointBaseFromRate("100", "1", "0.02"); err == nil {
+		t.Fatal("inconsistent event amounts must be rejected")
 	}
 }

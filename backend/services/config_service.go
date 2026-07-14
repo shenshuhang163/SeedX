@@ -76,19 +76,19 @@ func loadCanonicalDeployment() (*models.SeedXDeployment, error) {
 	if err := json.Unmarshal(raw, &deployment); err != nil {
 		return nil, errors.New("invalid canonical deployment: " + err.Error())
 	}
-	if deployment.ProtocolVersion != "seedx_20260713_9ab494a6" || !strings.EqualFold(deployment.Build.SourceBundleHash, "0x9ab494a62b16fb96dc15699833e59bd3bcc2d99fc8480d8e9ddde5e4d15f2003") || deployment.DeploymentStartBlock == 0 || deployment.Network.ChainID == 0 ||
+	if deployment.ProtocolVersion != "seedx_20260714_9db55ede" || !strings.EqualFold(deployment.Build.SourceBundleHash, "0x9db55ede060394925c36c5b302ba91cdfe5721cc642dbde79cf665f7178fbac7") || deployment.DeploymentStartBlock == 0 || deployment.Network.ChainID == 0 ||
 		!common.IsHexAddress(deployment.Contracts.SeedXPlatform) || !common.IsHexAddress(deployment.Contracts.USDTTest) ||
 		!common.IsHexAddress(deployment.Contracts.PlatformMultisig) || !common.IsHexAddress(deployment.Contracts.CurveTableRegistry) || !common.IsHexAddress(deployment.Contracts.SeedXProjectRules) ||
 		!common.IsHexAddress(deployment.Contracts.SeedXProjectImplementation) || !common.IsHexAddress(deployment.Contracts.PancakeInfinityCLGraduationAdapter) ||
 		!common.IsHexAddress(deployment.Contracts.SeedXInfinityHook) || !isBytes32Hex(deployment.Params.ScaleTier) {
-		return nil, errors.New("canonical deployment is missing required SeedX 20260713 fields")
+		return nil, errors.New("canonical deployment is missing required SeedX 20260714 fields")
 	}
 	return &deployment, nil
 }
 
 func scaleTierSnapshot(tier scaleTierConfig) models.ScaleTierSnapshot {
 	return models.ScaleTierSnapshot{
-		ScaleTier: tier.ScaleTier, TierName: tier.TierName, CurveTableAddress: tier.CurveTableAddress, GraduationAdapter: tier.GraduationAdapter,
+		ScaleTier: tier.ScaleTier, TierName: tier.TierName, Version: tier.Version, CurveTableAddress: tier.CurveTableAddress, GraduationAdapter: tier.GraduationAdapter,
 		FOpen: tier.FOpen, MinNodeCount: tier.MinNodeCount, DefaultNodeCount: tier.DefaultNodeCount, MaxNodeCount: tier.MaxNodeCount,
 		MinNodePrice: tier.MinNodePrice, DefaultNodePrice: tier.DefaultNodePrice, MaxNodePrice: tier.MaxNodePrice,
 		MaxNodePurchaseBps: tier.MaxNodePurchaseBps, NodeSaleDuration: tier.NodeSaleDuration,

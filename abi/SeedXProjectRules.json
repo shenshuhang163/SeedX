@@ -1,0 +1,530 @@
+[
+  {
+    "inputs": [],
+    "name": "AdjustmentTooLarge",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidConfig",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidProposal",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint8",
+        "name": "invariantId",
+        "type": "uint8"
+      }
+    ],
+    "name": "InvariantViolation",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "token",
+        "type": "address"
+      }
+    ],
+    "name": "SafeERC20FailedOperation",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "SingleTradeLimit",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "StableTransferMismatch",
+    "type": "error"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "buyFeeRate",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "sellFeeRate",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "profitTaxRate",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "floorBps",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "nodeBps",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "issuerBps",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "platformBps",
+        "type": "uint256"
+      }
+    ],
+    "name": "FeePolicyUpdated",
+    "type": "event"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "curveTable",
+        "type": "address"
+      },
+      {
+        "internalType": "uint256",
+        "name": "currentSupply",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "cashAmount",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "floorPrice",
+        "type": "uint256"
+      }
+    ],
+    "name": "boundedTokensForCash",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "tokenOut",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bool",
+        "name": "skipFloorChecks",
+        "type": "bool"
+      },
+      {
+        "internalType": "uint256",
+        "name": "tokenSupply",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "supplyUserTotal",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "supplyNode",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "supplyPledged",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "floorPool",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "floorPrice",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "reserveCash",
+        "type": "uint256"
+      },
+      {
+        "internalType": "address",
+        "name": "curveTable",
+        "type": "address"
+      }
+    ],
+    "name": "checkCoreInvariant",
+    "outputs": [],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint16",
+        "name": "feeNodeBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "feeIssuerBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "feePlatformBps",
+        "type": "uint16"
+      }
+    ],
+    "name": "deriveLpFeeSplit",
+    "outputs": [
+      {
+        "internalType": "uint16",
+        "name": "nodeBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "creatorBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "platformBps",
+        "type": "uint16"
+      }
+    ],
+    "stateMutability": "pure",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint8",
+        "name": "paramId",
+        "type": "uint8"
+      },
+      {
+        "internalType": "uint256",
+        "name": "newValue",
+        "type": "uint256"
+      },
+      {
+        "internalType": "bool",
+        "name": "graduated",
+        "type": "bool"
+      },
+      {
+        "internalType": "uint256",
+        "name": "buyFeeRate",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "sellFeeRate",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "profitTaxRate",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint16",
+        "name": "feeFloorBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "feeIssuerBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "feePlatformBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "taxFloorBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "taxIssuerBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "taxPlatformBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "lpFeeCreatorBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "lpFeePlatformBps",
+        "type": "uint16"
+      }
+    ],
+    "name": "validateGovernanceParam",
+    "outputs": [],
+    "stateMutability": "pure",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint16",
+        "name": "feeFloorBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "feeNodeBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "feeIssuerBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "feePlatformBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "taxFloorBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "taxNodeBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "taxIssuerBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "taxPlatformBps",
+        "type": "uint16"
+      }
+    ],
+    "name": "validateInitialFeeSplits",
+    "outputs": [],
+    "stateMutability": "pure",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "address",
+            "name": "issuer",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "platformPayout",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "stableToken",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "curveTable",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "graduationAdapter",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "altToken",
+            "type": "address"
+          },
+          {
+            "internalType": "string",
+            "name": "tokenName",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "tokenSymbol",
+            "type": "string"
+          },
+          {
+            "internalType": "uint256",
+            "name": "nodeCount",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "nodePrice",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "fOpen",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "nodeSaleDuration",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint16",
+            "name": "maxNodePurchaseBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint256",
+            "name": "governanceVotingPeriod",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "governanceTimelock",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "graduationMinTradingDuration",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "graduationNotice",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "graduationVolumeWindow",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "altTokenPerNode",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "buyFeeRate",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "sellFeeRate",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "profitTaxRate",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "minSingleBuy",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "maxSingleBuy",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint16",
+            "name": "feeFloorBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "feeNodeBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "feeIssuerBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "feePlatformBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "taxFloorBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "taxNodeBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "taxIssuerBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "taxPlatformBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "curveParamsHash",
+            "type": "bytes32"
+          }
+        ],
+        "internalType": "struct SeedXProjectRules.ProjectConfig",
+        "name": "config",
+        "type": "tuple"
+      }
+    ],
+    "name": "validateProjectConfig",
+    "outputs": [],
+    "stateMutability": "view",
+    "type": "function"
+  }
+]

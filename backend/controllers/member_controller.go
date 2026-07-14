@@ -49,6 +49,9 @@ func (c *MemberController) UpdateMe() {
 
 func (c *MemberController) Summary() {
 	address := c.Ctx.Input.Param(":address")
+	if _, ok := c.RequireSessionAddress(address); !ok {
+		return
+	}
 	resp, err := c.memberService.PublicSummary(address)
 	if err != nil {
 		c.JSONError(81004, err.Error())
@@ -72,6 +75,9 @@ func (c *MemberController) Dashboard() {
 
 func (c *MemberController) BusinessSummary() {
 	address := c.Ctx.Input.Param(":address")
+	if _, ok := c.RequireSessionAddress(address); !ok {
+		return
+	}
 	resp, err := c.memberService.BusinessSummary(address, false)
 	if err != nil {
 		c.JSONError(81009, err.Error())

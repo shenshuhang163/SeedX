@@ -14,6 +14,7 @@ contract CurveTable is ICurveTable {
     uint256 public constant PRODUCTION_MIN_POINTS = 513;
 
     bytes32 public immutable paramsHash;
+    bytes32 public immutable pointsHash;
     bool public immutable productionTable;
 
     uint256[] private _supplies;
@@ -47,6 +48,7 @@ contract CurveTable is ICurveTable {
         }
 
         paramsHash = paramsHash_;
+        pointsHash = keccak256(abi.encode(supplies_, prices_));
         productionTable = productionTable_;
         _supplies = supplies_;
         _prices = prices_;
