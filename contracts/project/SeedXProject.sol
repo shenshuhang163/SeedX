@@ -502,7 +502,9 @@ contract SeedXProject is SeedXERC20 {
     function lockNode(uint256 amount) external onlyEOA {
         if (projectState != ProjectState.Trading && projectState != ProjectState.Graduated) revert InvalidState();
         if (amount < nodeTokenUnit) revert NodeAmountTooSmall();
-        if (_nodeUnreleased(msg.sender) > 0) revert ExistingNode();
+        if (
+            _nodeUnreleased(msg.sender) > 0 || altTokenClaimed[msg.sender] < altTokenLocked[msg.sender]
+        ) revert ExistingNode();
         if (amount > balanceOf(msg.sender)) revert InvalidTradeAmount();
 
         _updateNodeRewards(msg.sender);

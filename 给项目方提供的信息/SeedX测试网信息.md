@@ -22,28 +22,28 @@ http://47.236.43.234/admin/#/auth/login
 
 | 名称                        | 地址                                         | 说明                                    |
 | --------------------------- | -------------------------------------------- | --------------------------------------- |
-| usdtTest                    | `0x711591A99Df1C261f6EDDEC150cD2d1623f37E3D` | 测试 USDT，18 decimals，开放 `mint`     |
-| CurveTableRegistry          | `0xc286Aa833ADb0F2cc71f8797FE34bE899c7f202A` | 曲线表注册表                            |
-| Standard Debug CurveTable   | `0x3775575e7Ab31fF938B09fe4738b37bacEC34871` | `standard-debug`，5 点调试曲线          |
-| Standard Prod-Sim CurveTable | `0x601E2720aD143f051C56f4555c0763F022B2c774` | `standard-prod-sim`，513 点生产模拟曲线 |
-| PancakeInfinityCLGraduationAdapter | `0x9a194340F3C1A4D1F6295D24DF10E34b1197bae4` | 唯一毕业迁移 adapter |
-| SeedXInfinityHook           | `0x8DC8B61f60817810943439f6041168A48E213526` | 永久拒绝减少流动性 |
+| usdtTest                    | `0x358F89cf7891d5953401ca2AC5A3923dc59360B1` | 测试 USDT，18 decimals，开放 `mint`     |
+| CurveTableRegistry          | `0x2d55ef9EEc73D5614bB04A0ae8ccee2b9332dCC5` | 曲线表注册表                            |
+| Standard Debug CurveTable   | `0x90802B28125521c6115cC8Dda22960eeE0deEac1` | `standard-debug`，5 点调试曲线          |
+| Standard Prod-Sim CurveTable | `0x250261EDe122613c76a46fEf061B462bd1D589a2` | `standard-prod-sim`，513 点生产模拟曲线 |
+| PancakeInfinityCLGraduationAdapter | `0x85a60360AaB59bFE62Bc78731710E0E5A56F6952` | 唯一毕业迁移 adapter |
+| SeedXInfinityHook           | `0x2B19a8bDC5EA363d745Aab03c5d0C313b9A56350` | 永久拒绝减少流动性 |
 | Pancake Infinity CLPositionManager | `0x77DedB52EC6260daC4011313DBEE09616d30d122` | Pancake 官方测试网合约 |
 | Pancake Infinity CLPoolManager | `0x36A12c70c9Cf64f24E89ee132BF93Df2DCD199d4` | Pancake 官方测试网合约 |
 | Pancake Infinity Permit2 | `0x31c2F6fcFf4F8759b3Bd5Bf0e1084A055615c768` | Pancake 官方测试网授权合约 |
-| SeedXProjectRules           | `0xefc2B23ae18C3051536EdeA83E21c4364eCfa5a7` | Project 链接规则与不变式库              |
-| SeedXProject Implementation | `0x9AFe730763a26eA4eD90274147892C8ef0EcE020` | 项目 clone 实现合约，不直接作为项目使用 |
-| PlatformMultisig            | `0xa3E3b3aA8E4D3a22F2BfCa94B2d501B36Bc04ae1` | 创建费管理与平台收款多签                |
-| SeedXPlatform               | `0x32004ee686de901aD85359A1d2c12181fb8FdFB6` | 创建项目入口                            |
-| Demo Project SDXT           | `0xE0243B656639804428167f09109E0606dec21Be6` | 已完成完整 Infinity 闭环的项目          |
+| SeedXProjectRules           | `0xa69deA150B7f6E80FCef258f9B316670F12838c1` | Project 链接规则与不变式库              |
+| SeedXProject Implementation | `0x1cd628f56c4D5162384731402919cdca41867607` | 项目 clone 实现合约，不直接作为项目使用 |
+| PlatformMultisig            | `0x4CBa45ab8576F6494Debf7efD25B92CA4279886c` | 创建费管理与平台收款多签                |
+| SeedXPlatform               | `0xEb6e879663EDFAa5dE3696aBE1a9A363297a6f66` | 创建项目入口                            |
+| Demo Project SDXT           | `0x49880Ed2a8DFCa4Db7A4168E7C46aE5EcF2F308c` | 已完成完整 Infinity 闭环的项目          |
 
 ## 平台权限地址
 
 | 参数 | 地址 | 说明 |
 | ---- | ---- | ---- |
-| `platformPayout` | `0xa3E3b3aA8E4D3a22F2BfCa94B2d501B36Bc04ae1` | 平台收款和项目平台分润地址 |
+| `platformPayout` | `0x4CBa45ab8576F6494Debf7efD25B92CA4279886c` | 平台收款和项目平台分润地址 |
 | `platformAdmin` | `0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92` | 非资金档位配置管理员 |
-| `creationFeeAdmin` | `0xa3E3b3aA8E4D3a22F2BfCa94B2d501B36Bc04ae1` | 项目创建费管理员 |
+| `creationFeeAdmin` | `0x4CBa45ab8576F6494Debf7efD25B92CA4279886c` | 项目创建费管理员 |
 
 `platformAdmin` 是 Owner EOA，直接调用 `setScaleTier()`。`creationFeeAdmin` 和 `platformPayout` 是 PlatformMultisig。测试网多签配置：
 

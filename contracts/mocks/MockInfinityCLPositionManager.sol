@@ -22,6 +22,9 @@ contract MockInfinityCLPositionManager {
     mapping(uint256 => Position) private _positions;
     mapping(uint256 => uint256) public fee0;
     mapping(uint256 => uint256) public fee1;
+    bool public reportWrongOwner;
+    bool public reportZeroLiquidity;
+    uint256 public transferReduction;
 
     constructor(address poolManager_, address permit2_) {
         clPoolManager = poolManager_;
@@ -29,11 +32,19 @@ contract MockInfinityCLPositionManager {
     }
 
     function ownerOf(uint256 tokenId) external view returns (address) {
+        if (reportWrongOwner) return address(0);
         return _positions[tokenId].owner;
     }
 
     function getPositionLiquidity(uint256 tokenId) external view returns (uint128) {
+        if (reportZeroLiquidity) return 0;
         return _positions[tokenId].liquidity;
+    }
+
+    function configureFaults(bool wrongOwner, bool zeroLiquidity, uint256 reduction) external {
+        reportWrongOwner = wrongOwner;
+        reportZeroLiquidity = zeroLiquidity;
+        transferReduction = reduction;
     }
 
     function position(uint256 tokenId)
@@ -92,6 +103,8 @@ contract MockInfinityCLPositionManager {
             ? InfinityCLMath.amount0ForLiquidityRoundingUp(sqrtLower, sqrtUpper, uint128(liquidity))
             : InfinityCLMath.amount1ForLiquidityRoundingUp(sqrtLower, sqrtUpper, uint128(liquidity));
         require(amount <= (amount0Max > 0 ? amount0Max : amount1Max), "max exceeded");
+        require(amount > transferReduction, "reduction too large");
+        amount -= transferReduction;
         address token = amount0Max > 0 ? key.currency0 : key.currency1;
         permit2.transferFrom(msg.sender, address(this), uint160(amount), token);
         _positions[tokenId] = Position({

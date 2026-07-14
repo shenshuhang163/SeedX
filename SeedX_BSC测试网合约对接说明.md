@@ -1,6 +1,6 @@
 # SeedX BSC 测试网合约对接说明
 
-本文档面向后端和前端联调用。下列地址对应 2026-07-14 审计修复版，source bundle hash 为 `0x9db55ede060394925c36c5b302ba91cdfe5721cc642dbde79cf665f7178fbac7`。机器可读详情以 `deployments/bsc-testnet.json` 和自动生成的 `docs/SeedX_BSC测试网部署证据.generated.md` 为准，ABI 必须使用同一源码编译生成的 artifacts。
+本文档面向后端和前端联调用。下列地址对应 2026-07-14 最终修复版，source bundle hash 为 `0xbca51d94df899ca7869bbc8eb2e3030b18bcab96d25d41ce267d8b48dccfdcad`。机器可读详情以 `deployments/bsc-testnet.json` 和自动生成的 `docs/SeedX_BSC测试网部署证据.generated.md` 为准。本轮只切换合约地址，不交付、不要求替换 ABI。
 
 ## 网络
 
@@ -16,20 +16,20 @@
 
 | 名称 | 地址 | 说明 |
 | --- | --- | --- |
-| usdtTest | `0x711591A99Df1C261f6EDDEC150cD2d1623f37E3D` | 测试 USDT，18 decimals，开放 `mint` |
-| CurveTableRegistry | `0xc286Aa833ADb0F2cc71f8797FE34bE899c7f202A` | 曲线表注册表 |
-| Standard Debug CurveTable | `0x3775575e7Ab31fF938B09fe4738b37bacEC34871` | `standard-debug`，5 点调试曲线 |
-| Standard Prod-Sim CurveTable | `0x601E2720aD143f051C56f4555c0763F022B2c774` | `standard-prod-sim`，513 点生产模拟曲线 |
-| PancakeInfinityCLGraduationAdapter | `0x9a194340F3C1A4D1F6295D24DF10E34b1197bae4` | 唯一毕业迁移 adapter |
-| SeedXInfinityHook | `0x8DC8B61f60817810943439f6041168A48E213526` | 限制初始化/加仓并永久拒绝减少流动性 |
+| usdtTest | `0x358F89cf7891d5953401ca2AC5A3923dc59360B1` | 测试 USDT，18 decimals，开放 `mint` |
+| CurveTableRegistry | `0x2d55ef9EEc73D5614bB04A0ae8ccee2b9332dCC5` | 曲线表注册表 |
+| Standard Debug CurveTable | `0x90802B28125521c6115cC8Dda22960eeE0deEac1` | `standard-debug`，5 点调试曲线 |
+| Standard Prod-Sim CurveTable | `0x250261EDe122613c76a46fEf061B462bd1D589a2` | `standard-prod-sim`，513 点生产模拟曲线 |
+| PancakeInfinityCLGraduationAdapter | `0x85a60360AaB59bFE62Bc78731710E0E5A56F6952` | 唯一毕业迁移 adapter |
+| SeedXInfinityHook | `0x2B19a8bDC5EA363d745Aab03c5d0C313b9A56350` | 限制初始化/加仓并永久拒绝减少流动性 |
 | Pancake Infinity CLPositionManager | `0x77DedB52EC6260daC4011313DBEE09616d30d122` | Pancake 官方测试网合约 |
 | Pancake Infinity CLPoolManager | `0x36A12c70c9Cf64f24E89ee132BF93Df2DCD199d4` | Pancake 官方测试网合约 |
 | Pancake Infinity Permit2 | `0x31c2F6fcFf4F8759b3Bd5Bf0e1084A055615c768` | Pancake 官方测试网授权合约 |
-| SeedXProjectRules | `0xefc2B23ae18C3051536EdeA83E21c4364eCfa5a7` | Project 外部链接规则与不变式库 |
-| SeedXProject Implementation | `0x9AFe730763a26eA4eD90274147892C8ef0EcE020` | 项目 clone 实现合约，不直接作为项目使用 |
-| PlatformMultisig | `0xa3E3b3aA8E4D3a22F2BfCa94B2d501B36Bc04ae1` | 创建费管理与平台收款多签 |
-| SeedXPlatform | `0x32004ee686de901aD85359A1d2c12181fb8FdFB6` | 创建项目入口 |
-| Demo Project SDXT | `0xE0243B656639804428167f09109E0606dec21Be6` | 已完成完整 Infinity 闭环的测试项目 |
+| SeedXProjectRules | `0xa69deA150B7f6E80FCef258f9B316670F12838c1` | Project 外部链接规则与不变式库 |
+| SeedXProject Implementation | `0x1cd628f56c4D5162384731402919cdca41867607` | 项目 clone 实现合约，不直接作为项目使用 |
+| PlatformMultisig | `0x4CBa45ab8576F6494Debf7efD25B92CA4279886c` | 创建费管理与平台收款多签 |
+| SeedXPlatform | `0xEb6e879663EDFAa5dE3696aBE1a9A363297a6f66` | 创建项目入口 |
+| Demo Project SDXT | `0x49880Ed2a8DFCa4Db7A4168E7C46aE5EcF2F308c` | 已完成完整 Infinity 闭环的测试项目 |
 
 ## 通用单位
 
@@ -44,9 +44,9 @@
 | 参数 | 值 |
 | --- | --- |
 | `creationFee` | `100000000000000000000`，即 `100 USDTTest` |
-| `platformPayout` | `0xa3E3b3aA8E4D3a22F2BfCa94B2d501B36Bc04ae1` |
+| `platformPayout` | `0x4CBa45ab8576F6494Debf7efD25B92CA4279886c` |
 | `platformAdmin` | `0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92` |
-| `creationFeeAdmin` | `0xa3E3b3aA8E4D3a22F2BfCa94B2d501B36Bc04ae1` |
+| `creationFeeAdmin` | `0x4CBa45ab8576F6494Debf7efD25B92CA4279886c` |
 | Demo `scaleTier` | `0x8ba13e97c182dded16b38dca767cb7eec95abf53928bb8e0159c1d24ea7b18e4` |
 | Demo `scaleTier` 明文 | `standard-debug` |
 | Demo `curveParamsHash` | `0xad52a1baa3ae174936c46811fe41252ae12f6b0a20ec374e6df735d9c4e86c5b` |
@@ -129,7 +129,7 @@ struct CreateProjectParams {
 
 ## Demo Project
 
-地址：`0xE0243B656639804428167f09109E0606dec21Be6`
+地址：`0x49880Ed2a8DFCa4Db7A4168E7C46aE5EcF2F308c`
 
 | 字段 | 值 |
 | --- | --- |
@@ -236,7 +236,7 @@ struct CreateProjectParams {
 
 毕业调用者不传价格或 tick。Project 固化毕业时 `currentPrice`，Infinity adapter 使用 Pancake 官方 TickMath/LiquidityAmounts 等价公式，根据币种排序和真实初始化 tick 自动生成单边稳定币区间并部署最大可表示流动性。LP NFT 永久归 adapter 持有；Hook 对负 `liquidityDelta` 一律回滚。不可避免的稳定币舍入 dust 在首次收取手续费时返还 Project。
 
-本次闭环生成 poolId `0x50db43129f286a570237ee474e2bfd00774efc15f8a828114e4abe28a7bd1063`、position tokenId `1910`，LP NFT 归 adapter 持有。使用 Pancake 官方 BSC Testnet Universal Router `0x87FD5305E6a40F378da124864B2D479c2028BD86` 完成 Token→USDTTest 和 USDTTest→Token 双向 Swap。收费后销毁 `2.496999999999999999` 个项目 Token，供应分类不变式保持相等；随后 `lockNode()` 链上执行成功。完整证据见 `deployments/bsc-testnet.json.graduationVerification`。
+本次闭环生成 poolId `0xb5dd8524930b5e2da980cffea0bd7c3ba2afb3af011be23d951e67cd9a621dd0`、position tokenId `1914`，LP NFT 归 adapter 持有。使用 Pancake 官方 BSC Testnet Universal Router `0x87FD5305E6a40F378da124864B2D479c2028BD86` 完成 Token→USDTTest 和 USDTTest→Token 双向 Swap。收费后销毁 `2.496999999999999999` 个项目 Token，供应分类不变式保持相等；随后 `lockNode()` 链上执行成功。完整证据见 `deployments/bsc-testnet.json.graduationVerification`。
 
 ## 主要事件
 
