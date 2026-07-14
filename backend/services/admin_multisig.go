@@ -21,7 +21,7 @@ func (s *AdminService) GetMultisigOverview(limit int, offset int) (*models.Admin
 	if !common.IsHexAddress(contract) {
 		return nil, errors.New("platform_multisig_contract is not configured")
 	}
-	client, err := chain.GetSharedClient(strings.TrimSpace(web.AppConfig.DefaultString("chain_rpc_url", "")))
+	client, err := chain.GetSharedClient(strings.TrimSpace(web.AppConfig.DefaultString("chain_rpc_url", "")), chainID())
 	if err != nil {
 		return nil, err
 	}

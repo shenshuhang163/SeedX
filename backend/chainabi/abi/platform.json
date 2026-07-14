@@ -42,6 +42,11 @@
   },
   {
     "inputs": [],
+    "name": "CreationFeeSlippage",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "FailedDeployment",
     "type": "error"
   },
@@ -89,6 +94,11 @@
   },
   {
     "inputs": [],
+    "name": "ScaleTierChanged",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "ScaleTierNotEnabled",
     "type": "error"
   },
@@ -100,6 +110,11 @@
   {
     "inputs": [],
     "name": "SymbolAlreadyUsed",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "TransactionExpired",
     "type": "error"
   },
   {
@@ -339,6 +354,25 @@
     "type": "event"
   },
   {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "scaleTier",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint64",
+        "name": "version",
+        "type": "uint64"
+      }
+    ],
+    "name": "ScaleTierVersionUpdated",
+    "type": "event"
+  },
+  {
     "inputs": [
       {
         "internalType": "uint256",
@@ -460,6 +494,21 @@
             "internalType": "uint16",
             "name": "taxPlatformBps",
             "type": "uint16"
+          },
+          {
+            "internalType": "uint256",
+            "name": "maxCreationFee",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint64",
+            "name": "expectedTierVersion",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint256",
+            "name": "deadline",
+            "type": "uint256"
           }
         ],
         "internalType": "struct SeedXPlatform.CreateProjectParams",
@@ -570,6 +619,25 @@
         "internalType": "address",
         "name": "",
         "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "name": "scaleTierVersion",
+    "outputs": [
+      {
+        "internalType": "uint64",
+        "name": "",
+        "type": "uint64"
       }
     ],
     "stateMutability": "view",

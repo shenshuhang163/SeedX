@@ -50,7 +50,7 @@ func (r *AuthRepository) ConsumeNonce(address string, nonce string) (bool, error
 	return affected == 1, nil
 }
 
-func (r *AuthRepository) SaveSession(address string, token string, expiresAt time.Time) error {
+func (r *AuthRepository) SaveSession(address string, token string) error {
 	if !r.IsAvailable() {
 		return errors.New("mysql store unavailable")
 	}
@@ -58,8 +58,8 @@ func (r *AuthRepository) SaveSession(address string, token string, expiresAt tim
 	_, _ = r.store.DB().Exec(`INSERT IGNORE INTO users (address) VALUES (?)`, address)
 	_, err := r.store.DB().Exec(`
 		INSERT INTO sessions (address, token_hash, expires_at)
-		VALUES (?, ?, ?)
-	`, address, tokenHash(token), expiresAt)
+		VALUES (?, ?, NULL)
+	`, address, tokenHash(token))
 	return err
 }
 
@@ -84,7 +84,7 @@ func (r *AuthRepository) GetSession(token string) (string, time.Time, bool, erro
 		return "", time.Time{}, false, errors.New("mysql store unavailable")
 	}
 	var address string
-	var expiresAt time.Time
+	var expiresAt sql.NullTime
 	var revokedAt sql.NullTime
 	err := r.store.DB().QueryRow(`
 		SELECT address, expires_at, revoked_at
@@ -97,10 +97,10 @@ func (r *AuthRepository) GetSession(token string) (string, time.Time, bool, erro
 	if err != nil {
 		return "", time.Time{}, false, err
 	}
-	if revokedAt.Valid || time.Now().After(expiresAt) {
-		return "", expiresAt, false, nil
+	if revokedAt.Valid || (expiresAt.Valid && time.Now().After(expiresAt.Time)) {
+		return "", expiresAt.Time, false, nil
 	}
-	return strings.ToLower(address), expiresAt, true, nil
+	return strings.ToLower(address), expiresAt.Time, true, nil
 }
 
 func tokenHash(token string) string {

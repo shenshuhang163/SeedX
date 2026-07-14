@@ -51,7 +51,7 @@ func TestBuildCreateProjectCalldataAcceptsDisabledAltToken(t *testing.T) {
 				TaxPlatformBps:   750,
 			}}
 
-			calldata, err := buildCreateProjectCalldata(req)
+			calldata, err := buildCreateProjectCalldata(req, big.NewInt(100_000_000_000_000_000), 7, 1_800_000_000)
 			if err != nil {
 				t.Fatalf("build create project calldata: %v", err)
 			}
@@ -86,6 +86,36 @@ func TestBuildCreateProjectCalldataAcceptsDisabledAltToken(t *testing.T) {
 			if !ok || altTokenPerNode.Sign() != 0 {
 				t.Fatalf("altTokenPerNode = %v, want 0", altTokenPerNode)
 			}
+			maxCreationFee, ok := params.FieldByName("MaxCreationFee").Interface().(*big.Int)
+			if !ok || maxCreationFee.String() != "100000000000000000" {
+				t.Fatalf("maxCreationFee = %v", maxCreationFee)
+			}
+			if version := params.FieldByName("ExpectedTierVersion").Uint(); version != 7 {
+				t.Fatalf("expectedTierVersion = %d, want 7", version)
+			}
+			deadline, ok := params.FieldByName("Deadline").Interface().(*big.Int)
+			if !ok || deadline.String() != "1800000000" {
+				t.Fatalf("deadline = %v", deadline)
+			}
 		})
+	}
+}
+
+func TestBuildCreateProjectCalldataRequiresFreshChainGuards(t *testing.T) {
+	req := models.CreateTxParamsRequest{ProjectPreviewRequest: models.ProjectPreviewRequest{
+		TokenName: "Test", TokenSymbol: "TEST", ScaleTier: "0x8ba13e97c182dded16b38dca767cb7eec95abf53928bb8e0159c1d24ea7b18e4",
+		NodeCount: 100, NodePrice: "100", BuyFeeRatePPM: 20_000, SellFeeRatePPM: 20_000,
+		MinSingleBuy: "1", MaxSingleBuy: "100", FeeFloorBps: 7_000, FeeNodeBps: 1_500,
+		FeeIssuerBps: 750, FeePlatformBps: 750, TaxFloorBps: 7_000, TaxNodeBps: 1_500,
+		TaxIssuerBps: 750, TaxPlatformBps: 750,
+	}}
+	for _, tc := range []struct {
+		fee      *big.Int
+		version  uint64
+		deadline uint64
+	}{{nil, 1, 1}, {big.NewInt(0), 0, 1}, {big.NewInt(0), 1, 0}} {
+		if _, err := buildCreateProjectCalldata(req, tc.fee, tc.version, tc.deadline); err == nil {
+			t.Fatalf("invalid guards unexpectedly accepted: %+v", tc)
+		}
 	}
 }

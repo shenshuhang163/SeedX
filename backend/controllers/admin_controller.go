@@ -125,6 +125,23 @@ func (c *AdminController) PublishPlatformAnnouncement() {
 	c.JSONOK(resp)
 }
 
+func (c *AdminController) PlatformAnnouncementAuthorization() {
+	if _, ok := c.RequireAdminPermission("admin.read"); !ok {
+		return
+	}
+	var req models.PublishPlatformAnnouncementRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(60004, "invalid request body")
+		return
+	}
+	resp, err := c.adminService.BuildPlatformAnnouncementAuthorization(req)
+	if err != nil {
+		c.JSONError(60005, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
 func (c *AdminController) Multisig() {
 	if _, ok := c.RequireAdminPermission("admin.read"); !ok {
 		return
@@ -298,7 +315,7 @@ func (c *AdminController) AdminRoleBindings() {
 }
 
 func (c *AdminController) UpsertAdminRoleBinding() {
-	operator, ok := c.RequireAdminPermission("admin.write")
+	operator, ok := c.RequireAdminPermission("admin.rbac.write")
 	if !ok {
 		return
 	}
@@ -316,7 +333,7 @@ func (c *AdminController) UpsertAdminRoleBinding() {
 }
 
 func (c *AdminController) DeleteAdminRoleBinding() {
-	operator, ok := c.RequireAdminPermission("admin.write")
+	operator, ok := c.RequireAdminPermission("admin.rbac.write")
 	if !ok {
 		return
 	}

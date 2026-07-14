@@ -212,9 +212,30 @@ func (r *AdminRepository) PublishPlatformAnnouncement(req models.PublishPlatform
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
-
+	approvedSigners := make([]string, 0, len(req.Approvals))
+	for _, approval := range req.Approvals {
+		approvedSigners = append(approvedSigners, strings.ToLower(strings.TrimSpace(approval.Signer)))
+	}
+	approvedJSON, _ := json.Marshal(approvedSigners)
 	now := time.Now()
-	result, err := r.store.DB().Exec(`
+	tx, err := r.store.DB().Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`
+		INSERT INTO platform_announcement_authorizations (
+			authorization_digest, multisig_contract, config_version, threshold_required,
+			approved_signers_json, deadline, operator_address
+		) VALUES (?, ?, ?, ?, CAST(? AS JSON), ?, ?)
+	`, req.AuthDigest, req.Policy.ContractAddress, req.Policy.ConfigVersion, req.Policy.Threshold,
+		string(approvedJSON), time.Unix(req.Deadline, 0), req.Operator); err != nil {
+		if isDuplicateKey(err) {
+			return nil, errors.New("platform announcement authorization has already been used")
+		}
+		return nil, err
+	}
+	result, err := tx.Exec(`
 		INSERT INTO messages (message_type, project_address, token_symbol, title, body, tx_hash, published_by, published_at)
 		VALUES ('platform_announcement', NULL, NULL, ?, ?, NULL, ?, ?)
 	`, req.Title, req.Body, req.PublishedBy, now)
@@ -223,10 +244,20 @@ func (r *AdminRepository) PublishPlatformAnnouncement(req models.PublishPlatform
 	}
 
 	id, _ := result.LastInsertId()
-	_, _ = r.store.DB().Exec(`
+	if _, err := tx.Exec(`
+		UPDATE platform_announcement_authorizations SET message_id = ? WHERE authorization_digest = ?
+	`, id, req.AuthDigest); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(`
 		INSERT INTO work_audit_logs (operator, action, target_type, target_id, before_json, after_json)
-		VALUES (?, 'publish_announcement', 'message', ?, NULL, JSON_OBJECT('title', ?, 'body', ?))
-	`, req.PublishedBy, strconv.FormatInt(id, 10), req.Title, req.Body)
+		VALUES (?, 'publish_announcement', 'message', ?, NULL, JSON_OBJECT('title', ?, 'body', ?, 'authorizationDigest', ?))
+	`, req.Operator, strconv.FormatInt(id, 10), req.Title, req.Body, req.AuthDigest); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
 
 	return &models.PublishPlatformAnnouncementResponse{
 		Published: true,
@@ -627,11 +658,40 @@ func (r *AdminRepository) DeleteAdminRoleBinding(address string, roleKey string,
 	}
 	address = strings.ToLower(strings.TrimSpace(address))
 	roleKey = strings.TrimSpace(roleKey)
-	result, err := r.store.DB().Exec(`DELETE FROM admin_role_bindings WHERE admin_address = ? AND role_key = ?`, address, roleKey)
+	tx, err := r.store.DB().Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	if roleKey == "super_admin" {
+		rows, err := tx.Query(`SELECT admin_address FROM admin_role_bindings WHERE role_key = 'super_admin' FOR UPDATE`)
+		if err != nil {
+			return false, err
+		}
+		count := 0
+		for rows.Next() {
+			var ignored string
+			if err := rows.Scan(&ignored); err != nil {
+				_ = rows.Close()
+				return false, err
+			}
+			count++
+		}
+		if err := rows.Close(); err != nil {
+			return false, err
+		}
+		if count <= 1 {
+			return false, errors.New("cannot revoke the last super_admin binding")
+		}
+	}
+	result, err := tx.Exec(`DELETE FROM admin_role_bindings WHERE admin_address = ? AND role_key = ?`, address, roleKey)
 	if err != nil {
 		return false, err
 	}
 	affected, _ := result.RowsAffected()
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
 	if affected > 0 {
 		_ = r.InsertAdminActionAuditLog(revokedBy, "admin_role_revoke", "admin_role_binding", address+":"+roleKey, "", `{"roleKey":"`+roleKey+`"}`)
 	}

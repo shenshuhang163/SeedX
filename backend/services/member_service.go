@@ -128,11 +128,7 @@ func (s *MemberService) BusinessSummary(address string, includePrivate bool) (*m
 	if txHistory, err := NewUserTransactionService().GetUserTransactions(address, models.UserTransactionQuery{Limit: 20}); err == nil && txHistory != nil {
 		summary.Transactions = txHistory.Items
 	}
-	if includePrivate {
-		if notifications, err := s.Notifications(address, 20, 0); err == nil && notifications != nil {
-			summary.Notifications = notifications.Items
-		}
-	}
+	_ = includePrivate // The canonical status feed has no per-user inbox or read state.
 	return summary, nil
 }
 

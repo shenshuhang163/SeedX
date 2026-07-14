@@ -131,6 +131,11 @@ func (c *ProjectController) UserPosition() {
 		c.JSONError(20008, err.Error())
 		return
 	}
+	session := services.NewAuthService().Session(c.Ctx.Input.Header("Authorization"))
+	if !session.Authenticated || !strings.EqualFold(session.Address, address) {
+		resp.Points = ""
+		resp.ReferrerAddress = ""
+	}
 	c.JSONOK(resp)
 }
 

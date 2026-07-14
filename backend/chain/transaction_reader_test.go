@@ -81,3 +81,25 @@ func TestDecodeSeedXCustomError(t *testing.T) {
 		t.Fatalf("unexpected custom error message: %s", got)
 	}
 }
+
+func TestDecodeInvariantViolationID(t *testing.T) {
+	projectABI, err := chainabi.Project()
+	if err != nil {
+		t.Fatal(err)
+	}
+	contractError := projectABI.Errors["InvariantViolation"]
+	for _, tc := range []struct {
+		id   uint8
+		want string
+	}{{2, "floor pool"}, {3, "reserve cash"}, {5, "supply classification"}, {7, "70%"}, {9, "invariant 9"}} {
+		args, err := contractError.Inputs.Pack(tc.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		selector := contractError.ID.Bytes()
+		payload := append(append([]byte{}, selector[:4]...), args...)
+		if got := decodeRevertBytes(payload); !strings.Contains(strings.ToLower(got), strings.ToLower(tc.want)) {
+			t.Fatalf("invariant %d decoded as %q, want substring %q", tc.id, got, tc.want)
+		}
+	}
+}

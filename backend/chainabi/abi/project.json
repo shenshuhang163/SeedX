@@ -11,6 +11,11 @@
   },
   {
     "inputs": [],
+    "name": "AltTokenTransferMismatch",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "ERC20AlreadyInitialized",
     "type": "error"
   },
@@ -95,7 +100,13 @@
     "type": "error"
   },
   {
-    "inputs": [],
+    "inputs": [
+      {
+        "internalType": "uint8",
+        "name": "invariantId",
+        "type": "uint8"
+      }
+    ],
     "name": "InvariantViolation",
     "type": "error"
   },

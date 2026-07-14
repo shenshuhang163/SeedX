@@ -3,6 +3,7 @@ package chain
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/big"
 	"strings"
 	"time"
@@ -167,16 +168,17 @@ func decodeRevertBytes(output []byte) string {
 	if output[0] == 0x4e && output[1] == 0x48 && output[2] == 0x7b && output[3] == 0x71 {
 		return "Contract panic."
 	}
-	if reason := decodeSeedXCustomError(output[:4]); reason != "" {
+	if reason := decodeSeedXCustomError(output); reason != "" {
 		return "Contract reverted: " + reason
 	}
 	return ""
 }
 
-func decodeSeedXCustomError(selector []byte) string {
-	if len(selector) != 4 {
+func decodeSeedXCustomError(output []byte) string {
+	if len(output) < 4 {
 		return ""
 	}
+	selector := output[:4]
 	parsers := []func() (abi.ABI, error){chainabi.Platform, chainabi.Project, chainabi.Curve, chainabi.Multisig, chainabi.Registry, chainabi.GraduationAdapter, chainabi.InfinityHook}
 	for _, parse := range parsers {
 		contractABI, err := parse()
@@ -186,6 +188,15 @@ func decodeSeedXCustomError(selector []byte) string {
 		for _, contractError := range contractABI.Errors {
 			id := contractError.ID.Bytes()
 			if string(id[:4]) == string(selector) {
+				if contractError.Name == "InvariantViolation" {
+					values, unpackErr := contractError.Inputs.Unpack(output[4:])
+					if unpackErr == nil && len(values) == 1 {
+						if invariantID, ok := values[0].(uint8); ok {
+							return invariantViolationReason(invariantID)
+						}
+					}
+					return "a core accounting invariant failed"
+				}
 				if reason, ok := seedXErrorReasons[contractError.Name]; ok {
 					return reason
 				}
@@ -196,34 +207,52 @@ func decodeSeedXCustomError(selector []byte) string {
 	return ""
 }
 
+func invariantViolationReason(invariantID uint8) string {
+	switch invariantID {
+	case 2:
+		return "core invariant 2 failed: floor pool lower bound or rounding remainder is invalid"
+	case 3:
+		return "core invariant 3 failed: reserve cash is below recorded liabilities"
+	case 5:
+		return "core invariant 5 failed: token supply classification does not equal total supply"
+	case 7:
+		return "core invariant 7 failed: pledged supply exceeds the 70% limit"
+	default:
+		return fmt.Sprintf("core accounting invariant %d failed", invariantID)
+	}
+}
+
 var seedXErrorReasons = map[string]string{
-	"InvalidState":              "operation is not allowed in the current project state",
-	"InvalidTradeAmount":        "trade amount is outside the contract limits",
-	"SlippageExceeded":          "minimum output was not met",
-	"SingleTradeLimit":          "single trade exceeds 1% of total supply",
-	"InvalidPledgeAmount":       "pledge amount or post-trade pledge ratio is invalid",
-	"SelfPayTooLow":             "pledge-buy self-pay is below the 20% minimum",
-	"InsufficientReserve":       "project reserve is insufficient",
-	"NothingToClaim":            "there is currently nothing to claim",
-	"NoVotingPower":             "wallet has no governance voting power",
-	"VotingStillActive":         "voting period has not ended",
-	"VotingClosed":              "voting period has closed",
-	"ProposalNotPassed":         "proposal did not pass",
-	"TimelockNotReady":          "proposal timelock has not elapsed",
-	"GraduationNotReady":        "graduation conditions or notice period are not complete",
-	"PerAddressNodeLimit":       "node subscription exceeds the per-address limit",
-	"NodeSaleEnded":             "node sale has ended",
-	"NodeSoldOut":               "node allocation is sold out",
-	"NoRefundAvailable":         "no node-sale refund is available",
-	"StableTransferMismatch":    "stable token transfer amount does not match the requested amount",
-	"AltTokenReceivedTooLittle": "alternative token transfer delivered no usable balance",
-	"InvalidProposal":           "proposal parameter or value is invalid",
-	"AdjustmentTooLarge":        "proposal changes the current value by more than the allowed 20%",
-	"StaleTransaction":          "multisig transaction belongs to an obsolete signer configuration",
-	"InvalidSignerSet":          "multisig signer set is invalid",
-	"InvalidThreshold":          "multisig threshold must satisfy the two-thirds rule",
-	"StableAmountMismatch":      "graduation adapter stable amount does not match",
-	"NonMaximalLiquidity":       "graduation liquidity is not maximal for the supplied stable amount",
+	"InvalidState":             "operation is not allowed in the current project state",
+	"InvalidTradeAmount":       "trade amount is outside the contract limits",
+	"SlippageExceeded":         "minimum output was not met",
+	"SingleTradeLimit":         "single trade exceeds 1% of total supply",
+	"InvalidPledgeAmount":      "pledge amount or post-trade pledge ratio is invalid",
+	"SelfPayTooLow":            "pledge-buy self-pay is below the 20% minimum",
+	"InsufficientReserve":      "project reserve is insufficient",
+	"NothingToClaim":           "there is currently nothing to claim",
+	"NoVotingPower":            "wallet has no governance voting power",
+	"VotingStillActive":        "voting period has not ended",
+	"VotingClosed":             "voting period has closed",
+	"ProposalNotPassed":        "proposal did not pass",
+	"TimelockNotReady":         "proposal timelock has not elapsed",
+	"GraduationNotReady":       "graduation conditions or notice period are not complete",
+	"PerAddressNodeLimit":      "node subscription exceeds the per-address limit",
+	"NodeSaleEnded":            "node sale has ended",
+	"NodeSoldOut":              "node allocation is sold out",
+	"NoRefundAvailable":        "no node-sale refund is available",
+	"StableTransferMismatch":   "stable token transfer amount does not match the requested amount",
+	"AltTokenTransferMismatch": "alternative token release changed the project balance by an unexpected amount",
+	"CreationFeeSlippage":      "current project creation fee exceeds the signed maximum; refresh and confirm again",
+	"ScaleTierChanged":         "scale tier configuration changed after signing; refresh and confirm again",
+	"TransactionExpired":       "project creation transaction expired; request fresh transaction parameters",
+	"InvalidProposal":          "proposal parameter or value is invalid",
+	"AdjustmentTooLarge":       "proposal changes the current value by more than the allowed 20%",
+	"StaleTransaction":         "multisig transaction belongs to an obsolete signer configuration",
+	"InvalidSignerSet":         "multisig signer set is invalid",
+	"InvalidThreshold":         "multisig threshold must satisfy the two-thirds rule",
+	"StableAmountMismatch":     "graduation adapter stable amount does not match",
+	"NonMaximalLiquidity":      "graduation liquidity is not maximal for the supplied stable amount",
 }
 
 func decodeRevertText(text string) string {

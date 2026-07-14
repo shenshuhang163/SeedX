@@ -1,12 +1,15 @@
 package services
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/ethereum/go-ethereum/common"
 
@@ -169,11 +172,11 @@ func adminActionDefinitions() []models.AdminActionDefinition {
 		{Key: "platform_config_upsert", LabelZh: "更新后台版本化配置", Permission: "admin.write", Effect: "新增配置版本；effectiveAt 之后的新业务事件使用新值，不回写历史数据。", Confirmation: "API 成功即落库，无链上交易。", RiskLevel: "medium"},
 		{Key: "scale_tier_tx_params", LabelZh: "生成档位更新交易", Permission: "admin.write", Effect: "只生成并模拟 setScaleTier calldata，不会自动修改链上配置。", Confirmation: "必须由 platformAdmin 钱包发送并等待交易确认。", RiskLevel: "high"},
 		{Key: "creation_fee_tx_params", LabelZh: "发起创建费多签", Permission: "admin.write", Effect: "只生成 Multisig submit 包装交易，提交后仍需达到多签阈值并执行。", Confirmation: "以多签 execute 成功和链上 creationFee 更新为准。", RiskLevel: "high"},
-		{Key: "platform_announcement", LabelZh: "发布平台公告", Permission: "admin.write", Effect: "写入全平台消息中心，所有用户可见。", Confirmation: "API 成功即发布并记录发布人。", RiskLevel: "medium"},
+		{Key: "platform_announcement", LabelZh: "发布平台公告", Permission: "admin.write + PlatformMultisig threshold approvals", Effect: "校验当前多签配置和阈值签名后写入公开消息时间线；授权摘要不可重放。", Confirmation: "先生成 authorization message，收集足额成员签名后再发布。", RiskLevel: "high"},
 		{Key: "graylist_upsert", LabelZh: "设置灰黑名单", Permission: "admin.write", Effect: "更新公开风险名单和判断依据；不会直接修改项目合约状态。", Confirmation: "API 成功即生效并写审计日志。", RiskLevel: "high"},
 		{Key: "admin_target_metadata_upsert", LabelZh: "更新运营标签", Permission: "admin.write", Effect: "更新标签、备注、处理状态和风险等级；不改变链上或登录权限。", Confirmation: "API 成功即生效并写审计日志。", RiskLevel: "low"},
-		{Key: "admin_role_bind", LabelZh: "授予管理角色", Permission: "admin.write", Effect: "立即改变目标钱包可访问的管理接口。", Confirmation: "API 成功后目标管理员下一次请求立即按新权限校验。", RiskLevel: "critical"},
-		{Key: "admin_role_unbind", LabelZh: "撤销管理角色", Permission: "admin.write", Effect: "立即撤销该角色带来的权限；其他角色权限仍保留。", Confirmation: "API 成功后目标管理员下一次请求立即按剩余权限校验。", RiskLevel: "critical"},
+		{Key: "admin_role_bind", LabelZh: "授予管理角色", Permission: "admin.rbac.write", Effect: "立即改变目标钱包可访问的管理接口；只有超级管理员持有该权限。", Confirmation: "API 成功后目标管理员下一次请求立即按新权限校验。", RiskLevel: "critical"},
+		{Key: "admin_role_unbind", LabelZh: "撤销管理角色", Permission: "admin.rbac.write", Effect: "立即撤销该角色带来的权限；禁止撤销最后一个超级管理员。", Confirmation: "API 成功后目标管理员下一次请求立即按剩余权限校验。", RiskLevel: "critical"},
 		{Key: "support_update_status", LabelZh: "流转工单状态", Permission: "support.write", Effect: "更新工单待办归属和统计状态，并向相关用户推送更新。", Confirmation: "API 成功即生效。", RiskLevel: "low"},
 	}
 }
@@ -223,18 +226,70 @@ func validatePointMultiplierConfig(configKey, valueJSON string) error {
 }
 
 func (s *AdminService) PublishPlatformAnnouncement(req models.PublishPlatformAnnouncementRequest, operator string) (*models.PublishPlatformAnnouncementResponse, error) {
-	if strings.TrimSpace(req.Title) == "" {
-		return nil, errors.New("title is required")
+	authorization, err := s.BuildPlatformAnnouncementAuthorization(req)
+	if err != nil {
+		return nil, err
 	}
-	if strings.TrimSpace(req.Body) == "" {
-		return nil, errors.New("body is required")
+	liveSigners := make(map[string]struct{}, len(authorization.Policy.Signers))
+	for _, signer := range authorization.Policy.Signers {
+		liveSigners[strings.ToLower(signer)] = struct{}{}
 	}
-
-	message, err := s.repo().PublishPlatformAnnouncement(models.PublishPlatformAnnouncementRequest{Title: req.Title, Body: req.Body, PublishedBy: operator})
+	approved := map[string]struct{}{}
+	for _, approval := range req.Approvals {
+		signer := strings.ToLower(strings.TrimSpace(approval.Signer))
+		if _, ok := liveSigners[signer]; !ok {
+			return nil, fmt.Errorf("approval signer %s is not in the current multisig", signer)
+		}
+		if _, duplicate := approved[signer]; duplicate {
+			return nil, fmt.Errorf("duplicate approval signer %s", signer)
+		}
+		recovered, err := recoverPersonalSignAddress(authorization.Message, approval.Signature)
+		if err != nil || !strings.EqualFold(recovered, signer) {
+			return nil, fmt.Errorf("invalid approval signature for %s", signer)
+		}
+		approved[signer] = struct{}{}
+	}
+	if uint64(len(approved)) < authorization.Policy.Threshold {
+		return nil, fmt.Errorf("multisig approvals are incomplete: got %d, need %d", len(approved), authorization.Policy.Threshold)
+	}
+	req.Title = strings.TrimSpace(req.Title)
+	req.Body = strings.TrimSpace(req.Body)
+	req.PublishedBy = authorization.Policy.ContractAddress
+	req.Operator = strings.ToLower(strings.TrimSpace(operator))
+	req.AuthDigest = authorization.Digest
+	req.Policy = authorization.Policy
+	message, err := s.repo().PublishPlatformAnnouncement(req)
 	if err != nil {
 		return nil, err
 	}
 	return message, nil
+}
+
+func (s *AdminService) BuildPlatformAnnouncementAuthorization(req models.PublishPlatformAnnouncementRequest) (*models.PlatformAnnouncementAuthorizationResponse, error) {
+	title := strings.TrimSpace(req.Title)
+	body := strings.TrimSpace(req.Body)
+	if title == "" || len(title) > 160 {
+		return nil, errors.New("title must be 1-160 characters")
+	}
+	if body == "" || len(body) > 10000 {
+		return nil, errors.New("body must be 1-10000 characters")
+	}
+	now := time.Now().Unix()
+	if req.Deadline <= now || req.Deadline > now+15*60 {
+		return nil, errors.New("deadline must be within the next 15 minutes")
+	}
+	overview, err := s.GetMultisigOverview(1, 0)
+	if err != nil {
+		return nil, err
+	}
+	titleHash := sha256.Sum256([]byte(title))
+	bodyHash := sha256.Sum256([]byte(body))
+	message := fmt.Sprintf("SeedX Platform Announcement Authorization\nChain ID: %d\nMultisig: %s\nConfig Version: %d\nTitle SHA-256: %x\nBody SHA-256: %x\nDeadline: %d",
+		chainID(), overview.Policy.ContractAddress, overview.Policy.ConfigVersion, titleHash, bodyHash, req.Deadline)
+	digest := sha256.Sum256([]byte(message))
+	return &models.PlatformAnnouncementAuthorizationResponse{
+		Message: message, Digest: fmt.Sprintf("%x", digest), Deadline: req.Deadline, Policy: overview.Policy,
+	}, nil
 }
 
 func (s *AdminService) GetDiagnostics() (*models.AdminDiagnosticsResponse, error) {

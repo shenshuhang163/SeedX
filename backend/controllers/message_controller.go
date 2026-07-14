@@ -15,6 +15,9 @@ func (c *MessageController) Prepare() {
 }
 
 func (c *MessageController) List() {
+	if _, ok := c.RequireSession(); !ok {
+		return
+	}
 	projectAddress := c.GetString("projectAddress")
 	messageType := c.GetString("messageType")
 	limit := c.GetString("limit")

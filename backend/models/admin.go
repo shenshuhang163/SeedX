@@ -19,9 +19,26 @@ type UpsertPlatformConfigRequest struct {
 }
 
 type PublishPlatformAnnouncementRequest struct {
-	Title       string `json:"title"`
-	Body        string `json:"body"`
-	PublishedBy string `json:"publishedBy"`
+	Title       string                         `json:"title"`
+	Body        string                         `json:"body"`
+	Deadline    int64                          `json:"deadline"`
+	Approvals   []PlatformAnnouncementApproval `json:"approvals"`
+	PublishedBy string                         `json:"-"`
+	Operator    string                         `json:"-"`
+	AuthDigest  string                         `json:"-"`
+	Policy      MultisigPolicy                 `json:"-"`
+}
+
+type PlatformAnnouncementApproval struct {
+	Signer    string `json:"signer"`
+	Signature string `json:"signature"`
+}
+
+type PlatformAnnouncementAuthorizationResponse struct {
+	Message  string         `json:"message"`
+	Digest   string         `json:"digest"`
+	Deadline int64          `json:"deadline"`
+	Policy   MultisigPolicy `json:"policy"`
 }
 
 type PublishPlatformAnnouncementResponse struct {

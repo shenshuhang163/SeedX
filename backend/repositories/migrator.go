@@ -2,7 +2,6 @@ package repositories
 
 import (
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -366,7 +365,7 @@ func lintAppliedMigrationChecksums(store *Store, files []string) ([]MigrationLin
 	return issues, rows.Err()
 }
 
-func ensureSchemaMigrations(db *sql.DB) error {
+func ensureSchemaMigrations(db sqlRunner) error {
 	_, err := db.Exec(`
 		CREATE TABLE IF NOT EXISTS schema_migrations (
 			version VARCHAR(255) NOT NULL PRIMARY KEY,
@@ -377,7 +376,7 @@ func ensureSchemaMigrations(db *sql.DB) error {
 	return err
 }
 
-func migrationApplied(db *sql.DB, version string) (bool, error) {
+func migrationApplied(db sqlRunner, version string) (bool, error) {
 	var count int
 	err := db.QueryRow(`SELECT COUNT(1) FROM schema_migrations WHERE version = ?`, version).Scan(&count)
 	return count > 0, err

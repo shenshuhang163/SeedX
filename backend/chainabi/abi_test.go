@@ -2,7 +2,7 @@ package chainabi
 
 import "testing"
 
-func TestSeedX20260713ABIShape(t *testing.T) {
+func TestSeedX20260714ABIShape(t *testing.T) {
 	platform, err := Platform()
 	if err != nil {
 		t.Fatal(err)
@@ -12,12 +12,28 @@ func TestSeedX20260713ABIShape(t *testing.T) {
 		t.Fatalf("createProject ABI mismatch: found=%v inputs=%d", ok, len(createProject.Inputs))
 	}
 	params := createProject.Inputs[0].Type.TupleRawNames
-	if len(params) != 20 {
-		t.Fatalf("CreateProjectParams components=%d want=20", len(params))
+	if len(params) != 23 {
+		t.Fatalf("CreateProjectParams components=%d want=23", len(params))
 	}
 	for _, name := range params {
 		if name == "nodeSaleDuration" {
 			t.Fatal("CreateProjectParams must not contain nodeSaleDuration")
+		}
+	}
+	for index, name := range []string{"maxCreationFee", "expectedTierVersion", "deadline"} {
+		if params[20+index] != name {
+			t.Fatalf("CreateProjectParams component[%d]=%q want=%q", 20+index, params[20+index], name)
+		}
+	}
+	if _, ok := platform.Methods["scaleTierVersion"]; !ok {
+		t.Fatal("scaleTierVersion getter missing")
+	}
+	if _, ok := platform.Events["ScaleTierVersionUpdated"]; !ok {
+		t.Fatal("ScaleTierVersionUpdated event missing")
+	}
+	for _, name := range []string{"CreationFeeSlippage", "ScaleTierChanged", "TransactionExpired"} {
+		if _, ok := platform.Errors[name]; !ok {
+			t.Fatalf("platform error %s missing", name)
 		}
 	}
 
@@ -58,6 +74,12 @@ func TestSeedX20260713ABIShape(t *testing.T) {
 	}
 	if _, ok := project.Methods["proposalSnapshotNodeEpoch"]; !ok {
 		t.Fatal("proposalSnapshotNodeEpoch missing")
+	}
+	if invariant, ok := project.Errors["InvariantViolation"]; !ok || len(invariant.Inputs) != 1 || invariant.Inputs[0].Type.String() != "uint8" {
+		t.Fatal("InvariantViolation(uint8) missing")
+	}
+	if _, ok := project.Errors["AltTokenTransferMismatch"]; !ok {
+		t.Fatal("AltTokenTransferMismatch missing")
 	}
 
 	multisig, err := Multisig()

@@ -34,26 +34,38 @@ const erc20MetadataABI = `[
 ]`
 
 type createProjectABIParams struct {
-	TokenName       string
-	TokenSymbol     string
-	ScaleTier       [32]byte
-	NodeCount       *big.Int
-	NodePrice       *big.Int
-	AltToken        common.Address
-	AltTokenPerNode *big.Int
-	BuyFeeRate      *big.Int
-	SellFeeRate     *big.Int
-	ProfitTaxRate   *big.Int
-	MinSingleBuy    *big.Int
-	MaxSingleBuy    *big.Int
-	FeeFloorBps     uint16
-	FeeNodeBps      uint16
-	FeeIssuerBps    uint16
-	FeePlatformBps  uint16
-	TaxFloorBps     uint16
-	TaxNodeBps      uint16
-	TaxIssuerBps    uint16
-	TaxPlatformBps  uint16
+	TokenName           string
+	TokenSymbol         string
+	ScaleTier           [32]byte
+	NodeCount           *big.Int
+	NodePrice           *big.Int
+	AltToken            common.Address
+	AltTokenPerNode     *big.Int
+	BuyFeeRate          *big.Int
+	SellFeeRate         *big.Int
+	ProfitTaxRate       *big.Int
+	MinSingleBuy        *big.Int
+	MaxSingleBuy        *big.Int
+	FeeFloorBps         uint16
+	FeeNodeBps          uint16
+	FeeIssuerBps        uint16
+	FeePlatformBps      uint16
+	TaxFloorBps         uint16
+	TaxNodeBps          uint16
+	TaxIssuerBps        uint16
+	TaxPlatformBps      uint16
+	MaxCreationFee      *big.Int
+	ExpectedTierVersion uint64
+	Deadline            *big.Int
+}
+
+const createProjectDeadlineSeconds uint64 = 30 * 60
+
+type createProjectGuardSnapshot struct {
+	MaxCreationFee      *big.Int
+	ExpectedTierVersion uint64
+	Deadline            uint64
+	SnapshotBlock       uint64
 }
 
 type ProjectService struct{}
@@ -111,7 +123,7 @@ func (s *ProjectService) IsSymbolAvailable(symbol string) (bool, error) {
 	}
 
 	if chainEnabled() {
-		client, err := chain.GetSharedClient(chainRPCURL())
+		client, err := chain.GetSharedClient(chainRPCURL(), chainID())
 		if err == nil {
 			parsedABI, err := abi.JSON(strings.NewReader(`[{"inputs":[{"internalType":"bytes32","name":"","type":"bytes32"}],"name":"projectBySymbol","outputs":[{"internalType":"address","name":"","type":"address"}],"stateMutability":"view","type":"function"}]`))
 			if err == nil {
@@ -203,11 +215,12 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 	if req.ProfitTaxRatePPM > 300_000 || req.ProfitTaxRatePPM%100 != 0 {
 		return nil, errors.New("profitTaxRatePpm must be 0-300000 in steps of 100")
 	}
-	if uint32(req.FeeFloorBps)+uint32(req.FeeNodeBps)+uint32(req.FeeIssuerBps)+uint32(req.FeePlatformBps) != 10_000 || req.FeeFloorBps < 5_000 || uint32(req.FeeIssuerBps)+uint32(req.FeePlatformBps) > 2_500 {
-		return nil, errors.New("invalid fee split bps")
+	toBPS := func(value uint16) *big.Int { return new(big.Int).SetUint64(uint64(value)) }
+	if err := validateFourWaySplitBPS(toBPS(req.FeeFloorBps), toBPS(req.FeeNodeBps), toBPS(req.FeeIssuerBps), toBPS(req.FeePlatformBps), "fee", true); err != nil {
+		return nil, err
 	}
-	if uint32(req.TaxFloorBps)+uint32(req.TaxNodeBps)+uint32(req.TaxIssuerBps)+uint32(req.TaxPlatformBps) != 10_000 || req.TaxFloorBps < 5_000 || uint32(req.TaxIssuerBps)+uint32(req.TaxPlatformBps) > 2_500 {
-		return nil, errors.New("invalid tax split bps")
+	if err := validateFourWaySplitBPS(toBPS(req.TaxFloorBps), toBPS(req.TaxNodeBps), toBPS(req.TaxIssuerBps), toBPS(req.TaxPlatformBps), "tax", false); err != nil {
+		return nil, err
 	}
 	if err := validateAltTokenConfig(req.AltTokenAddress, req.AltTokenPerNode); err != nil {
 		return nil, err
@@ -218,7 +231,50 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 	}
 	nodeTarget := new(big.Int).Mul(nodePrice, big.NewInt(nodeCount))
 	nodeTokenUnit := new(big.Int).Div(new(big.Int).Mul(nodePrice, quoteWAD), fOpen)
+	if nodeTokenUnit.Sign() <= 0 {
+		return nil, errors.New("nodePrice and scale tier fOpen produce a zero node token unit")
+	}
 	nodeSupply := new(big.Int).Mul(nodeTokenUnit, big.NewInt(nodeCount))
+	openingFloorPrice := new(big.Int).Div(new(big.Int).Mul(nodeTarget, quoteWAD), nodeSupply)
+	tenXSupply := new(big.Int).Mul(nodeSupply, big.NewInt(10))
+	curveProjection, err := fetchCurveProjectionSnapshot(tier.CurveTableAddress, nodeSupply, tenXSupply, openingFloorPrice)
+	if err != nil {
+		return nil, fmt.Errorf("cannot verify scale tier projection against CurveTable: %w", err)
+	}
+	if nodeTarget.Cmp(curveProjection.OpeningLiability) < 0 {
+		return nil, errors.New("node sizing is not launch-feasible for the selected CurveTable")
+	}
+	expectedTenXPrice := new(big.Int).Mul(fOpen, big.NewInt(10))
+	if curveProjection.TenXMarketPrice.Cmp(expectedTenXPrice) != 0 {
+		return nil, errors.New("CurveTable 10x reference price does not match the selected scale tier")
+	}
+
+	tenXDeltaSupply := new(big.Int).Sub(tenXSupply, nodeSupply)
+	tenXFloorPool := new(big.Int).Add(
+		new(big.Int).Set(nodeTarget),
+		new(big.Int).Div(new(big.Int).Mul(openingFloorPrice, tenXDeltaSupply), quoteWAD),
+	)
+	tenXReserveCash := new(big.Int).Add(new(big.Int).Set(nodeTarget), curveProjection.TenXCurveCost)
+	if tenXReserveCash.Cmp(tenXFloorPool) < 0 {
+		return nil, errors.New("CurveTable projection produces a negative market pool")
+	}
+	tenXMarketPool := new(big.Int).Sub(tenXReserveCash, tenXFloorPool)
+	tenXMarketCap := new(big.Int).Div(new(big.Int).Mul(curveProjection.TenXMarketPrice, tenXSupply), quoteWAD)
+	tenXFloorToPriceRatio := new(big.Int).Div(new(big.Int).Mul(openingFloorPrice, quoteWAD), curveProjection.TenXMarketPrice)
+
+	maxPledgedAtTenX := new(big.Int).Div(new(big.Int).Mul(tenXSupply, big.NewInt(70)), big.NewInt(100))
+	if maxPledgedAtTenX.Cmp(tenXDeltaSupply) > 0 {
+		maxPledgedAtTenX.Set(tenXDeltaSupply)
+	}
+	borrowCapacity := new(big.Int).Div(new(big.Int).Mul(maxPledgedAtTenX, openingFloorPrice), quoteWAD)
+	if borrowCapacity.Cmp(curveProjection.TenXCurveCost) > 0 {
+		borrowCapacity.Set(curveProjection.TenXCurveCost)
+	}
+	tenXExternalStableWithPledge := new(big.Int).Sub(curveProjection.TenXCurveCost, borrowCapacity)
+	minimumSelfPay := new(big.Int).Div(new(big.Int).Mul(curveProjection.TenXCurveCost, big.NewInt(20)), big.NewInt(100))
+	if tenXExternalStableWithPledge.Cmp(minimumSelfPay) < 0 {
+		tenXExternalStableWithPledge.Set(minimumSelfPay)
+	}
 	symbolAvailable, err := s.IsSymbolAvailable(req.TokenSymbol)
 	if err != nil {
 		return nil, err
@@ -236,7 +292,7 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 		SymbolAvailable: symbolAvailable,
 		Warnings:        warnings,
 		ScaleTierSnapshot: models.ScaleTierSnapshot{
-			ScaleTier: tier.ScaleTier, TierName: tier.TierName, CurveTableAddress: tier.CurveTableAddress, GraduationAdapter: tier.GraduationAdapter,
+			ScaleTier: tier.ScaleTier, TierName: tier.TierName, Version: tier.Version, CurveTableAddress: tier.CurveTableAddress, GraduationAdapter: tier.GraduationAdapter,
 			FOpen: tier.FOpen, MinNodeCount: tier.MinNodeCount, DefaultNodeCount: tier.DefaultNodeCount, MaxNodeCount: tier.MaxNodeCount,
 			MinNodePrice: tier.MinNodePrice, DefaultNodePrice: tier.DefaultNodePrice, MaxNodePrice: tier.MaxNodePrice,
 			MaxNodePurchaseBps: tier.MaxNodePurchaseBps, NodeSaleDuration: tier.NodeSaleDuration,
@@ -245,9 +301,16 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 			CurveParamsHash: tier.CurveParamsHash, CurvePointsHash: tier.CurvePointsHash, Enabled: tier.Enabled,
 		},
 		Projection: models.ProjectionSummary{
-			NodeTargetStable: formatDecimalUnits(nodeTarget, 18), NodeTokenUnit: formatDecimalUnits(nodeTokenUnit, 18),
-			NodeSupply: formatDecimalUnits(nodeSupply, 18), FloorPrice: tier.FOpen,
+			NodeCount: strconv.FormatInt(nodeCount, 10), NodePrice: formatDecimalUnits(nodePrice, 18),
+			NodeTargetStable: formatDecimalUnits(nodeTarget, 18), OpeningTotalSupply: formatDecimalUnits(nodeSupply, 18),
+			TenXMarketPrice: formatDecimalUnits(curveProjection.TenXMarketPrice, 18), TenXTotalSupply: formatDecimalUnits(tenXSupply, 18),
+			TenXMarketCap: formatDecimalUnits(tenXMarketCap, 18), TenXAdditionalStable: formatDecimalUnits(curveProjection.TenXCurveCost, 18),
+			TenXFloorPrice: formatDecimalUnits(openingFloorPrice, 18), TenXFloorPool: formatDecimalUnits(tenXFloorPool, 18),
+			TenXMarketPool: formatDecimalUnits(tenXMarketPool, 18), TenXFloorToPriceRatio: formatDecimalUnits(tenXFloorToPriceRatio, 18),
+			TenXExternalStableWithPledge: formatDecimalUnits(tenXExternalStableWithPledge, 18),
+			NodeTokenUnit:                formatDecimalUnits(nodeTokenUnit, 18), NodeSupply: formatDecimalUnits(nodeSupply, 18), FloorPrice: formatDecimalUnits(openingFloorPrice, 18),
 			MinSingleBuy: formatDecimalUnits(minSingleBuy, 18), MaxSingleBuy: formatDecimalUnits(maxSingleBuy, 18), NodeSaleDuration: tier.NodeSaleDuration,
+			CurveSnapshotBlock: curveProjection.BlockNumber, CurveTableVerified: true, ProjectionModel: "curve_table_principal_v1",
 		},
 	}, nil
 }
@@ -265,14 +328,18 @@ func (s *ProjectService) BuildCreateTxParamsForUser(userAddress string, req mode
 	if !common.IsHexAddress(userAddress) || common.HexToAddress(userAddress) == (common.Address{}) {
 		return nil, errors.New("authenticated wallet address is required")
 	}
-	creationFeeWei, err := currentPlatformCreationFee()
+	guards, err := loadCreateProjectGuardSnapshot(req.ScaleTier)
 	if err != nil {
 		return nil, err
 	}
+	if preview.ScaleTierSnapshot.Version != guards.ExpectedTierVersion {
+		return nil, errors.New("scale tier changed while preparing the transaction; refresh and retry")
+	}
+	creationFeeWei := guards.MaxCreationFee
 	creationFee := formatDecimalUnits(creationFeeWei, 18)
 
 	target := strings.ToLower(chainPlatformContract())
-	data, err := buildCreateProjectCalldata(req)
+	data, err := buildCreateProjectCalldata(req, creationFeeWei, guards.ExpectedTierVersion, guards.Deadline)
 	if err != nil {
 		return nil, err
 	}
@@ -305,10 +372,71 @@ func (s *ProjectService) BuildCreateTxParamsForUser(userAddress string, req mode
 			"feeIssuerBps": strconv.FormatUint(uint64(req.FeeIssuerBps), 10), "feePlatformBps": strconv.FormatUint(uint64(req.FeePlatformBps), 10),
 			"taxFloorBps": strconv.FormatUint(uint64(req.TaxFloorBps), 10), "taxNodeBps": strconv.FormatUint(uint64(req.TaxNodeBps), 10),
 			"taxIssuerBps": strconv.FormatUint(uint64(req.TaxIssuerBps), 10), "taxPlatformBps": strconv.FormatUint(uint64(req.TaxPlatformBps), 10),
+			"maxCreationFee": creationFeeWei.String(), "expectedTierVersion": strconv.FormatUint(guards.ExpectedTierVersion, 10),
+			"deadline": strconv.FormatUint(guards.Deadline, 10),
 		},
+		MaxCreationFee: creationFee, MaxCreationFeeWei: creationFeeWei.String(), ExpectedTierVersion: guards.ExpectedTierVersion, Deadline: guards.Deadline,
 		ScaleTierSnapshot: preview.ScaleTierSnapshot,
 		RequiredApprovals: approvals, BalanceChecks: checks,
-		Warnings: preview.Warnings, SnapshotBlock: currentRPCBlock(), Preflight: preflight,
+		Warnings: preview.Warnings, SnapshotBlock: guards.SnapshotBlock, Preflight: preflight,
+	}, nil
+}
+
+func loadCreateProjectGuardSnapshot(tierID string) (createProjectGuardSnapshot, error) {
+	tierID = strings.TrimSpace(tierID)
+	if !regexp.MustCompile(`^0x[0-9a-fA-F]{64}$`).MatchString(tierID) {
+		return createProjectGuardSnapshot{}, errors.New("scaleTier must be a bytes32 hex value")
+	}
+	if !chainEnabled() || strings.TrimSpace(chainRPCURL()) == "" || !common.IsHexAddress(chainPlatformContract()) {
+		return createProjectGuardSnapshot{}, errors.New("platform create guards are unavailable from chain")
+	}
+	parsedABI, err := chainabi.Platform()
+	if err != nil {
+		return createProjectGuardSnapshot{}, err
+	}
+	client, err := chain.GetSharedClient(chainRPCURL(), chainID())
+	if err != nil {
+		return createProjectGuardSnapshot{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	header, err := client.HeaderByNumber(ctx, nil)
+	if err != nil || header == nil || header.Number == nil {
+		return createProjectGuardSnapshot{}, errors.New("latest chain block is unavailable")
+	}
+	target := common.HexToAddress(chainPlatformContract())
+	read := func(method string, args ...interface{}) ([]interface{}, error) {
+		data, packErr := parsedABI.Pack(method, args...)
+		if packErr != nil {
+			return nil, packErr
+		}
+		output, callErr := client.CallContract(ctx, ethereum.CallMsg{To: &target, Data: data}, header.Number)
+		if callErr != nil {
+			return nil, callErr
+		}
+		return parsedABI.Unpack(method, output)
+	}
+	feeValues, err := read("creationFee")
+	if err != nil || len(feeValues) != 1 {
+		return createProjectGuardSnapshot{}, errors.New("platform creation fee is unavailable from chain")
+	}
+	fee, ok := feeValues[0].(*big.Int)
+	if !ok || fee.Sign() < 0 {
+		return createProjectGuardSnapshot{}, errors.New("platform creation fee has an invalid chain value")
+	}
+	var tier [32]byte
+	copy(tier[:], common.HexToHash(tierID).Bytes())
+	versionValues, err := read("scaleTierVersion", tier)
+	if err != nil || len(versionValues) != 1 {
+		return createProjectGuardSnapshot{}, errors.New("scale tier version is unavailable from chain")
+	}
+	version, ok := versionValues[0].(uint64)
+	if !ok || version == 0 {
+		return createProjectGuardSnapshot{}, errors.New("scale tier version has an invalid chain value")
+	}
+	return createProjectGuardSnapshot{
+		MaxCreationFee: new(big.Int).Set(fee), ExpectedTierVersion: version,
+		Deadline: header.Time + createProjectDeadlineSeconds, SnapshotBlock: header.Number.Uint64(),
 	}, nil
 }
 
@@ -321,13 +449,13 @@ func currentPlatformCreationFee() (*big.Int, error) {
 			if packErr == nil {
 				ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 				defer cancel()
-				client, dialErr := chain.GetSharedClient(chainRPCURL())
+				client, dialErr := chain.GetSharedClient(chainRPCURL(), chainID())
 				if dialErr == nil {
 					output, callErr := client.CallContract(ctx, ethereum.CallMsg{To: ptrAddress(common.HexToAddress(platform)), Data: data}, nil)
 					if callErr == nil {
 						values, unpackErr := parsedABI.Unpack("creationFee", output)
 						if unpackErr == nil && len(values) > 0 {
-							if fee, ok := values[0].(*big.Int); ok && fee.Sign() > 0 {
+							if fee, ok := values[0].(*big.Int); ok && fee.Sign() >= 0 {
 								return fee, nil
 							}
 						}
@@ -415,7 +543,7 @@ func currentRPCBlock() uint64 {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	client, err := chain.GetSharedClient(chainRPCURL())
+	client, err := chain.GetSharedClient(chainRPCURL(), chainID())
 	if err != nil {
 		return 0
 	}
@@ -463,13 +591,25 @@ func (s *ProjectService) projectActionPreflight(projectAddress string, userAddre
 	addStableApproval := func(amount string, reason string) error {
 		return addApproval(stableToken, amount, reason)
 	}
-	addProjectTokenBalance := func(amount string, reason string) {
+	addProjectTokenBalance := func(amount string, reason string) error {
+		metadata, err := readERC20Metadata(projectAddress)
+		if err != nil {
+			return errors.New("cannot read project token metadata")
+		}
+		amountWei, err := parseDecimalToUnits(amount, metadata.Decimals)
+		if err != nil || amountWei.Sign() <= 0 {
+			return errors.New("cannot calculate " + reason + " amount")
+		}
 		balanceChecks = append(balanceChecks, models.BalanceCheck{
-			TokenAddress: projectAddress,
-			Owner:        userAddress,
-			Amount:       amount,
-			Reason:       reason,
+			TokenAddress:  projectAddress,
+			TokenSymbol:   metadata.Symbol,
+			TokenDecimals: metadata.Decimals,
+			Owner:         userAddress,
+			Amount:        amount,
+			AmountWei:     amountWei.String(),
+			Reason:        reason,
 		})
+		return nil
 	}
 	requireProjectState := func(expected string) error {
 		state, err := s.GetOnChainState(projectAddress)
@@ -542,7 +682,9 @@ func (s *ProjectService) projectActionPreflight(projectAddress string, userAddre
 		if err := addStableApproval(req.MaxUserPay, "pledgeBuy maximum user self-pay"); err != nil {
 			return nil, nil, nil, err
 		}
-		addProjectTokenBalance(req.PledgeToken, "pledgeBuy collateral token balance")
+		if err := addProjectTokenBalance(req.PledgeToken, "pledgeBuy collateral token balance"); err != nil {
+			return nil, nil, nil, err
+		}
 	case "unpledge":
 		if userAddress == "" {
 			return nil, nil, nil, errors.New("authenticated wallet is required to calculate unpledge repayment")
@@ -559,9 +701,13 @@ func (s *ProjectService) projectActionPreflight(projectAddress string, userAddre
 			return nil, nil, nil, err
 		}
 	case "sell":
-		addProjectTokenBalance(req.TokenIn, "sell token balance")
+		if err := addProjectTokenBalance(req.TokenIn, "sell token balance"); err != nil {
+			return nil, nil, nil, err
+		}
 	case "lockNode":
-		addProjectTokenBalance(req.TokenAmount, "lockNode token balance")
+		if err := addProjectTokenBalance(req.TokenAmount, "lockNode token balance"); err != nil {
+			return nil, nil, nil, err
+		}
 	case "createProposal":
 		project, err := s.GetProject(projectAddress)
 		if err != nil {
@@ -633,15 +779,6 @@ func validateGovernanceProposalValue(state models.OnChainProjectState, paramID u
 		}
 		return parsed, nil
 	}
-	validateFourWaySplit := func(floor, issuer, platform *big.Int, label string) error {
-		issuerAndPlatform := new(big.Int).Add(new(big.Int).Set(issuer), platform)
-		used := new(big.Int).Add(new(big.Int).Set(floor), issuerAndPlatform)
-		if floor.Cmp(big.NewInt(5_000)) < 0 || used.Cmp(big.NewInt(10_000)) > 0 || issuerAndPlatform.Cmp(big.NewInt(2_500)) > 0 {
-			return fmt.Errorf("invalid %s split: floor must be at least 5000 bps, issuer plus platform at most 2500 bps, and node remainder non-negative", label)
-		}
-		return nil
-	}
-
 	switch paramID {
 	case 4, 5, 6:
 		floor, err := value(state.FeeFloorBps, "feeFloorBps")
@@ -663,7 +800,8 @@ func validateGovernanceProposalValue(state models.OnChainProjectState, paramID u
 		} else {
 			platform = newValue
 		}
-		if err := validateFourWaySplit(floor, issuer, platform, "fee"); err != nil {
+		node := new(big.Int).Sub(big.NewInt(10_000), new(big.Int).Add(new(big.Int).Set(floor), new(big.Int).Add(new(big.Int).Set(issuer), platform)))
+		if err := validateFourWaySplitBPS(floor, node, issuer, platform, "fee", true); err != nil {
 			return err
 		}
 	case 7, 8, 9:
@@ -686,7 +824,8 @@ func validateGovernanceProposalValue(state models.OnChainProjectState, paramID u
 		} else {
 			platform = newValue
 		}
-		if err := validateFourWaySplit(floor, issuer, platform, "tax"); err != nil {
+		node := new(big.Int).Sub(big.NewInt(10_000), new(big.Int).Add(new(big.Int).Set(floor), new(big.Int).Add(new(big.Int).Set(issuer), platform)))
+		if err := validateFourWaySplitBPS(floor, node, issuer, platform, "tax", false); err != nil {
 			return err
 		}
 	case 10, 11:
@@ -719,6 +858,38 @@ func validateGovernanceProposalValue(state models.OnChainProjectState, paramID u
 	delta.Abs(delta)
 	if delta.Cmp(maxChange) > 0 {
 		return fmt.Errorf("newValue adjustment exceeds contract limit: current=%s maxChange=%s", current.String(), maxChange.String())
+	}
+	return nil
+}
+
+func validateFourWaySplitBPS(floor, node, issuer, platform *big.Int, label string, requireDerivedLP bool) error {
+	parts := []*big.Int{floor, node, issuer, platform}
+	for _, part := range parts {
+		if part == nil || part.Sign() < 0 {
+			return fmt.Errorf("invalid %s split: every component must be non-negative", label)
+		}
+	}
+	denominator := big.NewInt(10_000)
+	total := new(big.Int)
+	for _, part := range parts {
+		total.Add(total, part)
+	}
+	issuerAndPlatform := new(big.Int).Add(new(big.Int).Set(issuer), platform)
+	if total.Cmp(denominator) != 0 || floor.Cmp(big.NewInt(5_000)) < 0 || issuerAndPlatform.Cmp(big.NewInt(2_500)) > 0 {
+		return fmt.Errorf("invalid %s split: total must be 10000 bps, floor at least 5000 bps, and issuer plus platform at most 2500 bps", label)
+	}
+	if !requireDerivedLP {
+		return nil
+	}
+	nonFloor := new(big.Int).Add(new(big.Int).Set(node), issuerAndPlatform)
+	if nonFloor.Sign() == 0 {
+		return errors.New("invalid fee split: non-floor share must be greater than zero for graduation LP distribution")
+	}
+	lpNode := new(big.Int).Quo(new(big.Int).Mul(new(big.Int).Set(node), denominator), nonFloor)
+	lpCreator := new(big.Int).Quo(new(big.Int).Mul(new(big.Int).Set(issuer), denominator), nonFloor)
+	lpPlatform := new(big.Int).Sub(new(big.Int).Set(denominator), new(big.Int).Add(lpNode, lpCreator))
+	if new(big.Int).Add(lpCreator, lpPlatform).Cmp(big.NewInt(1_000)) < 0 {
+		return errors.New("invalid fee split: derived graduation LP creator plus platform share must be at least 1000 bps")
 	}
 	return nil
 }
@@ -1024,6 +1195,8 @@ func applyLivePositionToPortfolioItem(item *models.PortfolioItem, live *models.U
 	item.ClaimableAltToken = live.ClaimableAltToken
 	item.AltTokenLocked = live.AltTokenLocked
 	item.AltTokenClaimed = live.AltTokenClaimed
+	item.NodeCostBasisTotal = live.NodeCostBasisTotal
+	item.NodeCostBasisClaimed = live.NodeCostBasisClaimed
 }
 
 func recalculatePortfolioClaimables(portfolio *models.UserPortfolioSummary) {
@@ -1184,6 +1357,7 @@ func (s *ProjectService) GetTransactionStatus(txHash string) (*models.Transactio
 type scaleTierConfig struct {
 	ScaleTier                    string
 	TierName                     string
+	Version                      uint64
 	CurveTableAddress            string
 	GraduationAdapter            string
 	FOpen                        string
@@ -1374,10 +1548,13 @@ func isLikelyTxHash(value string) bool {
 	return true
 }
 
-func buildCreateProjectCalldata(req models.CreateTxParamsRequest) (string, error) {
+func buildCreateProjectCalldata(req models.CreateTxParamsRequest, maxCreationFee *big.Int, expectedTierVersion uint64, deadline uint64) (string, error) {
 	parsedABI, err := chainabi.Platform()
 	if err != nil {
 		return "", err
+	}
+	if maxCreationFee == nil || maxCreationFee.Sign() < 0 || expectedTierVersion == 0 || deadline == 0 {
+		return "", errors.New("invalid createProject chain guards")
 	}
 	nodePriceText := strings.TrimSpace(req.NodePrice)
 	if nodePriceText == "" {
@@ -1427,26 +1604,29 @@ func buildCreateProjectCalldata(req models.CreateTxParamsRequest) (string, error
 	copy(scaleTierBytes[:], common.HexToHash(scaleTierHex).Bytes())
 
 	payload, err := parsedABI.Pack("createProject", createProjectABIParams{
-		TokenName:       strings.TrimSpace(req.TokenName),
-		TokenSymbol:     normalizeTokenSymbol(req.TokenSymbol),
-		ScaleTier:       scaleTierBytes,
-		NodeCount:       big.NewInt(req.NodeCount),
-		NodePrice:       nodePrice,
-		AltToken:        altToken,
-		AltTokenPerNode: altTokenPerNode,
-		BuyFeeRate:      buyFee,
-		SellFeeRate:     sellFee,
-		ProfitTaxRate:   profitTax,
-		MinSingleBuy:    minBuy,
-		MaxSingleBuy:    maxBuy,
-		FeeFloorBps:     req.FeeFloorBps,
-		FeeNodeBps:      req.FeeNodeBps,
-		FeeIssuerBps:    req.FeeIssuerBps,
-		FeePlatformBps:  req.FeePlatformBps,
-		TaxFloorBps:     req.TaxFloorBps,
-		TaxNodeBps:      req.TaxNodeBps,
-		TaxIssuerBps:    req.TaxIssuerBps,
-		TaxPlatformBps:  req.TaxPlatformBps,
+		TokenName:           strings.TrimSpace(req.TokenName),
+		TokenSymbol:         normalizeTokenSymbol(req.TokenSymbol),
+		ScaleTier:           scaleTierBytes,
+		NodeCount:           big.NewInt(req.NodeCount),
+		NodePrice:           nodePrice,
+		AltToken:            altToken,
+		AltTokenPerNode:     altTokenPerNode,
+		BuyFeeRate:          buyFee,
+		SellFeeRate:         sellFee,
+		ProfitTaxRate:       profitTax,
+		MinSingleBuy:        minBuy,
+		MaxSingleBuy:        maxBuy,
+		FeeFloorBps:         req.FeeFloorBps,
+		FeeNodeBps:          req.FeeNodeBps,
+		FeeIssuerBps:        req.FeeIssuerBps,
+		FeePlatformBps:      req.FeePlatformBps,
+		TaxFloorBps:         req.TaxFloorBps,
+		TaxNodeBps:          req.TaxNodeBps,
+		TaxIssuerBps:        req.TaxIssuerBps,
+		TaxPlatformBps:      req.TaxPlatformBps,
+		MaxCreationFee:      new(big.Int).Set(maxCreationFee),
+		ExpectedTierVersion: expectedTierVersion,
+		Deadline:            new(big.Int).SetUint64(deadline),
 	})
 	if err != nil {
 		return "", err
@@ -1631,7 +1811,7 @@ func readERC20Metadata(tokenAddress string) (erc20RuntimeMetadata, error) {
 	if err != nil {
 		return erc20RuntimeMetadata{}, err
 	}
-	client, err := chain.GetSharedClient(chainRPCURL())
+	client, err := chain.GetSharedClient(chainRPCURL(), chainID())
 	if err != nil {
 		return erc20RuntimeMetadata{}, err
 	}
@@ -1670,15 +1850,20 @@ func evaluateTxPreflight(userAddress, targetAddress, calldata string, requiresEO
 	if !common.IsHexAddress(userAddress) || !common.IsHexAddress(targetAddress) {
 		return preflight, errors.New("valid wallet and target addresses are required for preflight")
 	}
-	client, err := chain.GetSharedClient(chainRPCURL())
+	client, err := chain.GetSharedClient(chainRPCURL(), chainID())
 	if err != nil {
 		return preflight, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+	snapshotBlock, err := client.BlockNumber(ctx)
+	if err != nil {
+		return preflight, err
+	}
+	block := new(big.Int).SetUint64(snapshotBlock)
 	user := common.HexToAddress(userAddress)
 	target := common.HexToAddress(targetAddress)
-	code, err := client.CodeAt(ctx, user, nil)
+	code, err := client.CodeAt(ctx, user, block)
 	if err != nil {
 		return preflight, err
 	}
@@ -1700,7 +1885,7 @@ func evaluateTxPreflight(userAddress, targetAddress, calldata string, requiresEO
 			return nil, err
 		}
 		address := common.HexToAddress(token)
-		out, err := client.CallContract(ctx, ethereum.CallMsg{To: &address, Data: data}, nil)
+		out, err := client.CallContract(ctx, ethereum.CallMsg{To: &address, Data: data}, block)
 		if err != nil {
 			return nil, err
 		}
@@ -1774,7 +1959,7 @@ func evaluateTxPreflight(userAddress, targetAddress, calldata string, requiresEO
 		return preflight, nil
 	}
 	msg := ethereum.CallMsg{From: user, To: &target, Data: common.FromHex(calldata)}
-	if _, err := client.CallContract(ctx, msg, nil); err != nil {
+	if _, err := client.CallContract(ctx, msg, block); err != nil {
 		return preflight, errors.New("transaction simulation failed: " + chain.DecodeCallError(err))
 	}
 	gas, err := client.EstimateGas(ctx, msg)
@@ -1785,6 +1970,22 @@ func evaluateTxPreflight(userAddress, targetAddress, calldata string, requiresEO
 	preflight.ApprovalsComplete = true
 	preflight.SimulationStatus = "passed"
 	preflight.EstimatedGas = strconv.FormatUint(gas, 10)
+	nativeBalance, err := client.BalanceAt(ctx, user, block)
+	if err != nil {
+		return preflight, err
+	}
+	gasPrice, err := client.SuggestGasPrice(ctx)
+	if err != nil {
+		return preflight, err
+	}
+	gasCost := new(big.Int).Mul(new(big.Int).SetUint64(gas), gasPrice)
+	preflight.NativeBalanceWei = nativeBalance.String()
+	preflight.EstimatedGasCostWei = gasCost.String()
+	preflight.NativeBalanceSufficient = nativeBalance.Cmp(gasCost) >= 0
+	if !preflight.NativeBalanceSufficient {
+		preflight.ReadyToSubmit = false
+		preflight.SimulationStatus = "insufficient_native_balance"
+	}
 	return preflight, nil
 }
 

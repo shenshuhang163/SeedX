@@ -416,7 +416,7 @@ func (r *IndexerRepository) UpsertProjectFromCreatedEvent(event models.IndexedCh
 			tax_floor_bps, tax_node_bps, tax_issuer_bps, tax_platform_bps,
 			min_single_buy_stable, max_single_buy_stable, created_tx_hash, created_block, created_at
 		)
-		VALUES (?, 'seedx_20260713_9ab494a6', ?, ?, ?, ?, 'node_sale', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, 'seedx_20260714_9db55ede', ?, ?, ?, ?, 'node_sale', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE
 			protocol_version = VALUES(protocol_version),
 			token_name = COALESCE(NULLIF(VALUES(token_name), ''), token_name),
@@ -592,6 +592,48 @@ func (r *IndexerRepository) MarkIndexerEventResolved(event models.IndexedChainEv
 	return err
 }
 
+// ApplyEventProjection serializes and commits one event's full read-model projection.
+// A concurrent worker that reaches the same event observes the applied marker and skips it.
+func (r *IndexerRepository) ApplyEventProjection(event models.IndexedChainEvent) (bool, error) {
+	if !r.IsAvailable() {
+		return false, errors.New("mysql store unavailable")
+	}
+	tx, err := r.store.DB().Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	txRepo := NewIndexerRepository(r.store.WithTx(tx))
+	var projectionStatus string
+	if err := txRepo.store.DB().QueryRow(`
+		SELECT projection_status
+		FROM chain_events
+		WHERE tx_hash = ? AND log_index = ?
+		FOR UPDATE
+	`, strings.ToLower(event.TxHash), event.LogIndex).Scan(&projectionStatus); err != nil {
+		return false, err
+	}
+	if projectionStatus == "applied" {
+		return false, nil
+	}
+	if event.EventName == "ProjectCreated" {
+		if err := txRepo.UpsertProjectFromCreatedEvent(event); err != nil {
+			return false, err
+		}
+	}
+	if err := txRepo.ApplyBusinessEffects(event); err != nil {
+		return false, err
+	}
+	if err := txRepo.MarkIndexerEventResolved(event); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (r *IndexerRepository) HasFailedEventProjections(chainID int64) (bool, error) {
 	if !r.IsAvailable() {
 		return false, errors.New("mysql store unavailable")
@@ -685,6 +727,12 @@ func (r *IndexerRepository) ResetIndexedDerivedReadModels(projectAddress string)
 		if _, err := tx.Exec(`DELETE FROM treasury_income_records`); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(`DELETE FROM lp_fee_distributions`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM user_transactions`); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`DELETE FROM operation_ledger WHERE source = 'chain'`); err != nil {
 			return err
 		}
@@ -748,6 +796,12 @@ func (r *IndexerRepository) ResetIndexedDerivedReadModels(projectAddress string)
 	if _, err := tx.Exec(`DELETE FROM treasury_income_records WHERE project_address = ?`, projectAddress); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`DELETE FROM lp_fee_distributions WHERE project_address = ?`, projectAddress); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM user_transactions WHERE project_address = ?`, projectAddress); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`DELETE FROM operation_ledger WHERE project_address = ? AND source = 'chain'`, projectAddress); err != nil {
 		return err
 	}
@@ -802,7 +856,14 @@ func (r *IndexerRepository) ReplayIndexedEvents(events []models.IndexedChainEven
 	if len(events) > 0 {
 		report.ChainID = events[0].ChainID
 	}
-	if err := r.ResetIndexedDerivedReadModels(projectAddress); err != nil {
+	tx, err := r.store.DB().Begin()
+	if err != nil {
+		_ = r.insertReplayRun(startedAt, "failed", report, err)
+		return nil, err
+	}
+	txRepo := NewIndexerRepository(r.store.WithTx(tx))
+	if err := txRepo.ResetIndexedDerivedReadModels(projectAddress); err != nil {
+		_ = tx.Rollback()
 		_ = r.insertReplayRun(startedAt, "failed", report, err)
 		return nil, err
 	}
@@ -813,18 +874,21 @@ func (r *IndexerRepository) ReplayIndexedEvents(events []models.IndexedChainEven
 			continue
 		}
 		if event.EventName == "ProjectCreated" {
-			if err := r.UpsertProjectFromCreatedEvent(event); err != nil {
+			if err := txRepo.UpsertProjectFromCreatedEvent(event); err != nil {
+				_ = tx.Rollback()
 				_ = r.RecordIndexerEventFailure(event, "replay_project_created", err)
 				_ = r.insertReplayRun(startedAt, "failed", report, err)
 				return nil, err
 			}
 		}
-		if err := r.ApplyBusinessEffects(event); err != nil {
+		if err := txRepo.ApplyBusinessEffects(event); err != nil {
+			_ = tx.Rollback()
 			_ = r.RecordIndexerEventFailure(event, "replay_business_effects", err)
 			_ = r.insertReplayRun(startedAt, "failed", report, err)
 			return nil, err
 		}
-		if err := r.MarkIndexerEventResolved(event); err != nil {
+		if err := txRepo.MarkIndexerEventResolved(event); err != nil {
+			_ = tx.Rollback()
 			_ = r.RecordIndexerEventFailure(event, "replay_mark_resolved", err)
 			_ = r.insertReplayRun(startedAt, "failed", report, err)
 			return nil, err
@@ -833,6 +897,10 @@ func (r *IndexerRepository) ReplayIndexedEvents(events []models.IndexedChainEven
 		report.EventCounts[event.EventName]++
 		report.LastBlockNumber = event.BlockNumber
 		report.LastTxHash = strings.ToLower(event.TxHash)
+	}
+	if err := tx.Commit(); err != nil {
+		_ = r.insertReplayRun(startedAt, "failed", report, err)
+		return nil, err
 	}
 	_ = r.insertReplayRun(startedAt, "success", report, nil)
 	return report, nil
@@ -882,6 +950,8 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 	switch event.EventName {
 	case "ScaleTierUpdated":
 		return r.upsertScaleTierFromEvent(event)
+	case "ScaleTierVersionUpdated":
+		return r.applyScaleTierVersionFromEvent(event)
 	case "CreationFeeUpdated":
 		return r.insertChainConfigAudit(event, "creation_fee")
 	case "TransactionSubmitted", "TransactionApproved", "TransactionExecuted":
@@ -929,15 +999,11 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		if err := r.updateUserPosition(event, tokenOut, "0", 0, "0", "0", "0", "0", "0"); err != nil {
 			return err
 		}
-		if err := r.applyCostBasisDelta(event, event.UserAddress, cashIn); err != nil {
-			return err
-		}
 		if err := r.insertPoints(event, "buy", netStable); err != nil {
 			return err
 		}
-		// Record K-line data without blocking the main flow.
 		if err := r.recordTradeForKline(event, "buy", cashIn, tokenOut); err != nil {
-			fmt.Printf("Warning: failed to record kline for buy: %v\n", err)
+			return err
 		}
 		if err := r.insertTradeFeeIncomeLedger(event, "buy_fee", decimalFromWeiString(stringFromPayload(event.RawJSON, "fee"))); err != nil {
 			return err
@@ -946,16 +1012,12 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		return r.insertMessage(event, "buy", "已买入代币", "一笔买入交易已完成并写入后台。")
 	case "Sell":
 		tokenIn := decimalFromWeiString(stringFromPayload(event.RawJSON, "tokenIn"))
-		if _, err := r.consumeIndexedCostBasis(event, event.UserAddress, tokenIn); err != nil {
-			return err
-		}
 		if err := r.updateUserPosition(event, "-"+tokenIn, "0", 0, "0", "0", "0", "0", "0"); err != nil {
 			return err
 		}
 		cashOut := decimalFromWeiString(stringFromPayload(event.RawJSON, "cashOut"))
-		// Record K-line data without blocking the main flow.
 		if err := r.recordTradeForKline(event, "sell", cashOut, tokenIn); err != nil {
-			fmt.Printf("Warning: failed to record kline for sell: %v\n", err)
+			return err
 		}
 		if err := r.insertTradeFeeIncomeLedger(event, "sell_fee", decimalFromWeiString(stringFromPayload(event.RawJSON, "fee"))); err != nil {
 			return err
@@ -970,16 +1032,18 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 	case "PledgeCreated":
 		pledged := decimalFromWeiString(stringFromPayload(event.RawJSON, "pledgedToken"))
 		bought := decimalFromWeiString(stringFromPayload(event.RawJSON, "boughtToken"))
-		borrowed := decimalFromWeiString(stringFromPayload(event.RawJSON, "borrowed"))
+		borrowedWei := stringFromPayload(event.RawJSON, "borrowed")
+		userPayWei := stringFromPayload(event.RawJSON, "userPay")
+		borrowed := decimalFromWeiString(borrowedWei)
 		tokenDelta := decimalSub(bought, pledged)
 		if err := r.updateUserPosition(event, tokenDelta, "0", 0, pledged, borrowed, "0", "0", "0"); err != nil {
 			return err
 		}
-		userPay := decimalFromWeiString(stringFromPayload(event.RawJSON, "userPay"))
-		if err := r.applyCostBasisDelta(event, event.UserAddress, userPay); err != nil {
+		userPay := decimalFromWeiString(userPayWei)
+		pointBase, err := r.pledgePointBase(event.ProjectAddress, borrowedWei, userPayWei)
+		if err != nil {
 			return err
 		}
-		pointBase := r.pledgePointBase(event.ProjectAddress, borrowed, userPay)
 		if pointBase != "0" {
 			if err := r.insertPoints(event, "pledge_buy", pointBase); err != nil {
 				return err
@@ -1093,7 +1157,10 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		// The shared FeePolicyUpdated event shape cannot be projected safely by itself.
 		return r.insertMessage(event, "fee_policy_updated", "费率参数已更新", "项目费率参数更新已写入后台。")
 	case "GraduationAnnounced":
-		// Record the graduation notice in the DB (Req 16.5)
+		// The contract freezes the LP split when graduation is announced.
+		if err := r.initializeLPFeePolicy(event); err != nil {
+			return err
+		}
 		graylistRepo := NewGraylistRepository(r.store)
 		if graylistRepo.IsAvailable() {
 			if err := graylistRepo.InsertGraduationAnnouncementFromEvent(event); err != nil {
@@ -1235,7 +1302,7 @@ func (r *IndexerRepository) applySimpleTokenTransfer(event models.IndexedChainEv
 	contractAddress := strings.ToLower(event.ContractAddress)
 
 	// Domain events handle mint/burn/escrow moves. Plain user transfers only have Transfer.
-	if from == "" || to == "" || from == zeroAddress() || to == zeroAddress() || from == contractAddress || to == contractAddress {
+	if shouldIgnorePlainUserTransfer(from, to, value, contractAddress) {
 		return nil
 	}
 	if _, err := r.consumeIndexedCostBasis(event, from, value); err != nil {
@@ -1253,6 +1320,11 @@ func (r *IndexerRepository) applySimpleTokenTransfer(event models.IndexedChainEv
 	eventCopy := event
 	r.insertUserTransaction(eventCopy, toCopy, "transfer_in", "", value)
 	return nil
+}
+
+func shouldIgnorePlainUserTransfer(from, to, value, contractAddress string) bool {
+	return from == "" || to == "" || from == zeroAddress() || to == zeroAddress() ||
+		from == contractAddress || to == contractAddress || from == to || normalizeDecimal(value) == "0"
 }
 
 func (r *IndexerRepository) applyCostBasisDelta(event models.IndexedChainEvent, address string, delta string) error {
@@ -1504,7 +1576,7 @@ func (r *IndexerRepository) markGovernanceProposalTallied(event models.IndexedCh
 	return err
 }
 
-// governanceParamActionLabel derives the governance action label from the 20260713 paramId.
+// governanceParamActionLabel derives the governance action label from the current paramId contract.
 func governanceParamActionLabel(paramID uint64) string {
 	switch paramID {
 	case 1:
@@ -1787,18 +1859,7 @@ func (r *IndexerRepository) insertPoints(event models.IndexedChainEvent, sourceT
 		referrerPoints = decimalFloorMul(points, "0.1")
 	}
 
-	tx, err := r.store.DB().Begin()
-	if err != nil {
-		return err
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			_ = tx.Rollback()
-		}
-	}()
-
-	if _, err = tx.Exec(`
+	if _, err := r.store.DB().Exec(`
 		INSERT INTO points_ledger (address, project_address, source_type, source_tx_hash, points, referrer_address, referrer_points)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
 	`, strings.ToLower(event.UserAddress), strings.ToLower(event.ProjectAddress), sourceType, event.TxHash,
@@ -1809,9 +1870,9 @@ func (r *IndexerRepository) insertPoints(event models.IndexedChainEvent, sourceT
 	// Credit the direct referrer in a separate row and stop there; rewards never recurse.
 	if referrerPoints != "0" {
 		referrerAddress := strings.ToLower(strings.TrimSpace(referrer.String))
-		_, _ = tx.Exec(`INSERT IGNORE INTO users (address) VALUES (?)`, referrerAddress)
+		_, _ = r.store.DB().Exec(`INSERT IGNORE INTO users (address) VALUES (?)`, referrerAddress)
 		var rewardExists int
-		if err = tx.QueryRow(`
+		if err := r.store.DB().QueryRow(`
 			SELECT COUNT(1)
 			FROM points_ledger
 			WHERE source_tx_hash = ? AND address = ? AND source_type = 'referrer_bonus'
@@ -1819,7 +1880,7 @@ func (r *IndexerRepository) insertPoints(event models.IndexedChainEvent, sourceT
 			return err
 		}
 		if rewardExists == 0 {
-			if _, err = tx.Exec(`
+			if _, err := r.store.DB().Exec(`
 				INSERT INTO points_ledger (address, project_address, source_type, source_tx_hash, points, referrer_address, referrer_points)
 				VALUES (?, ?, 'referrer_bonus', ?, ?, ?, 0)
 			`, referrerAddress, strings.ToLower(event.ProjectAddress), event.TxHash, referrerPoints,
@@ -1828,11 +1889,6 @@ func (r *IndexerRepository) insertPoints(event models.IndexedChainEvent, sourceT
 			}
 		}
 	}
-
-	if err = tx.Commit(); err != nil {
-		return err
-	}
-	committed = true
 	return nil
 }
 
@@ -1858,21 +1914,72 @@ func (r *IndexerRepository) pointMultiplier(projectAddress, eventTime string) st
 	return normalizeDecimal(multiplier.String)
 }
 
-func (r *IndexerRepository) pledgePointBase(projectAddress, borrowed, userPay string) string {
+func (r *IndexerRepository) pledgePointBase(projectAddress, borrowedWei, userPayWei string) (string, error) {
 	var buyFeeRate sql.NullString
-	_ = r.store.DB().QueryRow(`SELECT buy_fee_rate FROM projects WHERE project_address = ?`,
-		strings.ToLower(strings.TrimSpace(projectAddress))).Scan(&buyFeeRate)
-	return pledgePointBaseFromRate(borrowed, userPay, nullStringValue(buyFeeRate))
+	if err := r.store.DB().QueryRow(`SELECT buy_fee_rate FROM projects WHERE project_address = ?`,
+		strings.ToLower(strings.TrimSpace(projectAddress))).Scan(&buyFeeRate); err != nil {
+		return "", err
+	}
+	return pledgePointBaseFromRate(borrowedWei, userPayWei, nullStringValue(buyFeeRate))
 }
 
-func pledgePointBaseFromRate(borrowed, userPay, buyFeeRate string) string {
-	totalCash := decimalAdd(borrowed, userPay)
-	fee := decimalMul(totalCash, buyFeeRate)
-	base := decimalSub(userPay, fee)
-	if decimalSign(base) <= 0 {
-		return "0"
+func pledgePointBaseFromRate(borrowedWei, userPayWei, buyFeeRate string) (string, error) {
+	borrowed, ok := new(big.Int).SetString(strings.TrimSpace(borrowedWei), 10)
+	if !ok || borrowed.Sign() < 0 {
+		return "", errors.New("invalid PledgeCreated borrowed amount")
 	}
-	return base
+	userPay, ok := new(big.Int).SetString(strings.TrimSpace(userPayWei), 10)
+	if !ok || userPay.Sign() < 0 {
+		return "", errors.New("invalid PledgeCreated userPay amount")
+	}
+	rate, ok := new(big.Rat).SetString(normalizeDecimal(buyFeeRate))
+	if !ok || rate.Sign() < 0 {
+		return "", errors.New("invalid project buy fee rate")
+	}
+	ppmRat := new(big.Rat).Mul(rate, new(big.Rat).SetInt64(1_000_000))
+	if !ppmRat.IsInt() || !ppmRat.Num().IsInt64() {
+		return "", errors.New("project buy fee rate is not an exact ppm value")
+	}
+	ppm := ppmRat.Num().Int64()
+	if ppm < 0 || ppm > 1_000_000 {
+		return "", errors.New("project buy fee rate is outside ppm range")
+	}
+	total := new(big.Int).Add(new(big.Int).Set(borrowed), userPay)
+	denominator := big.NewInt(1_000_000 + ppm)
+	candidate := new(big.Int).Div(new(big.Int).Mul(total, big.NewInt(1_000_000)), denominator)
+	curveCost := (*big.Int)(nil)
+	for delta := int64(-2); delta <= 2; delta++ {
+		value := new(big.Int).Add(new(big.Int).Set(candidate), big.NewInt(delta))
+		if value.Sign() < 0 {
+			continue
+		}
+		fee := ceilMulPPM(value, ppm)
+		if new(big.Int).Add(new(big.Int).Set(value), fee).Cmp(total) == 0 {
+			curveCost = value
+			break
+		}
+	}
+	if curveCost == nil {
+		return "", errors.New("PledgeCreated amounts do not match the configured buy fee")
+	}
+	if borrowed.Cmp(curveCost) > 0 {
+		return "", errors.New("PledgeCreated borrowed amount exceeds curve cost")
+	}
+	fee := ceilMulPPM(curveCost, ppm)
+	base := new(big.Int).Sub(userPay, fee)
+	if base.Sign() <= 0 {
+		return "0", nil
+	}
+	return decimalFromWeiString(base.String()), nil
+}
+
+func ceilMulPPM(value *big.Int, ppm int64) *big.Int {
+	if value == nil || value.Sign() == 0 || ppm == 0 {
+		return new(big.Int)
+	}
+	numerator := new(big.Int).Mul(new(big.Int).Set(value), big.NewInt(ppm))
+	numerator.Add(numerator, big.NewInt(999_999))
+	return numerator.Div(numerator, big.NewInt(1_000_000))
 }
 
 func (r *IndexerRepository) insertUserTransaction(event models.IndexedChainEvent, address, txType, amountStable, amountToken string) {
@@ -2270,8 +2377,23 @@ func (r *IndexerRepository) upsertScaleTierFromEvent(event models.IndexedChainEv
 	if tierID == "" {
 		return errors.New("ScaleTierUpdated missing scaleTier")
 	}
-	version := 1
-	_ = r.store.DB().QueryRow(`SELECT COALESCE(MAX(version), 0) + 1 FROM scale_tier_configs WHERE tier_id = ?`, tierID).Scan(&version)
+	versionText := stringFromPayload(event.RawJSON, "version")
+	if strings.TrimSpace(versionText) == "" {
+		if err := r.store.DB().QueryRow(`
+			SELECT JSON_UNQUOTE(JSON_EXTRACT(raw_json, '$.version'))
+			FROM chain_events
+			WHERE chain_id = ? AND tx_hash = ? AND event_name = 'ScaleTierVersionUpdated'
+			  AND log_index > ? AND LOWER(JSON_UNQUOTE(JSON_EXTRACT(raw_json, '$.scaleTier'))) = ?
+			ORDER BY log_index ASC
+			LIMIT 1
+		`, event.ChainID, strings.ToLower(event.TxHash), event.LogIndex, tierID).Scan(&versionText); err != nil {
+			return fmt.Errorf("find matching ScaleTierVersionUpdated: %w", err)
+		}
+	}
+	version, err := strconv.ParseUint(versionText, 10, 64)
+	if err != nil || version == 0 {
+		return errors.New("ScaleTierUpdated missing matching chain version")
+	}
 	tierName := tierID
 	switch tierID {
 	case "0x8ba13e97c182dded16b38dca767cb7eec95abf53928bb8e0159c1d24ea7b18e4":
@@ -2279,7 +2401,7 @@ func (r *IndexerRepository) upsertScaleTierFromEvent(event models.IndexedChainEv
 	case "0xcd2aa7726975e19f85c4a04a29ea2c90d911a003655ac0866882809559548f9c":
 		tierName = "standard-prod-sim"
 	}
-	_, err := r.store.DB().Exec(`
+	_, err = r.store.DB().Exec(`
 		INSERT INTO scale_tier_configs (
 			tier_id, tier_name, curve_table_address, graduation_adapter, f_open,
 			min_node_count, default_node_count, max_node_count,
@@ -2288,7 +2410,15 @@ func (r *IndexerRepository) upsertScaleTierFromEvent(event models.IndexedChainEv
 			graduation_notice, graduation_volume_window, curve_params_hash, curve_points_hash, enabled,
 			version, effective_block, tx_hash, log_index, effective_at, created_by
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'chain-indexer')
-		ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), effective_at = VALUES(effective_at)
+		ON DUPLICATE KEY UPDATE
+			tier_name = VALUES(tier_name), curve_table_address = VALUES(curve_table_address), graduation_adapter = VALUES(graduation_adapter), f_open = VALUES(f_open),
+			min_node_count = VALUES(min_node_count), default_node_count = VALUES(default_node_count), max_node_count = VALUES(max_node_count),
+			min_node_price = VALUES(min_node_price), default_node_price = VALUES(default_node_price), max_node_price = VALUES(max_node_price),
+			max_node_purchase_bps = VALUES(max_node_purchase_bps), node_sale_duration = VALUES(node_sale_duration),
+			governance_voting_period = VALUES(governance_voting_period), governance_timelock = VALUES(governance_timelock),
+			graduation_min_trading_duration = VALUES(graduation_min_trading_duration), graduation_notice = VALUES(graduation_notice), graduation_volume_window = VALUES(graduation_volume_window),
+			curve_params_hash = VALUES(curve_params_hash), curve_points_hash = VALUES(curve_points_hash), enabled = VALUES(enabled),
+			effective_block = VALUES(effective_block), tx_hash = VALUES(tx_hash), log_index = VALUES(log_index), effective_at = VALUES(effective_at), created_by = VALUES(created_by)
 	`, tierID, tierName, payloadAddress(event.RawJSON, "curveTable"), payloadAddress(event.RawJSON, "graduationAdapter"),
 		decimalFromWeiString(stringFromPayload(event.RawJSON, "fOpen")),
 		stringFromPayload(event.RawJSON, "minNodeCount"), stringFromPayload(event.RawJSON, "defaultNodeCount"), stringFromPayload(event.RawJSON, "maxNodeCount"),
@@ -2298,6 +2428,40 @@ func (r *IndexerRepository) upsertScaleTierFromEvent(event models.IndexedChainEv
 		stringFromPayload(event.RawJSON, "graduationNotice"), stringFromPayload(event.RawJSON, "graduationVolumeWindow"), strings.ToLower(stringFromPayload(event.RawJSON, "curveParamsHash")), strings.ToLower(stringFromPayload(event.RawJSON, "curvePointsHash")), boolFromPayload(event.RawJSON, "enabled"),
 		version, event.BlockNumber, strings.ToLower(event.TxHash), event.LogIndex, event.BlockTime)
 	return err
+}
+
+func (r *IndexerRepository) applyScaleTierVersionFromEvent(event models.IndexedChainEvent) error {
+	tierID := strings.ToLower(stringFromPayload(event.RawJSON, "scaleTier"))
+	versionText := stringFromPayload(event.RawJSON, "version")
+	version, err := strconv.ParseUint(versionText, 10, 64)
+	if tierID == "" || err != nil || version == 0 {
+		return errors.New("ScaleTierVersionUpdated has invalid scaleTier or version")
+	}
+	result, err := r.store.DB().Exec(`
+		UPDATE scale_tier_configs
+		SET version = ?
+		WHERE tier_id = ? AND tx_hash = ? AND effective_block = ?
+	`, version, tierID, strings.ToLower(event.TxHash), event.BlockNumber)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		var exists int
+		if queryErr := r.store.DB().QueryRow(`
+			SELECT COUNT(1) FROM scale_tier_configs
+			WHERE tier_id = ? AND tx_hash = ? AND effective_block = ? AND version = ?
+		`, tierID, strings.ToLower(event.TxHash), event.BlockNumber, version).Scan(&exists); queryErr != nil {
+			return queryErr
+		}
+		if exists == 0 {
+			return errors.New("ScaleTierVersionUpdated has no matching ScaleTierUpdated projection")
+		}
+	}
+	return nil
 }
 
 func (r *IndexerRepository) insertChainConfigAudit(event models.IndexedChainEvent, key string) error {
@@ -2376,12 +2540,12 @@ func (r *IndexerRepository) initializeLPFeePolicy(event models.IndexedChainEvent
 		return err
 	}
 	nonFloor := nodeBps + issuerBps + platformBps
-	lpNode, lpCreator, lpPlatform := uint64(5000), uint64(2500), uint64(2500)
-	if nonFloor > 0 {
-		lpNode = nodeBps * 10000 / nonFloor
-		lpCreator = issuerBps * 10000 / nonFloor
-		lpPlatform = 10000 - lpNode - lpCreator
+	if nonFloor == 0 {
+		return errors.New("cannot freeze LP fee policy from an empty non-floor split")
 	}
+	lpNode := nodeBps * 10000 / nonFloor
+	lpCreator := issuerBps * 10000 / nonFloor
+	lpPlatform := uint64(10000) - lpNode - lpCreator
 	_, err := r.store.DB().Exec(`UPDATE projects SET lp_fee_node_bps = ?, lp_fee_creator_bps = ?, lp_fee_platform_bps = ? WHERE project_address = ?`, lpNode, lpCreator, lpPlatform, strings.ToLower(event.ProjectAddress))
 	return err
 }
@@ -2391,17 +2555,11 @@ func (r *IndexerRepository) applyGraduationExecuted(event models.IndexedChainEve
 	if projectAddress == "" {
 		return errors.New("GraduationExecuted missing project address")
 	}
-	tx, err := r.store.DB().Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
 	graduationPrice := stringFromPayload(event.RawJSON, "graduationPrice")
 	migratedCash := decimalFromWeiString(stringFromPayload(event.RawJSON, "migratedCash"))
 	poolID := strings.ToLower(stringFromPayload(event.RawJSON, "poolId"))
 	pledgedBurned := decimalFromWeiString(stringFromPayload(event.RawJSON, "pledgedBurned"))
-	result, err := tx.Exec(`
+	result, err := r.store.DB().Exec(`
 		UPDATE graduation_announcements
 		SET execute_tx_hash = ?, execute_time = ?, graduation_price = ?, r_cash_migrated = ?,
 		    graduated_pool_id = ?, pledged_burned = ?, status = 'executed'
@@ -2412,7 +2570,7 @@ func (r *IndexerRepository) applyGraduationExecuted(event models.IndexedChainEve
 		return err
 	}
 	if affected, _ := result.RowsAffected(); affected == 0 {
-		if _, err := tx.Exec(`
+		if _, err := r.store.DB().Exec(`
 			INSERT INTO graduation_announcements (
 				project_address, announce_tx_hash, announce_time, execute_tx_hash, execute_time,
 				graduation_price, r_cash_migrated, graduated_pool_id, pledged_burned, status
@@ -2426,25 +2584,7 @@ func (r *IndexerRepository) applyGraduationExecuted(event models.IndexedChainEve
 		}
 	}
 
-	var nodeBps, issuerBps, platformBps uint64
-	if err := tx.QueryRow(`SELECT fee_node_bps, fee_issuer_bps, fee_platform_bps FROM projects WHERE project_address = ?`, projectAddress).Scan(&nodeBps, &issuerBps, &platformBps); err != nil {
-		return err
-	}
-	nonFloor := nodeBps + issuerBps + platformBps
-	lpNode, lpCreator, lpPlatform := uint64(5000), uint64(2500), uint64(2500)
-	if nonFloor > 0 {
-		lpNode = nodeBps * 10000 / nonFloor
-		lpCreator = issuerBps * 10000 / nonFloor
-		lpPlatform = 10000 - lpNode - lpCreator
-	}
-	if _, err := tx.Exec(`
-		UPDATE projects
-		SET lp_fee_node_bps = ?, lp_fee_creator_bps = ?, lp_fee_platform_bps = ?, updated_at = CURRENT_TIMESTAMP(3)
-		WHERE project_address = ?
-	`, lpNode, lpCreator, lpPlatform, projectAddress); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`
+	if _, err := r.store.DB().Exec(`
 		UPDATE user_project_positions
 		SET pledged_amount = 0, pledge_debt_stable = 0, pledge_cost_basis_stable = 0,
 		    updated_block = ?, updated_at = CURRENT_TIMESTAMP(3)
@@ -2452,7 +2592,7 @@ func (r *IndexerRepository) applyGraduationExecuted(event models.IndexedChainEve
 	`, event.BlockNumber, projectAddress); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (r *IndexerRepository) applyExecutedGovernancePolicy(event models.IndexedChainEvent) error {
@@ -2624,7 +2764,10 @@ func (r *IndexerRepository) insertTradeFeeIncomeLedger(event models.IndexedChain
 	if normalizeDecimal(totalFee) == "0" {
 		return nil
 	}
-	ctx := r.latestFeeSplitContext(event.ProjectAddress)
+	ctx, err := r.latestFeeSplitContext(event.ProjectAddress)
+	if err != nil {
+		return err
+	}
 	entries := []struct {
 		kind      string
 		recipient string
@@ -2665,7 +2808,10 @@ func (r *IndexerRepository) insertProfitTaxIncomeLedger(event models.IndexedChai
 	if normalizeDecimal(totalTax) == "0" {
 		return nil
 	}
-	ctx := r.latestFeeSplitContext(event.ProjectAddress)
+	ctx, err := r.latestFeeSplitContext(event.ProjectAddress)
+	if err != nil {
+		return err
+	}
 	floorPart := decimalFromWeiString(stringFromPayload(raw, "floorPart"))
 	issuerPart := decimalFromWeiString(stringFromPayload(raw, "issuerPart"))
 	platformPart := decimalFromWeiString(stringFromPayload(raw, "platformPart"))
@@ -2706,9 +2852,12 @@ func (r *IndexerRepository) insertProfitTaxIncomeLedger(event models.IndexedChai
 
 func (r *IndexerRepository) insertPlatformIncomeLedger(event models.IndexedChainEvent) error {
 	project := payloadAddress(event.RawJSON, "project")
-	ctx := r.latestFeeSplitContext(firstNonEmptyRepo(project, event.ProjectAddress))
 	recipient := payloadAddress(event.RawJSON, "payout")
-	if recipient == "" {
+	if recipient == "" && firstNonEmptyRepo(project, event.ProjectAddress) != "" {
+		ctx, err := r.latestFeeSplitContext(firstNonEmptyRepo(project, event.ProjectAddress))
+		if err != nil {
+			return err
+		}
 		recipient = ctx.Platform
 	}
 	if recipient == "" {
@@ -2736,7 +2885,10 @@ func (r *IndexerRepository) insertLPFeeIncomeLedger(event models.IndexedChainEve
 	if normalizeDecimal(distributed) == "0" {
 		return nil
 	}
-	ctx := r.latestFeeSplitContext(event.ProjectAddress)
+	ctx, err := r.latestFeeSplitContext(event.ProjectAddress)
+	if err != nil {
+		return err
+	}
 	entries := []struct {
 		kind      string
 		recipient string
@@ -2771,7 +2923,10 @@ func (r *IndexerRepository) insertLPFeeIncomeLedger(event models.IndexedChainEve
 }
 
 func (r *IndexerRepository) insertFeePolicySnapshotFromEvent(event models.IndexedChainEvent) error {
-	ctx := r.latestFeeSplitContext(event.ProjectAddress)
+	ctx, err := r.latestFeeSplitContext(event.ProjectAddress)
+	if err != nil {
+		return err
+	}
 	raw := event.RawJSON
 	var nextVersion int
 	if err := r.store.DB().QueryRow(`
@@ -2779,7 +2934,7 @@ func (r *IndexerRepository) insertFeePolicySnapshotFromEvent(event models.Indexe
 	`, strings.ToLower(event.ProjectAddress)).Scan(&nextVersion); err != nil {
 		return err
 	}
-	_, err := r.store.DB().Exec(`
+	_, err = r.store.DB().Exec(`
 		INSERT IGNORE INTO project_fee_snapshots (
 			project_address, version, status, source, buy_fee_rate, sell_fee_rate, profit_tax_rate,
 			fee_floor_bps, fee_node_bps, fee_issuer_bps, fee_platform_bps,
@@ -2796,23 +2951,20 @@ func (r *IndexerRepository) insertFeePolicySnapshotFromEvent(event models.Indexe
 	return err
 }
 
-func (r *IndexerRepository) latestFeeSplitContext(projectAddress string) feeSplitContext {
+func (r *IndexerRepository) latestFeeSplitContext(projectAddress string) (feeSplitContext, error) {
 	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
-	ctx := feeSplitContext{
-		FloorBps:      7500,
-		NodeBps:       1250,
-		IssuerBps:     625,
-		PlatformBps:   625,
-		LPNodeBps:     5000,
-		LPCreatorBps:  2500,
-		LPPlatformBps: 2500,
-	}
-	_ = r.store.DB().QueryRow(`
-		SELECT issuer_address, platform_payout_addr
+	ctx := feeSplitContext{}
+	if err := r.store.DB().QueryRow(`
+		SELECT issuer_address, platform_payout_addr,
+		       fee_floor_bps, fee_node_bps, fee_issuer_bps, fee_platform_bps,
+		       lp_fee_node_bps, lp_fee_creator_bps, lp_fee_platform_bps
 		FROM projects
 		WHERE project_address = ?
-	`, projectAddress).Scan(&ctx.Issuer, &ctx.Platform)
-	_ = r.store.DB().QueryRow(`
+	`, projectAddress).Scan(&ctx.Issuer, &ctx.Platform, &ctx.FloorBps, &ctx.NodeBps,
+		&ctx.IssuerBps, &ctx.PlatformBps, &ctx.LPNodeBps, &ctx.LPCreatorBps, &ctx.LPPlatformBps); err != nil {
+		return ctx, fmt.Errorf("load fee split for %s: %w", projectAddress, err)
+	}
+	if err := r.store.DB().QueryRow(`
 		SELECT fee_floor_bps, fee_node_bps, fee_issuer_bps, fee_platform_bps,
 		       lp_fee_node_bps, lp_fee_creator_bps, lp_fee_platform_bps, platform_payout_addr
 		FROM project_fee_snapshots
@@ -2820,10 +2972,19 @@ func (r *IndexerRepository) latestFeeSplitContext(projectAddress string) feeSpli
 		ORDER BY effective_block DESC, version DESC
 		LIMIT 1
 	`, projectAddress).Scan(&ctx.FloorBps, &ctx.NodeBps, &ctx.IssuerBps, &ctx.PlatformBps,
-		&ctx.LPNodeBps, &ctx.LPCreatorBps, &ctx.LPPlatformBps, &ctx.Platform)
+		&ctx.LPNodeBps, &ctx.LPCreatorBps, &ctx.LPPlatformBps, &ctx.Platform); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return ctx, fmt.Errorf("load active fee snapshot for %s: %w", projectAddress, err)
+	}
+	if ctx.FloorBps+ctx.NodeBps+ctx.IssuerBps+ctx.PlatformBps != 10000 {
+		return ctx, fmt.Errorf("invalid fee split for %s", projectAddress)
+	}
+	lpTotal := ctx.LPNodeBps + ctx.LPCreatorBps + ctx.LPPlatformBps
+	if lpTotal != 0 && lpTotal != 10000 {
+		return ctx, fmt.Errorf("invalid LP fee split for %s", projectAddress)
+	}
 	ctx.Issuer = strings.ToLower(strings.TrimSpace(ctx.Issuer))
 	ctx.Platform = strings.ToLower(strings.TrimSpace(ctx.Platform))
-	return ctx
+	return ctx, nil
 }
 
 func operationActionFromEvent(eventName string) string {

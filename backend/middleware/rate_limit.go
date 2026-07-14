@@ -1,7 +1,9 @@
 package middleware
 
 import (
+	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -79,17 +81,49 @@ func (rl *RateLimiter) IsAllowed(ip string) bool {
 func RateLimitMiddleware(rate int, window time.Duration) web.FilterFunc {
 	limiter := NewRateLimiter(rate, window)
 	return func(ctx *context.Context) {
-		ip := ctx.Request.RemoteAddr
-		// 尝试从 X-Forwarded-For 获取真实 IP
-		if forwarded := ctx.Request.Header.Get("X-Forwarded-For"); forwarded != "" {
-			ip = forwarded
-		}
+		ip := requestClientIP(ctx.Request)
 		if !limiter.IsAllowed(ip) {
 			ctx.Output.SetStatus(http.StatusTooManyRequests)
 			ctx.Output.JSON(`{"code":429,"message":"Too many requests. Please try again later."}`, false, false)
 			return
 		}
 	}
+}
+
+func requestClientIP(request *http.Request) string {
+	if request == nil {
+		return "unknown"
+	}
+	direct := strings.TrimSpace(request.RemoteAddr)
+	host, _, err := net.SplitHostPort(direct)
+	if err == nil {
+		direct = host
+	}
+	directIP := net.ParseIP(strings.Trim(direct, "[]"))
+	if directIP == nil {
+		return direct
+	}
+	if isTrustedProxy(directIP) {
+		forwarded := strings.Split(request.Header.Get("X-Forwarded-For"), ",")
+		if len(forwarded) > 0 {
+			candidate := net.ParseIP(strings.TrimSpace(forwarded[0]))
+			if candidate != nil {
+				return candidate.String()
+			}
+		}
+	}
+	return directIP.String()
+}
+
+func isTrustedProxy(ip net.IP) bool {
+	raw := strings.TrimSpace(web.AppConfig.DefaultString("trusted_proxy_cidrs", "127.0.0.0/8,::1/128"))
+	for _, item := range strings.Split(raw, ",") {
+		_, network, err := net.ParseCIDR(strings.TrimSpace(item))
+		if err == nil && network.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // GlobalRateLimiter 全局速率限制器实例

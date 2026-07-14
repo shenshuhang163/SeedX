@@ -18,6 +18,8 @@ type BaseController struct {
 	web.Controller
 }
 
+const maxJSONBodyBytes = 1 << 20
+
 func (c *BaseController) DecodeJSON(target interface{}) error {
 	raw, err := c.rawRequestBody()
 	if err != nil {
@@ -27,12 +29,11 @@ func (c *BaseController) DecodeJSON(target interface{}) error {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
-		log.Printf("[decode-json] method=%s path=%s len=%d content-type=%q body-prefix=%q err=%v",
+		log.Printf("[decode-json] method=%s path=%s len=%d content-type=%q err=%v",
 			c.Ctx.Request.Method,
 			c.Ctx.Request.URL.Path,
 			len(raw),
 			c.Ctx.Request.Header.Get("Content-Type"),
-			bodyPrefix(raw, 256),
 			err,
 		)
 		return err
@@ -49,14 +50,23 @@ func (c *BaseController) DecodeJSON(target interface{}) error {
 
 func (c *BaseController) rawRequestBody() ([]byte, error) {
 	if len(c.Ctx.Input.RequestBody) > 0 {
+		if len(c.Ctx.Input.RequestBody) > maxJSONBodyBytes {
+			return nil, errors.New("request body exceeds 1 MiB")
+		}
 		return c.Ctx.Input.RequestBody, nil
 	}
 	if c.Ctx == nil || c.Ctx.Request == nil || c.Ctx.Request.Body == nil {
 		return nil, errors.New("request body is empty")
 	}
-	raw, err := io.ReadAll(c.Ctx.Request.Body)
+	if c.Ctx.Request.ContentLength > maxJSONBodyBytes {
+		return nil, errors.New("request body exceeds 1 MiB")
+	}
+	raw, err := io.ReadAll(io.LimitReader(c.Ctx.Request.Body, maxJSONBodyBytes+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(raw) > maxJSONBodyBytes {
+		return nil, errors.New("request body exceeds 1 MiB")
 	}
 	c.Ctx.Input.RequestBody = raw
 	c.Ctx.Request.Body = io.NopCloser(bytes.NewReader(raw))
@@ -70,13 +80,6 @@ func (c *BaseController) rawRequestBody() ([]byte, error) {
 		return nil, errors.New("request body is empty")
 	}
 	return raw, nil
-}
-
-func bodyPrefix(raw []byte, limit int) string {
-	if len(raw) <= limit {
-		return string(raw)
-	}
-	return string(raw[:limit])
 }
 
 func (c *BaseController) JSONOK(data interface{}) {

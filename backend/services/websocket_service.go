@@ -24,7 +24,7 @@ type Client struct {
 	Projects             map[string]bool
 	SupportConversations map[uint64]bool
 	Address              string
-	IsAdmin              bool
+	CanAccessSupport     func(uint64) bool
 	mu                   sync.RWMutex
 }
 
@@ -82,9 +82,9 @@ func (h *WebSocketHub) Run() {
 				}
 				if message.ConversationID != 0 {
 					client.mu.RLock()
-					subscribed := client.SupportConversations[message.ConversationID] || client.IsAdmin
+					subscribed := client.SupportConversations[message.ConversationID]
 					client.mu.RUnlock()
-					if !subscribed {
+					if !subscribed || !client.CanAccessSupportConversation(message.ConversationID) {
 						continue
 					}
 				}
@@ -198,6 +198,10 @@ func (c *Client) UnsubscribeSupportConversation(conversationID uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.SupportConversations, conversationID)
+}
+
+func (c *Client) CanAccessSupportConversation(conversationID uint64) bool {
+	return conversationID != 0 && c.CanAccessSupport != nil && c.CanAccessSupport(conversationID)
 }
 
 // Global WebSocket hub instance
