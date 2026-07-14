@@ -1,6 +1,6 @@
 # SeedX BSC 测试网合约对接说明
 
-本文档面向后端和前端联调用。部署详情原始 JSON 见 `deployments/bsc-testnet.json`，ABI 见 `artifacts/contracts/**/**/*.json`。
+本文档面向后端和前端联调用。下列地址属于 v2 修复前的历史部署；最新源码重新部署前不得与新 ABI 混用。新部署详情以 `deployments/bsc-testnet.json` 和自动生成的 `docs/SeedX_BSC测试网部署证据.generated.md` 为准，ABI 必须由相同源码编译生成。
 
 ## 网络
 
@@ -10,26 +10,31 @@
 | chainId | `97` |
 | RPC | `https://data-seed-prebsc-1-s1.binance.org:8545` |
 | Explorer | `https://testnet.bscscan.com/` |
-| 编译器 | Solidity `0.8.24`, optimizer `true`, runs `0`, viaIR `true` |
+| 编译器 | Solidity `0.8.24`, optimizer `true`, runs `0`, viaIR `true`, EVM `paris` |
 
 ## 合约地址
 
 | 名称 | 地址 | 说明 |
 | --- | --- | --- |
-| usdtTest | `0xB6Bce3E48E8f0818680EfC80CBdBFBc15e620110` | 测试 USDT，18 decimals，开放 `mint` |
-| CurveTableRegistry | `0xF2F3E945292488c901d3F9Ad21E6394EC8C40Dcc` | 曲线表注册表 |
-| Standard Debug CurveTable | `0xF6A141f77390e36F697D955840CC937FF51f524B` | `standard-debug`，4 点调试曲线 |
-| Standard Prod-Sim CurveTable | `0x44e66665D5ba73CB3DA2b814B39b02A415D7C4AB` | `standard-prod-sim`，513 点生产模拟曲线 |
-| MockGraduationAdapter | `0x5203c5e814985a1342fc6641797a2fa8fB4ebce4` | 测试网毕业迁移 mock adapter |
-| PancakeV3GraduationAdapter | `0x589a00979A686685FDF725aE99C1dbC0cf36b32b` | 本次选用的真实 Pancake V3 adapter |
-| SeedXProject Implementation | `0x4d49Cd50c9aCc3f8D2E47F15B104dA0bBa35B919` | 项目 clone 实现合约，不直接作为项目使用 |
-| PlatformMultisig | `0x8E37e50E95D2D2d7D1bb5337311E7b1F439B3651` | 平台收款与平台参数多签 |
-| SeedXPlatform | `0x31d666d81Ce420cb8a30C00AF207bD17c7b08298` | 创建项目入口 |
-| Demo Project SDXT | `0xdc72a19e5F866b51A86B8b0808Fd3d3Bc4dEC5E9` | 已完成 Pancake V3 毕业演练的测试项目 |
+| usdtTest | `0x6c76a01c3a8933ac76582f7687449F37a5905a89` | 测试 USDT，18 decimals，开放 `mint` |
+| CurveTableRegistry | `0x398A9324B2a3CB66359B59B73cCec04F44bE0CF6` | 曲线表注册表 |
+| Standard Debug CurveTable | `0x48250317aD80A550cf44389A05C9F30AABa42DeD` | `standard-debug`，5 点调试曲线 |
+| Standard Prod-Sim CurveTable | `0xB23AD928BDEAb476930E7f7c5693eC6A1D244807` | `standard-prod-sim`，513 点生产模拟曲线 |
+| PancakeInfinityCLGraduationAdapter | `0xaf726008f6ec704DA2613b25efc9a75426E660BE` | 唯一毕业迁移 adapter |
+| SeedXInfinityHook | `0x150FF0AC20866C0CCeDE4c9F7D01a3Aa3D86192d` | 限制初始化/加仓并永久拒绝减少流动性 |
+| Pancake Infinity CLPositionManager | `0x77DedB52EC6260daC4011313DBEE09616d30d122` | Pancake 官方测试网合约 |
+| Pancake Infinity CLPoolManager | `0x36A12c70c9Cf64f24E89ee132BF93Df2DCD199d4` | Pancake 官方测试网合约 |
+| Pancake Infinity Permit2 | `0x31c2F6fcFf4F8759b3Bd5Bf0e1084A055615c768` | Pancake 官方测试网授权合约 |
+| SeedXProjectRules | `0xe85A5f7E30c364F3f3c5C3229f3B12b767C2Ed4D` | Project 外部链接规则与不变式库 |
+| SeedXProject Implementation | `0x47bb01FB0dCEDC0F2deadFc8dA948993e0Ee2478` | 项目 clone 实现合约，不直接作为项目使用 |
+| PlatformMultisig | `0x9Bac14DBB46ac9406d49e1d1DaaE86F891EdB255` | 创建费管理与平台收款多签 |
+| SeedXPlatform | `0x737366ABEc8C6440426cfAa9e9aF61aD7c400D89` | 创建项目入口 |
+| Demo Project SDXT | `0x8b215AB0E58A6c1E396da1E63332d230c18c651f` | 审计修复版完整流程测试项目 |
 
 ## 通用单位
 
-- 所有 token 数量均为 18 decimals。
+- 项目 Token 和稳定币均为 18 decimals；附带锁仓资产使用其自身 decimals。
+- 稳定币必须是无转账税、非 rebase、精确到账的标准 BEP-20；实际收付不精确时合约回滚 `StableTransferMismatch()`。
 - `buyFeeRate`、`sellFeeRate`、`profitTaxRate` 的分母是 `1_000_000`，例如 `20000 = 2%`。
 - `feeFloorBps`、`feeNodeBps`、`feeIssuerBps`、`feePlatformBps` 的分母是 `10_000`。
 - `ProjectState`: `0 NodeSale`, `1 LaunchFailed`, `2 Trading`, `3 Graduating`, `4 Graduated`。
@@ -39,21 +44,24 @@
 | 参数 | 值 |
 | --- | --- |
 | `creationFee` | `100000000000000000000`，即 `100 USDTTest` |
-| `platformPayout` | `0x8E37e50E95D2D2d7D1bb5337311E7b1F439B3651` |
-| `platformAdmin` | `0x8E37e50E95D2D2d7D1bb5337311E7b1F439B3651` |
+| `platformPayout` | `0x9Bac14DBB46ac9406d49e1d1DaaE86F891EdB255` |
+| `platformAdmin` | `0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92` |
+| `creationFeeAdmin` | `0x9Bac14DBB46ac9406d49e1d1DaaE86F891EdB255` |
 | `scaleTier` | `0xcd2aa7726975e19f85c4a04a29ea2c90d911a003655ac0866882809559548f9c` |
 | `scaleTier` 明文 | `standard-prod-sim` |
-| `curveParamsHash` | `0x35e72e143005101464557a5af37b52ce9902392d2a2ea4abf8ac65e4f97871ca` |
+| `curveParamsHash` | `0x84fc393fc1e00c6ae6db4e46ce3355f7999066e7f88e70f0f7fe36a82d566bb9` |
+| `curvePointsHash` | `0x566c311629d4c809645f94f02bbd4ee14f35f90256fab8c12b09f6bfc8d8b115` |
 | `fOpen` | `0.001 USDTTest` |
 | `minNodeCount / defaultNodeCount / maxNodeCount` | `100 / 100 / 200` |
 | `minNodePrice / defaultNodePrice / maxNodePrice` | `100 / 100 / 150 USDTTest` |
 | `maxNodePurchaseBps` | `10000`，即单地址最多可认购 100% 节点 |
+| `nodeSaleDuration` | `604800` 秒，7 天 |
 | `governanceVotingPeriod` | `300` 秒，5 分钟 |
 | `governanceTimelock` | `60` 秒，1 分钟 |
 | `graduationMinTradingDuration` | `600` 秒，10 分钟 |
 | `graduationNotice` | `300` 秒，5 分钟 |
 
-`platformAdmin` 和 `platformPayout` 当前都是 `PlatformMultisig` 合约地址，不是 EOA 钱包地址，没有私钥。测试网多签配置如下：
+`platformAdmin` 是 Owner EOA，直接管理 Scale Tier 等非资金配置。`creationFeeAdmin` 与 `platformPayout` 是 PlatformMultisig。多签配置如下：
 
 | 项 | 值 |
 | --- | --- |
@@ -63,7 +71,7 @@
 | UserA | `0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a` |
 | UserB | `0x64321Ee59D40DC177d16481637a987539ed9B39D` |
 
-前后端测试平台参数修改时，需要用 signer 钱包调用 `PlatformMultisig.submit(target, value, data)` 提交交易，再由另一个 signer 调用 `PlatformMultisig.approve(txId)`；达到阈值后由多签合约执行目标调用。
+修改 Scale Tier 时由 `platformAdmin` 直接调用 `setScaleTier()`。修改创建费时，由 signer 钱包调用 `PlatformMultisig.submit(SeedXPlatform, 0, updateCreationFee calldata)`，再由另一 signer `approve(txId)`。
 
 ## 创建项目
 
@@ -84,7 +92,6 @@ struct CreateProjectParams {
     bytes32 scaleTier;
     uint256 nodeCount;
     uint256 nodePrice;
-    uint256 nodeSaleDuration;
     address altToken;
     uint256 altTokenPerNode;
     uint256 buyFeeRate;
@@ -107,33 +114,34 @@ struct CreateProjectParams {
 
 - `tokenSymbol` 只允许大写字母和数字，长度 `1..10`，首字符必须是大写字母。
 - `nodeCount` 和 `nodePrice` 由 `scaleTier` 范围约束；传 `0` 使用 tier 默认值。传非 0 值时，必须落在 tier 的 min/max 范围内，并通过合约的开盘可行性预检。
+- `nodeSaleDuration` 不再由 Issuer 提交，由所选 Scale Tier 固化。
+- `buyFeeRate/sellFeeRate/profitTaxRate/minSingleBuy/maxSingleBuy` 及两套分配参数由 Issuer 自定义，但必须满足合约约束。
+- 买卖手续费范围为 0.01%–5.00%、步长 0.01%；盈利税范围为 0%–30.00%、步长 0.01%；`minSingleBuy` 不低于 1 个稳定币。
 - `fee*Bps` 用于手续费分配，`tax*Bps` 用于盈利税分配。两套比例都必须各自合计为 `10000`。
 - `createProject()` 只允许 EOA 调用；合约地址调用会被拒绝。
 - 本次测试网部署的 `altToken` 可以传 `address(0)`，对应 `altTokenPerNode = 0`。
 
 ## Demo Project
 
-地址：`0xdc72a19e5F866b51A86B8b0808Fd3d3Bc4dEC5E9`
+地址：`0x8b215AB0E58A6c1E396da1E63332d230c18c651f`
 
 | 字段 | 值 |
 | --- | --- |
 | name | `SeedX Demo Test` |
 | symbol | `SDXT` |
 | issuer | `0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92` |
-| state | `Graduated` |
+| state | `Graduated`，已完成真实 Infinity 双向 Swap、LP 手续费收取和收费后节点锁定验证 |
 | nodeCount | `100` |
 | nodePrice | `100 USDTTest` |
 | 每地址认购上限 | `100` 个节点 |
 | nodeSaleDuration | `604800` 秒 |
-| graduatedPoolId | `0x2cc81d089a87635f55e5133584ca22f4f3769ef9752995748463801534bf9818` |
-| Pancake V3 LP NFT tokenId | `36188` |
 
 节点认购流程：
 
 1. 用户调用 `usdtTest.approve(project, amount * nodePrice)`。
 2. 用户调用 `project.subscribeNode(amount)`。
 3. 节点售罄后项目自动进入 `Trading`。
-4. 如果到期未售罄，任何人可调用 `markLaunchFailed()`，用户调用 `claimRefund()` 拉取退款。
+4. 如果到期未售罄，任何人可调用 `markLaunchFailed()`；用户调用 `claimRefund()` 单独领取稳定币退款，调用 `claimAltToken()` 单独领取附带资产。
 
 ## 交易接口
 
@@ -143,10 +151,11 @@ struct CreateProjectParams {
 | --- | --- | --- |
 | 买入 | `usdtTest.approve(project, cashIn)` | `project.buy(cashIn, minTokenOut)` |
 | 卖出 | 无需 USDT 授权，用户持有项目 token | `project.sell(tokenIn, minCashOut)` |
-| 质押买入 | `usdtTest.approve(project, userPay)` 且持有项目 token | `project.pledgeBuy(pledgeToken, buyToken)` |
+| 质押买入 | `usdtTest.approve(project, maxUserPay)` 且持有项目 token | `project.pledgeBuy(pledgeToken, buyToken, maxUserPay)` |
 | 赎回质押 | `usdtTest.approve(project, unlockCost)` | `project.unpledge(tokenAmount)` |
 | 锁成节点 | 持有至少一个 `nodeTokenUnit` | `project.lockNode(amount)` |
 | 领取解锁 | 到达 cliff/线性释放时间 | `project.claimUnlocked()` |
+| 领取附带资产 | `claimableAltToken(user) > 0` | `project.claimAltToken()` |
 | 领取手续费 | 有可领取余额 | `project.claimFees()` |
 | 领取利润税 | 有可领取余额 | `project.claimTaxes()` |
 
@@ -158,6 +167,8 @@ struct CreateProjectParams {
 - `project.totalSupply()`
 - `project.balanceOf(user)`
 - `project.costBasis(user)`
+- `project.nodeCostBasisTotal(user)`
+- `project.pledgeCostBasis(user)`
 - `project.nodeSold()`
 - `project.nodeSoldBy(user)`
 - `project.claimableUnlocked(user)`
@@ -184,6 +195,8 @@ struct CreateProjectParams {
 
 只有完整节点持有人可发起参数治理。
 
+提案创建时快照节点资格世代；提案创建后新增或重新锁定的节点仓位不能参与该提案，只能参与后续提案。`NoVotingPower()` 也可能表示仓位晚于该提案快照。
+
 | 操作 | 调用 |
 | --- | --- |
 | 创建提案 | `createProposal(paramId, newValue)` |
@@ -207,15 +220,17 @@ struct CreateProjectParams {
 
 ## 毕业接口
 
-测试网部署脚本默认使用 `MockGraduationAdapter`，用于快速联调毕业流程。需要真实 Pancake V3 测试网毕业演练时，可设置 `GRADUATION_ADAPTER=pancake` 和 `PANCAKE_V3_POSITION_MANAGER` 重新部署，保留 Mock 和 Pancake 两种模式可切换。
+测试网部署只使用 PancakeSwap Infinity CLAMM，不提供 V3 或 Mock 部署切换。Mock 仅保留在本地单元测试中。
 
 | 操作 | 调用 |
 | --- | --- |
 | 触发毕业公告 | `triggerGraduation()` |
-| 公告期后执行毕业 | `executeGraduation(sqrtPriceX96, tickLower, tickUpper)` |
-
-Pancake V3 adapter 真实演练时，`tickLower/tickUpper` 需要由执行端根据项目 Token 与稳定币地址排序、开盘价和 fee tier 的 tick spacing 选择；Mock adapter 会接受但忽略这两个参数。
+| 公告期后执行毕业 | `executeGraduation()` |
 | 收取并分配外部池手续费 | `collectAndDistribute()` |
+
+毕业调用者不传价格或 tick。Project 固化毕业时 `currentPrice`，Infinity adapter 使用 Pancake 官方 TickMath/LiquidityAmounts 等价公式，根据币种排序和真实初始化 tick 自动生成单边稳定币区间并部署最大可表示流动性。LP NFT 永久归 adapter 持有；Hook 对负 `liquidityDelta` 一律回滚。不可避免的稳定币舍入 dust 在首次收取手续费时返还 Project。
+
+本次闭环使用 Pancake 官方 BSC Testnet Universal Router `0x87FD5305E6a40F378da124864B2D479c2028BD86` 完成 Token→USDTTest 和 USDTTest→Token 双向 Swap。收费后销毁 `2.496999999999999999` 个项目 Token，供应分类不变式保持相等；随后 `lockNode()` 链上执行成功。完整证据见 `deployments/bsc-testnet.json.graduationVerification`。
 
 ## 主要事件
 

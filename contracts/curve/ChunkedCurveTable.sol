@@ -11,6 +11,7 @@ contract ChunkedCurveTable is ICurveTable {
     uint256 public constant PRODUCTION_MIN_POINTS = 513;
 
     bytes32 public immutable paramsHash;
+    bytes32 public pointsHash;
     address public immutable owner;
     bool public finalized;
     bool public immutable productionTable = true;
@@ -61,6 +62,7 @@ contract ChunkedCurveTable is ICurveTable {
         if (msg.sender != owner) revert Unauthorized();
         if (finalized) revert Finalized();
         if (_supplies.length < PRODUCTION_MIN_POINTS) revert InvalidPointCount();
+        pointsHash = keccak256(abi.encode(_supplies, _prices));
         finalized = true;
     }
 

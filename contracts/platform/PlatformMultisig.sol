@@ -7,6 +7,7 @@ contract PlatformMultisig {
         uint256 value;
         bytes data;
         uint256 approvalCount;
+        uint256 configVersion;
         uint256 createdAt;
         bool executed;
     }
@@ -17,9 +18,11 @@ contract PlatformMultisig {
     mapping(uint256 => Transaction) public transactions;
     uint256 public threshold;
     uint256 public transactionCount;
+    uint256 public configVersion;
 
     event SignerAdded(address indexed signer);
     event SignerRemoved(address indexed signer);
+    event SignerReplaced(address indexed oldSigner, address indexed newSigner);
     event ThresholdUpdated(uint256 oldThreshold, uint256 newThreshold);
     event TransactionSubmitted(uint256 indexed transactionId, address indexed proposer, address indexed target, uint256 value, bytes data);
     event TransactionApproved(uint256 indexed transactionId, address indexed signer, uint256 approvalCount);
@@ -36,6 +39,7 @@ contract PlatformMultisig {
     error AlreadyExecuted();
     error ThresholdNotMet();
     error CallFailed(bytes result);
+    error StaleTransaction();
 
     modifier onlySigner() {
         if (!isSigner[msg.sender]) revert NotSigner();
@@ -79,6 +83,7 @@ contract PlatformMultisig {
         txn.target = target;
         txn.value = value;
         txn.data = data;
+        txn.configVersion = configVersion;
         txn.createdAt = block.timestamp;
 
         emit TransactionSubmitted(transactionId, msg.sender, target, value, data);
@@ -108,6 +113,7 @@ contract PlatformMultisig {
         isSigner[signer] = true;
         _signers.push(signer);
         _validateThreshold(threshold, _signers.length);
+        configVersion += 1;
         emit SignerAdded(signer);
     }
 
@@ -125,13 +131,31 @@ contract PlatformMultisig {
             }
         }
 
+        configVersion += 1;
         emit SignerRemoved(signer);
+    }
+
+    function replaceSigner(address oldSigner, address newSigner) external onlySelf {
+        if (!isSigner[oldSigner] || newSigner == address(0) || isSigner[newSigner]) revert InvalidSignerSet();
+
+        isSigner[oldSigner] = false;
+        isSigner[newSigner] = true;
+        for (uint256 i = 0; i < _signers.length; i++) {
+            if (_signers[i] == oldSigner) {
+                _signers[i] = newSigner;
+                break;
+            }
+        }
+
+        configVersion += 1;
+        emit SignerReplaced(oldSigner, newSigner);
     }
 
     function updateThreshold(uint256 newThreshold) external onlySelf {
         _validateThreshold(newThreshold, _signers.length);
         uint256 oldThreshold = threshold;
         threshold = newThreshold;
+        configVersion += 1;
         emit ThresholdUpdated(oldThreshold, newThreshold);
     }
 
@@ -142,6 +166,7 @@ contract PlatformMultisig {
     function _approve(uint256 transactionId, address signer) internal {
         Transaction storage txn = transactions[transactionId];
         _requireExisting(txn);
+        if (txn.configVersion != configVersion) revert StaleTransaction();
         if (txn.executed) revert AlreadyExecuted();
         if (approvedBy[transactionId][signer]) revert AlreadyApproved();
 
@@ -153,6 +178,7 @@ contract PlatformMultisig {
     function _execute(uint256 transactionId) internal {
         Transaction storage txn = transactions[transactionId];
         if (txn.executed) revert AlreadyExecuted();
+        if (txn.configVersion != configVersion) revert StaleTransaction();
         if (txn.approvalCount < threshold) revert ThresholdNotMet();
 
         txn.executed = true;

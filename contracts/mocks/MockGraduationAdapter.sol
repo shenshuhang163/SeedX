@@ -29,10 +29,7 @@ contract MockGraduationAdapter is IGraduationAdapter {
         address token,
         address stableToken,
         uint256 stableAmount,
-        uint256 tokenAmount,
-        uint160,
-        int24,
-        int24
+        uint256
     ) external returns (bytes32 poolId, address hookOrLock) {
         poolId = keccak256(abi.encode(block.chainid, address(this), project, nextPoolNonce++));
         hookOrLock = address(this);
@@ -41,14 +38,11 @@ contract MockGraduationAdapter is IGraduationAdapter {
             token: token,
             stableToken: stableToken,
             stableAmount: stableAmount,
-            tokenAmount: tokenAmount,
+            tokenAmount: 0,
             hookOrLock: hookOrLock
         });
         IERC20(stableToken).safeTransferFrom(project, address(this), stableAmount);
-        if (tokenAmount > 0) {
-            IERC20(token).safeTransferFrom(project, address(this), tokenAmount);
-        }
-        emit MockGraduated(poolId, project, stableAmount, tokenAmount);
+        emit MockGraduated(poolId, project, stableAmount, 0);
     }
 
     function setMockFees(bytes32 poolId, uint256 stableFees, uint256 tokenFees) external {

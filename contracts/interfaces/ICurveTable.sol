@@ -4,6 +4,8 @@ pragma solidity ^0.8.24;
 interface ICurveTable {
     function WAD() external pure returns (uint256);
     function paramsHash() external view returns (bytes32);
+    function pointsHash() external view returns (bytes32);
+    function productionTable() external view returns (bool);
     function pointCount() external view returns (uint256);
     function pointAt(uint256 index) external view returns (uint256 supply, uint256 price);
     function rawPriceAtSupply(uint256 supply) external view returns (uint256);
