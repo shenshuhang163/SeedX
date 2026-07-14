@@ -55,6 +55,9 @@ contract SeedXPlatform {
         uint16 taxNodeBps;
         uint16 taxIssuerBps;
         uint16 taxPlatformBps;
+        uint256 maxCreationFee;
+        uint64 expectedTierVersion;
+        uint256 deadline;
     }
 
     IERC20 public immutable stableToken;
@@ -65,6 +68,7 @@ contract SeedXPlatform {
     uint256 public creationFee;
 
     mapping(bytes32 => ScaleTierConfig) public scaleTiers;
+    mapping(bytes32 => uint64) public scaleTierVersion;
     mapping(bytes32 => address) public projectBySymbol;
     address[] public allProjects;
 
@@ -90,6 +94,7 @@ contract SeedXPlatform {
         bytes32 curvePointsHash,
         bool enabled
     );
+    event ScaleTierVersionUpdated(bytes32 indexed scaleTier, uint64 version);
     event CreationFeeUpdated(uint256 oldFee, uint256 newFee);
     event ProjectCreated(
         address indexed project,
@@ -110,6 +115,9 @@ contract SeedXPlatform {
     error LaunchNotFeasible();
     error ContractCaller();
     error StableTransferMismatch();
+    error CreationFeeSlippage();
+    error ScaleTierChanged();
+    error TransactionExpired();
 
     modifier onlyEOA() {
         if (msg.sender.code.length != 0 || msg.sender != tx.origin) revert ContractCaller();
@@ -239,6 +247,8 @@ contract SeedXPlatform {
             curvePointsHash: curvePointsHash,
             enabled: enabled
         });
+        uint64 version = scaleTierVersion[scaleTier] + 1;
+        scaleTierVersion[scaleTier] = version;
 
         emit ScaleTierUpdated(
             scaleTier,
@@ -262,6 +272,7 @@ contract SeedXPlatform {
             curvePointsHash,
             enabled
         );
+        emit ScaleTierVersionUpdated(scaleTier, version);
     }
 
     function updateCreationFee(uint256 newFee) external onlyCreationFeeAdmin {
@@ -271,6 +282,9 @@ contract SeedXPlatform {
     }
 
     function createProject(CreateProjectParams calldata params) external onlyEOA returns (address project) {
+        if (block.timestamp > params.deadline) revert TransactionExpired();
+        if (creationFee > params.maxCreationFee) revert CreationFeeSlippage();
+
         bytes32 symbolKey = _validateAndHashSymbol(params.tokenSymbol);
         if (projectBySymbol[symbolKey] != address(0)) revert SymbolAlreadyUsed();
         if (
@@ -282,6 +296,7 @@ contract SeedXPlatform {
         ) revert InvalidConfig();
 
         ScaleTierConfig memory tier = scaleTiers[params.scaleTier];
+        if (scaleTierVersion[params.scaleTier] != params.expectedTierVersion) revert ScaleTierChanged();
         if (!tier.enabled) revert ScaleTierNotEnabled();
         if (params.altToken == address(stableToken)) revert InvalidConfig();
         if ((params.altToken == address(0)) != (params.altTokenPerNode == 0)) revert InvalidConfig();

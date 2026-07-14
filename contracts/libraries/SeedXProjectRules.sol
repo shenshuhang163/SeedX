@@ -55,7 +55,7 @@ library SeedXProjectRules {
     error InvalidConfig();
     error InvalidProposal();
     error AdjustmentTooLarge();
-    error InvariantViolation();
+    error InvariantViolation(uint8 invariantId);
     error StableTransferMismatch();
     error SingleTradeLimit();
 
@@ -82,8 +82,12 @@ library SeedXProjectRules {
         if ((config.altToken == address(0)) != (config.altTokenPerNode == 0)) revert InvalidConfig();
         if (config.altToken == config.stableToken || config.altToken == address(this)) revert InvalidConfig();
         if (config.altToken != address(0) && config.altToken.code.length == 0) revert InvalidConfig();
-        _validateFeeSplit(config.feeFloorBps, config.feeNodeBps, config.feeIssuerBps, config.feePlatformBps);
-        _validateFeeSplit(config.taxFloorBps, config.taxNodeBps, config.taxIssuerBps, config.taxPlatformBps);
+        _validateFeeSplitAndLpForConfig(
+            config.feeFloorBps, config.feeNodeBps, config.feeIssuerBps, config.feePlatformBps
+        );
+        _validateFeeSplitForConfig(
+            config.taxFloorBps, config.taxNodeBps, config.taxIssuerBps, config.taxPlatformBps
+        );
     }
 
     function pullStableExact(address stableToken, address from, uint256 amount) external {
@@ -166,8 +170,8 @@ library SeedXProjectRules {
         external
         pure
     {
-        _validateFeeSplit(feeFloorBps, feeNodeBps, feeIssuerBps, feePlatformBps);
-        _validateFeeSplit(taxFloorBps, taxNodeBps, taxIssuerBps, taxPlatformBps);
+        _validateFeeSplitAndLpForConfig(feeFloorBps, feeNodeBps, feeIssuerBps, feePlatformBps);
+        _validateFeeSplitForConfig(taxFloorBps, taxNodeBps, taxIssuerBps, taxPlatformBps);
     }
 
     function deriveLpFeeSplit(uint16 feeNodeBps, uint16 feeIssuerBps, uint16 feePlatformBps)
@@ -175,12 +179,10 @@ library SeedXProjectRules {
         pure
         returns (uint16 nodeBps, uint16 creatorBps, uint16 platformBps)
     {
-        uint256 nonFloor = uint256(feeNodeBps) + feeIssuerBps + feePlatformBps;
-        if (nonFloor == 0) return (5_000, 2_500, 2_500);
-        nodeBps = uint16(uint256(feeNodeBps) * BPS_DENOMINATOR / nonFloor);
-        creatorBps = uint16(uint256(feeIssuerBps) * BPS_DENOMINATOR / nonFloor);
-        platformBps = uint16(BPS_DENOMINATOR - nodeBps - creatorBps);
-        _validateLpFeeSplit(nodeBps, creatorBps, platformBps);
+        bool valid;
+        (nodeBps, creatorBps, platformBps, valid) =
+            _deriveLpFeeSplit(feeNodeBps, feeIssuerBps, feePlatformBps);
+        if (!valid) revert InvalidProposal();
     }
 
     function updateRollingVolume(
@@ -219,21 +221,22 @@ library SeedXProjectRules {
         uint256 reserveCash,
         address curveTable
     ) external view {
-        if (tokenSupply != supplyUserTotal + supplyNode + supplyPledged) revert InvariantViolation();
+        if (tokenSupply != supplyUserTotal + supplyNode + supplyPledged) revert InvariantViolation(5);
         if (skipFloorChecks) return;
 
         uint256 redeemable = tokenSupply - supplyPledged;
-        if (redeemable > 0 && floorPool < floorPrice * redeemable / WAD) revert InvariantViolation();
+        if (redeemable > 0 && floorPool < floorPrice * redeemable / WAD) revert InvariantViolation(2);
         if (redeemable > 0) {
             uint256 committedFloor = floorPrice * redeemable / WAD;
             uint256 floorRemainder = floorPool - committedFloor;
             uint256 maxRemainder = floorPrice.mulDiv(redeemable, 5 * WAD, Math.Rounding.Floor) + redeemable;
-            if (floorRemainder >= maxRemainder) revert InvariantViolation();
+            if (floorRemainder >= maxRemainder) revert InvariantViolation(2);
         }
         uint256 liability = ICurveTable(curveTable).effectiveAreaBetween(0, tokenSupply, floorPrice);
         uint256 pledgedCredit = floorPrice * supplyPledged / WAD;
         uint256 lCash = liability > pledgedCredit ? liability - pledgedCredit : 0;
-        if (reserveCash < lCash || supplyPledged * 100 > tokenSupply * 70) revert InvariantViolation();
+        if (reserveCash < lCash) revert InvariantViolation(3);
+        if (supplyPledged * 100 > tokenSupply * 70) revert InvariantViolation(7);
     }
 
     function validateGovernanceParam(
@@ -260,7 +263,7 @@ library SeedXProjectRules {
             if (newValue < 5_000 || newValue > BPS_DENOMINATOR) revert InvalidProposal();
             uint256 fixedBps = uint256(feeIssuerBps) + feePlatformBps;
             if (newValue + fixedBps > BPS_DENOMINATOR) revert InvalidProposal();
-            _validateFeeSplit(
+            _validateFeeSplitAndLpForProposal(
                 uint16(newValue), uint16(BPS_DENOMINATOR - newValue - fixedBps), feeIssuerBps, feePlatformBps
             );
         } else if (paramId == 5 || paramId == 6) {
@@ -269,7 +272,9 @@ library SeedXProjectRules {
             uint16 platformBps = paramId == 6 ? uint16(newValue) : feePlatformBps;
             uint256 fixedBps = uint256(feeFloorBps) + issuerBps + platformBps;
             if (fixedBps > BPS_DENOMINATOR) revert InvalidProposal();
-            _validateFeeSplit(feeFloorBps, uint16(BPS_DENOMINATOR - fixedBps), issuerBps, platformBps);
+            _validateFeeSplitAndLpForProposal(
+                feeFloorBps, uint16(BPS_DENOMINATOR - fixedBps), issuerBps, platformBps
+            );
         } else if (paramId >= 7 && paramId <= 9) {
             uint16 floorBps = paramId == 7 ? uint16(newValue) : taxFloorBps;
             uint16 issuerBps = paramId == 8 ? uint16(newValue) : taxIssuerBps;
@@ -277,7 +282,9 @@ library SeedXProjectRules {
             if (newValue > BPS_DENOMINATOR || (paramId != 7 && newValue > 2_500)) revert InvalidProposal();
             uint256 fixedBps = uint256(floorBps) + issuerBps + platformBps;
             if (fixedBps > BPS_DENOMINATOR) revert InvalidProposal();
-            _validateFeeSplit(floorBps, uint16(BPS_DENOMINATOR - fixedBps), issuerBps, platformBps);
+            _validateFeeSplitForProposal(
+                floorBps, uint16(BPS_DENOMINATOR - fixedBps), issuerBps, platformBps
+            );
         } else if (paramId == 10 || paramId == 11) {
             if (!graduated || newValue > BPS_DENOMINATOR) revert InvalidProposal();
             uint16 creatorBps = paramId == 10 ? uint16(newValue) : lpFeeCreatorBps;
@@ -309,17 +316,77 @@ library SeedXProjectRules {
         if (change > maxChange) revert AdjustmentTooLarge();
     }
 
-    function _validateFeeSplit(uint16 floorBps, uint16 nodeBps, uint16 issuerBps, uint16 platformBps)
+    function _validateFeeSplitForConfig(uint16 floorBps, uint16 nodeBps, uint16 issuerBps, uint16 platformBps)
         private
         pure
     {
-        if (floorBps + nodeBps + issuerBps + platformBps != BPS_DENOMINATOR) revert InvalidConfig();
-        if (floorBps < 5_000 || issuerBps + platformBps > 2_500) revert InvalidConfig();
+        if (!_isValidFeeSplit(floorBps, nodeBps, issuerBps, platformBps)) revert InvalidConfig();
+    }
+
+    function _validateFeeSplitAndLpForConfig(
+        uint16 floorBps,
+        uint16 nodeBps,
+        uint16 issuerBps,
+        uint16 platformBps
+    ) private pure {
+        _validateFeeSplitForConfig(floorBps, nodeBps, issuerBps, platformBps);
+        (,,, bool valid) = _deriveLpFeeSplit(nodeBps, issuerBps, platformBps);
+        if (!valid) revert InvalidConfig();
+    }
+
+    function _validateFeeSplitForProposal(
+        uint16 floorBps,
+        uint16 nodeBps,
+        uint16 issuerBps,
+        uint16 platformBps
+    ) private pure {
+        if (!_isValidFeeSplit(floorBps, nodeBps, issuerBps, platformBps)) revert InvalidProposal();
+    }
+
+    function _validateFeeSplitAndLpForProposal(
+        uint16 floorBps,
+        uint16 nodeBps,
+        uint16 issuerBps,
+        uint16 platformBps
+    ) private pure {
+        _validateFeeSplitForProposal(floorBps, nodeBps, issuerBps, platformBps);
+        (,,, bool valid) = _deriveLpFeeSplit(nodeBps, issuerBps, platformBps);
+        if (!valid) revert InvalidProposal();
     }
 
     function _validateLpFeeSplit(uint16 nodeBps, uint16 creatorBps, uint16 platformBps) private pure {
-        if (nodeBps + creatorBps + platformBps != BPS_DENOMINATOR) revert InvalidProposal();
-        if (creatorBps + platformBps < 1_000) revert InvalidProposal();
+        if (!_isValidLpFeeSplit(nodeBps, creatorBps, platformBps)) revert InvalidProposal();
+    }
+
+    function _deriveLpFeeSplit(uint16 feeNodeBps, uint16 feeIssuerBps, uint16 feePlatformBps)
+        private
+        pure
+        returns (uint16 nodeBps, uint16 creatorBps, uint16 platformBps, bool valid)
+    {
+        uint256 nonFloor = uint256(feeNodeBps) + feeIssuerBps + feePlatformBps;
+        if (nonFloor == 0) return (0, 0, 0, false);
+        nodeBps = uint16(uint256(feeNodeBps) * BPS_DENOMINATOR / nonFloor);
+        creatorBps = uint16(uint256(feeIssuerBps) * BPS_DENOMINATOR / nonFloor);
+        platformBps = uint16(BPS_DENOMINATOR - nodeBps - creatorBps);
+        valid = _isValidLpFeeSplit(nodeBps, creatorBps, platformBps);
+    }
+
+    function _isValidFeeSplit(uint16 floorBps, uint16 nodeBps, uint16 issuerBps, uint16 platformBps)
+        private
+        pure
+        returns (bool)
+    {
+        return uint256(floorBps) + nodeBps + issuerBps + platformBps == BPS_DENOMINATOR
+            && floorBps >= 5_000 && uint256(issuerBps) + platformBps <= 2_500;
+    }
+
+    function _isValidLpFeeSplit(uint16 nodeBps, uint16 creatorBps, uint16 platformBps)
+        private
+        pure
+        returns (bool)
+    {
+        return uint256(nodeBps) + creatorBps + platformBps == BPS_DENOMINATOR
+            && uint256(creatorBps) + platformBps >= 1_000;
     }
 
     function _currentRollingVolume(

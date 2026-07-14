@@ -173,7 +173,8 @@ contract SeedXProject is SeedXERC20 {
     error SlippageExceeded();
     error SingleTradeLimit();
     error InsufficientReserve();
-    error InvariantViolation();
+    error InvariantViolation(uint8 invariantId);
+    error AltTokenTransferMismatch();
     error NothingToClaim();
     error InvalidPledgeAmount();
     error SelfPayTooLow();
@@ -675,6 +676,8 @@ contract SeedXProject is SeedXERC20 {
         uint256 turnoverRate = totalValue == 0 ? 0 : volume30d * BPS_DENOMINATOR / totalValue;
         if (turnoverRate >= 1_000) revert GraduationNotReady();
 
+        (lpFeeNodeBps, lpFeeCreatorBps, lpFeePlatformBps) =
+            SeedXProjectRules.deriveLpFeeSplit(feeNodeBps, feeIssuerBps, feePlatformBps);
         projectState = ProjectState.Graduating;
         graduationAnnounceTime = block.timestamp;
         emit GraduationAnnounced(msg.sender, block.timestamp, block.timestamp + graduationNotice, volume30d, turnoverRate);
@@ -707,8 +710,6 @@ contract SeedXProject is SeedXERC20 {
         graduatedPoolId = poolId;
         graduationHookOrLock = hookOrLock;
         projectState = ProjectState.Graduated;
-        (lpFeeNodeBps, lpFeeCreatorBps, lpFeePlatformBps) =
-            SeedXProjectRules.deriveLpFeeSplit(feeNodeBps, feeIssuerBps, feePlatformBps);
 
         emit ExternalPoolMigrationCreated(poolId, address(graduationAdapter), hookOrLock, migratedCash, 0);
         emit GraduationExecuted(poolId, graduationPrice, migratedCash, pledgedBurned);
@@ -867,7 +868,9 @@ contract SeedXProject is SeedXERC20 {
         uint256 balanceBefore = altToken.balanceOf(address(this));
         altToken.safeTransfer(to, amount);
         uint256 balanceAfter = altToken.balanceOf(address(this));
-        if (balanceAfter > balanceBefore || balanceBefore - balanceAfter != amount) revert InvariantViolation();
+        if (balanceAfter > balanceBefore || balanceBefore - balanceAfter != amount) {
+            revert AltTokenTransferMismatch();
+        }
     }
 
     function _updateVolume(uint256 amount) internal {

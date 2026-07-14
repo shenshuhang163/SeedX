@@ -69,7 +69,7 @@ abstract contract SeedXERC20 is IERC20, IERC20Metadata {
         _consumeTransferCostBasis(owner, to, value);
         _transfer(owner, to, value);
         _emitCostBasis(owner);
-        _emitCostBasis(to);
+        if (to != owner) _emitCostBasis(to);
         return true;
     }
 
@@ -84,7 +84,7 @@ abstract contract SeedXERC20 is IERC20, IERC20Metadata {
         _consumeTransferCostBasis(from, to, value);
         _transfer(from, to, value);
         _emitCostBasis(from);
-        _emitCostBasis(to);
+        if (to != from) _emitCostBasis(to);
         return true;
     }
 
@@ -153,7 +153,7 @@ abstract contract SeedXERC20 is IERC20, IERC20Metadata {
     }
 
     function _consumeTransferCostBasis(address from, address to, uint256 amount) internal {
-        if (from == to || amount == 0) revert InvalidTransferAmount();
+        if (from == to || amount == 0) return;
         _consumeCostBasis(from, amount);
     }
 
