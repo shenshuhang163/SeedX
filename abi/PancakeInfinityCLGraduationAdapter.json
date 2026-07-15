@@ -173,6 +173,29 @@
     "type": "function"
   },
   {
+    "inputs": [],
+    "name": "dependencyCodeHashes",
+    "outputs": [
+      {
+        "internalType": "bytes32",
+        "name": "positionManagerCodeHash",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "poolManagerCodeHash",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "permit2CodeHash",
+        "type": "bytes32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [
       {
         "internalType": "address",

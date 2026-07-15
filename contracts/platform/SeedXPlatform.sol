@@ -6,6 +6,8 @@ import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IER
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ICurveTable} from "../interfaces/ICurveTable.sol";
+import {CurveTableRegistry} from "../curve/CurveTableRegistry.sol";
+import {PancakeInfinityCLGraduationAdapter} from "../adapters/PancakeInfinityCLGraduationAdapter.sol";
 import {SeedXProject} from "../project/SeedXProject.sol";
 import {SeedXProjectRules} from "../libraries/SeedXProjectRules.sol";
 
@@ -65,10 +67,14 @@ contract SeedXPlatform {
     address public immutable platformAdmin;
     address public immutable creationFeeAdmin;
     address public immutable projectImplementation;
+    CurveTableRegistry public immutable curveRegistry;
+    address public immutable trustedGraduationAdapter;
+    bytes32 public immutable trustedGraduationAdapterCodeHash;
     uint256 public creationFee;
 
     mapping(bytes32 => ScaleTierConfig) public scaleTiers;
     mapping(bytes32 => uint64) public scaleTierVersion;
+    mapping(bytes32 => bytes32) public curveCodeHashByTier;
     mapping(bytes32 => address) public projectBySymbol;
     address[] public allProjects;
 
@@ -140,26 +146,43 @@ contract SeedXPlatform {
         address platformAdmin_,
         address creationFeeAdmin_,
         address projectImplementation_,
-        uint256 creationFee_
+        uint256 creationFee_,
+        address curveRegistry_,
+        address positionManager_,
+        address poolManager_,
+        address permit2_,
+        uint24 poolFee_,
+        int24 tickSpacing_
     ) {
         if (
             stableToken_ == address(0) ||
             platformPayout_ == address(0) ||
             platformAdmin_ == address(0) ||
             creationFeeAdmin_ == address(0) ||
-            projectImplementation_ == address(0)
+            projectImplementation_ == address(0) ||
+            curveRegistry_ == address(0) ||
+            positionManager_ == address(0) ||
+            poolManager_ == address(0) ||
+            permit2_ == address(0)
         ) {
             revert ZeroAddress();
         }
         if (
             stableToken_.code.length == 0 || projectImplementation_.code.length == 0
-                || IERC20Metadata(stableToken_).decimals() != 18
+                || curveRegistry_.code.length == 0 || IERC20Metadata(stableToken_).decimals() != 18
         ) revert InvalidConfig();
+
+        PancakeInfinityCLGraduationAdapter adapter = new PancakeInfinityCLGraduationAdapter(
+            positionManager_, poolManager_, permit2_, poolFee_, tickSpacing_
+        );
         stableToken = IERC20(stableToken_);
         platformPayout = platformPayout_;
         platformAdmin = platformAdmin_;
         creationFeeAdmin = creationFeeAdmin_;
         projectImplementation = projectImplementation_;
+        curveRegistry = CurveTableRegistry(curveRegistry_);
+        trustedGraduationAdapter = address(adapter);
+        trustedGraduationAdapterCodeHash = address(adapter).codehash;
         creationFee = creationFee_;
     }
 
@@ -209,7 +232,9 @@ contract SeedXPlatform {
                 curveParamsHash == bytes32(0) ||
                 curvePointsHash == bytes32(0) ||
                 curveTable.code.length == 0 ||
-                graduationAdapter.code.length == 0
+                graduationAdapter != trustedGraduationAdapter ||
+                graduationAdapter.codehash != trustedGraduationAdapterCodeHash ||
+                !curveRegistry.isRegistered(curveTable, curveParamsHash, curvePointsHash)
             ) {
                 revert InvalidConfig();
             }
@@ -224,6 +249,9 @@ contract SeedXPlatform {
             _validateReferencePoint(curveTable, fOpen, minNodeCount, minNodePrice);
             _validateReferencePoint(curveTable, fOpen, defaultNodeCount, defaultNodePrice);
             _validateReferencePoint(curveTable, fOpen, maxNodeCount, maxNodePrice);
+            curveCodeHashByTier[scaleTier] = curveTable.codehash;
+        } else {
+            delete curveCodeHashByTier[scaleTier];
         }
 
         scaleTiers[scaleTier] = ScaleTierConfig({
@@ -298,6 +326,13 @@ contract SeedXPlatform {
         ScaleTierConfig memory tier = scaleTiers[params.scaleTier];
         if (scaleTierVersion[params.scaleTier] != params.expectedTierVersion) revert ScaleTierChanged();
         if (!tier.enabled) revert ScaleTierNotEnabled();
+        if (
+            !curveRegistry.isRegistered(tier.curveTable, tier.curveParamsHash, tier.curvePointsHash)
+                || curveCodeHashByTier[params.scaleTier] == bytes32(0)
+                || tier.curveTable.codehash != curveCodeHashByTier[params.scaleTier]
+                || tier.graduationAdapter != trustedGraduationAdapter
+                || tier.graduationAdapter.codehash != trustedGraduationAdapterCodeHash
+        ) revert InvalidConfig();
         if (params.altToken == address(stableToken)) revert InvalidConfig();
         if ((params.altToken == address(0)) != (params.altTokenPerNode == 0)) revert InvalidConfig();
         if (params.altToken != address(0) && params.altToken.code.length == 0) revert InvalidConfig();

@@ -20,30 +20,32 @@ http://47.236.43.234/admin/#/auth/login
 
 ## 合约地址
 
+本轮 source bundle hash：`0x263609570a3c74040cae2a18184c3851de4104c5077ae9e9724af76750cf355f`。前后端必须整套切换下列地址和 handoff 中的 ABI，不能与 2026-07-14 旧部署混用。
+
 | 名称                        | 地址                                         | 说明                                    |
 | --------------------------- | -------------------------------------------- | --------------------------------------- |
-| usdtTest                    | `0x358F89cf7891d5953401ca2AC5A3923dc59360B1` | 测试 USDT，18 decimals，开放 `mint`     |
-| CurveTableRegistry          | `0x2d55ef9EEc73D5614bB04A0ae8ccee2b9332dCC5` | 曲线表注册表                            |
-| Standard Debug CurveTable   | `0x90802B28125521c6115cC8Dda22960eeE0deEac1` | `standard-debug`，5 点调试曲线          |
-| Standard Prod-Sim CurveTable | `0x250261EDe122613c76a46fEf061B462bd1D589a2` | `standard-prod-sim`，513 点生产模拟曲线 |
-| PancakeInfinityCLGraduationAdapter | `0x85a60360AaB59bFE62Bc78731710E0E5A56F6952` | 唯一毕业迁移 adapter |
-| SeedXInfinityHook           | `0x2B19a8bDC5EA363d745Aab03c5d0C313b9A56350` | 永久拒绝减少流动性 |
+| usdtTest                    | `0x4d4d433Ca851f147A95350aF1c9bC05d3253fBff` | 测试 USDT，18 decimals，开放 `mint`     |
+| CurveTableRegistry          | `0x44491cbCb4B8C886906dA02f652B8b3e098e1f98` | 可信曲线工厂与注册表                    |
+| Standard Debug CurveTable   | `0x7B4d8BFc3c16A7c0C144b650A839bC66181D0094` | `standard-debug`，5 点调试曲线          |
+| Standard Prod-Sim CurveTable | `0x465352E31032e54fe4203FBe59ab83B2ca34d299` | `standard-prod-sim`，513 点生产模拟曲线 |
+| PancakeInfinityCLGraduationAdapter | `0x91B788BB29d2FA4Aaa008352B08eDfb6165A578D` | Platform 构造时创建并永久固定的唯一 adapter |
+| SeedXInfinityHook           | `0x410cfE9fBe1f29280EdFD46320106e477D6630a3` | 永久拒绝减少流动性 |
 | Pancake Infinity CLPositionManager | `0x77DedB52EC6260daC4011313DBEE09616d30d122` | Pancake 官方测试网合约 |
 | Pancake Infinity CLPoolManager | `0x36A12c70c9Cf64f24E89ee132BF93Df2DCD199d4` | Pancake 官方测试网合约 |
 | Pancake Infinity Permit2 | `0x31c2F6fcFf4F8759b3Bd5Bf0e1084A055615c768` | Pancake 官方测试网授权合约 |
-| SeedXProjectRules           | `0xa69deA150B7f6E80FCef258f9B316670F12838c1` | Project 链接规则与不变式库              |
-| SeedXProject Implementation | `0x1cd628f56c4D5162384731402919cdca41867607` | 项目 clone 实现合约，不直接作为项目使用 |
-| PlatformMultisig            | `0x4CBa45ab8576F6494Debf7efD25B92CA4279886c` | 创建费管理与平台收款多签                |
-| SeedXPlatform               | `0xEb6e879663EDFAa5dE3696aBE1a9A363297a6f66` | 创建项目入口                            |
-| Demo Project SDXT           | `0x49880Ed2a8DFCa4Db7A4168E7C46aE5EcF2F308c` | 已完成完整 Infinity 闭环的项目          |
+| SeedXProjectRules           | `0xD5D1ECc29D94697ac9CbbfcbE7120CebC066f10d` | Project 链接规则、不变式与毕业精确转账库 |
+| SeedXProject Implementation | `0x31D3B0366A03BC0D96F20eDA9a31933bD710B3A8` | 项目 clone 实现合约，不直接作为项目使用 |
+| PlatformMultisig            | `0xDb11Ba2E85dbfcD00d57c6790eb38540E4E6F5f2` | 创建费管理与平台收款多签                |
+| SeedXPlatform               | `0x4810c17427eE96ef030824Cb913677159FA3d840` | 创建项目入口                            |
+| Demo Project SDXT           | `0x7191C6bA87985AA63C0f215613C6E8995649236f` | SX-007 修复版完整闭环项目               |
 
 ## 平台权限地址
 
 | 参数 | 地址 | 说明 |
 | ---- | ---- | ---- |
-| `platformPayout` | `0x4CBa45ab8576F6494Debf7efD25B92CA4279886c` | 平台收款和项目平台分润地址 |
+| `platformPayout` | `0xDb11Ba2E85dbfcD00d57c6790eb38540E4E6F5f2` | 平台收款和项目平台分润地址 |
 | `platformAdmin` | `0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92` | 非资金档位配置管理员 |
-| `creationFeeAdmin` | `0x4CBa45ab8576F6494Debf7efD25B92CA4279886c` | 项目创建费管理员 |
+| `creationFeeAdmin` | `0xDb11Ba2E85dbfcD00d57c6790eb38540E4E6F5f2` | 项目创建费管理员 |
 
 `platformAdmin` 是 Owner EOA，直接调用 `setScaleTier()`。`creationFeeAdmin` 和 `platformPayout` 是 PlatformMultisig。测试网多签配置：
 
@@ -56,6 +58,22 @@ http://47.236.43.234/admin/#/auth/login
 | UserB | `0x64321Ee59D40DC177d16481637a987539ed9B39D` |
 
 Scale Tier 等非资金参数由 `platformAdmin` 直接修改；只有创建费修改走 PlatformMultisig 的 `submit/approve`。
+
+Curve 只能使用 `CurveTableRegistry` 工厂创建并登记的具体实现；毕业 Adapter 由 Platform 构造时创建并永久固定。Project 创建时固化两者的 runtime codehash，关键调用前复核。Platform 管理配置不增加 Timelock，此残余风险已由平台方接受；Project 自身治理 Timelock 保持不变。
+
+## SX-007 真实毕业验收
+
+| 项 | 值 |
+| ---- | ---- |
+| Demo 状态 | `Graduated` |
+| Infinity poolId | `0x5ab608c7254a0afe420aa5c3c39f9864dd96067a91a0df3dfb19ad4ab736d118` |
+| Position tokenId | `1924` |
+| LP NFT owner | `0x91B788BB29d2FA4Aaa008352B08eDfb6165A578D`（固定 Adapter） |
+| 双向 Swap | Token→USDTTest、USDTTest→Token 均已上链成功 |
+| LP 手续费归集 | 已完成并保持供应分类不变式 |
+| 临时授权 | Project→Adapter、Adapter→Permit2、Permit2→PositionManager 均为 `0` |
+
+完整链上证据以 `deployments/bsc-testnet.json.graduationVerification` 为准。
 
 ## 测试网节点认购配置
 

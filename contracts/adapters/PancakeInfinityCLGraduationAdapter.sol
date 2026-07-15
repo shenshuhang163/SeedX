@@ -37,6 +37,9 @@ contract PancakeInfinityCLGraduationAdapter is IGraduationAdapter {
     SeedXInfinityHook public immutable hook;
     uint24 public immutable poolFee;
     int24 public immutable tickSpacing;
+    bytes32 private immutable _positionManagerCodeHash;
+    bytes32 private immutable _poolManagerCodeHash;
+    bytes32 private immutable _permit2CodeHash;
     bool public minting;
 
     mapping(bytes32 => Position) public positions;
@@ -77,6 +80,9 @@ contract PancakeInfinityCLGraduationAdapter is IGraduationAdapter {
         poolManager = IPancakeInfinityCLPoolManager(poolManager_);
         permit2 = IPancakePermit2(permit2_);
         if (positionManager.clPoolManager() != poolManager_) revert InvalidConfig();
+        _positionManagerCodeHash = positionManager_.codehash;
+        _poolManagerCodeHash = poolManager_.codehash;
+        _permit2CodeHash = permit2_.codehash;
         poolFee = poolFee_;
         tickSpacing = tickSpacing_;
         hook = new SeedXInfinityHook(poolManager_, positionManager_, address(this));
@@ -94,6 +100,7 @@ contract PancakeInfinityCLGraduationAdapter is IGraduationAdapter {
             project == address(0) || token != project || stableToken == address(0) || token == stableToken
                 || stableAmount == 0 || graduationPrice == 0 || stableAmount > type(uint128).max
         ) revert InvalidConfig();
+        _assertDependencies();
 
         bool stableIsCurrency0 = stableToken < token;
         uint160 sqrtPriceX96 = InfinityCLMath.sqrtPriceX96(graduationPrice, token < stableToken);
@@ -113,21 +120,26 @@ contract PancakeInfinityCLGraduationAdapter is IGraduationAdapter {
             uint256 received = adapterBalanceAfter > adapterBalanceBefore ? adapterBalanceAfter - adapterBalanceBefore : 0;
             revert StableAmountMismatch(stableAmount, received);
         }
-        IERC20(stableToken).forceApprove(address(permit2), type(uint256).max);
-        permit2.approve(stableToken, address(positionManager), type(uint160).max, type(uint48).max);
-
         int24 initializedTick = poolManager.initialize(key, sqrtPriceX96);
         (int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 expectedStableUsed) =
             _singleSidedPosition(initializedTick, stableIsCurrency0, stableAmount);
+        if (
+            expectedStableUsed == 0 || expectedStableUsed > stableAmount || expectedStableUsed > type(uint160).max
+        ) revert InvalidPosition();
+
+        IERC20(stableToken).forceApprove(address(permit2), expectedStableUsed);
+        permit2.approve(stableToken, address(positionManager), uint160(expectedStableUsed), 0);
 
         uint256 tokenId = positionManager.nextTokenId();
         uint256 balanceBeforeMint = IERC20(stableToken).balanceOf(address(this));
         minting = true;
         positionManager.modifyLiquidities(
-            _mintPayload(key, tickLower, tickUpper, liquidity, stableIsCurrency0, uint128(stableAmount)),
+            _mintPayload(key, tickLower, tickUpper, liquidity, stableIsCurrency0, uint128(expectedStableUsed)),
             block.timestamp
         );
         minting = false;
+        permit2.approve(stableToken, address(positionManager), 0, 0);
+        IERC20(stableToken).forceApprove(address(permit2), 0);
 
         if (positionManager.ownerOf(tokenId) != address(this) || positionManager.getPositionLiquidity(tokenId) == 0) {
             revert InvalidPosition();
@@ -155,6 +167,7 @@ contract PancakeInfinityCLGraduationAdapter is IGraduationAdapter {
     function collectFees(bytes32 poolId) external returns (uint256 stableFees, uint256 tokenFees) {
         Position memory position = positions[poolId];
         if (position.project == address(0) || msg.sender != position.project) revert InvalidCaller();
+        _assertDependencies();
 
         uint256 stableBefore = IERC20(position.stableToken).balanceOf(address(this));
         uint256 tokenBefore = IERC20(position.token).balanceOf(address(this));
@@ -165,6 +178,22 @@ contract PancakeInfinityCLGraduationAdapter is IGraduationAdapter {
 
         if (stableFees > 0) IERC20(position.stableToken).safeTransfer(msg.sender, stableFees);
         if (tokenFees > 0) IERC20(position.token).safeTransfer(msg.sender, tokenFees);
+    }
+
+    function dependencyCodeHashes()
+        external
+        view
+        returns (bytes32 positionManagerCodeHash, bytes32 poolManagerCodeHash, bytes32 permit2CodeHash)
+    {
+        return (_positionManagerCodeHash, _poolManagerCodeHash, _permit2CodeHash);
+    }
+
+    function _assertDependencies() private view {
+        if (
+            address(positionManager).codehash != _positionManagerCodeHash
+                || address(poolManager).codehash != _poolManagerCodeHash
+                || address(permit2).codehash != _permit2CodeHash
+        ) revert InvalidConfig();
     }
 
     function _poolKey(address token, address stableToken) private view returns (InfinityPoolKey memory key) {

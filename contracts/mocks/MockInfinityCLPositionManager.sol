@@ -25,6 +25,9 @@ contract MockInfinityCLPositionManager {
     bool public reportWrongOwner;
     bool public reportZeroLiquidity;
     uint256 public transferReduction;
+    bool public pullExtraWei;
+    uint160 public observedPermit2Allowance;
+    uint256 public observedTokenAllowance;
 
     constructor(address poolManager_, address permit2_) {
         clPoolManager = poolManager_;
@@ -45,6 +48,10 @@ contract MockInfinityCLPositionManager {
         reportWrongOwner = wrongOwner;
         reportZeroLiquidity = zeroLiquidity;
         transferReduction = reduction;
+    }
+
+    function setPullExtraWei(bool enabled) external {
+        pullExtraWei = enabled;
     }
 
     function position(uint256 tokenId)
@@ -106,7 +113,9 @@ contract MockInfinityCLPositionManager {
         require(amount > transferReduction, "reduction too large");
         amount -= transferReduction;
         address token = amount0Max > 0 ? key.currency0 : key.currency1;
-        permit2.transferFrom(msg.sender, address(this), uint160(amount), token);
+        observedPermit2Allowance = permit2.allowance(msg.sender, token, address(this));
+        observedTokenAllowance = IERC20(token).allowance(msg.sender, address(permit2));
+        permit2.transferFrom(msg.sender, address(this), uint160(amount + (pullExtraWei ? 1 : 0)), token);
         _positions[tokenId] = Position({
             owner: owner,
             key: key,

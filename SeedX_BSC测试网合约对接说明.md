@@ -1,6 +1,6 @@
 # SeedX BSC 测试网合约对接说明
 
-本文档面向后端和前端联调用。下列地址对应 2026-07-14 最终修复版，source bundle hash 为 `0xbca51d94df899ca7869bbc8eb2e3030b18bcab96d25d41ce267d8b48dccfdcad`。机器可读详情以 `deployments/bsc-testnet.json` 和自动生成的 `docs/SeedX_BSC测试网部署证据.generated.md` 为准。本轮只切换合约地址，不交付、不要求替换 ABI。
+本文档面向后端和前端联调用。下列地址对应 2026-07-15 SX-007 修复版，source bundle hash 为 `0x263609570a3c74040cae2a18184c3851de4104c5077ae9e9724af76750cf355f`。机器可读详情以 `deployments/bsc-testnet.json` 和自动生成的 `docs/SeedX_BSC测试网部署证据.generated.md` 为准。普通用户业务函数 selector 未变化，但前后端必须整套切换新地址并使用本 handoff 生成的 ABI，不能与旧部署混用。
 
 ## 网络
 
@@ -16,20 +16,20 @@
 
 | 名称 | 地址 | 说明 |
 | --- | --- | --- |
-| usdtTest | `0x358F89cf7891d5953401ca2AC5A3923dc59360B1` | 测试 USDT，18 decimals，开放 `mint` |
-| CurveTableRegistry | `0x2d55ef9EEc73D5614bB04A0ae8ccee2b9332dCC5` | 曲线表注册表 |
-| Standard Debug CurveTable | `0x90802B28125521c6115cC8Dda22960eeE0deEac1` | `standard-debug`，5 点调试曲线 |
-| Standard Prod-Sim CurveTable | `0x250261EDe122613c76a46fEf061B462bd1D589a2` | `standard-prod-sim`，513 点生产模拟曲线 |
-| PancakeInfinityCLGraduationAdapter | `0x85a60360AaB59bFE62Bc78731710E0E5A56F6952` | 唯一毕业迁移 adapter |
-| SeedXInfinityHook | `0x2B19a8bDC5EA363d745Aab03c5d0C313b9A56350` | 限制初始化/加仓并永久拒绝减少流动性 |
+| usdtTest | `0x4d4d433Ca851f147A95350aF1c9bC05d3253fBff` | 测试 USDT，18 decimals，开放 `mint` |
+| CurveTableRegistry | `0x44491cbCb4B8C886906dA02f652B8b3e098e1f98` | 可信曲线工厂与注册表 |
+| Standard Debug CurveTable | `0x7B4d8BFc3c16A7c0C144b650A839bC66181D0094` | `standard-debug`，5 点调试曲线 |
+| Standard Prod-Sim CurveTable | `0x465352E31032e54fe4203FBe59ab83B2ca34d299` | `standard-prod-sim`，513 点生产模拟曲线 |
+| PancakeInfinityCLGraduationAdapter | `0x91B788BB29d2FA4Aaa008352B08eDfb6165A578D` | Platform 构造时创建并永久固定的唯一 adapter |
+| SeedXInfinityHook | `0x410cfE9fBe1f29280EdFD46320106e477D6630a3` | 限制初始化/加仓并永久拒绝减少流动性 |
 | Pancake Infinity CLPositionManager | `0x77DedB52EC6260daC4011313DBEE09616d30d122` | Pancake 官方测试网合约 |
 | Pancake Infinity CLPoolManager | `0x36A12c70c9Cf64f24E89ee132BF93Df2DCD199d4` | Pancake 官方测试网合约 |
 | Pancake Infinity Permit2 | `0x31c2F6fcFf4F8759b3Bd5Bf0e1084A055615c768` | Pancake 官方测试网授权合约 |
-| SeedXProjectRules | `0xa69deA150B7f6E80FCef258f9B316670F12838c1` | Project 外部链接规则与不变式库 |
-| SeedXProject Implementation | `0x1cd628f56c4D5162384731402919cdca41867607` | 项目 clone 实现合约，不直接作为项目使用 |
-| PlatformMultisig | `0x4CBa45ab8576F6494Debf7efD25B92CA4279886c` | 创建费管理与平台收款多签 |
-| SeedXPlatform | `0xEb6e879663EDFAa5dE3696aBE1a9A363297a6f66` | 创建项目入口 |
-| Demo Project SDXT | `0x49880Ed2a8DFCa4Db7A4168E7C46aE5EcF2F308c` | 已完成完整 Infinity 闭环的测试项目 |
+| SeedXProjectRules | `0xD5D1ECc29D94697ac9CbbfcbE7120CebC066f10d` | Project 外部链接规则、不变式和毕业精确转账库 |
+| SeedXProject Implementation | `0x31D3B0366A03BC0D96F20eDA9a31933bD710B3A8` | 项目 clone 实现合约，不直接作为项目使用 |
+| PlatformMultisig | `0xDb11Ba2E85dbfcD00d57c6790eb38540E4E6F5f2` | 创建费管理与平台收款多签 |
+| SeedXPlatform | `0x4810c17427eE96ef030824Cb913677159FA3d840` | 创建项目入口 |
+| Demo Project SDXT | `0x7191C6bA87985AA63C0f215613C6E8995649236f` | SX-007 修复版完整 Infinity 闭环项目 |
 
 ## 通用单位
 
@@ -44,9 +44,9 @@
 | 参数 | 值 |
 | --- | --- |
 | `creationFee` | `100000000000000000000`，即 `100 USDTTest` |
-| `platformPayout` | `0x4CBa45ab8576F6494Debf7efD25B92CA4279886c` |
+| `platformPayout` | `0xDb11Ba2E85dbfcD00d57c6790eb38540E4E6F5f2` |
 | `platformAdmin` | `0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92` |
-| `creationFeeAdmin` | `0x4CBa45ab8576F6494Debf7efD25B92CA4279886c` |
+| `creationFeeAdmin` | `0xDb11Ba2E85dbfcD00d57c6790eb38540E4E6F5f2` |
 | Demo `scaleTier` | `0x8ba13e97c182dded16b38dca767cb7eec95abf53928bb8e0159c1d24ea7b18e4` |
 | Demo `scaleTier` 明文 | `standard-debug` |
 | Demo `curveParamsHash` | `0xad52a1baa3ae174936c46811fe41252ae12f6b0a20ec374e6df735d9c4e86c5b` |
@@ -72,6 +72,14 @@
 | UserB | `0x64321Ee59D40DC177d16481637a987539ed9B39D` |
 
 修改 Scale Tier 时由 `platformAdmin` 直接调用 `setScaleTier()`。修改创建费时，由 signer 钱包调用 `PlatformMultisig.submit(SeedXPlatform, 0, updateCreationFee calldata)`，再由另一 signer `approve(txId)`。
+
+## SX-007 依赖完整性规则
+
+- Curve 必须由 `CurveTableRegistry` 工厂创建并登记，Registry 同时核验 `paramsHash`、`pointsHash` 和当前 runtime codehash。直接部署、伪造 getter 或代理 Curve 不能启用。
+- Platform 构造时直接创建唯一 Adapter，并通过 `trustedGraduationAdapter()` 和 `trustedGraduationAdapterCodeHash()` 固定；`setScaleTier()` 不能配置其他 Adapter。
+- `createProject()` 在 clone 和收取创建费前再次核验 Registry、Tier 冻结的 Curve codehash 和 Adapter codehash。
+- 每个 Project 创建时固化 Curve/Adapter codehash，关键曲线调用、毕业和手续费收取前复核。Platform 后续修改 Tier 不会改变旧 Project。
+- 本版本不新增 Platform 管理 Timelock；`platformAdmin` 可即时修改 Tier，此项为平台方接受的残余风险。Project 自身 `governanceTimelock` 语义不变。
 
 ## 创建项目
 
@@ -129,7 +137,7 @@ struct CreateProjectParams {
 
 ## Demo Project
 
-地址：`0x49880Ed2a8DFCa4Db7A4168E7C46aE5EcF2F308c`
+地址：`0x7191C6bA87985AA63C0f215613C6E8995649236f`
 
 | 字段 | 值 |
 | --- | --- |
@@ -236,7 +244,9 @@ struct CreateProjectParams {
 
 毕业调用者不传价格或 tick。Project 固化毕业时 `currentPrice`，Infinity adapter 使用 Pancake 官方 TickMath/LiquidityAmounts 等价公式，根据币种排序和真实初始化 tick 自动生成单边稳定币区间并部署最大可表示流动性。LP NFT 永久归 adapter 持有；Hook 对负 `liquidityDelta` 一律回滚。不可避免的稳定币舍入 dust 在首次收取手续费时返还 Project。
 
-本次闭环生成 poolId `0xb5dd8524930b5e2da980cffea0bd7c3ba2afb3af011be23d951e67cd9a621dd0`、position tokenId `1914`，LP NFT 归 adapter 持有。使用 Pancake 官方 BSC Testnet Universal Router `0x87FD5305E6a40F378da124864B2D479c2028BD86` 完成 Token→USDTTest 和 USDTTest→Token 双向 Swap。收费后销毁 `2.496999999999999999` 个项目 Token，供应分类不变式保持相等；随后 `lockNode()` 链上执行成功。完整证据见 `deployments/bsc-testnet.json.graduationVerification`。
+毕业授权是精确且临时的：Project 只授权本次 `migratedCash`，Adapter 返回后立即清零，并校验 Project 稳定币实际减少量严格等于 `migratedCash`；Adapter 只按 `expectedStableUsed` 临时设置 ERC20→Permit2 和 Permit2→PositionManager 两层额度，mint 后均清零。少拉、不拉、返还、多拉 1 wei、返回零 poolId 或零 hook 都会原子回滚。
+
+本次闭环生成 poolId `0x5ab608c7254a0afe420aa5c3c39f9864dd96067a91a0df3dfb19ad4ab736d118`、position tokenId `1924`，LP NFT 归固定 adapter 持有，流动性为 `321060951630923665805983`。使用 Pancake 官方 BSC Testnet Universal Router `0x87FD5305E6a40F378da124864B2D479c2028BD86` 完成 Token→USDTTest 和 USDTTest→Token 双向 Swap。收费后销毁 `2.496999999999999999` 个项目 Token，供应分类不变式保持相等；随后 `lockNode()` 链上执行成功。迁移及手续费归集完成后，Project→Adapter、Adapter→Permit2、Permit2→PositionManager 三层临时授权均为 `0`。完整证据见 `deployments/bsc-testnet.json.graduationVerification`。
 
 ## 主要事件
 

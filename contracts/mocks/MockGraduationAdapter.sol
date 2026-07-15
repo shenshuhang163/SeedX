@@ -21,8 +21,13 @@ contract MockGraduationAdapter is IGraduationAdapter {
     mapping(bytes32 => uint256) public mockStableFees;
     mapping(bytes32 => uint256) public mockTokenFees;
     uint256 public nextPoolNonce;
+    uint8 public graduationMode;
 
     event MockGraduated(bytes32 indexed poolId, address indexed project, uint256 stableAmount, uint256 tokenAmount);
+
+    function setGraduationMode(uint8 mode) external {
+        graduationMode = mode;
+    }
 
     function graduate(
         address project,
@@ -31,8 +36,10 @@ contract MockGraduationAdapter is IGraduationAdapter {
         uint256 stableAmount,
         uint256
     ) external returns (bytes32 poolId, address hookOrLock) {
-        poolId = keccak256(abi.encode(block.chainid, address(this), project, nextPoolNonce++));
-        hookOrLock = address(this);
+        poolId = graduationMode == 4
+            ? bytes32(0)
+            : keccak256(abi.encode(block.chainid, address(this), project, nextPoolNonce++));
+        hookOrLock = graduationMode == 5 ? address(0) : address(this);
         pools[poolId] = Pool({
             project: project,
             token: token,
@@ -41,7 +48,11 @@ contract MockGraduationAdapter is IGraduationAdapter {
             tokenAmount: 0,
             hookOrLock: hookOrLock
         });
-        IERC20(stableToken).safeTransferFrom(project, address(this), stableAmount);
+        if (graduationMode != 1) {
+            uint256 amountToPull = graduationMode == 2 ? stableAmount - 1 : stableAmount;
+            IERC20(stableToken).safeTransferFrom(project, address(this), amountToPull);
+            if (graduationMode == 3) IERC20(stableToken).safeTransfer(project, 1);
+        }
         emit MockGraduated(poolId, project, stableAmount, 0);
     }
 

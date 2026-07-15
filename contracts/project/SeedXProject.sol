@@ -134,6 +134,8 @@ contract SeedXProject is SeedXERC20 {
     mapping(uint256 => mapping(address => bool)) public proposalSupport;
     mapping(uint256 => mapping(address => uint256)) public proposalVoteWeight;
     mapping(uint256 => uint64) public proposalSnapshotNodeEpoch;
+    bytes32 private _curveCodeHash;
+    bytes32 private _graduationAdapterCodeHash;
 
     event NodeSubscribed(address indexed user, uint256 nodes, uint256 usdtAmount, uint256 tokenAmount, uint256 altTokenAmount);
     event TradingStarted(uint256 floorPrice, uint256 nodeSupply, uint256 floorPool, uint256 reserveCash);
@@ -205,6 +207,10 @@ contract SeedXProject is SeedXERC20 {
         stableToken = IERC20(config.stableToken);
         curveTable = config.curveTable;
         graduationAdapter = IGraduationAdapter(config.graduationAdapter);
+        _curveCodeHash = config.curveTable.codehash;
+        _graduationAdapterCodeHash = config.graduationAdapter.codehash;
+        _assertCodeHash(config.curveTable, _curveCodeHash);
+        _assertCodeHash(config.graduationAdapter, _graduationAdapterCodeHash);
         altToken = IERC20(config.altToken);
         curveParamsHash = config.curveParamsHash;
         nodeCount = config.nodeCount;
@@ -311,6 +317,7 @@ contract SeedXProject is SeedXERC20 {
         uint256 fTx = floorPrice;
         uint256 fee = _ceilMul(cashIn, buyFeeRate);
         uint256 net = cashIn - fee;
+        _assertCodeHash(curveTable, _curveCodeHash);
         uint256 tokenOut = SeedXProjectRules.boundedTokensForCash(curveTable, totalSupply(), net, fTx);
         if (tokenOut == 0) revert InvalidTradeAmount();
         if (tokenOut < minTokenOut) revert SlippageExceeded();
@@ -341,6 +348,7 @@ contract SeedXProject is SeedXERC20 {
         if (tokenIn > totalSupply() / 100) revert SingleTradeLimit();
 
         uint256 fTx = floorPrice;
+        _assertCodeHash(curveTable, _curveCodeHash);
         uint256 gross = ICurveTable(curveTable).sellReturn(totalSupply(), tokenIn, fTx);
         uint256 fee = _ceilMul(gross, sellFeeRate);
         uint256 costBasisPortion = _previewCostBasisPortion(msg.sender, tokenIn);
@@ -391,6 +399,7 @@ contract SeedXProject is SeedXERC20 {
         }
 
         uint256 fTx = floorPrice;
+        _assertCodeHash(curveTable, _curveCodeHash);
         uint256 curveCost = ICurveTable(curveTable).buyCost(totalSupply(), buyToken, fTx);
         uint256 fee = _ceilMul(curveCost, buyFeeRate);
         uint256 borrowLimit = pledgeToken * fTx / WAD;
@@ -688,6 +697,7 @@ contract SeedXProject is SeedXERC20 {
     function executeGraduation() external {
         if (projectState != ProjectState.Graduating) revert InvalidState();
         if (block.timestamp < graduationAnnounceTime + graduationNotice) revert GraduationNotReady();
+        _assertCodeHash(address(graduationAdapter), _graduationAdapterCodeHash);
 
         uint256 pledgedBurned = supplyPledged;
         if (pledgedBurned > 0) {
@@ -701,11 +711,9 @@ contract SeedXProject is SeedXERC20 {
         reserveCash = 0;
         floorPool = 0;
 
-        stableToken.forceApprove(address(graduationAdapter), migratedCash);
-        (bytes32 poolId, address hookOrLock) = graduationAdapter.graduate(
-            address(this),
-            address(this),
+        (bytes32 poolId, address hookOrLock) = SeedXProjectRules.executeGraduationExact(
             address(stableToken),
+            address(graduationAdapter),
             migratedCash,
             graduationPrice
         );
@@ -720,6 +728,7 @@ contract SeedXProject is SeedXERC20 {
 
     function collectAndDistribute() external {
         if (projectState != ProjectState.Graduated) revert InvalidState();
+        _assertCodeHash(address(graduationAdapter), _graduationAdapterCodeHash);
         (uint256 stableFees, uint256 tokenFees) = graduationAdapter.collectFees(graduatedPoolId);
         if (stableFees == 0 && tokenFees == 0) return;
 
@@ -962,6 +971,7 @@ contract SeedXProject is SeedXERC20 {
     }
 
     function _syncPrice() internal {
+        _assertCodeHash(curveTable, _curveCodeHash);
         currentPrice = ICurveTable(curveTable).effectivePriceAtSupply(totalSupply(), floorPrice);
     }
 
@@ -981,6 +991,7 @@ contract SeedXProject is SeedXERC20 {
     }
 
     function _checkCoreInvariant() internal view {
+        _assertCodeHash(curveTable, _curveCodeHash);
         SeedXProjectRules.checkCoreInvariant(
             projectState == ProjectState.LaunchFailed || projectState == ProjectState.Graduated,
             totalSupply(),
@@ -1000,5 +1011,11 @@ contract SeedXProject is SeedXERC20 {
 
     function _pushStable(address to, uint256 amount) internal {
         SeedXProjectRules.pushStableExact(address(stableToken), to, amount);
+    }
+
+    function _assertCodeHash(address target, bytes32 expectedCodeHash) private view {
+        if (
+            expectedCodeHash == bytes32(0) || target.code.length == 0 || target.codehash != expectedCodeHash
+        ) revert InvalidConfig();
     }
 }

@@ -6,6 +6,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ICurveTable} from "../interfaces/ICurveTable.sol";
+import {IGraduationAdapter} from "../interfaces/IGraduationAdapter.sol";
 
 library SeedXProjectRules {
     using Math for uint256;
@@ -76,7 +77,10 @@ library SeedXProjectRules {
                 || config.sellFeeRate > 50_000 || config.sellFeeRate % 100 != 0
                 || config.profitTaxRate > 300_000 || config.profitTaxRate % 100 != 0
         ) revert InvalidConfig();
-        if (config.stableToken.code.length == 0 || IERC20Metadata(config.stableToken).decimals() != 18) {
+        if (
+            config.stableToken.code.length == 0 || config.curveTable.code.length == 0
+                || config.graduationAdapter.code.length == 0 || IERC20Metadata(config.stableToken).decimals() != 18
+        ) {
             revert InvalidConfig();
         }
         if ((config.altToken == address(0)) != (config.altTokenPerNode == 0)) revert InvalidConfig();
@@ -116,6 +120,26 @@ library SeedXProjectRules {
         ) {
             revert StableTransferMismatch();
         }
+    }
+
+    function executeGraduationExact(
+        address stableToken,
+        address adapter,
+        uint256 migratedCash,
+        uint256 graduationPrice
+    ) external returns (bytes32 poolId, address hookOrLock) {
+        IERC20 token = IERC20(stableToken);
+        uint256 balanceBefore = token.balanceOf(address(this));
+        token.forceApprove(adapter, migratedCash);
+        (poolId, hookOrLock) = IGraduationAdapter(adapter).graduate(
+            address(this), address(this), stableToken, migratedCash, graduationPrice
+        );
+        token.forceApprove(adapter, 0);
+        uint256 balanceAfter = token.balanceOf(address(this));
+        if (
+            balanceAfter > balanceBefore || balanceBefore - balanceAfter != migratedCash
+        ) revert StableTransferMismatch();
+        if (poolId == bytes32(0) || hookOrLock == address(0)) revert InvalidConfig();
     }
 
     function boundedTokensForCash(
