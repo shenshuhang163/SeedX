@@ -28,7 +28,7 @@ func NewRPCTransactionReader(rpcURL string, chainID int64) (*RPCTransactionReade
 	if rpcURL == "" {
 		return nil, errors.New("chain rpc url is required")
 	}
-	client, err := ethclient.Dial(rpcURL)
+	client, err := GetSharedClient(rpcURL, chainID)
 	if err != nil {
 		return nil, err
 	}
@@ -51,13 +51,13 @@ func (r *RPCTransactionReader) GetTransactionStatus(txHash string) (*models.Tran
 		DataSource: "bsc-rpc",
 	}
 
-	latestBlock, err := r.client.BlockNumber(ctx)
+	latestBlock, err := LatestBlockNumber(ctx, r.client)
 	if err == nil {
 		resp.LatestBlock = latestBlock
 	}
 
 	hash := common.HexToHash(txHash)
-	_, pending, err := r.client.TransactionByHash(ctx, hash)
+	tx, pending, err := r.client.TransactionByHash(ctx, hash)
 	if errors.Is(err, ethereum.NotFound) {
 		return resp, nil
 	}
@@ -93,7 +93,7 @@ func (r *RPCTransactionReader) GetTransactionStatus(txHash string) (*models.Tran
 	case types.ReceiptStatusFailed:
 		resp.Status = "reverted"
 		resp.ReceiptStatus = "reverted"
-		if reason, reasonErr := r.decodeFailureReason(ctx, hash, receipt.BlockNumber.Uint64()); reasonErr == nil {
+		if reason, reasonErr := r.decodeFailureReason(ctx, tx, receipt.BlockNumber.Uint64()); reasonErr == nil {
 			resp.FailureReason = reason
 		}
 	default:
@@ -103,12 +103,10 @@ func (r *RPCTransactionReader) GetTransactionStatus(txHash string) (*models.Tran
 	return resp, nil
 }
 
-func (r *RPCTransactionReader) decodeFailureReason(ctx context.Context, hash common.Hash, blockNumber uint64) (string, error) {
-	tx, _, err := r.client.TransactionByHash(ctx, hash)
-	if err != nil {
-		return "", err
+func (r *RPCTransactionReader) decodeFailureReason(ctx context.Context, tx *types.Transaction, blockNumber uint64) (string, error) {
+	if tx == nil {
+		return "", errors.New("transaction is unavailable")
 	}
-
 	msg := ethereum.CallMsg{
 		Value: tx.Value(),
 		Data:  tx.Data(),

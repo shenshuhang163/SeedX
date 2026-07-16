@@ -7,11 +7,10 @@ type APIResponse struct {
 }
 
 type HealthResponse struct {
-	Service string               `json:"service"`
-	Status  string               `json:"status"`
-	Version string               `json:"version"`
-	Storage string               `json:"storage"`
-	Checks  []RuntimeConfigCheck `json:"checks"`
+	Service string `json:"service"`
+	Status  string `json:"status"`
+	Version string `json:"version"`
+	Storage string `json:"storage"`
 }
 
 type RuntimeConfigCheck struct {

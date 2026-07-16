@@ -2,7 +2,6 @@ package services
 
 import (
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -31,9 +30,15 @@ type memoryNonce struct {
 }
 
 type memorySession struct {
-	Address string
-	Revoked bool
+	Address   string
+	ExpiresAt time.Time
+	Revoked   bool
 }
+
+const (
+	userSessionTTL  = 12 * time.Hour
+	adminSessionTTL = 30 * time.Minute
+)
 
 var (
 	authMemoryMu sync.Mutex
@@ -154,6 +159,17 @@ func (s *AuthService) Login(req models.LoginRequest) (*models.LoginResponse, err
 		return nil, err
 	}
 	repo := s.repo()
+	sessionTTL := userSessionTTL
+	if repo.IsAvailable() {
+		bindings, err := repositories.NewAdminRepository(app.Store()).ListAdminRoleBindings(address, 1, 0)
+		if err != nil {
+			// Fail toward the shorter lifetime when the role lookup is unavailable.
+			sessionTTL = adminSessionTTL
+		} else if bindings.Total > 0 {
+			sessionTTL = adminSessionTTL
+		}
+	}
+	expiresAt := time.Now().UTC().Add(sessionTTL)
 	if repo.IsAvailable() {
 		invitationRepo := repositories.NewInvitationRepository(app.Store())
 		if _, err := invitationRepo.EnsureUserInviteCode(address); err != nil {
@@ -164,19 +180,19 @@ func (s *AuthService) Login(req models.LoginRequest) (*models.LoginResponse, err
 				return nil, err
 			}
 		}
-		if err := repo.SaveSession(address, token); err != nil {
+		if err := repo.SaveSession(address, token, expiresAt); err != nil {
 			return nil, err
 		}
 	} else {
 		authMemoryMu.Lock()
-		memoryTokens[token] = memorySession{Address: address}
+		memoryTokens[token] = memorySession{Address: address, ExpiresAt: expiresAt}
 		authMemoryMu.Unlock()
 	}
 
 	return &models.LoginResponse{
 		Address:   address,
 		Token:     token,
-		ExpiresAt: "",
+		ExpiresAt: expiresAt.Format(time.RFC3339),
 	}, nil
 }
 
@@ -201,7 +217,6 @@ func (s *AuthService) Logout(token string) (*models.LogoutResponse, error) {
 
 	return &models.LogoutResponse{
 		LoggedOut: true,
-		Token:     token,
 	}, nil
 }
 
@@ -217,16 +232,16 @@ func (s *AuthService) Session(token string) *models.SessionResponse {
 		if err != nil || !ok {
 			return &models.SessionResponse{Authenticated: false}
 		}
-		return &models.SessionResponse{Authenticated: true, Address: address, Token: token}
+		return &models.SessionResponse{Authenticated: true, Address: address}
 	}
 
 	authMemoryMu.Lock()
 	session, ok := memoryTokens[token]
 	authMemoryMu.Unlock()
-	if !ok || session.Revoked {
+	if !ok || session.Revoked || !time.Now().UTC().Before(session.ExpiresAt) {
 		return &models.SessionResponse{Authenticated: false}
 	}
-	return &models.SessionResponse{Authenticated: true, Address: session.Address, Token: token}
+	return &models.SessionResponse{Authenticated: true, Address: session.Address}
 }
 
 func (s *AuthService) consumeNonce(address string, nonce string) (bool, error) {
@@ -370,59 +385,4 @@ func bearerToken(token string) string {
 func isLikelyAddress(address string) bool {
 	address = strings.TrimSpace(address)
 	return common.IsHexAddress(address)
-}
-
-func (s *AuthService) AdminPasswordLogin(username string, password string) (*models.LoginResponse, error) {
-	username = strings.TrimSpace(username)
-	password = strings.TrimSpace(password)
-
-	enabled, _ := web.AppConfig.Bool("admin_password_login_enabled")
-	if !enabled {
-		return nil, errors.New("admin password login is disabled")
-	}
-	expectedUser := strings.TrimSpace(web.AppConfig.DefaultString("admin_password_login_user", ""))
-	expectedPass := strings.TrimSpace(web.AppConfig.DefaultString("admin_password_login_password", ""))
-	if expectedUser == "" {
-		expectedUser = strings.TrimSpace(web.AppConfig.DefaultString("admin_username", ""))
-	}
-	if expectedPass == "" {
-		expectedPass = strings.TrimSpace(web.AppConfig.DefaultString("admin_password", ""))
-	}
-	if expectedUser == "" || expectedPass == "" || expectedPass == "admin123" {
-		return nil, errors.New("admin password login is not safely configured")
-	}
-
-	if subtle.ConstantTimeCompare([]byte(username), []byte(expectedUser)) != 1 ||
-		subtle.ConstantTimeCompare([]byte(password), []byte(expectedPass)) != 1 {
-		return nil, errors.New("invalid username or password")
-	}
-
-	adminAddress := strings.ToLower(strings.TrimSpace(web.AppConfig.DefaultString("bootstrap_admin_address", "")))
-	if !common.IsHexAddress(adminAddress) {
-		return nil, errors.New("bootstrap_admin_address is required for password login")
-	}
-
-	token, err := randomHex(32)
-	if err != nil {
-		return nil, err
-	}
-	repo := s.repo()
-	if repo.IsAvailable() {
-		if err := repo.SaveSession(adminAddress, token); err != nil {
-			return nil, err
-		}
-		if _, err := repositories.NewInvitationRepository(app.Store()).EnsureUserInviteCode(adminAddress); err != nil {
-			return nil, err
-		}
-	} else {
-		authMemoryMu.Lock()
-		memoryTokens[token] = memorySession{Address: adminAddress}
-		authMemoryMu.Unlock()
-	}
-
-	return &models.LoginResponse{
-		Address:   adminAddress,
-		Token:     token,
-		ExpiresAt: "",
-	}, nil
 }

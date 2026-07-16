@@ -44,3 +44,24 @@ func TestPendingNodeRewardMatchesContractSettlement(t *testing.T) {
 		t.Fatalf("negative pending reward must clamp to zero, got %s", got)
 	}
 }
+
+func TestProjectStateViewPlanCachesOnlyImmutableFields(t *testing.T) {
+	if len(immutableProjectViewMethods) != 21 || len(dynamicProjectViewMethods) != 24 {
+		t.Fatalf("view plan immutable=%d dynamic=%d, want 21/24", len(immutableProjectViewMethods), len(dynamicProjectViewMethods))
+	}
+	seen := map[string]string{}
+	for _, method := range immutableProjectViewMethods {
+		seen[method] = "immutable"
+	}
+	for _, method := range dynamicProjectViewMethods {
+		if previous := seen[method]; previous != "" {
+			t.Fatalf("method %s appears in both %s and dynamic plans", method, previous)
+		}
+		seen[method] = "dynamic"
+	}
+	for _, method := range []string{"projectState", "buyFeeRate", "sellFeeRate", "profitTaxRate", "feeFloorBps", "feeNodeBps", "feeIssuerBps", "feePlatformBps", "nextProposalId"} {
+		if seen[method] != "dynamic" {
+			t.Fatalf("governance/runtime field %s must not be cached as immutable", method)
+		}
+	}
+}

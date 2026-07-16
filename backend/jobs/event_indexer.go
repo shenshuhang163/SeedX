@@ -34,6 +34,10 @@ type chainEventScanner interface {
 	Scan(ctx context.Context, contractAddresses []string, fromBlock uint64, toBlock uint64) ([]models.IndexedChainEvent, error)
 }
 
+type projectStateAtBlockReader interface {
+	GetProjectStateAtBlock(projectAddress string, blockNumber uint64) (*models.OnChainProjectState, error)
+}
+
 func NewEventIndexer(reader chain.ProjectChainReader, logger *log.Logger) *EventIndexer {
 	return &EventIndexer{
 		reader: reader,
@@ -97,7 +101,7 @@ func (j *EventIndexer) RunOnce(ctx context.Context, projectAddresses []string) e
 		projectAddresses = allProjects
 	}
 
-	if err := j.refreshProjectStates(ctx, appendUnique(nil, projectAddresses...)); err != nil {
+	if err := j.refreshProjectStates(ctx, appendUnique(nil, projectAddresses...), latestSeenBlock); err != nil {
 		status = "error"
 		errorMessage = err.Error()
 		return err
@@ -128,7 +132,7 @@ func (j *EventIndexer) recoverFailedEventProjections() error {
 	return nil
 }
 
-func (j *EventIndexer) refreshProjectStates(ctx context.Context, projectAddresses []string) error {
+func (j *EventIndexer) refreshProjectStates(ctx context.Context, projectAddresses []string, snapshotBlock uint64) error {
 	if len(projectAddresses) == 0 {
 		return nil
 	}
@@ -151,7 +155,16 @@ func (j *EventIndexer) refreshProjectStates(ctx context.Context, projectAddresse
 		go func() {
 			defer wg.Done()
 			defer func() { <-semaphore }()
-			state, err := j.reader.GetProjectState(projectAddress)
+			var state *models.OnChainProjectState
+			var err error
+			if snapshotBlock > 0 {
+				if blockReader, ok := j.reader.(projectStateAtBlockReader); ok {
+					state, err = blockReader.GetProjectStateAtBlock(projectAddress, snapshotBlock)
+				}
+			}
+			if state == nil && err == nil {
+				state, err = j.reader.GetProjectState(projectAddress)
+			}
 			if err == nil && j.repo != nil && j.repo.IsAvailable() {
 				err = j.repo.SaveOnChainStateWithHistoryInterval(*state, snapshotInterval)
 			}
@@ -248,6 +261,7 @@ func (j *EventIndexer) scanAndPersistEvents(ctx context.Context, projectAddresse
 		minRange uint64 = 1
 	)
 	var totalEventsIndexed uint64
+	blockHashes := make(map[uint64]string)
 	groups := map[uint64][]string{}
 	groupStarts := make([]uint64, 0)
 	for _, contractAddress := range contracts {
@@ -256,7 +270,7 @@ func (j *EventIndexer) scanAndPersistEvents(ctx context.Context, projectAddresse
 			return 0, totalEventsIndexed, err
 		}
 		if lastScanned > 0 && storedHash != "" && lastScanned <= latest {
-			canonicalHash, hashErr := j.scanner.BlockHash(ctx, lastScanned)
+			canonicalHash, hashErr := cachedBlockHash(ctx, j.scanner, blockHashes, lastScanned)
 			if hashErr != nil {
 				return 0, totalEventsIndexed, fmt.Errorf("read checkpoint block hash %d: %w", lastScanned, hashErr)
 			}
@@ -354,7 +368,7 @@ func (j *EventIndexer) scanAndPersistEvents(ctx context.Context, projectAddresse
 				if projectionErr != nil {
 					return 0, totalEventsIndexed, fmt.Errorf("one or more event projections failed: %w", projectionErr)
 				}
-				blockHash, err := j.scanner.BlockHash(ctx, toBlock)
+				blockHash, err := cachedBlockHash(ctx, j.scanner, blockHashes, toBlock)
 				if err != nil {
 					return 0, totalEventsIndexed, fmt.Errorf("read scanned block hash %d: %w", toBlock, err)
 				}
@@ -378,6 +392,18 @@ func (j *EventIndexer) scanAndPersistEvents(ctx context.Context, projectAddresse
 		}
 	}
 	return latest, totalEventsIndexed, nil
+}
+
+func cachedBlockHash(ctx context.Context, scanner chainEventScanner, cache map[uint64]string, blockNumber uint64) (string, error) {
+	if hash := cache[blockNumber]; hash != "" {
+		return hash, nil
+	}
+	hash, err := scanner.BlockHash(ctx, blockNumber)
+	if err != nil {
+		return "", err
+	}
+	cache[blockNumber] = hash
+	return hash, nil
 }
 
 func (j *EventIndexer) recoverReorg(checkpoint uint64, storedHash, canonicalHash string) error {
@@ -542,9 +568,7 @@ func (j *EventIndexer) RunLoop(ctx context.Context, interval time.Duration, proj
 		interval = 30 * time.Second
 	}
 
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-
+	consecutiveFailures := 0
 	for {
 		if err := j.RunOnce(ctx, projectAddresses); err != nil {
 			if ctx.Err() != nil {
@@ -553,14 +577,34 @@ func (j *EventIndexer) RunLoop(ctx context.Context, interval time.Duration, proj
 			if j.logger != nil {
 				j.logger.Printf("run loop iteration failed: %v", err)
 			}
+			consecutiveFailures++
+		} else {
+			consecutiveFailures = 0
 		}
 
+		delay := indexerLoopDelay(interval, consecutiveFailures)
+		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
+			if !timer.Stop() {
+				<-timer.C
+			}
 			return ctx.Err()
-		case <-ticker.C:
+		case <-timer.C:
 		}
 	}
+}
+
+func indexerLoopDelay(interval time.Duration, consecutiveFailures int) time.Duration {
+	if consecutiveFailures <= 0 {
+		return interval
+	}
+	multiplier := 1 << min(consecutiveFailures, 5)
+	delay := interval * time.Duration(multiplier)
+	if delay > time.Minute {
+		return time.Minute
+	}
+	return delay
 }
 
 func appendUnique(base []string, values ...string) []string {

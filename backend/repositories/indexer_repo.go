@@ -416,7 +416,7 @@ func (r *IndexerRepository) UpsertProjectFromCreatedEvent(event models.IndexedCh
 			tax_floor_bps, tax_node_bps, tax_issuer_bps, tax_platform_bps,
 			min_single_buy_stable, max_single_buy_stable, created_tx_hash, created_block, created_at
 		)
-		VALUES (?, 'seedx_20260714_9db55ede', ?, ?, ?, ?, 'node_sale', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, 'seedx_20260715_26360957', ?, ?, ?, ?, 'node_sale', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE
 			protocol_version = VALUES(protocol_version),
 			token_name = COALESCE(NULLIF(VALUES(token_name), ''), token_name),
@@ -2407,9 +2407,18 @@ func (r *IndexerRepository) upsertScaleTierFromEvent(event models.IndexedChainEv
 			min_node_count, default_node_count, max_node_count,
 			min_node_price, default_node_price, max_node_price, max_node_purchase_bps, node_sale_duration,
 			governance_voting_period, governance_timelock, graduation_min_trading_duration,
-			graduation_notice, graduation_volume_window, curve_params_hash, curve_points_hash, enabled,
+			graduation_notice, graduation_volume_window, curve_params_hash, curve_points_hash,
+			curve_code_hash, curve_runtime_code_hash, curve_factory_created, curve_registered, curve_production_table,
+			dependency_integrity_verified, integrity_snapshot_block, enabled,
 			version, effective_block, tx_hash, log_index, effective_at, created_by
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'chain-indexer')
+		) VALUES (
+			?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?,
+			'chain-indexer'
+		)
 		ON DUPLICATE KEY UPDATE
 			tier_name = VALUES(tier_name), curve_table_address = VALUES(curve_table_address), graduation_adapter = VALUES(graduation_adapter), f_open = VALUES(f_open),
 			min_node_count = VALUES(min_node_count), default_node_count = VALUES(default_node_count), max_node_count = VALUES(max_node_count),
@@ -2417,7 +2426,10 @@ func (r *IndexerRepository) upsertScaleTierFromEvent(event models.IndexedChainEv
 			max_node_purchase_bps = VALUES(max_node_purchase_bps), node_sale_duration = VALUES(node_sale_duration),
 			governance_voting_period = VALUES(governance_voting_period), governance_timelock = VALUES(governance_timelock),
 			graduation_min_trading_duration = VALUES(graduation_min_trading_duration), graduation_notice = VALUES(graduation_notice), graduation_volume_window = VALUES(graduation_volume_window),
-			curve_params_hash = VALUES(curve_params_hash), curve_points_hash = VALUES(curve_points_hash), enabled = VALUES(enabled),
+			curve_params_hash = VALUES(curve_params_hash), curve_points_hash = VALUES(curve_points_hash),
+			curve_code_hash = VALUES(curve_code_hash), curve_runtime_code_hash = VALUES(curve_runtime_code_hash),
+			curve_factory_created = VALUES(curve_factory_created), curve_registered = VALUES(curve_registered), curve_production_table = VALUES(curve_production_table),
+			dependency_integrity_verified = VALUES(dependency_integrity_verified), integrity_snapshot_block = VALUES(integrity_snapshot_block), enabled = VALUES(enabled),
 			effective_block = VALUES(effective_block), tx_hash = VALUES(tx_hash), log_index = VALUES(log_index), effective_at = VALUES(effective_at), created_by = VALUES(created_by)
 	`, tierID, tierName, payloadAddress(event.RawJSON, "curveTable"), payloadAddress(event.RawJSON, "graduationAdapter"),
 		decimalFromWeiString(stringFromPayload(event.RawJSON, "fOpen")),
@@ -2425,7 +2437,10 @@ func (r *IndexerRepository) upsertScaleTierFromEvent(event models.IndexedChainEv
 		decimalFromWeiString(stringFromPayload(event.RawJSON, "minNodePrice")), decimalFromWeiString(stringFromPayload(event.RawJSON, "defaultNodePrice")), decimalFromWeiString(stringFromPayload(event.RawJSON, "maxNodePrice")),
 		stringFromPayload(event.RawJSON, "maxNodePurchaseBps"), stringFromPayload(event.RawJSON, "nodeSaleDuration"),
 		stringFromPayload(event.RawJSON, "governanceVotingPeriod"), stringFromPayload(event.RawJSON, "governanceTimelock"), stringFromPayload(event.RawJSON, "graduationMinTradingDuration"),
-		stringFromPayload(event.RawJSON, "graduationNotice"), stringFromPayload(event.RawJSON, "graduationVolumeWindow"), strings.ToLower(stringFromPayload(event.RawJSON, "curveParamsHash")), strings.ToLower(stringFromPayload(event.RawJSON, "curvePointsHash")), boolFromPayload(event.RawJSON, "enabled"),
+		stringFromPayload(event.RawJSON, "graduationNotice"), stringFromPayload(event.RawJSON, "graduationVolumeWindow"), strings.ToLower(stringFromPayload(event.RawJSON, "curveParamsHash")), strings.ToLower(stringFromPayload(event.RawJSON, "curvePointsHash")),
+		strings.ToLower(stringFromPayload(event.RawJSON, "curveCodeHash")), strings.ToLower(stringFromPayload(event.RawJSON, "curveRuntimeCodeHash")),
+		boolFromPayload(event.RawJSON, "curveFactoryCreated"), boolFromPayload(event.RawJSON, "curveRegistered"), boolFromPayload(event.RawJSON, "curveProductionTable"),
+		boolFromPayload(event.RawJSON, "dependencyIntegrityVerified"), event.BlockNumber, boolFromPayload(event.RawJSON, "enabled"),
 		version, event.BlockNumber, strings.ToLower(event.TxHash), event.LogIndex, event.BlockTime)
 	return err
 }
@@ -2786,7 +2801,7 @@ func (r *IndexerRepository) insertTradeFeeIncomeLedger(event models.IndexedChain
 			ProjectAddress:   event.ProjectAddress,
 			RecipientAddress: entry.recipient,
 			IncomeType:       incomeType + "_" + entry.kind,
-			TokenSymbol:      "Stable",
+			TokenSymbol:      stableTokenSymbol(),
 			Amount:           decimalMulDiv(totalFee, strconv.FormatInt(entry.bps, 10), "10000"),
 			Source:           "chain",
 			SourceTxHash:     event.TxHash,
@@ -2834,7 +2849,7 @@ func (r *IndexerRepository) insertProfitTaxIncomeLedger(event models.IndexedChai
 			ProjectAddress:   event.ProjectAddress,
 			RecipientAddress: part.recipient,
 			IncomeType:       "profit_tax_" + part.kind,
-			TokenSymbol:      "Stable",
+			TokenSymbol:      stableTokenSymbol(),
 			Amount:           part.amount,
 			Source:           "chain",
 			SourceTxHash:     event.TxHash,
@@ -2868,7 +2883,7 @@ func (r *IndexerRepository) insertPlatformIncomeLedger(event models.IndexedChain
 		RecipientAddress: recipient,
 		IncomeType:       "project_creation_fee",
 		TokenAddress:     strings.ToLower(strings.TrimSpace(web.AppConfig.DefaultString("chain_stable_token", ""))),
-		TokenSymbol:      "Stable",
+		TokenSymbol:      stableTokenSymbol(),
 		Amount:           decimalFromWeiString(stringFromPayload(event.RawJSON, "amount")),
 		Source:           "chain",
 		SourceTxHash:     event.TxHash,
@@ -2906,7 +2921,7 @@ func (r *IndexerRepository) insertLPFeeIncomeLedger(event models.IndexedChainEve
 			ProjectAddress:   event.ProjectAddress,
 			RecipientAddress: entry.recipient,
 			IncomeType:       "lp_fee_" + entry.kind,
-			TokenSymbol:      "Stable",
+			TokenSymbol:      stableTokenSymbol(),
 			Amount:           entry.amount,
 			Source:           "chain",
 			SourceTxHash:     event.TxHash,
@@ -3028,12 +3043,16 @@ func operationAmountFromEvent(event models.IndexedChainEvent) string {
 func operationTokenSymbol(eventName string) string {
 	switch eventName {
 	case "Buy", "Sell", "ProfitTaxCharged", "NodeSubscribed", "PledgeCreated", "LPFeeDistributed", "PlatformIncomeRecorded", "FeesClaimed", "TaxesClaimed":
-		return "Stable"
+		return stableTokenSymbol()
 	case "AltTokenClaimed":
 		return "AltToken"
 	default:
 		return ""
 	}
+}
+
+func stableTokenSymbol() string {
+	return "USDT"
 }
 
 func firstNonEmptyRepo(values ...string) string {

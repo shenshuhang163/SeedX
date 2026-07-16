@@ -222,7 +222,27 @@ type ReconcileDiff struct {
 }
 
 type ScaleTierTxParamsRequest struct {
-	ScaleTierSnapshot
+	ScaleTier                    string `json:"scaleTier"`
+	TierName                     string `json:"tierName"`
+	CurveTableAddress            string `json:"curveTableAddress"`
+	GraduationAdapter            string `json:"graduationAdapter"`
+	FOpen                        string `json:"fOpen"`
+	MinNodeCount                 string `json:"minNodeCount"`
+	DefaultNodeCount             string `json:"defaultNodeCount"`
+	MaxNodeCount                 string `json:"maxNodeCount"`
+	MinNodePrice                 string `json:"minNodePrice"`
+	DefaultNodePrice             string `json:"defaultNodePrice"`
+	MaxNodePrice                 string `json:"maxNodePrice"`
+	MaxNodePurchaseBps           uint16 `json:"maxNodePurchaseBps"`
+	NodeSaleDuration             uint64 `json:"nodeSaleDuration"`
+	GovernanceVotingPeriod       uint64 `json:"governanceVotingPeriod"`
+	GovernanceTimelock           uint64 `json:"governanceTimelock"`
+	GraduationMinTradingDuration uint64 `json:"graduationMinTradingDuration"`
+	GraduationNotice             uint64 `json:"graduationNotice"`
+	GraduationVolumeWindow       uint64 `json:"graduationVolumeWindow"`
+	CurveParamsHash              string `json:"curveParamsHash"`
+	CurvePointsHash              string `json:"curvePointsHash"`
+	Enabled                      bool   `json:"enabled"`
 }
 
 type CreationFeeTxParamsRequest struct {

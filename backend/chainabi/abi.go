@@ -4,12 +4,14 @@ import (
 	"embed"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
 )
 
 //go:embed abi/*.json
 var files embed.FS
+var parsedABIs sync.Map
 
 func Platform() (abi.ABI, error)          { return load("abi/platform.json") }
 func Project() (abi.ABI, error)           { return load("abi/project.json") }
@@ -20,6 +22,9 @@ func GraduationAdapter() (abi.ABI, error) { return load("abi/graduation_adapter.
 func InfinityHook() (abi.ABI, error)      { return load("abi/infinity_hook.json") }
 
 func load(path string) (abi.ABI, error) {
+	if cached, ok := parsedABIs.Load(path); ok {
+		return cached.(abi.ABI), nil
+	}
 	raw, err := files.ReadFile(path)
 	if err != nil {
 		return abi.ABI{}, fmt.Errorf("read embedded ABI %s: %w", path, err)
@@ -28,5 +33,6 @@ func load(path string) (abi.ABI, error) {
 	if err != nil {
 		return abi.ABI{}, fmt.Errorf("parse embedded ABI %s: %w", path, err)
 	}
-	return parsed, nil
+	actual, _ := parsedABIs.LoadOrStore(path, parsed)
+	return actual.(abi.ABI), nil
 }

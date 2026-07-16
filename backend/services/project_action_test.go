@@ -88,6 +88,49 @@ func TestBuyActionRejectsMissingOrZeroMinTokenOut(t *testing.T) {
 	}
 }
 
+func TestRequiredApprovalSpenderMustMatchTransactionTarget(t *testing.T) {
+	target := "0x1111111111111111111111111111111111111111"
+	valid := []models.RequiredApproval{{Spender: target}}
+	if err := validateApprovalTargets(target, valid); err != nil {
+		t.Fatalf("valid approval target rejected: %v", err)
+	}
+	malicious := []models.RequiredApproval{{Spender: "0x2222222222222222222222222222222222222222"}}
+	if err := validateApprovalTargets(target, malicious); err == nil {
+		t.Fatal("mismatched approval spender unexpectedly accepted")
+	}
+}
+
+func TestLPFeeCollectionPreviewDecodesAdapterAmounts(t *testing.T) {
+	adapterABI, err := chainabi.GraduationAdapter()
+	if err != nil {
+		t.Fatalf("load graduation adapter ABI: %v", err)
+	}
+	output, err := adapterABI.Methods["collectFees"].Outputs.Pack(big.NewInt(123), big.NewInt(456))
+	if err != nil {
+		t.Fatalf("pack collectFees output: %v", err)
+	}
+	stableFees, tokenFees, err := decodeLPFeeCollectionOutput(adapterABI, output)
+	if err != nil {
+		t.Fatalf("decode collectFees output: %v", err)
+	}
+	if stableFees.String() != "123" || tokenFees.String() != "456" {
+		t.Fatalf("unexpected collectFees amounts: stable=%s token=%s", stableFees, tokenFees)
+	}
+	if !hasCollectibleLPFees(stableFees, tokenFees) || hasCollectibleLPFees(big.NewInt(0), big.NewInt(0)) {
+		t.Fatal("collectible fee availability was calculated incorrectly")
+	}
+}
+
+func TestLPFeeCollectionRequiresNonZeroPoolID(t *testing.T) {
+	if _, err := parsePoolID("0x" + strings.Repeat("0", 64)); err == nil {
+		t.Fatal("zero pool ID unexpectedly accepted")
+	}
+	valid := "0x" + strings.Repeat("1", 64)
+	if poolID, err := parsePoolID(valid); err != nil || poolID == ([32]byte{}) {
+		t.Fatalf("valid pool ID rejected: %v", err)
+	}
+}
+
 func TestPledgeBuyEncodesMaxUserPay(t *testing.T) {
 	_, data, _, err := buildProjectActionCalldata(models.ProjectActionTxParamsRequest{
 		Action: "pledge_buy", PledgeToken: "1", BuyToken: "2", MaxUserPay: "3.5",

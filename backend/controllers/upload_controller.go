@@ -9,9 +9,17 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/beego/beego/v2/server/web"
 )
+
+const maxLogoBytes = 2 * 1024 * 1024
+
+var allowedLogoTypes = map[string]map[string]bool{
+	".jpg":  {"image/jpeg": true},
+	".jpeg": {"image/jpeg": true},
+	".png":  {"image/png": true},
+	".gif":  {"image/gif": true},
+	".webp": {"image/webp": true},
+}
 
 // UploadController 文件上传控制器
 type UploadController struct {
@@ -27,7 +35,6 @@ func (c *UploadController) UploadLogo() {
 		return
 	}
 
-	const maxLogoBytes = 2 * 1024 * 1024
 	c.Ctx.Request.Body = http.MaxBytesReader(c.Ctx.ResponseWriter, c.Ctx.Request.Body, maxLogoBytes+512*1024)
 
 	file, header, err := c.Ctx.Request.FormFile("file")
@@ -37,20 +44,9 @@ func (c *UploadController) UploadLogo() {
 	}
 	defer file.Close()
 
-	allowedTypes := map[string]map[string]bool{
-		".jpg":  {"image/jpeg": true},
-		".jpeg": {"image/jpeg": true},
-		".png":  {"image/png": true},
-		".gif":  {"image/gif": true},
-		".webp": {"image/webp": true},
-	}
-	if allowSVG, _ := web.AppConfig.Bool("upload_allow_svg"); allowSVG {
-		allowedTypes[".svg"] = map[string]bool{"image/svg+xml": true, "text/xml; charset=utf-8": true}
-	}
-
 	ext := strings.ToLower(filepath.Ext(header.Filename))
-	if _, ok := allowedTypes[ext]; !ok {
-		c.JSONError(400, "Invalid file type. Allowed: jpg, jpeg, png, gif, webp, svg")
+	if _, ok := allowedLogoTypes[ext]; !ok {
+		c.JSONError(400, "Invalid file type. Allowed: jpg, jpeg, png, gif, webp")
 		return
 	}
 
@@ -68,7 +64,7 @@ func (c *UploadController) UploadLogo() {
 		return
 	}
 	contentType := http.DetectContentType(content)
-	if !allowedTypes[ext][contentType] {
+	if !allowedLogoTypes[ext][contentType] {
 		c.JSONError(400, "File extension does not match image content")
 		return
 	}

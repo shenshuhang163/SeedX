@@ -624,19 +624,34 @@ func (r *AdminRepository) UpsertAdminRoleBinding(address string, roleKey string,
 	address = strings.ToLower(strings.TrimSpace(address))
 	roleKey = strings.TrimSpace(roleKey)
 	grantedBy = strings.ToLower(strings.TrimSpace(grantedBy))
+	tx, err := r.store.DB().Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
 	var roleName string
-	if err := r.store.DB().QueryRow(`SELECT role_name FROM admin_roles WHERE role_key = ?`, roleKey).Scan(&roleName); err != nil {
+	if err := tx.QueryRow(`SELECT role_name FROM admin_roles WHERE role_key = ?`, roleKey).Scan(&roleName); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, errors.New("roleKey does not exist")
 		}
 		return nil, err
 	}
-	_, err := r.store.DB().Exec(`
+	_, err = tx.Exec(`
 		INSERT INTO admin_role_bindings (admin_address, role_key, granted_by)
 		VALUES (?, ?, ?)
 		ON DUPLICATE KEY UPDATE granted_by = VALUES(granted_by)
 	`, address, roleKey, nullableAddress(grantedBy))
 	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(`
+		UPDATE sessions
+		SET revoked_at = CURRENT_TIMESTAMP(3)
+		WHERE address = ? AND revoked_at IS NULL
+	`, address); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	_ = r.InsertAdminActionAuditLog(grantedBy, "admin_role_bind", "admin_role_binding", address+":"+roleKey, "", `{"roleKey":"`+roleKey+`"}`)
@@ -689,6 +704,15 @@ func (r *AdminRepository) DeleteAdminRoleBinding(address string, roleKey string,
 		return false, err
 	}
 	affected, _ := result.RowsAffected()
+	if affected > 0 {
+		if _, err := tx.Exec(`
+			UPDATE sessions
+			SET revoked_at = CURRENT_TIMESTAMP(3)
+			WHERE address = ? AND revoked_at IS NULL
+		`, address); err != nil {
+			return false, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}

@@ -90,6 +90,13 @@ type ScaleTierSnapshot struct {
 	GraduationVolumeWindow       uint64 `json:"graduationVolumeWindow"`
 	CurveParamsHash              string `json:"curveParamsHash"`
 	CurvePointsHash              string `json:"curvePointsHash"`
+	CurveCodeHash                string `json:"curveCodeHash"`
+	CurveRuntimeCodeHash         string `json:"curveRuntimeCodeHash"`
+	CurveFactoryCreated          bool   `json:"curveFactoryCreated"`
+	CurveRegistered              bool   `json:"curveRegistered"`
+	CurveProductionTable         bool   `json:"curveProductionTable"`
+	DependencyIntegrityVerified  bool   `json:"dependencyIntegrityVerified"`
+	IntegritySnapshotBlock       uint64 `json:"integritySnapshotBlock"`
 	Enabled                      bool   `json:"enabled"`
 }
 
@@ -167,17 +174,36 @@ type ProjectActionTxParamsRequest struct {
 }
 
 type ProjectActionTxParamsResponse struct {
-	Target            string             `json:"target"`
-	Method            string             `json:"method"`
-	Value             string             `json:"value"`
-	ChainID           int64              `json:"chainId"`
-	Calldata          string             `json:"calldata"`
-	Args              map[string]string  `json:"args"`
-	RequiredApprovals []RequiredApproval `json:"requiredApprovals"`
-	BalanceChecks     []BalanceCheck     `json:"balanceChecks"`
-	Warnings          []string           `json:"warnings"`
-	SnapshotBlock     uint64             `json:"snapshotBlock"`
-	Preflight         TxPreflight        `json:"preflight"`
+	Target            string               `json:"target"`
+	Method            string               `json:"method"`
+	Value             string               `json:"value"`
+	ChainID           int64                `json:"chainId"`
+	Calldata          string               `json:"calldata"`
+	Args              map[string]string    `json:"args"`
+	RequiredApprovals []RequiredApproval   `json:"requiredApprovals"`
+	BalanceChecks     []BalanceCheck       `json:"balanceChecks"`
+	Warnings          []string             `json:"warnings"`
+	SnapshotBlock     uint64               `json:"snapshotBlock"`
+	Preflight         TxPreflight          `json:"preflight"`
+	CollectPreview    *LPFeeCollectPreview `json:"collectPreview,omitempty"`
+}
+
+// LPFeeCollectPreview is the exact adapter collectFees result simulated at SnapshotBlock.
+type LPFeeCollectPreview struct {
+	CanCollect           bool   `json:"canCollect"`
+	StableFees           string `json:"stableFees"`
+	StableFeesWei        string `json:"stableFeesWei"`
+	TokenFees            string `json:"tokenFees"`
+	TokenFeesWei         string `json:"tokenFeesWei"`
+	StableTokenAddress   string `json:"stableTokenAddress"`
+	StableTokenSymbol    string `json:"stableTokenSymbol"`
+	StableTokenDecimals  uint8  `json:"stableTokenDecimals"`
+	ProjectTokenAddress  string `json:"projectTokenAddress"`
+	ProjectTokenSymbol   string `json:"projectTokenSymbol"`
+	ProjectTokenDecimals uint8  `json:"projectTokenDecimals"`
+	SnapshotBlock        uint64 `json:"snapshotBlock"`
+	DataSource           string `json:"dataSource"`
+	UnavailableReason    string `json:"unavailableReason,omitempty"`
 }
 
 type RequiredApproval struct {

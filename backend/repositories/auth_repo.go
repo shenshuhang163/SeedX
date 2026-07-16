@@ -50,7 +50,7 @@ func (r *AuthRepository) ConsumeNonce(address string, nonce string) (bool, error
 	return affected == 1, nil
 }
 
-func (r *AuthRepository) SaveSession(address string, token string) error {
+func (r *AuthRepository) SaveSession(address string, token string, expiresAt time.Time) error {
 	if !r.IsAvailable() {
 		return errors.New("mysql store unavailable")
 	}
@@ -58,8 +58,8 @@ func (r *AuthRepository) SaveSession(address string, token string) error {
 	_, _ = r.store.DB().Exec(`INSERT IGNORE INTO users (address) VALUES (?)`, address)
 	_, err := r.store.DB().Exec(`
 		INSERT INTO sessions (address, token_hash, expires_at)
-		VALUES (?, ?, NULL)
-	`, address, tokenHash(token))
+		VALUES (?, ?, ?)
+	`, address, tokenHash(token), expiresAt)
 	return err
 }
 
@@ -86,21 +86,34 @@ func (r *AuthRepository) GetSession(token string) (string, time.Time, bool, erro
 	var address string
 	var expiresAt sql.NullTime
 	var revokedAt sql.NullTime
+	var createdAt sql.NullTime
+	var hasAdminRole bool
 	err := r.store.DB().QueryRow(`
-		SELECT address, expires_at, revoked_at
-		FROM sessions
-		WHERE token_hash = ?
-	`, tokenHash(token)).Scan(&address, &expiresAt, &revokedAt)
+		SELECT s.address, s.expires_at, s.revoked_at, s.created_at,
+		       EXISTS(SELECT 1 FROM admin_role_bindings b WHERE b.admin_address = s.address)
+		FROM sessions s
+		WHERE s.token_hash = ?
+	`, tokenHash(token)).Scan(&address, &expiresAt, &revokedAt, &createdAt, &hasAdminRole)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", time.Time{}, false, nil
 	}
 	if err != nil {
 		return "", time.Time{}, false, err
 	}
-	if revokedAt.Valid || (expiresAt.Valid && time.Now().After(expiresAt.Time)) {
-		return "", expiresAt.Time, false, nil
+	effectiveExpiry := expiresAt.Time
+	if hasAdminRole {
+		if !createdAt.Valid {
+			return "", effectiveExpiry, false, nil
+		}
+		adminExpiry := createdAt.Time.Add(30 * time.Minute)
+		if effectiveExpiry.IsZero() || adminExpiry.Before(effectiveExpiry) {
+			effectiveExpiry = adminExpiry
+		}
 	}
-	return strings.ToLower(address), expiresAt.Time, true, nil
+	if revokedAt.Valid || !expiresAt.Valid || !time.Now().Before(effectiveExpiry) {
+		return "", effectiveExpiry, false, nil
+	}
+	return strings.ToLower(address), effectiveExpiry, true, nil
 }
 
 func tokenHash(token string) string {

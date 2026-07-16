@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"seedx-launchpad/backend/internal/timeutil"
 	"seedx-launchpad/backend/models"
 )
 
@@ -240,7 +241,7 @@ func (r *SupportRepository) AddMessage(conversationID uint64, senderType, sender
 		SenderAddress:   senderAddress,
 		Body:            strings.TrimSpace(req.Body),
 		AttachmentsJSON: attachments,
-		CreatedAt:       now.Format(timeLayout),
+		CreatedAt:       timeutil.FormatBeijing(now, timeLayout),
 	}, nil
 }
 

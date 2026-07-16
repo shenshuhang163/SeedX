@@ -1,14 +1,19 @@
 package middleware
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/beego/beego/v2/server/web"
 	"github.com/beego/beego/v2/server/web/context"
+
+	"seedx-launchpad/backend/models"
 )
 
 // RateLimiter 速率限制器
@@ -20,8 +25,9 @@ type RateLimiter struct {
 }
 
 type visitor struct {
-	count    int
-	lastSeen time.Time
+	count       int
+	windowStart time.Time
+	lastSeen    time.Time
 }
 
 // NewRateLimiter 创建速率限制器
@@ -56,15 +62,17 @@ func (rl *RateLimiter) IsAllowed(ip string) bool {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
+	now := time.Now()
 	v, exists := rl.visitors[ip]
 	if !exists {
-		rl.visitors[ip] = &visitor{count: 1, lastSeen: time.Now()}
+		rl.visitors[ip] = &visitor{count: 1, windowStart: now, lastSeen: now}
 		return true
 	}
 
-	if time.Since(v.lastSeen) > rl.window {
+	v.lastSeen = now
+	if !now.Before(v.windowStart.Add(rl.window)) {
 		v.count = 1
-		v.lastSeen = time.Now()
+		v.windowStart = now
 		return true
 	}
 
@@ -73,7 +81,6 @@ func (rl *RateLimiter) IsAllowed(ip string) bool {
 	}
 
 	v.count++
-	v.lastSeen = time.Now()
 	return true
 }
 
@@ -81,16 +88,119 @@ func (rl *RateLimiter) IsAllowed(ip string) bool {
 func RateLimitMiddleware(rate int, window time.Duration) web.FilterFunc {
 	limiter := NewRateLimiter(rate, window)
 	return func(ctx *context.Context) {
-		ip := requestClientIP(ctx.Request)
+		ip := RequestClientIP(ctx.Request)
 		if !limiter.IsAllowed(ip) {
-			ctx.Output.SetStatus(http.StatusTooManyRequests)
-			ctx.Output.JSON(`{"code":429,"message":"Too many requests. Please try again later."}`, false, false)
+			writeRateLimitError(ctx, "global", window)
 			return
 		}
 	}
 }
 
-func requestClientIP(request *http.Request) string {
+type apiRateLimitPolicy struct {
+	name string
+	rate int
+}
+
+func APIRequestRateLimitMiddleware(generalRate int, window time.Duration) web.FilterFunc {
+	if generalRate <= 0 {
+		generalRate = 300
+	}
+	limiters := map[string]*RateLimiter{}
+	for _, policy := range []apiRateLimitPolicy{
+		{name: "general", rate: generalRate},
+		{name: "auth_nonce", rate: boundedRate(generalRate, 30)},
+		{name: "auth_login", rate: boundedRate(generalRate, 10)},
+		{name: "auth_session", rate: boundedRate(generalRate, 60)},
+		{name: "upload", rate: boundedRate(generalRate, 10)},
+		{name: "quote", rate: boundedRate(generalRate, 120)},
+		{name: "tx_params", rate: boundedRate(generalRate, 60)},
+		{name: "admin", rate: boundedRate(generalRate, 120)},
+		{name: "write", rate: boundedRate(generalRate, 120)},
+	} {
+		limiters[policy.name] = NewRateLimiter(policy.rate, window)
+	}
+
+	return func(ctx *context.Context) {
+		policy := classifyAPIRequest(ctx.Request, generalRate)
+		limiter := limiters[policy.name]
+		if limiter == nil {
+			limiter = limiters["general"]
+		}
+		if !limiter.IsAllowed(requestRateLimitKey(ctx.Request)) {
+			writeRateLimitError(ctx, policy.name, window)
+		}
+	}
+}
+
+func classifyAPIRequest(request *http.Request, generalRate int) apiRateLimitPolicy {
+	if request == nil || request.URL == nil {
+		return apiRateLimitPolicy{name: "general", rate: generalRate}
+	}
+	path := request.URL.Path
+	switch {
+	case path == "/api/auth/nonce":
+		return apiRateLimitPolicy{name: "auth_nonce", rate: boundedRate(generalRate, 30)}
+	case path == "/api/auth/login":
+		return apiRateLimitPolicy{name: "auth_login", rate: boundedRate(generalRate, 10)}
+	case strings.HasPrefix(path, "/api/auth/"):
+		return apiRateLimitPolicy{name: "auth_session", rate: boundedRate(generalRate, 60)}
+	case strings.HasPrefix(path, "/api/upload/"):
+		return apiRateLimitPolicy{name: "upload", rate: boundedRate(generalRate, 10)}
+	case strings.HasPrefix(path, "/api/quotes/"):
+		return apiRateLimitPolicy{name: "quote", rate: boundedRate(generalRate, 120)}
+	case strings.HasSuffix(path, "-tx-params") || strings.HasSuffix(path, "/action-tx-params"):
+		return apiRateLimitPolicy{name: "tx_params", rate: boundedRate(generalRate, 60)}
+	case strings.HasPrefix(path, "/api/admin/"):
+		return apiRateLimitPolicy{name: "admin", rate: boundedRate(generalRate, 120)}
+	case request.Method != http.MethodGet && request.Method != http.MethodHead && request.Method != http.MethodOptions:
+		return apiRateLimitPolicy{name: "write", rate: boundedRate(generalRate, 120)}
+	default:
+		return apiRateLimitPolicy{name: "general", rate: generalRate}
+	}
+}
+
+func boundedRate(generalRate, maximum int) int {
+	if generalRate <= 0 || generalRate > maximum {
+		return maximum
+	}
+	return generalRate
+}
+
+func requestRateLimitKey(request *http.Request) string {
+	key := "ip:" + RequestClientIP(request)
+	if request == nil {
+		return key
+	}
+	token := strings.TrimSpace(request.Header.Get("Authorization"))
+	if token == "" {
+		if cookie, err := request.Cookie(models.SessionCookieName); err == nil {
+			token = strings.TrimSpace(cookie.Value)
+		}
+		if token == "" {
+			return key
+		}
+	}
+	sum := sha256.Sum256([]byte(token))
+	return key + ":session:" + hex.EncodeToString(sum[:8])
+}
+
+func writeRateLimitError(ctx *context.Context, policy string, window time.Duration) {
+	if ctx == nil || ctx.Output == nil {
+		return
+	}
+	retryAfter := int(window.Seconds())
+	if retryAfter < 1 {
+		retryAfter = 1
+	}
+	ctx.Output.Header("Retry-After", strconv.Itoa(retryAfter))
+	ctx.Output.Header("X-RateLimit-Policy", policy)
+	ctx.Output.SetStatus(http.StatusTooManyRequests)
+	_ = ctx.Output.JSON(map[string]interface{}{
+		"code": 429, "message": "Too many requests. Please try again later.", "data": nil,
+	}, false, false)
+}
+
+func RequestClientIP(request *http.Request) string {
 	if request == nil {
 		return "unknown"
 	}

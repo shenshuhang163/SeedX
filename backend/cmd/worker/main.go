@@ -24,6 +24,7 @@ import (
 
 func main() {
 	logger := log.New(os.Stdout, "[worker] ", log.LstdFlags)
+	services.ConfigureBSCObservability(logger)
 	store, err := repositories.InitStore()
 	if err != nil {
 		logger.Printf("mysql disabled due to init error: %v", err)

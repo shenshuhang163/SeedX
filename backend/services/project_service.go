@@ -15,6 +15,7 @@ import (
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
+	"golang.org/x/sync/singleflight"
 
 	"seedx-launchpad/backend/chain"
 	"seedx-launchpad/backend/chainabi"
@@ -24,6 +25,11 @@ import (
 )
 
 var zeroHexAddress = "0x0000000000000000000000000000000000000000"
+var (
+	erc20MetadataFlight       singleflight.Group
+	platformCreationFeeFlight singleflight.Group
+	lpFeeCollectPreviewFlight singleflight.Group
+)
 
 const erc20MetadataABI = `[
 	{"inputs":[],"name":"name","outputs":[{"internalType":"string","name":"","type":"string"}],"stateMutability":"view","type":"function"},
@@ -298,7 +304,9 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 			MaxNodePurchaseBps: tier.MaxNodePurchaseBps, NodeSaleDuration: tier.NodeSaleDuration,
 			GovernanceVotingPeriod: tier.GovernanceVotingPeriod, GovernanceTimelock: tier.GovernanceTimelock,
 			GraduationMinTradingDuration: tier.GraduationMinTradingDuration, GraduationNotice: tier.GraduationNotice, GraduationVolumeWindow: tier.GraduationVolumeWindow,
-			CurveParamsHash: tier.CurveParamsHash, CurvePointsHash: tier.CurvePointsHash, Enabled: tier.Enabled,
+			CurveParamsHash: tier.CurveParamsHash, CurvePointsHash: tier.CurvePointsHash, CurveCodeHash: tier.CurveCodeHash, CurveRuntimeCodeHash: tier.CurveRuntimeCodeHash,
+			CurveFactoryCreated: tier.CurveFactoryCreated, CurveRegistered: tier.CurveRegistered, CurveProductionTable: tier.CurveProductionTable,
+			DependencyIntegrityVerified: tier.DependencyIntegrityVerified, IntegritySnapshotBlock: tier.IntegritySnapshotBlock, Enabled: tier.Enabled,
 		},
 		Projection: models.ProjectionSummary{
 			NodeCount: strconv.FormatInt(nodeCount, 10), NodePrice: formatDecimalUnits(nodePrice, 18),
@@ -405,18 +413,26 @@ func loadCreateProjectGuardSnapshot(tierID string) (createProjectGuardSnapshot, 
 		return createProjectGuardSnapshot{}, errors.New("latest chain block is unavailable")
 	}
 	target := common.HexToAddress(chainPlatformContract())
-	read := func(method string, args ...interface{}) ([]interface{}, error) {
-		data, packErr := parsedABI.Pack(method, args...)
-		if packErr != nil {
-			return nil, packErr
-		}
-		output, callErr := client.CallContract(ctx, ethereum.CallMsg{To: &target, Data: data}, header.Number)
-		if callErr != nil {
-			return nil, callErr
-		}
-		return parsedABI.Unpack(method, output)
+	var tier [32]byte
+	copy(tier[:], common.HexToHash(tierID).Bytes())
+	type guardCall struct {
+		method string
+		args   []interface{}
 	}
-	feeValues, err := read("creationFee")
+	calls := []guardCall{{method: "creationFee"}, {method: "scaleTierVersion", args: []interface{}{tier}}}
+	contractCalls := make([]chain.ContractCall, len(calls))
+	for index, call := range calls {
+		data, packErr := parsedABI.Pack(call.method, call.args...)
+		if packErr != nil {
+			return createProjectGuardSnapshot{}, packErr
+		}
+		contractCalls[index] = chain.ContractCall{Target: target, Data: data}
+	}
+	results, err := chain.BatchContractCalls(ctx, client, chainID(), header.Number, contractCalls)
+	if err != nil || results[0].Err != nil || results[1].Err != nil {
+		return createProjectGuardSnapshot{}, errors.New("platform create guards are unavailable from chain")
+	}
+	feeValues, err := parsedABI.Unpack("creationFee", results[0].Data)
 	if err != nil || len(feeValues) != 1 {
 		return createProjectGuardSnapshot{}, errors.New("platform creation fee is unavailable from chain")
 	}
@@ -424,9 +440,7 @@ func loadCreateProjectGuardSnapshot(tierID string) (createProjectGuardSnapshot, 
 	if !ok || fee.Sign() < 0 {
 		return createProjectGuardSnapshot{}, errors.New("platform creation fee has an invalid chain value")
 	}
-	var tier [32]byte
-	copy(tier[:], common.HexToHash(tierID).Bytes())
-	versionValues, err := read("scaleTierVersion", tier)
+	versionValues, err := parsedABI.Unpack("scaleTierVersion", results[1].Data)
 	if err != nil || len(versionValues) != 1 {
 		return createProjectGuardSnapshot{}, errors.New("scale tier version is unavailable from chain")
 	}
@@ -441,6 +455,33 @@ func loadCreateProjectGuardSnapshot(tierID string) (createProjectGuardSnapshot, 
 }
 
 func currentPlatformCreationFee() (*big.Int, error) {
+	const cacheKey = "platform-creation-fee"
+	if cached, ok := GlobalCache.Get(cacheKey); ok {
+		if fee, ok := cached.(*big.Int); ok && fee != nil {
+			return new(big.Int).Set(fee), nil
+		}
+	}
+	value, err, _ := platformCreationFeeFlight.Do(cacheKey, func() (interface{}, error) {
+		if cached, ok := GlobalCache.Get(cacheKey); ok {
+			if fee, ok := cached.(*big.Int); ok && fee != nil {
+				return new(big.Int).Set(fee), nil
+			}
+		}
+		fee, readErr := fetchPlatformCreationFee()
+		if readErr != nil {
+			return nil, readErr
+		}
+		stored := new(big.Int).Set(fee)
+		GlobalCache.Set(cacheKey, stored, 5*time.Second)
+		return stored, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return new(big.Int).Set(value.(*big.Int)), nil
+}
+
+func fetchPlatformCreationFee() (*big.Int, error) {
 	platform := chainPlatformContract()
 	if chainEnabled() && common.IsHexAddress(platform) && strings.TrimSpace(chainRPCURL()) != "" {
 		parsedABI, err := chainabi.Platform()
@@ -513,6 +554,16 @@ func (s *ProjectService) BuildProjectActionTxParamsForUser(projectAddress string
 	if err != nil {
 		return nil, err
 	}
+	var collectPreview *models.LPFeeCollectPreview
+	if method == "collectAndDistribute" {
+		collectPreview, err = s.previewLPFeeCollection(projectAddress, false)
+		if err != nil {
+			return nil, errors.New("check external pool fees failed: " + err.Error())
+		}
+		if !collectPreview.CanCollect {
+			return nil, errors.New(defaultString(collectPreview.UnavailableReason, "no external pool fees are currently available to collect and distribute"))
+		}
+	}
 	requiredApprovals, balanceChecks, warnings, err := s.projectActionPreflight(projectAddress, userAddress, req, method)
 	if err != nil {
 		return nil, err
@@ -521,6 +572,10 @@ func (s *ProjectService) BuildProjectActionTxParamsForUser(projectAddress string
 	preflight, err := evaluateTxPreflight(userAddress, projectAddress, data, requiresEOA, requiredApprovals, balanceChecks)
 	if err != nil {
 		return nil, err
+	}
+	snapshotBlock := currentRPCBlock()
+	if collectPreview != nil {
+		snapshotBlock = collectPreview.SnapshotBlock
 	}
 	return &models.ProjectActionTxParamsResponse{
 		Target:            projectAddress,
@@ -532,8 +587,9 @@ func (s *ProjectService) BuildProjectActionTxParamsForUser(projectAddress string
 		RequiredApprovals: requiredApprovals,
 		BalanceChecks:     balanceChecks,
 		Warnings:          warnings,
-		SnapshotBlock:     currentRPCBlock(),
+		SnapshotBlock:     snapshotBlock,
 		Preflight:         preflight,
+		CollectPreview:    collectPreview,
 	}, nil
 }
 
@@ -547,8 +603,174 @@ func currentRPCBlock() uint64 {
 	if err != nil {
 		return 0
 	}
-	block, _ := client.BlockNumber(ctx)
+	block, _ := chain.LatestBlockNumber(ctx, client)
 	return block
+}
+
+// PreviewLPFeeCollection simulates the adapter collection without changing chain state.
+// The short cache is only for display endpoints; transaction generation always bypasses it.
+func (s *ProjectService) PreviewLPFeeCollection(projectAddress string) (*models.LPFeeCollectPreview, error) {
+	return s.previewLPFeeCollection(projectAddress, true)
+}
+
+func (s *ProjectService) previewLPFeeCollection(projectAddress string, useCache bool) (*models.LPFeeCollectPreview, error) {
+	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	if !common.IsHexAddress(projectAddress) {
+		return nil, errors.New("invalid project address")
+	}
+	if !chainEnabled() || strings.TrimSpace(chainRPCURL()) == "" {
+		return nil, errors.New("live chain RPC is required")
+	}
+	if !useCache {
+		return s.fetchLPFeeCollectionPreview(projectAddress)
+	}
+
+	cacheKey := fmt.Sprintf("lp-fee-collect-preview:%d:%s", chainID(), projectAddress)
+	if cached, ok := GlobalCache.Get(cacheKey); ok {
+		if preview, ok := cached.(models.LPFeeCollectPreview); ok {
+			return cloneLPFeeCollectPreview(&preview), nil
+		}
+	}
+	value, err, _ := lpFeeCollectPreviewFlight.Do(cacheKey, func() (interface{}, error) {
+		if cached, ok := GlobalCache.Get(cacheKey); ok {
+			if preview, ok := cached.(models.LPFeeCollectPreview); ok {
+				return &preview, nil
+			}
+		}
+		preview, fetchErr := s.fetchLPFeeCollectionPreview(projectAddress)
+		if fetchErr != nil {
+			return nil, fetchErr
+		}
+		GlobalCache.Set(cacheKey, *preview, 2*time.Second)
+		return preview, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return cloneLPFeeCollectPreview(value.(*models.LPFeeCollectPreview)), nil
+}
+
+func (s *ProjectService) fetchLPFeeCollectionPreview(projectAddress string) (*models.LPFeeCollectPreview, error) {
+	reader, err := chain.NewRPCProjectChainReader(chainRPCURL(), chainID())
+	if err != nil {
+		return nil, err
+	}
+	state, err := reader.GetProjectState(projectAddress)
+	if err != nil {
+		return nil, err
+	}
+	stableToken := strings.ToLower(strings.TrimSpace(state.StableToken))
+	if !common.IsHexAddress(stableToken) || strings.EqualFold(stableToken, zeroHexAddress) {
+		stableToken = chainStableToken()
+	}
+	preview := &models.LPFeeCollectPreview{
+		StableFees:          "0",
+		StableFeesWei:       "0",
+		TokenFees:           "0",
+		TokenFeesWei:        "0",
+		StableTokenAddress:  stableToken,
+		ProjectTokenAddress: projectAddress,
+		SnapshotBlock:       state.BlockNumber,
+		DataSource:          "chain_state",
+	}
+	if !strings.EqualFold(strings.TrimSpace(state.ProjectState), "graduated") {
+		preview.UnavailableReason = "collectAndDistribute requires project state graduated"
+		return preview, nil
+	}
+	if !common.IsHexAddress(state.GraduationAdapter) || strings.EqualFold(state.GraduationAdapter, zeroHexAddress) {
+		return nil, errors.New("graduation adapter is unavailable")
+	}
+	poolID, err := parsePoolID(state.GraduatedPoolID)
+	if err != nil {
+		return nil, err
+	}
+	adapterABI, err := chainabi.GraduationAdapter()
+	if err != nil {
+		return nil, err
+	}
+	data, err := adapterABI.Pack("collectFees", poolID)
+	if err != nil {
+		return nil, err
+	}
+	client, err := chain.GetSharedClient(chainRPCURL(), chainID())
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	target := common.HexToAddress(state.GraduationAdapter)
+	output, err := client.CallContract(ctx, ethereum.CallMsg{
+		From: common.HexToAddress(projectAddress),
+		To:   &target,
+		Data: data,
+	}, new(big.Int).SetUint64(state.BlockNumber))
+	if err != nil {
+		return nil, errors.New("adapter collectFees simulation failed: " + chain.DecodeCallError(err))
+	}
+	stableFees, tokenFees, err := decodeLPFeeCollectionOutput(adapterABI, output)
+	if err != nil {
+		return nil, err
+	}
+	stableMetadata, err := readERC20Metadata(stableToken)
+	if err != nil {
+		return nil, errors.New("stable token metadata is unavailable")
+	}
+	projectMetadata, err := readERC20Metadata(projectAddress)
+	if err != nil {
+		return nil, errors.New("project token metadata is unavailable")
+	}
+	preview.StableFees = formatDecimalUnits(stableFees, int(stableMetadata.Decimals))
+	preview.StableFeesWei = stableFees.String()
+	preview.TokenFees = formatDecimalUnits(tokenFees, int(projectMetadata.Decimals))
+	preview.TokenFeesWei = tokenFees.String()
+	preview.StableTokenSymbol = stableMetadata.Symbol
+	preview.StableTokenDecimals = stableMetadata.Decimals
+	preview.ProjectTokenSymbol = projectMetadata.Symbol
+	preview.ProjectTokenDecimals = projectMetadata.Decimals
+	preview.DataSource = "chain_eth_call"
+	preview.CanCollect = hasCollectibleLPFees(stableFees, tokenFees)
+	if !preview.CanCollect {
+		preview.UnavailableReason = "no external pool fees are currently available to collect and distribute"
+	}
+	return preview, nil
+}
+
+func parsePoolID(value string) ([32]byte, error) {
+	var poolID [32]byte
+	decoded := common.FromHex(strings.TrimSpace(value))
+	if len(decoded) != len(poolID) {
+		return poolID, errors.New("graduated pool ID is unavailable")
+	}
+	copy(poolID[:], decoded)
+	if poolID == ([32]byte{}) {
+		return poolID, errors.New("graduated pool ID is unavailable")
+	}
+	return poolID, nil
+}
+
+func decodeLPFeeCollectionOutput(adapterABI abi.ABI, output []byte) (*big.Int, *big.Int, error) {
+	values, err := adapterABI.Unpack("collectFees", output)
+	if err != nil || len(values) != 2 {
+		return nil, nil, errors.New("decode adapter collectFees result failed")
+	}
+	stableFees, stableOK := values[0].(*big.Int)
+	tokenFees, tokenOK := values[1].(*big.Int)
+	if !stableOK || !tokenOK || stableFees.Sign() < 0 || tokenFees.Sign() < 0 {
+		return nil, nil, errors.New("adapter collectFees returned invalid amounts")
+	}
+	return new(big.Int).Set(stableFees), new(big.Int).Set(tokenFees), nil
+}
+
+func hasCollectibleLPFees(stableFees, tokenFees *big.Int) bool {
+	return (stableFees != nil && stableFees.Sign() > 0) || (tokenFees != nil && tokenFees.Sign() > 0)
+}
+
+func cloneLPFeeCollectPreview(preview *models.LPFeeCollectPreview) *models.LPFeeCollectPreview {
+	if preview == nil {
+		return nil
+	}
+	cloned := *preview
+	return &cloned
 }
 
 func (s *ProjectService) projectActionPreflight(projectAddress string, userAddress string, req models.ProjectActionTxParamsRequest, method string) ([]models.RequiredApproval, []models.BalanceCheck, []string, error) {
@@ -1114,8 +1336,14 @@ func (s *ProjectService) GetUserPortfolio(address string) (*models.UserPortfolio
 			if readerErr != nil {
 				return nil, readerErr
 			}
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			snapshotBlock, blockErr := reader.LatestBlock(ctx)
+			cancel()
+			if blockErr != nil {
+				return nil, blockErr
+			}
 			for i := range portfolio.Positions {
-				live, readErr := reader.GetUserPosition(portfolio.Positions[i].ProjectAddress, address)
+				live, readErr := reader.GetUserPositionAtBlock(portfolio.Positions[i].ProjectAddress, address, snapshotBlock)
 				if readErr != nil {
 					return nil, fmt.Errorf("refresh portfolio claimables for %s: %w", portfolio.Positions[i].ProjectAddress, readErr)
 				}
@@ -1145,10 +1373,16 @@ func (s *ProjectService) GetCreatedProjects(address string) (*models.CreatedProj
 		if err != nil {
 			return nil, err
 		}
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		snapshotBlock, blockErr := reader.LatestBlock(ctx)
+		cancel()
+		if blockErr != nil {
+			return nil, blockErr
+		}
 		result.TotalClaimableFeeStable = "0"
 		result.TotalClaimableTaxStable = "0"
 		for i := range result.Items {
-			live, readErr := reader.GetUserPosition(result.Items[i].ProjectAddress, address)
+			live, readErr := reader.GetUserPositionAtBlock(result.Items[i].ProjectAddress, address, snapshotBlock)
 			if readErr != nil {
 				return nil, fmt.Errorf("refresh issuer claimables for %s: %w", result.Items[i].ProjectAddress, readErr)
 			}
@@ -1376,6 +1610,13 @@ type scaleTierConfig struct {
 	GraduationVolumeWindow       uint64
 	CurveParamsHash              string
 	CurvePointsHash              string
+	CurveCodeHash                string
+	CurveRuntimeCodeHash         string
+	CurveFactoryCreated          bool
+	CurveRegistered              bool
+	CurveProductionTable         bool
+	DependencyIntegrityVerified  bool
+	IntegritySnapshotBlock       uint64
 	Enabled                      bool
 }
 
@@ -1530,7 +1771,9 @@ func (s *ProjectService) getScaleTierSnapshot(scaleTier string) models.ScaleTier
 		MinNodePrice: cfg.MinNodePrice, DefaultNodePrice: cfg.DefaultNodePrice, MaxNodePrice: cfg.MaxNodePrice, MaxNodePurchaseBps: cfg.MaxNodePurchaseBps, NodeSaleDuration: cfg.NodeSaleDuration,
 		GovernanceVotingPeriod: cfg.GovernanceVotingPeriod, GovernanceTimelock: cfg.GovernanceTimelock,
 		GraduationMinTradingDuration: cfg.GraduationMinTradingDuration, GraduationNotice: cfg.GraduationNotice, GraduationVolumeWindow: cfg.GraduationVolumeWindow,
-		CurveParamsHash: cfg.CurveParamsHash, CurvePointsHash: cfg.CurvePointsHash, Enabled: cfg.Enabled,
+		CurveParamsHash: cfg.CurveParamsHash, CurvePointsHash: cfg.CurvePointsHash, CurveCodeHash: cfg.CurveCodeHash, CurveRuntimeCodeHash: cfg.CurveRuntimeCodeHash,
+		CurveFactoryCreated: cfg.CurveFactoryCreated, CurveRegistered: cfg.CurveRegistered, CurveProductionTable: cfg.CurveProductionTable,
+		DependencyIntegrityVerified: cfg.DependencyIntegrityVerified, IntegritySnapshotBlock: cfg.IntegritySnapshotBlock, Enabled: cfg.Enabled,
 	}
 }
 
@@ -1807,6 +2050,33 @@ func readERC20Metadata(tokenAddress string) (erc20RuntimeMetadata, error) {
 	if !common.IsHexAddress(tokenAddress) {
 		return erc20RuntimeMetadata{}, errors.New("invalid token address")
 	}
+	tokenAddress = strings.ToLower(tokenAddress)
+	cacheKey := fmt.Sprintf("erc20-metadata:%d:%s", chainID(), tokenAddress)
+	if cached, ok := GlobalCache.Get(cacheKey); ok {
+		if metadata, ok := cached.(erc20RuntimeMetadata); ok {
+			return metadata, nil
+		}
+	}
+	value, err, _ := erc20MetadataFlight.Do(cacheKey, func() (interface{}, error) {
+		if cached, ok := GlobalCache.Get(cacheKey); ok {
+			if metadata, ok := cached.(erc20RuntimeMetadata); ok {
+				return metadata, nil
+			}
+		}
+		metadata, readErr := readERC20MetadataUncached(tokenAddress)
+		if readErr != nil {
+			return nil, readErr
+		}
+		GlobalCache.Set(cacheKey, metadata, CacheTTLHour)
+		return metadata, nil
+	})
+	if err != nil {
+		return erc20RuntimeMetadata{}, err
+	}
+	return value.(erc20RuntimeMetadata), nil
+}
+
+func readERC20MetadataUncached(tokenAddress string) (erc20RuntimeMetadata, error) {
 	parsed, err := abi.JSON(strings.NewReader(erc20MetadataABI))
 	if err != nil {
 		return erc20RuntimeMetadata{}, err
@@ -1818,22 +2088,27 @@ func readERC20Metadata(tokenAddress string) (erc20RuntimeMetadata, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	target := common.HexToAddress(tokenAddress)
-	call := func(method string, args ...interface{}) ([]interface{}, error) {
-		data, err := parsed.Pack(method, args...)
-		if err != nil {
-			return nil, err
+	methods := []string{"symbol", "decimals"}
+	calls := make([]chain.ContractCall, len(methods))
+	for index, method := range methods {
+		data, packErr := parsed.Pack(method)
+		if packErr != nil {
+			return erc20RuntimeMetadata{}, packErr
 		}
-		out, err := client.CallContract(ctx, ethereum.CallMsg{To: &target, Data: data}, nil)
-		if err != nil {
-			return nil, err
-		}
-		return parsed.Unpack(method, out)
+		calls[index] = chain.ContractCall{Target: target, Data: data}
 	}
-	symbolValues, err := call("symbol")
+	results, err := chain.BatchContractCalls(ctx, client, chainID(), nil, calls)
+	if err != nil {
+		return erc20RuntimeMetadata{}, err
+	}
+	if results[0].Err != nil || results[1].Err != nil {
+		return erc20RuntimeMetadata{}, errors.New("token metadata RPC call failed")
+	}
+	symbolValues, err := parsed.Unpack("symbol", results[0].Data)
 	if err != nil || len(symbolValues) != 1 {
 		return erc20RuntimeMetadata{}, errors.New("token symbol unavailable")
 	}
-	decimalsValues, err := call("decimals")
+	decimalsValues, err := parsed.Unpack("decimals", results[1].Data)
 	if err != nil || len(decimalsValues) != 1 {
 		return erc20RuntimeMetadata{}, errors.New("token decimals unavailable")
 	}
@@ -1850,13 +2125,16 @@ func evaluateTxPreflight(userAddress, targetAddress, calldata string, requiresEO
 	if !common.IsHexAddress(userAddress) || !common.IsHexAddress(targetAddress) {
 		return preflight, errors.New("valid wallet and target addresses are required for preflight")
 	}
+	if err := validateApprovalTargets(targetAddress, approvals); err != nil {
+		return preflight, err
+	}
 	client, err := chain.GetSharedClient(chainRPCURL(), chainID())
 	if err != nil {
 		return preflight, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	snapshotBlock, err := client.BlockNumber(ctx)
+	snapshotBlock, err := chain.LatestBlockNumber(ctx, client)
 	if err != nil {
 		return preflight, err
 	}
@@ -1879,45 +2157,80 @@ func evaluateTxPreflight(userAddress, targetAddress, calldata string, requiresEO
 	if err != nil {
 		return preflight, err
 	}
-	callTokenBig := func(token string, method string, args ...interface{}) (*big.Int, error) {
-		data, err := parsed.Pack(method, args...)
-		if err != nil {
-			return nil, err
-		}
-		address := common.HexToAddress(token)
-		out, err := client.CallContract(ctx, ethereum.CallMsg{To: &address, Data: data}, block)
-		if err != nil {
-			return nil, err
-		}
-		values, err := parsed.Unpack(method, out)
-		if err != nil || len(values) != 1 {
-			return nil, errors.New("invalid ERC20 response")
-		}
-		value, ok := values[0].(*big.Int)
-		if !ok {
-			return nil, errors.New("invalid ERC20 amount")
-		}
-		return value, nil
+	type tokenAmountCall struct {
+		key    string
+		token  common.Address
+		method string
+		args   []interface{}
 	}
-	balances := map[string]*big.Int{}
-	allBalancesSufficient := true
+	amountCalls := make([]tokenAmountCall, 0, len(checks)+len(approvals))
+	seenAmountCalls := map[string]bool{}
+	addAmountCall := func(key, token, method string, args ...interface{}) {
+		if seenAmountCalls[key] {
+			return
+		}
+		seenAmountCalls[key] = true
+		amountCalls = append(amountCalls, tokenAmountCall{key: key, token: common.HexToAddress(token), method: method, args: args})
+	}
 	for i := range checks {
 		metadata, err := readERC20Metadata(checks[i].TokenAddress)
 		if err != nil {
 			return preflight, err
 		}
 		checks[i].TokenSymbol, checks[i].TokenDecimals = metadata.Symbol, metadata.Decimals
-		required, ok := new(big.Int).SetString(defaultString(checks[i].AmountWei, "0"), 10)
-		if !ok {
+		if _, ok := new(big.Int).SetString(defaultString(checks[i].AmountWei, "0"), 10); !ok {
 			return preflight, errors.New("invalid required balance")
 		}
-		balance, ok := balances[strings.ToLower(checks[i].TokenAddress)]
-		if !ok {
-			balance, err = callTokenBig(checks[i].TokenAddress, "balanceOf", user)
-			if err != nil {
-				return preflight, err
+		key := "balance:" + strings.ToLower(checks[i].TokenAddress)
+		addAmountCall(key, checks[i].TokenAddress, "balanceOf", user)
+	}
+	for i := range approvals {
+		metadata, err := readERC20Metadata(approvals[i].TokenAddress)
+		if err != nil {
+			return preflight, err
+		}
+		approvals[i].TokenSymbol, approvals[i].TokenDecimals = metadata.Symbol, metadata.Decimals
+		if _, ok := new(big.Int).SetString(defaultString(approvals[i].AmountWei, "0"), 10); !ok {
+			return preflight, errors.New("invalid approval amount")
+		}
+		key := "allowance:" + strings.ToLower(approvals[i].TokenAddress) + ":" + strings.ToLower(approvals[i].Spender)
+		addAmountCall(key, approvals[i].TokenAddress, "allowance", user, common.HexToAddress(approvals[i].Spender))
+	}
+	amounts := make(map[string]*big.Int, len(amountCalls))
+	if len(amountCalls) > 0 {
+		contractCalls := make([]chain.ContractCall, len(amountCalls))
+		for index, call := range amountCalls {
+			data, packErr := parsed.Pack(call.method, call.args...)
+			if packErr != nil {
+				return preflight, packErr
 			}
-			balances[strings.ToLower(checks[i].TokenAddress)] = balance
+			contractCalls[index] = chain.ContractCall{Target: call.token, Data: data}
+		}
+		results, err := chain.BatchContractCalls(ctx, client, chainID(), block, contractCalls)
+		if err != nil {
+			return preflight, err
+		}
+		for index, call := range amountCalls {
+			if results[index].Err != nil {
+				return preflight, results[index].Err
+			}
+			values, unpackErr := parsed.Unpack(call.method, results[index].Data)
+			if unpackErr != nil || len(values) != 1 {
+				return preflight, errors.New("invalid ERC20 response")
+			}
+			amount, ok := values[0].(*big.Int)
+			if !ok {
+				return preflight, errors.New("invalid ERC20 amount")
+			}
+			amounts[call.key] = amount
+		}
+	}
+	allBalancesSufficient := true
+	for i := range checks {
+		required, _ := new(big.Int).SetString(defaultString(checks[i].AmountWei, "0"), 10)
+		balance := amounts["balance:"+strings.ToLower(checks[i].TokenAddress)]
+		if balance == nil {
+			return preflight, errors.New("token balance is unavailable")
 		}
 		checks[i].CurrentBalanceWei = balance.String()
 		checks[i].Sufficient = balance.Cmp(required) >= 0
@@ -1930,18 +2243,11 @@ func evaluateTxPreflight(userAddress, targetAddress, calldata string, requiresEO
 	}
 	approvalsComplete := true
 	for i := range approvals {
-		metadata, err := readERC20Metadata(approvals[i].TokenAddress)
-		if err != nil {
-			return preflight, err
-		}
-		approvals[i].TokenSymbol, approvals[i].TokenDecimals = metadata.Symbol, metadata.Decimals
-		required, ok := new(big.Int).SetString(defaultString(approvals[i].AmountWei, "0"), 10)
-		if !ok {
-			return preflight, errors.New("invalid approval amount")
-		}
-		allowance, err := callTokenBig(approvals[i].TokenAddress, "allowance", user, common.HexToAddress(approvals[i].Spender))
-		if err != nil {
-			return preflight, err
+		required, _ := new(big.Int).SetString(defaultString(approvals[i].AmountWei, "0"), 10)
+		key := "allowance:" + strings.ToLower(approvals[i].TokenAddress) + ":" + strings.ToLower(approvals[i].Spender)
+		allowance := amounts[key]
+		if allowance == nil {
+			return preflight, errors.New("token allowance is unavailable")
 		}
 		approvals[i].CurrentAllowanceWei = allowance.String()
 		approvals[i].ApprovalRequired = allowance.Cmp(required) < 0
@@ -1987,6 +2293,21 @@ func evaluateTxPreflight(userAddress, targetAddress, calldata string, requiresEO
 		preflight.SimulationStatus = "insufficient_native_balance"
 	}
 	return preflight, nil
+}
+
+func validateApprovalTargets(targetAddress string, approvals []models.RequiredApproval) error {
+	if !common.IsHexAddress(targetAddress) || common.HexToAddress(targetAddress) == (common.Address{}) {
+		return errors.New("valid transaction target is required for approvals")
+	}
+	for _, approval := range approvals {
+		if !common.IsHexAddress(approval.Spender) || common.HexToAddress(approval.Spender) == (common.Address{}) {
+			return errors.New("approval spender must be a valid non-zero address")
+		}
+		if !strings.EqualFold(approval.Spender, targetAddress) {
+			return errors.New("approval spender must equal the transaction target")
+		}
+	}
+	return nil
 }
 
 func defaultNodeSaleDuration(value uint64) uint64 {

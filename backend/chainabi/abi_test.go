@@ -2,7 +2,7 @@ package chainabi
 
 import "testing"
 
-func TestSeedX20260714ABIShape(t *testing.T) {
+func TestSeedX20260715ABIShape(t *testing.T) {
 	platform, err := Platform()
 	if err != nil {
 		t.Fatal(err)
@@ -30,6 +30,14 @@ func TestSeedX20260714ABIShape(t *testing.T) {
 	}
 	if _, ok := platform.Events["ScaleTierVersionUpdated"]; !ok {
 		t.Fatal("ScaleTierVersionUpdated event missing")
+	}
+	for _, name := range []string{"curveRegistry", "trustedGraduationAdapter", "trustedGraduationAdapterCodeHash", "curveCodeHashByTier"} {
+		if _, ok := platform.Methods[name]; !ok {
+			t.Fatalf("platform dependency-integrity getter %s missing", name)
+		}
+	}
+	if len(platform.Constructor.Inputs) != 12 {
+		t.Fatalf("platform constructor inputs=%d want=12", len(platform.Constructor.Inputs))
 	}
 	for _, name := range []string{"CreationFeeSlippage", "ScaleTierChanged", "TransactionExpired"} {
 		if _, ok := platform.Errors[name]; !ok {
@@ -61,6 +69,12 @@ func TestSeedX20260714ABIShape(t *testing.T) {
 	}
 	if len(executeGraduation.Inputs) != 0 {
 		t.Fatalf("executeGraduation inputs=%d want=0", len(executeGraduation.Inputs))
+	}
+	if got := "0x" + stringHex(executeGraduation.ID); got != "0x30e033fe" {
+		t.Fatalf("executeGraduation selector=%s", got)
+	}
+	if buy, ok := project.Methods["buy"]; !ok || "0x"+stringHex(buy.ID) != "0xd6febde8" {
+		t.Fatal("buy(uint256,uint256) selector mismatch")
 	}
 	pledgeBuy, ok := project.Methods["pledgeBuy"]
 	if !ok || len(pledgeBuy.Inputs) != 3 || pledgeBuy.Inputs[2].Name != "maxUserPay" {
@@ -104,6 +118,18 @@ func TestSeedX20260714ABIShape(t *testing.T) {
 	if outputs := adapter.Methods["positions"].Outputs; len(outputs) != 8 || outputs[7].Name != "stableDust" {
 		t.Fatalf("adapter positions must expose stableDust")
 	}
+	if outputs := adapter.Methods["dependencyCodeHashes"].Outputs; len(outputs) != 3 {
+		t.Fatalf("adapter dependencyCodeHashes outputs=%d want=3", len(outputs))
+	}
+	registry, err := Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"factoryCreated", "isRegistered", "registrations", "tableByCommitment", "createProductionCurve", "registerProductionCurve"} {
+		if _, ok := registry.Methods[name]; !ok {
+			t.Fatalf("registry method %s missing", name)
+		}
+	}
 	curve, err := Curve()
 	if err != nil {
 		t.Fatal(err)
@@ -114,4 +140,14 @@ func TestSeedX20260714ABIShape(t *testing.T) {
 	if _, err := InfinityHook(); err != nil {
 		t.Fatalf("Infinity Hook ABI invalid: %v", err)
 	}
+}
+
+func stringHex(value []byte) string {
+	const digits = "0123456789abcdef"
+	encoded := make([]byte, len(value)*2)
+	for index, item := range value {
+		encoded[index*2] = digits[item>>4]
+		encoded[index*2+1] = digits[item&0x0f]
+	}
+	return string(encoded)
 }

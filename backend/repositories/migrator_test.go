@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/DATA-DOG/go-sqlmock"
 )
 
 func TestSplitSQLStatements(t *testing.T) {
@@ -32,6 +34,28 @@ func TestSplitSQLStatements(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("statement %d = %q, want %q", i, got[i], want[i])
 		}
+	}
+}
+
+func TestPlanMigrationsRejectsAppliedChecksumDrift(t *testing.T) {
+	dir := t.TempDir()
+	writeMigration(t, dir, "001_example.sql", "CREATE TABLE IF NOT EXISTS example (id INT);")
+
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	mock.ExpectExec("CREATE TABLE IF NOT EXISTS schema_migrations").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery("SELECT checksum FROM schema_migrations").WithArgs("001_example.sql").
+		WillReturnRows(sqlmock.NewRows([]string{"checksum"}).AddRow(strings.Repeat("0", 64)))
+
+	store := &Store{db: db, runner: db, enabled: true}
+	if _, err := PlanMigrations(store, dir); err == nil || !strings.Contains(err.Error(), "checksum differs") {
+		t.Fatalf("PlanMigrations error = %v, want checksum drift rejection", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 

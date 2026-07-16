@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"seedx-launchpad/backend/internal/timeutil"
 	"seedx-launchpad/backend/models"
 )
 
@@ -192,13 +193,13 @@ func (r *GraylistRepository) InsertGraduationAnnouncement(projectAddress, txHash
 func (r *GraylistRepository) InsertGraduationAnnouncementFromEvent(event models.IndexedChainEvent) error {
 	announceUnix, _ := strconv.ParseInt(stringFromPayload(event.RawJSON, "announceTime"), 10, 64)
 	executableUnix, _ := strconv.ParseInt(stringFromPayload(event.RawJSON, "executableAt"), 10, 64)
-	announceTime := event.BlockTime
+	var announceTime interface{} = event.BlockTime
 	if announceUnix > 0 {
-		announceTime = time.Unix(announceUnix, 0).UTC().Format("2006-01-02 15:04:05.000")
+		announceTime = timeutil.InBeijing(time.Unix(announceUnix, 0))
 	}
 	var executableAt interface{}
 	if executableUnix > 0 {
-		executableAt = time.Unix(executableUnix, 0).UTC()
+		executableAt = timeutil.InBeijing(time.Unix(executableUnix, 0))
 	}
 	_, err := r.store.DB().Exec(`
 		INSERT INTO graduation_announcements (
@@ -288,8 +289,10 @@ func (r *GraylistRepository) ListGraduationAnnouncements(projectAddress string, 
 		}
 		item.ProjectAddress = strings.ToLower(item.ProjectAddress)
 		item.AnnounceTxHash = strings.ToLower(item.AnnounceTxHash)
+		item.AnnounceTime = timeutil.InBeijing(item.AnnounceTime)
+		item.CreatedAt = timeutil.InBeijing(item.CreatedAt)
 		if executableAt.Valid {
-			value := executableAt.Time
+			value := timeutil.InBeijing(executableAt.Time)
 			item.ExecutableAt = &value
 		}
 		if executeTxHash.Valid {
@@ -297,7 +300,7 @@ func (r *GraylistRepository) ListGraduationAnnouncements(projectAddress string, 
 			item.ExecuteTxHash = &value
 		}
 		if executeTime.Valid {
-			value := executeTime.Time
+			value := timeutil.InBeijing(executeTime.Time)
 			item.ExecuteTime = &value
 		}
 		if graduationPrice.Valid {
@@ -342,6 +345,7 @@ func (r *GraylistRepository) GetExternalPoolPosition(projectAddress string) (*mo
 	item.AdapterAddress = strings.ToLower(item.AdapterAddress)
 	item.PoolID = strings.ToLower(item.PoolID)
 	item.TxHash = strings.ToLower(item.TxHash)
+	item.BlockTime = timeutil.InBeijing(item.BlockTime)
 	return item, nil
 }
 

@@ -27,8 +27,17 @@ func (s *AdminService) BuildScaleTierTxParams(userAddress string, req models.Sca
 	if !strings.EqualFold(userAddress, expectedCaller) {
 		return nil, errors.New("authenticated wallet is not platformAdmin")
 	}
-	if !regexp.MustCompile(`^0x[0-9a-fA-F]{64}$`).MatchString(req.ScaleTier) || !common.IsHexAddress(req.CurveTableAddress) || !common.IsHexAddress(req.GraduationAdapter) {
+	if !regexp.MustCompile(`^0x[0-9a-fA-F]{64}$`).MatchString(req.ScaleTier) || common.HexToHash(req.ScaleTier) == (common.Hash{}) || !common.IsHexAddress(req.CurveTableAddress) || !common.IsHexAddress(req.GraduationAdapter) {
 		return nil, errors.New("invalid scale tier or contract address")
+	}
+	if req.Enabled {
+		integrity, integrityErr := loadDependencyIntegritySnapshot()
+		if integrityErr != nil {
+			return nil, integrityErr
+		}
+		if !integrity.Verified || !strings.EqualFold(req.GraduationAdapter, integrity.TrustedGraduationAdapter) {
+			return nil, errors.New("enabled scale tier must use the platform's fixed trusted graduation adapter")
+		}
 	}
 	parseInteger := func(value, name string) (*big.Int, error) {
 		parsed, ok := new(big.Int).SetString(strings.TrimSpace(value), 10)
@@ -38,7 +47,7 @@ func (s *AdminService) BuildScaleTierTxParams(userAddress string, req models.Sca
 		return parsed, nil
 	}
 	fOpen, err := parseDecimalToWei(req.FOpen)
-	if err != nil || fOpen.Sign() <= 0 {
+	if err != nil || fOpen.Sign() < 0 {
 		return nil, errors.New("invalid fOpen")
 	}
 	minCount, err := parseInteger(req.MinNodeCount, "minNodeCount")
@@ -75,6 +84,16 @@ func (s *AdminService) BuildScaleTierTxParams(userAddress string, req models.Sca
 		return nil, errors.New("invalid curvePointsHash")
 	}
 	copy(curvePointsHash[:], common.HexToHash(req.CurvePointsHash).Bytes())
+	if req.Enabled {
+		if common.HexToAddress(req.CurveTableAddress) == (common.Address{}) || common.HexToAddress(req.GraduationAdapter) == (common.Address{}) ||
+			fOpen.Sign() <= 0 || minCount.Cmp(big.NewInt(100)) < 0 || defaultCount.Cmp(minCount) < 0 || defaultCount.Cmp(maxCount) > 0 ||
+			minPrice.Cmp(new(big.Int).Mul(big.NewInt(100), quoteWAD)) < 0 || defaultPrice.Cmp(minPrice) < 0 || defaultPrice.Cmp(maxPrice) > 0 ||
+			req.MaxNodePurchaseBps == 0 || req.MaxNodePurchaseBps > 10_000 || new(big.Int).Div(new(big.Int).Mul(minCount, new(big.Int).SetUint64(uint64(req.MaxNodePurchaseBps))), big.NewInt(10_000)).Sign() == 0 ||
+			req.NodeSaleDuration == 0 || req.GovernanceVotingPeriod == 0 || req.GovernanceTimelock == 0 || req.GraduationMinTradingDuration == 0 || req.GraduationNotice == 0 || req.GraduationVolumeWindow == 0 ||
+			curveHash == ([32]byte{}) || curvePointsHash == ([32]byte{}) {
+			return nil, errors.New("enabled scale tier parameters violate SeedXPlatform bounds")
+		}
+	}
 	ab, err := chainabi.Platform()
 	if err != nil {
 		return nil, err

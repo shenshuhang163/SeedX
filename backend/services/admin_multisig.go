@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/beego/beego/v2/server/web"
-	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 
 	"seedx-launchpad/backend/chain"
@@ -31,30 +30,38 @@ func (s *AdminService) GetMultisigOverview(limit int, offset int) (*models.Admin
 	if err != nil {
 		return nil, err
 	}
-	block, err := client.BlockNumber(ctx)
+	block, err := chain.LatestBlockNumber(ctx, client)
 	if err != nil {
 		return nil, err
 	}
-	call := func(method string, args ...interface{}) ([]interface{}, error) {
-		data, err := ab.Pack(method, args...)
-		if err != nil {
-			return nil, err
+	methods := []string{"getSigners", "threshold", "configVersion"}
+	target := common.HexToAddress(contract)
+	calls := make([]chain.ContractCall, len(methods))
+	for index, method := range methods {
+		data, packErr := ab.Pack(method)
+		if packErr != nil {
+			return nil, packErr
 		}
-		out, err := client.CallContract(ctx, ethereum.CallMsg{To: multisigAddressPtr(common.HexToAddress(contract)), Data: data}, new(big.Int).SetUint64(block))
-		if err != nil {
-			return nil, err
+		calls[index] = chain.ContractCall{Target: target, Data: data}
+	}
+	results, err := chain.BatchContractCalls(ctx, client, chainID(), new(big.Int).SetUint64(block), calls)
+	if err != nil {
+		return nil, err
+	}
+	for index, method := range methods {
+		if results[index].Err != nil {
+			return nil, errors.New("cannot read multisig " + method + ": " + results[index].Err.Error())
 		}
-		return ab.Unpack(method, out)
 	}
-	signerValues, err := call("getSigners")
+	signerValues, err := ab.Unpack("getSigners", results[0].Data)
 	if err != nil {
 		return nil, err
 	}
-	thresholdValues, err := call("threshold")
+	thresholdValues, err := ab.Unpack("threshold", results[1].Data)
 	if err != nil {
 		return nil, err
 	}
-	configVersionValues, err := call("configVersion")
+	configVersionValues, err := ab.Unpack("configVersion", results[2].Data)
 	if err != nil {
 		return nil, err
 	}

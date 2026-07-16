@@ -22,6 +22,7 @@ import (
 )
 
 func main() {
+	services.ConfigureBSCObservability(log.New(os.Stdout, "[server] ", log.LstdFlags))
 	store, err := repositories.InitStore()
 	if err != nil {
 		log.Printf("mysql disabled due to init error: %v", err)
@@ -44,6 +45,9 @@ func main() {
 	// 启用优雅关闭
 	web.BConfig.Listen.Graceful = true
 	web.BConfig.CopyRequestBody = true
+	web.BConfig.Listen.ServerTimeOut = positiveConfigInt64("http_server_timeout_seconds", 30)
+	web.BeeApp.Server.IdleTimeout = time.Duration(positiveConfigInt64("http_idle_timeout_seconds", 60)) * time.Second
+	web.BeeApp.Server.MaxHeaderBytes = 1 << 20
 
 	// 信号处理: 确保资源清理
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -58,6 +62,14 @@ func main() {
 
 	routers.Init()
 	web.Run()
+}
+
+func positiveConfigInt64(key string, fallback int64) int64 {
+	value, err := web.AppConfig.Int64(key)
+	if err != nil || value <= 0 {
+		return fallback
+	}
+	return value
 }
 
 func logRuntimeConfigChecks(checks []models.RuntimeConfigCheck) {

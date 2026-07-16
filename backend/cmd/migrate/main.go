@@ -15,7 +15,7 @@ func main() {
 	apply := flag.Bool("apply", false, "apply pending migrations")
 	dryRun := flag.Bool("dry-run", false, "plan migrations without applying them")
 	lint := flag.Bool("lint", false, "lint migration files and applied checksums")
-	resetTestnet := flag.Bool("reset-testnet", false, "drop all tables and reapply the SeedX 20260714 baseline; requires SEEDX_TESTNET_RESET_CONFIRM=SEEDX_20260714_9DB55EDE")
+	resetTestnet := flag.Bool("reset-testnet", false, "drop all tables and reapply the SeedX 20260715 baseline; requires SEEDX_TESTNET_RESET_CONFIRM=SEEDX_20260715_26360957")
 	dir := flag.String("dir", "", "migrations directory; defaults to backend/migrations")
 	flag.Parse()
 
@@ -63,8 +63,8 @@ func main() {
 	}
 
 	if *resetTestnet {
-		if os.Getenv("SEEDX_TESTNET_RESET_CONFIRM") != "SEEDX_20260714_9DB55EDE" {
-			logger.Fatalf("refusing testnet reset; set SEEDX_TESTNET_RESET_CONFIRM=SEEDX_20260714_9DB55EDE")
+		if os.Getenv("SEEDX_TESTNET_RESET_CONFIRM") != "SEEDX_20260715_26360957" {
+			logger.Fatalf("refusing testnet reset; set SEEDX_TESTNET_RESET_CONFIRM=SEEDX_20260715_26360957")
 		}
 		if !*apply {
 			logger.Fatalf("testnet reset requires -apply")

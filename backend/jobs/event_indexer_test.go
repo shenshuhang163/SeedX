@@ -1,12 +1,28 @@
 package jobs
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/beego/beego/v2/server/web"
+
+	"seedx-launchpad/backend/models"
 )
+
+type countingBlockHashScanner struct {
+	calls int
+}
+
+func (s *countingBlockHashScanner) LatestBlock(context.Context) (uint64, error) { return 0, nil }
+func (s *countingBlockHashScanner) BlockHash(context.Context, uint64) (string, error) {
+	s.calls++
+	return "0xabc", nil
+}
+func (s *countingBlockHashScanner) Scan(context.Context, []string, uint64, uint64) ([]models.IndexedChainEvent, error) {
+	return nil, nil
+}
 
 func TestConfiguredEventConfirmationsUsesConfig(t *testing.T) {
 	restore := web.AppConfig.DefaultString("chain_event_confirmations", "")
@@ -130,5 +146,31 @@ func TestConfiguredStateRefreshPolicyKeepsIdleAtLeastActive(t *testing.T) {
 	active, idle, limit := configuredStateRefreshPolicy()
 	if active != 60*time.Second || idle != active || limit != 42 {
 		t.Fatalf("policy active=%s idle=%s limit=%d", active, idle, limit)
+	}
+}
+
+func TestCachedBlockHashReadsEachHeightOncePerRun(t *testing.T) {
+	scanner := &countingBlockHashScanner{}
+	cache := map[uint64]string{}
+	for i := 0; i < 3; i++ {
+		hash, err := cachedBlockHash(context.Background(), scanner, cache, 123)
+		if err != nil || hash != "0xabc" {
+			t.Fatalf("hash=%q err=%v", hash, err)
+		}
+	}
+	if scanner.calls != 1 {
+		t.Fatalf("block hash calls=%d, want 1", scanner.calls)
+	}
+}
+
+func TestIndexerLoopDelayBacksOffAndCaps(t *testing.T) {
+	if got := indexerLoopDelay(2*time.Second, 0); got != 2*time.Second {
+		t.Fatalf("success delay=%s", got)
+	}
+	if got := indexerLoopDelay(2*time.Second, 2); got != 8*time.Second {
+		t.Fatalf("failure delay=%s", got)
+	}
+	if got := indexerLoopDelay(10*time.Second, 10); got != time.Minute {
+		t.Fatalf("capped delay=%s", got)
 	}
 }

@@ -216,7 +216,7 @@ func TestFindScaleTierVersionInReceipt(t *testing.T) {
 	}
 	versionEvent := platformABI.Events["ScaleTierVersionUpdated"]
 	tierID := common.HexToHash("0x8ba13e97c182dded16b38dca767cb7eec95abf53928bb8e0159c1d24ea7b18e4")
-	target := common.HexToAddress("0x32004ee686de901aD85359A1d2c12181fb8FdFB6")
+	target := common.HexToAddress("0x4810c17427eE96ef030824Cb913677159FA3d840")
 	data, err := versionEvent.Inputs.NonIndexed().Pack(uint64(7))
 	if err != nil {
 		t.Fatal(err)

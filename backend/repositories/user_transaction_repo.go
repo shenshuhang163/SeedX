@@ -154,29 +154,30 @@ func summarizeUserTransaction(txType, amountStable, amountToken, tokenSymbol str
 	if symbol == "" {
 		symbol = "Token"
 	}
+	stableAmount := displayDecimal(defaultZero(amountStable))
 	switch txType {
 	case "buy":
-		return "买入 " + symbol + "，花费 " + defaultZero(amountStable) + " Stable"
+		return "买入 " + symbol + "，花费 " + stableAmount + " USDT"
 	case "sell":
-		return "卖出 " + amountToken + " " + symbol + "，获得 " + defaultZero(amountStable) + " Stable"
+		return "卖出 " + displayDecimal(amountToken) + " " + symbol + "，获得 " + stableAmount + " USDT"
 	case "pledge_buy":
-		return "质押加仓 " + symbol + "，自付 " + defaultZero(amountStable) + " Stable"
+		return "质押加仓 " + symbol + "，自付 " + stableAmount + " USDT"
 	case "unpledge":
-		return "解除质押 " + amountToken + " " + symbol + "，还款 " + defaultZero(amountStable) + " Stable"
+		return "解除质押 " + displayDecimal(amountToken) + " " + symbol + "，还款 " + stableAmount + " USDT"
 	case "subscribe_node":
-		return "认购节点，支付 " + defaultZero(amountStable) + " Stable"
+		return "认购节点，支付 " + stableAmount + " USDT"
 	case "lock_node":
-		return "主动锁定节点 " + amountToken + " " + symbol
+		return "主动锁定节点 " + displayDecimal(amountToken) + " " + symbol
 	case "claim_unlocked":
-		return "领取释放节点 Token " + amountToken + " " + symbol
+		return "领取释放节点 Token " + displayDecimal(amountToken) + " " + symbol
 	case "claim_fees":
-		return "领取手续费分润 " + defaultZero(amountStable) + " Stable"
+		return "领取手续费分润 " + stableAmount + " USDT"
 	case "claim_taxes":
-		return "领取盈利税分润 " + defaultZero(amountStable) + " Stable"
+		return "领取盈利税分润 " + stableAmount + " USDT"
 	case "transfer_in":
-		return "收到转账 " + amountToken + " " + symbol
+		return "收到转账 " + displayDecimal(amountToken) + " " + symbol
 	case "transfer_out":
-		return "转出 " + amountToken + " " + symbol
+		return "转出 " + displayDecimal(amountToken) + " " + symbol
 	default:
 		return txType
 	}
@@ -187,6 +188,50 @@ func defaultZero(value string) string {
 		return "0"
 	}
 	return value
+}
+
+func displayDecimal(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "0"
+	}
+	if strings.ContainsAny(value, "eE") {
+		return value
+	}
+	sign := ""
+	if strings.HasPrefix(value, "-") {
+		sign = "-"
+		value = strings.TrimPrefix(value, "-")
+	}
+	parts := strings.SplitN(value, ".", 2)
+	whole := strings.TrimLeft(parts[0], "0")
+	if whole == "" {
+		whole = "0"
+	}
+	if len(parts) == 1 {
+		if whole == "0" {
+			sign = ""
+		}
+		return sign + whole
+	}
+	fraction := strings.TrimRight(parts[1], "0")
+	if fraction == "" {
+		if whole == "0" {
+			sign = ""
+		}
+		return sign + whole
+	}
+	if len(fraction) > 6 {
+		fraction = fraction[:6]
+		fraction = strings.TrimRight(fraction, "0")
+	}
+	if fraction == "" {
+		if whole == "0" {
+			sign = ""
+		}
+		return sign + whole
+	}
+	return sign + whole + "." + fraction
 }
 
 func historicalTransactionPrice(txType string, rawJSON string, amountStable string, amountToken string) (string, string) {

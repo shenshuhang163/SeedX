@@ -1,6 +1,7 @@
 package routers
 
 import (
+	"net/url"
 	"strings"
 	"time"
 
@@ -13,29 +14,33 @@ import (
 
 func Init() {
 	web.SetStaticPath("/uploads/logos", "uploads/logos")
+	web.InsertFilter("/api/*", web.BeforeRouter, middleware.SecurityHeadersMiddleware())
 
 	// CORS configuration
 	web.InsertFilter("*", web.BeforeRouter, cors.Allow(&cors.Options{
 		AllowOrigins:     configuredCORSOrigins(),
 		AllowMethods:     []string{"GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"},
-		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "Accept"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "Accept", "X-SeedX-Client"},
 		ExposeHeaders:    []string{"Content-Length"},
 		AllowCredentials: true,
 		MaxAge:           86400,
 	}))
 
-	web.InsertFilter("/api/*", web.BeforeRouter, middleware.RateLimitMiddleware(configuredRateLimit(), time.Minute))
+	web.InsertFilter("/api/*", web.BeforeRouter, middleware.APIRequestRateLimitMiddleware(configuredRateLimit(), time.Minute))
 
-	web.Router("/api/ws", &controllers.WebSocketController{}, "get:HandleWebSocket")
-	web.Router("/api/swagger.json", &controllers.SwaggerController{}, "get:GetSwaggerJSON")
-	web.Router("/api/docs", &controllers.SwaggerController{}, "get:GetSwaggerUI")
+	if configuredBool("websocket_enabled", false) {
+		web.Router("/api/ws", &controllers.WebSocketController{}, "get:HandleWebSocket")
+	}
+	if configuredBool("swagger_enabled", web.BConfig.RunMode != "prod") {
+		web.Router("/api/swagger.json", &controllers.SwaggerController{}, "get:GetSwaggerJSON")
+		web.Router("/api/docs", &controllers.SwaggerController{}, "get:GetSwaggerUI")
+	}
 	web.Router("/api/metrics", &controllers.MetricsController{}, "get:GetMetrics")
 	web.Router("/api/health/detailed", &controllers.MetricsController{}, "get:GetHealth")
 
 	web.Router("/api/health", &controllers.HealthController{})
 	web.Router("/api/auth/nonce", &controllers.AuthController{}, "get:Nonce")
 	web.Router("/api/auth/login", &controllers.AuthController{}, "post:Login")
-	web.Router("/api/auth/admin-login", &controllers.AuthController{}, "post:AdminPasswordLogin")
 	web.Router("/api/auth/logout", &controllers.AuthController{}, "post:Logout")
 	web.Router("/api/auth/session", &controllers.AuthController{}, "get:Session")
 	web.Router("/api/admin/meta", &controllers.AdminController{}, "get:Metadata")
@@ -146,22 +151,50 @@ func configuredCORSOrigins() []string {
 		if web.BConfig.RunMode == "prod" {
 			return []string{}
 		}
-		return []string{"*"}
+		return []string{"http://localhost:5173", "http://127.0.0.1:5173"}
 	}
 	origins := []string{}
+	seen := map[string]struct{}{}
 	for _, part := range strings.Split(raw, ",") {
-		origin := strings.TrimSpace(part)
-		if origin != "" {
+		origin := normalizeCORSOrigin(part)
+		if origin == "" {
+			continue
+		}
+		if _, exists := seen[origin]; !exists {
+			seen[origin] = struct{}{}
 			origins = append(origins, origin)
 		}
 	}
 	return origins
 }
 
+func normalizeCORSOrigin(raw string) string {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed == nil {
+		return ""
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if parsed.User != nil || parsed.Host == "" || (scheme != "http" && scheme != "https") {
+		return ""
+	}
+	if parsed.Path != "" && parsed.Path != "/" || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return ""
+	}
+	return strings.ToLower(scheme + "://" + parsed.Host)
+}
+
 func configuredRateLimit() int {
 	value, err := web.AppConfig.Int("rate_limit_per_minute")
 	if err != nil || value <= 0 {
 		return 100
+	}
+	return value
+}
+
+func configuredBool(key string, fallback bool) bool {
+	value, err := web.AppConfig.Bool(key)
+	if err != nil {
+		return fallback
 	}
 	return value
 }

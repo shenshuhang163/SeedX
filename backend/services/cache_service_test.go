@@ -36,6 +36,9 @@ func TestCacheService_Expiration(t *testing.T) {
 	if ok {
 		t.Error("Expected key1 to be expired")
 	}
+	if cache.Size() != 0 {
+		t.Fatalf("expired entry was not removed")
+	}
 }
 
 func TestCacheService_Delete(t *testing.T) {
@@ -89,5 +92,21 @@ func TestCacheService_Overwrite(t *testing.T) {
 	}
 	if val != "value2" {
 		t.Errorf("Expected value2, got %v", val)
+	}
+}
+
+func TestCacheService_BoundsHighCardinalityKeys(t *testing.T) {
+	cache := NewCacheService()
+	cache.maxItems = 2
+	cache.Set("oldest", 1, time.Minute)
+	time.Sleep(time.Millisecond)
+	cache.Set("second", 2, time.Minute)
+	time.Sleep(time.Millisecond)
+	cache.Set("newest", 3, time.Minute)
+	if cache.Size() != 2 {
+		t.Fatalf("cache size=%d, want 2", cache.Size())
+	}
+	if _, ok := cache.Get("oldest"); ok {
+		t.Fatal("oldest entry was not evicted")
 	}
 }

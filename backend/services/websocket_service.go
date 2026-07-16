@@ -2,10 +2,17 @@ package services
 
 import (
 	"encoding/json"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/gorilla/websocket"
+)
+
+const (
+	maxProjectSubscriptions = 64
+	maxSupportSubscriptions = 32
 )
 
 // WebSocketMessage WebSocket message format
@@ -70,7 +77,7 @@ func (h *WebSocketHub) Run() {
 				continue
 			}
 
-			h.mu.RLock()
+			h.mu.Lock()
 			for client := range h.clients {
 				if message.Project != "" {
 					client.mu.RLock()
@@ -96,7 +103,7 @@ func (h *WebSocketHub) Run() {
 					delete(h.clients, client)
 				}
 			}
-			h.mu.RUnlock()
+			h.mu.Unlock()
 		}
 	}
 }
@@ -175,10 +182,18 @@ func (h *WebSocketHub) UnregisterClient(client *Client) {
 }
 
 // SubscribeProject subscribes to a project
-func (c *Client) SubscribeProject(projectAddress string) {
+func (c *Client) SubscribeProject(projectAddress string) bool {
+	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	if !common.IsHexAddress(projectAddress) || common.HexToAddress(projectAddress) == (common.Address{}) {
+		return false
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if !c.Projects[projectAddress] && len(c.Projects) >= maxProjectSubscriptions {
+		return false
+	}
 	c.Projects[projectAddress] = true
+	return true
 }
 
 // UnsubscribeProject unsubscribes from a project
@@ -188,10 +203,17 @@ func (c *Client) UnsubscribeProject(projectAddress string) {
 	delete(c.Projects, projectAddress)
 }
 
-func (c *Client) SubscribeSupportConversation(conversationID uint64) {
+func (c *Client) SubscribeSupportConversation(conversationID uint64) bool {
+	if conversationID == 0 {
+		return false
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if !c.SupportConversations[conversationID] && len(c.SupportConversations) >= maxSupportSubscriptions {
+		return false
+	}
 	c.SupportConversations[conversationID] = true
+	return true
 }
 
 func (c *Client) UnsubscribeSupportConversation(conversationID uint64) {

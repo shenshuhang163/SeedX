@@ -9,18 +9,21 @@ import (
 type CacheItem struct {
 	Value     interface{}
 	ExpiresAt time.Time
+	StoredAt  time.Time
 }
 
 // CacheService in-memory cache service
 type CacheService struct {
-	items map[string]*CacheItem
-	mu    sync.RWMutex
+	items    map[string]*CacheItem
+	mu       sync.RWMutex
+	maxItems int
 }
 
 // NewCacheService creates a new cache service
 func NewCacheService() *CacheService {
 	cache := &CacheService{
-		items: make(map[string]*CacheItem),
+		items:    make(map[string]*CacheItem),
+		maxItems: 10000,
 	}
 	// Start cleanup goroutine
 	go cache.cleanup()
@@ -30,28 +33,51 @@ func NewCacheService() *CacheService {
 // Get retrieves a value from cache
 func (c *CacheService) Get(key string) (interface{}, bool) {
 	c.mu.RLock()
-	defer c.mu.RUnlock()
-
 	item, exists := c.items[key]
 	if !exists {
+		c.mu.RUnlock()
 		return nil, false
 	}
-
-	if time.Now().After(item.ExpiresAt) {
+	expired := time.Now().After(item.ExpiresAt)
+	value := item.Value
+	c.mu.RUnlock()
+	if expired {
+		c.mu.Lock()
+		if current, ok := c.items[key]; ok && time.Now().After(current.ExpiresAt) {
+			delete(c.items, key)
+		}
+		c.mu.Unlock()
 		return nil, false
 	}
-
-	return item.Value, true
+	return value, true
 }
 
 // Set stores a value in cache with TTL
 func (c *CacheService) Set(key string, value interface{}, ttl time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-
+	now := time.Now()
+	if c.maxItems > 0 && len(c.items) >= c.maxItems {
+		oldestKey := ""
+		oldestAt := now
+		for candidate, item := range c.items {
+			if now.After(item.ExpiresAt) {
+				delete(c.items, candidate)
+				continue
+			}
+			if oldestKey == "" || item.StoredAt.Before(oldestAt) {
+				oldestKey = candidate
+				oldestAt = item.StoredAt
+			}
+		}
+		if len(c.items) >= c.maxItems && oldestKey != "" {
+			delete(c.items, oldestKey)
+		}
+	}
 	c.items[key] = &CacheItem{
 		Value:     value,
-		ExpiresAt: time.Now().Add(ttl),
+		ExpiresAt: now.Add(ttl),
+		StoredAt:  now,
 	}
 }
 

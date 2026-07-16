@@ -12,11 +12,11 @@ import (
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/ethclient"
-	"github.com/ethereum/go-ethereum/rpc"
+	"golang.org/x/sync/singleflight"
 
 	"seedx-launchpad/backend/chainabi"
+	"seedx-launchpad/backend/internal/timeutil"
 	"seedx-launchpad/backend/models"
 )
 
@@ -33,6 +33,28 @@ type RPCProjectChainReader struct {
 	abi     abi.ABI
 }
 
+var (
+	projectStaticViewsCache = newBoundedTTLCache[map[string][]interface{}](4096)
+	projectStateCache       = newBoundedTTLCache[*models.OnChainProjectState](4096)
+	userPositionCache       = newBoundedTTLCache[*models.UserPosition](8192)
+	tokenDecimalsCache      = newBoundedTTLCache[uint8](4096)
+	projectStateFlight      singleflight.Group
+	userPositionFlight      singleflight.Group
+)
+
+var immutableProjectViewMethods = []string{
+	"issuer", "platformPayout", "stableToken", "curveTable", "altToken", "altTokenPerNode", "curveParamsHash",
+	"minSingleBuy", "maxSingleBuy", "nodeTarget", "nodeSaleDeadline", "nodeCount", "nodePrice", "nodeTokenUnit", "maxNodePurchaseBps",
+	"graduationAdapter", "governanceVotingPeriod", "governanceTimelock", "graduationMinTradingDuration", "graduationNotice", "graduationVolumeWindow",
+}
+
+var dynamicProjectViewMethods = []string{
+	"projectState", "currentPrice", "floorPrice", "totalSupply", "supplyUserTotal", "supplyNode", "supplyPledged",
+	"floorPool", "reserveCash", "buyFeeRate", "sellFeeRate", "profitTaxRate", "tradingStartedAt", "volume30d",
+	"graduationAnnounceTime", "graduatedPoolId", "graduationHookOrLock", "feeFloorBps", "feeNodeBps", "feeIssuerBps",
+	"feePlatformBps", "nextProposalId", "nodeSold", "nodeVotingEpoch",
+}
+
 const erc20DecimalsABI = `[{"inputs":[],"name":"decimals","outputs":[{"internalType":"uint8","name":"","type":"uint8"}],"stateMutability":"view","type":"function"}]`
 
 type projectViewCall struct {
@@ -41,29 +63,28 @@ type projectViewCall struct {
 }
 
 func (r *RPCProjectChainReader) batchProjectCalls(ctx context.Context, projectAddress string, blockNumber uint64, calls []projectViewCall) (map[string][]interface{}, error) {
-	results := make([]hexutil.Bytes, len(calls))
-	batch := make([]rpc.BatchElem, len(calls))
+	target := common.HexToAddress(projectAddress)
+	contractCalls := make([]ContractCall, len(calls))
 	for i, call := range calls {
 		data, err := r.abi.Pack(call.method, call.args...)
 		if err != nil {
 			return nil, err
 		}
-		batch[i] = rpc.BatchElem{Method: "eth_call", Args: []interface{}{map[string]interface{}{
-			"to": common.HexToAddress(projectAddress), "data": hexutil.Bytes(data),
-		}, hexutil.EncodeUint64(blockNumber)}, Result: &results[i]}
+		contractCalls[i] = ContractCall{Target: target, Data: data}
 	}
-	if err := r.client.Client().BatchCallContext(ctx, batch); err != nil {
+	results, err := BatchContractCalls(ctx, r.client, r.chainID, new(big.Int).SetUint64(blockNumber), contractCalls)
+	if err != nil {
 		return nil, err
 	}
 	values := make(map[string][]interface{}, len(calls))
 	for i, call := range calls {
-		if batch[i].Error != nil {
-			return nil, fmt.Errorf("%s eth_call failed: %w", call.method, batch[i].Error)
+		if results[i].Err != nil {
+			return nil, fmt.Errorf("%s eth_call failed: %w", call.method, results[i].Err)
 		}
-		if len(results[i]) == 0 {
+		if len(results[i].Data) == 0 {
 			return nil, fmt.Errorf("%s eth_call returned an empty result", call.method)
 		}
-		decoded, err := r.abi.Unpack(call.method, results[i])
+		decoded, err := r.abi.Unpack(call.method, results[i].Data)
 		if err != nil {
 			return nil, fmt.Errorf("decode %s result: %w", call.method, err)
 		}
@@ -97,30 +118,70 @@ func (r *RPCProjectChainReader) batchProjectViews(ctx context.Context, projectAd
 }
 
 func (r *RPCProjectChainReader) GetProjectState(projectAddress string) (*models.OnChainProjectState, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	blockNumber, err := LatestBlockNumber(ctx, r.client)
+	if err != nil {
+		return nil, err
+	}
+	return r.GetProjectStateAtBlock(projectAddress, blockNumber)
+}
+
+func (r *RPCProjectChainReader) GetProjectStateAtBlock(projectAddress string, blockNumber uint64) (*models.OnChainProjectState, error) {
 	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
 	if !common.IsHexAddress(projectAddress) {
 		return nil, errors.New("invalid project address")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	blockNumber, err := r.client.BlockNumber(ctx)
+	if blockNumber == 0 {
+		return nil, errors.New("project snapshot block is required")
+	}
+	cacheKey := fmt.Sprintf("%d:%s:%d", r.chainID, projectAddress, blockNumber)
+	if cached, ok := projectStateCache.get(cacheKey); ok && cached != nil {
+		result := *cached
+		return &result, nil
+	}
+	value, err, _ := projectStateFlight.Do(cacheKey, func() (interface{}, error) {
+		if cached, ok := projectStateCache.get(cacheKey); ok && cached != nil {
+			return cached, nil
+		}
+		state, readErr := r.readProjectStateAtBlock(projectAddress, blockNumber)
+		if readErr != nil {
+			return nil, readErr
+		}
+		stored := *state
+		projectStateCache.set(cacheKey, &stored, 12*time.Second)
+		return &stored, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	methods := []string{
-		"projectState", "issuer", "platformPayout", "stableToken", "curveTable", "altToken", "altTokenPerNode",
-		"curveParamsHash", "nodeVotingEpoch",
-		"currentPrice", "floorPrice", "totalSupply", "supplyUserTotal", "supplyNode",
-		"supplyPledged", "floorPool", "reserveCash", "buyFeeRate", "sellFeeRate", "profitTaxRate",
-		"minSingleBuy", "maxSingleBuy", "nodeTarget", "nodeSaleDeadline",
-		"tradingStartedAt", "volume30d", "graduationAnnounceTime", "graduatedPoolId", "graduationAdapter",
-		"graduationHookOrLock", "governanceVotingPeriod", "governanceTimelock", "graduationMinTradingDuration", "graduationNotice",
-		"graduationVolumeWindow", "feeFloorBps", "feeNodeBps", "feeIssuerBps", "feePlatformBps",
-		"nextProposalId", "nodeSold", "nodeCount", "nodePrice", "nodeTokenUnit", "maxNodePurchaseBps",
+	result := *(value.(*models.OnChainProjectState))
+	return &result, nil
+}
+
+func (r *RPCProjectChainReader) readProjectStateAtBlock(projectAddress string, blockNumber uint64) (*models.OnChainProjectState, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	staticKey := fmt.Sprintf("%d:%s", r.chainID, projectAddress)
+	staticViews, staticCached := projectStaticViewsCache.get(staticKey)
+	methods := append([]string(nil), dynamicProjectViewMethods...)
+	if !staticCached {
+		methods = append(methods, immutableProjectViewMethods...)
 	}
 	views, err := r.batchProjectViews(ctx, projectAddress, blockNumber, methods)
 	if err != nil {
 		return nil, err
+	}
+	if staticCached {
+		for method, values := range staticViews {
+			views[method] = values
+		}
+	} else {
+		staticViews = make(map[string][]interface{}, len(immutableProjectViewMethods))
+		for _, method := range immutableProjectViewMethods {
+			staticViews[method] = views[method]
+		}
+		projectStaticViewsCache.set(staticKey, staticViews, 24*time.Hour)
 	}
 	bigValue := func(method string) *big.Int {
 		if values := views[method]; len(values) > 0 {
@@ -202,17 +263,55 @@ func (r *RPCProjectChainReader) GetProjectState(projectAddress string) (*models.
 }
 
 func (r *RPCProjectChainReader) GetUserPosition(projectAddress string, userAddress string) (*models.UserPosition, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	blockNumber, err := LatestBlockNumber(ctx, r.client)
+	if err != nil {
+		return nil, err
+	}
+	return r.GetUserPositionAtBlock(projectAddress, userAddress, blockNumber)
+}
+
+func (r *RPCProjectChainReader) GetUserPositionAtBlock(projectAddress string, userAddress string, blockNumber uint64) (*models.UserPosition, error) {
 	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
 	userAddress = strings.ToLower(strings.TrimSpace(userAddress))
 	if !common.IsHexAddress(projectAddress) || !common.IsHexAddress(userAddress) {
 		return nil, errors.New("invalid address")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	blockNumber, err := r.client.BlockNumber(ctx)
+	if blockNumber == 0 {
+		return nil, errors.New("user-position snapshot block is required")
+	}
+	cacheKey := fmt.Sprintf("%d:%s:%s:%d", r.chainID, projectAddress, userAddress, blockNumber)
+	if cached, ok := userPositionCache.get(cacheKey); ok && cached != nil {
+		result := *cached
+		return &result, nil
+	}
+	value, err, _ := userPositionFlight.Do(cacheKey, func() (interface{}, error) {
+		if cached, ok := userPositionCache.get(cacheKey); ok && cached != nil {
+			return cached, nil
+		}
+		position, readErr := r.readUserPositionAtBlock(projectAddress, userAddress, blockNumber)
+		if readErr != nil {
+			return nil, readErr
+		}
+		stored := *position
+		userPositionCache.set(cacheKey, &stored, 8*time.Second)
+		return &stored, nil
+	})
 	if err != nil {
 		return nil, err
 	}
+	result := *(value.(*models.UserPosition))
+	return &result, nil
+}
+
+func (r *RPCProjectChainReader) LatestBlock(ctx context.Context) (uint64, error) {
+	return LatestBlockNumber(ctx, r.client)
+}
+
+func (r *RPCProjectChainReader) readUserPositionAtBlock(projectAddress string, userAddress string, blockNumber uint64) (*models.UserPosition, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	user := common.HexToAddress(userAddress)
 	userMethods := []string{
 		"balanceOf", "nodes", "claimableUnlocked", "nodeSoldBy", "claimableFees", "claimableNodeFees",
@@ -224,11 +323,21 @@ func (r *RPCProjectChainReader) GetUserPosition(projectAddress string, userAddre
 	for _, method := range userMethods {
 		calls = append(calls, projectViewCall{method: method, args: []interface{}{user}})
 	}
-	calls = append(calls, projectViewCall{method: "nodeTokenUnit"}, projectViewCall{method: "accFeePerNode"},
-		projectViewCall{method: "accTaxPerNode"}, projectViewCall{method: "altToken"})
+	staticViews, staticCached := projectStaticViewsCache.get(fmt.Sprintf("%d:%s", r.chainID, projectAddress))
+	if !staticCached || len(staticViews["nodeTokenUnit"]) == 0 {
+		calls = append(calls, projectViewCall{method: "nodeTokenUnit"})
+	}
+	calls = append(calls, projectViewCall{method: "accFeePerNode"}, projectViewCall{method: "accTaxPerNode"})
+	if !staticCached || len(staticViews["altToken"]) == 0 {
+		calls = append(calls, projectViewCall{method: "altToken"})
+	}
 	views, err := r.batchProjectCalls(ctx, projectAddress, blockNumber, calls)
 	if err != nil {
 		return nil, err
+	}
+	if staticCached {
+		views["nodeTokenUnit"] = staticViews["nodeTokenUnit"]
+		views["altToken"] = staticViews["altToken"]
 	}
 	read := func(method string) (*big.Int, error) {
 		values := views[method]
@@ -271,7 +380,7 @@ func (r *RPCProjectChainReader) GetUserPosition(projectAddress string, userAddre
 		Address: userAddress, TokenBalance: formatWeiDecimal(mustRead("balanceOf"), 18, 18),
 		CostBasisStable: formatWeiDecimal(mustRead("costBasis"), 18, 6), NodeTokenAmount: formatWeiDecimal(unreleased, 18, 18),
 		NodeLockedTotal: formatWeiDecimal(totalLocked, 18, 18), UnreleasedNodeToken: formatWeiDecimal(unreleased, 18, 18),
-		NodeReleaseProgressPct: progress, NodeStartedAt: time.Unix(lockStart.Int64(), 0).UTC().Format(time.RFC3339),
+		NodeReleaseProgressPct: progress, NodeStartedAt: timeutil.FormatBeijing(time.Unix(lockStart.Int64(), 0), time.RFC3339),
 		VotingPower: normalizeVotingPowerWithUnit(unreleased, nodeUnit), IsFullNode: nodeUnit.Sign() > 0 && unreleased.Cmp(nodeUnit) >= 0,
 		NodeCount: nodeSoldBy.Int64(), PledgedAmount: formatWeiDecimal(mustRead("pledgedAmount"), 18, 18),
 		PledgeDebtStable: formatWeiDecimal(mustRead("pledgeDebt"), 18, 6), PledgeCostBasisStable: formatWeiDecimal(mustRead("pledgeCostBasis"), 18, 6), ClaimableFeeStable: formatWeiDecimal(claimableFee, 18, 6),
@@ -311,6 +420,11 @@ func (r *RPCProjectChainReader) GetUserClaimables(projectAddress string, userAdd
 	if blockNumber == 0 {
 		return "", "", "", "", "", errors.New("claimable snapshot block is required")
 	}
+	positionKey := fmt.Sprintf("%d:%s:%s:%d", r.chainID, projectAddress, userAddress, blockNumber)
+	if cached, ok := userPositionCache.get(positionKey); ok && cached != nil {
+		return cached.ClaimableFeeStable, cached.ClaimableTaxStable, cached.ClaimableUnlockedToken,
+			cached.ClaimableAltToken, cached.PledgeCostBasisStable, nil
+	}
 	user := common.HexToAddress(userAddress)
 	methodsWithUser := []string{
 		"nodes", "claimableUnlocked", "claimableFees", "claimableNodeFees", "nodeFeeDebt",
@@ -320,10 +434,17 @@ func (r *RPCProjectChainReader) GetUserClaimables(projectAddress string, userAdd
 	for _, method := range methodsWithUser {
 		calls = append(calls, projectViewCall{method: method, args: []interface{}{user}})
 	}
-	calls = append(calls, projectViewCall{method: "accFeePerNode"}, projectViewCall{method: "accTaxPerNode"}, projectViewCall{method: "altToken"})
+	calls = append(calls, projectViewCall{method: "accFeePerNode"}, projectViewCall{method: "accTaxPerNode"})
+	staticViews, staticCached := projectStaticViewsCache.get(fmt.Sprintf("%d:%s", r.chainID, projectAddress))
+	if !staticCached || len(staticViews["altToken"]) == 0 {
+		calls = append(calls, projectViewCall{method: "altToken"})
+	}
 	views, err := r.batchProjectCalls(ctx, projectAddress, blockNumber, calls)
 	if err != nil {
 		return "", "", "", "", "", err
+	}
+	if staticCached {
+		views["altToken"] = staticViews["altToken"]
 	}
 	requiredBig := func(method string) (*big.Int, error) {
 		values := views[method]
@@ -404,6 +525,10 @@ func (r *RPCProjectChainReader) readTokenDecimals(ctx context.Context, token com
 	if token == (common.Address{}) {
 		return 18
 	}
+	cacheKey := fmt.Sprintf("%d:%s", r.chainID, strings.ToLower(token.Hex()))
+	if decimals, ok := tokenDecimalsCache.get(cacheKey); ok {
+		return decimals
+	}
 	parsed, err := abi.JSON(strings.NewReader(erc20DecimalsABI))
 	if err != nil {
 		return 18
@@ -424,6 +549,7 @@ func (r *RPCProjectChainReader) readTokenDecimals(ctx context.Context, token com
 	if !ok || decimals > 36 {
 		return 18
 	}
+	tokenDecimalsCache.set(cacheKey, decimals, 24*time.Hour)
 	return decimals
 }
 
@@ -431,6 +557,12 @@ func (r *RPCProjectChainReader) GetNodeTokenUnit(projectAddress string) (string,
 	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
 	if !common.IsHexAddress(projectAddress) {
 		return "", errors.New("invalid project address")
+	}
+	staticKey := fmt.Sprintf("%d:%s", r.chainID, projectAddress)
+	if views, ok := projectStaticViewsCache.get(staticKey); ok {
+		if values := views["nodeTokenUnit"]; len(values) > 0 {
+			return formatWeiDecimal(valueAsBigInt(values[0]), 18, 18), nil
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()

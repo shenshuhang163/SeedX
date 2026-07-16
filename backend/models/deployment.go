@@ -17,6 +17,39 @@ type SeedXDeployment struct {
 	Build struct {
 		SourceBundleHash string `json:"sourceBundleHash"`
 	} `json:"build"`
+	ExternalCodeHashes struct {
+		PancakeInfinityCLPositionManager string `json:"pancakeInfinityCLPositionManager"`
+		PancakeInfinityCLPoolManager     string `json:"pancakeInfinityCLPoolManager"`
+		PancakeInfinityPermit2           string `json:"pancakeInfinityPermit2"`
+	} `json:"externalCodeHashes"`
+	DependencyIntegrity struct {
+		Platform struct {
+			CurveRegistry                    string `json:"curveRegistry"`
+			TrustedGraduationAdapter         string `json:"trustedGraduationAdapter"`
+			TrustedGraduationAdapterCodeHash string `json:"trustedGraduationAdapterCodeHash"`
+		} `json:"platform"`
+		Adapter struct {
+			PositionManagerCodeHash string `json:"positionManagerCodeHash"`
+			PoolManagerCodeHash     string `json:"poolManagerCodeHash"`
+			Permit2CodeHash         string `json:"permit2CodeHash"`
+		} `json:"adapter"`
+		Curves struct {
+			StandardDebug struct {
+				FactoryCreated  bool   `json:"factoryCreated"`
+				ParamsHash      string `json:"paramsHash"`
+				PointsHash      string `json:"pointsHash"`
+				CodeHash        string `json:"codeHash"`
+				ProductionTable bool   `json:"productionTable"`
+			} `json:"standardDebug"`
+			StandardProdSim struct {
+				FactoryCreated  bool   `json:"factoryCreated"`
+				ParamsHash      string `json:"paramsHash"`
+				PointsHash      string `json:"pointsHash"`
+				CodeHash        string `json:"codeHash"`
+				ProductionTable bool   `json:"productionTable"`
+			} `json:"standardProdSim"`
+		} `json:"curves"`
+	} `json:"dependencyIntegrity"`
 	Deployer struct {
 		Owner            string `json:"owner"`
 		PlatformPayout   string `json:"platformPayout"`

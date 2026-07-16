@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -65,9 +66,12 @@ func PlanMigrations(store *Store, migrationsDir string) ([]MigrationPlanItem, er
 		}
 		version := filepath.Base(path)
 		checksum := sha256Hex(raw)
-		applied, err := migrationApplied(store.DB(), version)
+		applied, appliedChecksum, err := migrationState(store.DB(), version)
 		if err != nil {
 			return nil, err
+		}
+		if applied && !strings.EqualFold(appliedChecksum, checksum) {
+			return nil, fmt.Errorf("applied migration %s checksum differs from file on disk", version)
 		}
 		plan = append(plan, MigrationPlanItem{
 			Version:  version,
@@ -173,7 +177,10 @@ func LintMigrationFiles(migrationsDir string, store *Store) (MigrationLintReport
 					Version:  version,
 					Message:  "DROP TABLE must use IF EXISTS and be called out as destructive",
 				})
-			case strings.HasPrefix(normalized, "ALTER TABLE ") && !strings.Contains(normalized, "IF NOT EXISTS") && !strings.Contains(normalized, "INFORMATION_SCHEMA"):
+			case strings.HasPrefix(normalized, "ALTER TABLE ") &&
+				!strings.Contains(normalized, " MODIFY ") &&
+				!strings.Contains(normalized, "IF NOT EXISTS") &&
+				!strings.Contains(normalized, "INFORMATION_SCHEMA"):
 				report.Issues = append(report.Issues, MigrationLintIssue{
 					Severity: "warning",
 					Version:  version,
@@ -376,10 +383,16 @@ func ensureSchemaMigrations(db sqlRunner) error {
 	return err
 }
 
-func migrationApplied(db sqlRunner, version string) (bool, error) {
-	var count int
-	err := db.QueryRow(`SELECT COUNT(1) FROM schema_migrations WHERE version = ?`, version).Scan(&count)
-	return count > 0, err
+func migrationState(db sqlRunner, version string) (bool, string, error) {
+	var checksum string
+	err := db.QueryRow(`SELECT checksum FROM schema_migrations WHERE version = ?`, version).Scan(&checksum)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, "", nil
+	}
+	if err != nil {
+		return false, "", err
+	}
+	return true, checksum, nil
 }
 
 func sha256Hex(raw []byte) string {

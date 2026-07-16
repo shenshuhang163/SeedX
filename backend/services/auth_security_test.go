@@ -1,59 +1,20 @@
 package services
 
 import (
-	"strings"
 	"testing"
+	"time"
 
 	"seedx-launchpad/backend/models"
 
 	"github.com/beego/beego/v2/server/web"
 )
 
-func TestAdminPasswordLoginUsesIndustrialConfigNames(t *testing.T) {
-	restoreEnabled := web.AppConfig.DefaultString("admin_password_login_enabled", "")
-	restoreUser := web.AppConfig.DefaultString("admin_password_login_user", "")
-	restorePass := web.AppConfig.DefaultString("admin_password_login_password", "")
-	restoreBootstrap := web.AppConfig.DefaultString("bootstrap_admin_address", "")
-	t.Cleanup(func() {
-		_ = web.AppConfig.Set("admin_password_login_enabled", restoreEnabled)
-		_ = web.AppConfig.Set("admin_password_login_user", restoreUser)
-		_ = web.AppConfig.Set("admin_password_login_password", restorePass)
-		_ = web.AppConfig.Set("bootstrap_admin_address", restoreBootstrap)
-	})
-
-	_ = web.AppConfig.Set("admin_password_login_enabled", "true")
-	_ = web.AppConfig.Set("admin_password_login_user", "ops")
-	_ = web.AppConfig.Set("admin_password_login_password", "industrial-secret")
-	_ = web.AppConfig.Set("bootstrap_admin_address", "0x1111111111111111111111111111111111111111")
-
-	resp, err := NewAuthService().AdminPasswordLogin("ops", "industrial-secret")
-	if err != nil {
-		t.Fatalf("AdminPasswordLogin returned error: %v", err)
+func TestAuthSessionTTLsAreFinite(t *testing.T) {
+	if userSessionTTL != 12*time.Hour {
+		t.Fatalf("userSessionTTL = %s, want 12h", userSessionTTL)
 	}
-	if !strings.EqualFold(resp.Address, "0x1111111111111111111111111111111111111111") {
-		t.Fatalf("session owner = %s", resp.Address)
-	}
-	if resp.Token == "" {
-		t.Fatal("expected password login to return a session token")
-	}
-}
-
-func TestAdminPasswordLoginRejectsUnsafeDefaults(t *testing.T) {
-	restoreEnabled := web.AppConfig.DefaultString("admin_password_login_enabled", "")
-	restoreUser := web.AppConfig.DefaultString("admin_password_login_user", "")
-	restorePass := web.AppConfig.DefaultString("admin_password_login_password", "")
-	t.Cleanup(func() {
-		_ = web.AppConfig.Set("admin_password_login_enabled", restoreEnabled)
-		_ = web.AppConfig.Set("admin_password_login_user", restoreUser)
-		_ = web.AppConfig.Set("admin_password_login_password", restorePass)
-	})
-
-	_ = web.AppConfig.Set("admin_password_login_enabled", "true")
-	_ = web.AppConfig.Set("admin_password_login_user", "admin")
-	_ = web.AppConfig.Set("admin_password_login_password", "admin123")
-
-	if _, err := NewAuthService().AdminPasswordLogin("admin", "admin123"); err == nil {
-		t.Fatal("expected unsafe default password to be rejected")
+	if adminSessionTTL != 30*time.Minute {
+		t.Fatalf("adminSessionTTL = %s, want 30m", adminSessionTTL)
 	}
 }
 

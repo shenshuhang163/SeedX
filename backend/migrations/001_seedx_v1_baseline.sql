@@ -1,4 +1,4 @@
--- SeedX 20260714 source bundle 9db55ede baseline schema. Fresh databases only.
+-- SeedX 20260715 source bundle 26360957 deployment baseline. Fresh databases only.
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS=0;
 
@@ -111,7 +111,7 @@ CREATE TABLE `fee_income_ledger` (
   `recipient_address` char(42) NOT NULL,
   `income_type` varchar(64) NOT NULL,
   `token_address` char(42) DEFAULT NULL,
-  `token_symbol` varchar(32) NOT NULL DEFAULT 'Stable',
+  `token_symbol` varchar(32) NOT NULL DEFAULT 'USDT',
   `amount` decimal(36,18) NOT NULL DEFAULT '0.000000000000000000',
   `source` varchar(32) NOT NULL DEFAULT 'chain',
   `source_tx_hash` char(66) DEFAULT NULL,
@@ -634,7 +634,7 @@ CREATE TABLE `project_runtime_summaries` (
 CREATE TABLE `projects` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `project_address` char(42) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `protocol_version` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'seedx_20260714_9db55ede',
+  `protocol_version` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'seedx_20260715_26360957',
   `token_name` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL,
   `token_symbol` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL,
   `issuer_address` char(42) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -740,7 +740,7 @@ CREATE TABLE `rpc_health_samples` (
 CREATE TABLE `scale_tier_configs` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `tier_id` char(66) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `tier_name` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tier_name` varchar(66) COLLATE utf8mb4_unicode_ci NOT NULL,
   `curve_table_address` char(42) COLLATE utf8mb4_unicode_ci NOT NULL,
   `graduation_adapter` char(42) COLLATE utf8mb4_unicode_ci NOT NULL,
   `f_open` decimal(36,18) NOT NULL,
@@ -759,6 +759,13 @@ CREATE TABLE `scale_tier_configs` (
   `graduation_volume_window` bigint unsigned NOT NULL DEFAULT '0',
   `curve_params_hash` char(66) COLLATE utf8mb4_unicode_ci NOT NULL,
   `curve_points_hash` char(66) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `curve_code_hash` char(66) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '0x0000000000000000000000000000000000000000000000000000000000000000',
+  `curve_runtime_code_hash` char(66) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '0x0000000000000000000000000000000000000000000000000000000000000000',
+  `curve_factory_created` tinyint(1) NOT NULL DEFAULT '0',
+  `curve_registered` tinyint(1) NOT NULL DEFAULT '0',
+  `curve_production_table` tinyint(1) NOT NULL DEFAULT '0',
+  `dependency_integrity_verified` tinyint(1) NOT NULL DEFAULT '0',
+  `integrity_snapshot_block` bigint unsigned NOT NULL DEFAULT '0',
   `enabled` tinyint(1) NOT NULL DEFAULT '1',
   `version` bigint unsigned NOT NULL DEFAULT '1',
 	`effective_block` bigint unsigned NOT NULL DEFAULT '0',

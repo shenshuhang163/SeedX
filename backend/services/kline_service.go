@@ -10,6 +10,7 @@ import (
 
 	"seedx-launchpad/backend/chain"
 	app "seedx-launchpad/backend/internal/app"
+	"seedx-launchpad/backend/internal/timeutil"
 	"seedx-launchpad/backend/models"
 	"seedx-launchpad/backend/repositories"
 )
@@ -282,7 +283,7 @@ func (s *KlineService) fetchRealTimeUnindexedTrades(projectAddress string, lastS
 			Price:          decimalFromWeiString(price),
 		}
 
-		if t, err := time.Parse("2006-01-02 15:04:05.000", event.BlockTime); err == nil {
+		if t, err := timeutil.ParseBeijing("2006-01-02 15:04:05.000", event.BlockTime); err == nil {
 			trade.BlockTime = t
 		}
 
@@ -332,7 +333,6 @@ func comparePrices(a, b string) int {
 	}
 	return rA.Cmp(rB)
 }
-
 
 func decimalFromWeiString(value string) string {
 	value = strings.TrimSpace(value)

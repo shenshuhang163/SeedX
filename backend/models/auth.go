@@ -1,5 +1,7 @@
 package models
 
+const SessionCookieName = "__Host-seedx_session"
+
 type NonceResponse struct {
 	Address   string `json:"address"`
 	Nonce     string `json:"nonce"`
@@ -16,24 +18,17 @@ type LoginRequest struct {
 	InviteCode      string `json:"inviteCode"`
 }
 
-type AdminPasswordLoginRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
-}
-
 type LoginResponse struct {
 	Address   string `json:"address"`
-	Token     string `json:"token"`
+	Token     string `json:"-"`
 	ExpiresAt string `json:"expiresAt"`
 }
 
 type LogoutResponse struct {
-	LoggedOut bool   `json:"loggedOut"`
-	Token     string `json:"token"`
+	LoggedOut bool `json:"loggedOut"`
 }
 
 type SessionResponse struct {
 	Authenticated bool   `json:"authenticated"`
 	Address       string `json:"address"`
-	Token         string `json:"token,omitempty"`
 }

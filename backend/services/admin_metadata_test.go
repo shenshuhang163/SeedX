@@ -14,7 +14,7 @@ func TestBuildAdminMetadataResolvesCurrentPermissions(t *testing.T) {
 	}
 	bindings := []models.AdminRoleBindingItem{{AdminAddress: "0xABC", RoleKey: "auditor"}}
 
-	metadata := buildAdminMetadata("seedx_20260714_9db55ede", "0xABC", roles, bindings)
+	metadata := buildAdminMetadata("seedx_20260715_26360957", "0xABC", roles, bindings)
 	if metadata.CurrentAdmin.Address != "0xabc" {
 		t.Fatalf("unexpected normalized address: %s", metadata.CurrentAdmin.Address)
 	}
@@ -30,7 +30,7 @@ func TestBuildAdminMetadataResolvesCurrentPermissions(t *testing.T) {
 }
 
 func TestAdminMetadataPublishesStrictChineseEnums(t *testing.T) {
-	metadata := buildAdminMetadata("seedx_20260714_9db55ede", "0xabc", nil, nil)
+	metadata := buildAdminMetadata("seedx_20260715_26360957", "0xabc", nil, nil)
 	foundProjectState := false
 	foundTargetStatus := false
 	for _, enum := range metadata.Enums {

@@ -103,6 +103,7 @@ type ProjectPoolResponse struct {
 	RecentAnnouncements    []GraduationAnnouncement `json:"recentAnnouncements"`
 	RecentPoolEvents       []ProjectHistoryItem     `json:"recentPoolEvents"`
 	InfinityPosition       *ExternalPoolPosition    `json:"infinityPosition"`
+	CollectPreview         *LPFeeCollectPreview     `json:"collectPreview"`
 }
 
 type ProjectGovernanceSummary struct {

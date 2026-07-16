@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ethereum/go-ethereum/accounts"
@@ -24,8 +25,8 @@ import (
 )
 
 const (
-	expectedProtocolVersion  = "seedx_20260714_9db55ede"
-	expectedSourceBundleHash = "0x9db55ede060394925c36c5b302ba91cdfe5721cc642dbde79cf665f7178fbac7"
+	expectedProtocolVersion  = "seedx_20260715_26360957"
+	expectedSourceBundleHash = "0x263609570a3c74040cae2a18184c3851de4104c5077ae9e9724af76750cf355f"
 )
 
 type deploymentRecord struct {
@@ -86,13 +87,95 @@ type authNonceData struct {
 
 type authLoginData struct {
 	Address   string `json:"address"`
-	Token     string `json:"token"`
 	ExpiresAt string `json:"expiresAt"`
 }
 
 type signedSession struct {
 	Address string
-	Token   string
+}
+
+type sessionCookieTransport struct {
+	base          http.RoundTripper
+	trustedOrigin string
+	mu            sync.RWMutex
+	cookie        string
+}
+
+func (t *sessionCookieTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	clone := request.Clone(request.Context())
+	clone.Header = request.Header.Clone()
+	if requestOrigin(clone.URL) != t.trustedOrigin {
+		return nil, fmt.Errorf("refusing request outside trusted API origin %s", t.trustedOrigin)
+	}
+	if cookie := t.sessionCookie(); cookie != "" {
+		clone.Header.Set("Cookie", cookie)
+	}
+	if !requestMethodIsSafe(clone.Method) {
+		clone.Header.Set("X-SeedX-Client", "verify")
+		clone.Header.Set("Origin", clone.URL.Scheme+"://"+clone.URL.Host)
+	}
+	base := t.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	response, err := base.RoundTrip(clone)
+	if err != nil {
+		return nil, err
+	}
+	for _, cookie := range response.Cookies() {
+		if cookie.Name != models.SessionCookieName {
+			continue
+		}
+		t.mu.Lock()
+		if cookie.MaxAge < 0 || cookie.Value == "" {
+			t.cookie = ""
+		} else {
+			t.cookie = cookie.Name + "=" + cookie.Value
+		}
+		t.mu.Unlock()
+	}
+	return response, nil
+}
+
+func (t *sessionCookieTransport) sessionCookie() string {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.cookie
+}
+
+func (t *sessionCookieTransport) HasSession() bool {
+	return t.sessionCookie() != ""
+}
+
+func requestMethodIsSafe(method string) bool {
+	switch strings.ToUpper(strings.TrimSpace(method)) {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return true
+	default:
+		return false
+	}
+}
+
+func trustedAPIOrigin(raw string) (string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed == nil || parsed.User != nil || parsed.Host == "" {
+		return "", errors.New("base URL must be an absolute HTTP(S) origin")
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", errors.New("base URL must be an absolute HTTP(S) origin")
+	}
+	if (parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", errors.New("base URL must not contain a path, query, or fragment")
+	}
+	return scheme + "://" + strings.ToLower(parsed.Host), nil
+}
+
+func requestOrigin(parsed *url.URL) string {
+	if parsed == nil {
+		return ""
+	}
+	return strings.ToLower(parsed.Scheme) + "://" + strings.ToLower(parsed.Host)
 }
 
 func main() {
@@ -102,6 +185,10 @@ func main() {
 	requireAdmin := flag.Bool("require-admin", false, "fail when VERIFY_ADMIN_PRIVATE_KEY is missing and require admin/RBAC checks")
 	flag.Parse()
 
+	trustedOrigin, err := trustedAPIOrigin(*baseURL)
+	if err != nil {
+		logger.Fatalf("invalid base URL: %v", err)
+	}
 	absDeployment, err := filepath.Abs(*deploymentPath)
 	if err != nil {
 		logger.Fatalf("resolve deployment path failed: %v", err)
@@ -111,7 +198,8 @@ func main() {
 		logger.Fatalf("load deployment failed: %v", err)
 	}
 
-	client := &http.Client{Timeout: 30 * time.Second}
+	sessionTransport := &sessionCookieTransport{base: http.DefaultTransport, trustedOrigin: trustedOrigin}
+	client := &http.Client{Timeout: 30 * time.Second, Transport: sessionTransport}
 	checks := []checkResult{}
 
 	health, err := getJSON[map[string]any](client, *baseURL, "/api/health")
@@ -120,7 +208,7 @@ func main() {
 	}
 	storage, _ := health["storage"].(string)
 	if !strings.EqualFold(storage, "mysql") {
-		logger.Fatalf("health check failed: SeedX 20260714 verification requires mysql storage, got %s", storage)
+		logger.Fatalf("health check failed: SeedX 20260715 verification requires mysql storage, got %s", storage)
 	}
 	checks = append(checks, checkResult{name: "health", ok: true, note: fmt.Sprintf("storage=%s", storage)})
 
@@ -135,8 +223,10 @@ func main() {
 		strings.EqualFold(publicConfig.ProjectRules, deployment.ProjectRules) &&
 		publicConfig.DeploymentStartBlock == deployment.DeploymentStartBlock && len(publicConfig.ScaleTiers) == 2
 	for _, tier := range publicConfig.ScaleTiers {
-		configOK = configOK && tier.Enabled && tier.NodeSaleDuration > 0 && tier.CurveParamsHash != "" && tier.CurvePointsHash != ""
+		configOK = configOK && tier.Enabled && tier.NodeSaleDuration > 0 && tier.CurveParamsHash != "" && tier.CurvePointsHash != "" &&
+			tier.CurveFactoryCreated && tier.CurveRegistered && tier.DependencyIntegrityVerified && strings.EqualFold(tier.CurveCodeHash, tier.CurveRuntimeCodeHash)
 	}
+	configOK = configOK && publicConfig.DependencyIntegrity.Verified && publicConfig.DependencyIntegrity.AdapterDependencies.Verified
 	checks = append(checks, checkResult{name: "public-config", ok: configOK, note: fmt.Sprintf("protocol=%s tiers=%d start=%d", publicConfig.ProtocolVersion, len(publicConfig.ScaleTiers), publicConfig.DeploymentStartBlock)})
 
 	overview, err := getJSON[map[string]any](client, *baseURL, "/api/testnet/overview")
@@ -241,8 +331,8 @@ func main() {
 		if err != nil {
 			logger.Fatalf("admin session check failed: %v", err)
 		}
-		authHeaders := map[string]string{"Authorization": "Bearer " + session.Token}
-		checks = append(checks, checkResult{name: "admin-login", ok: session.Token != "", note: fmt.Sprintf("address=%s", session.Address)})
+		authHeaders := map[string]string{}
+		checks = append(checks, checkResult{name: "admin-wallet-login", ok: sessionTransport.HasSession(), note: fmt.Sprintf("address=%s", session.Address)})
 
 		adminMetadata, err := getJSON[models.AdminMetadataResponse](client, *baseURL, "/api/admin/meta", authHeaders)
 		if err != nil {
@@ -412,7 +502,7 @@ func main() {
 		if *requireAdmin {
 			note = "VERIFY_ADMIN_PRIVATE_KEY required"
 		}
-		checks = append(checks, checkResult{name: "admin-login", ok: skippedOK, note: note})
+		checks = append(checks, checkResult{name: "admin-wallet-login", ok: skippedOK, note: note})
 		checks = append(checks, checkResult{name: "admin-multisig", ok: skippedOK, note: "admin key required"})
 		checks = append(checks, checkResult{name: "admin-diagnostics", ok: skippedOK, note: "admin key required"})
 	}
@@ -500,7 +590,7 @@ func loginWithPrivateKey(client *http.Client, baseURL, privateKeyHex string) (*s
 	if err != nil {
 		return nil, err
 	}
-	return &signedSession{Address: login.Address, Token: login.Token}, nil
+	return &signedSession{Address: login.Address}, nil
 }
 
 func signPersonalMessage(privateKey *ecdsa.PrivateKey, message string) (string, error) {

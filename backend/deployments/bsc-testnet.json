@@ -1,0 +1,515 @@
+{
+  "network": {
+    "name": "BSC Testnet",
+    "chainId": 97,
+    "rpc": "https://data-seed-prebsc-1-s1.binance.org:8545",
+    "explorer": "https://testnet.bscscan.com/"
+  },
+  "compiler": {
+    "solc": "0.8.24",
+    "optimizer": true,
+    "optimizerRuns": 0,
+    "viaIR": true,
+    "evmVersion": "paris"
+  },
+  "build": {
+    "sourceBundleHash": "0x263609570a3c74040cae2a18184c3851de4104c5077ae9e9724af76750cf355f",
+    "nodeVersion": "v20.20.2"
+  },
+  "externalCodeHashes": {
+    "pancakeInfinityCLPositionManager": "0x9fce71cc1babd30d64dcdb650b945f1e88266e3a9b102f64c216a4408732b8c8",
+    "pancakeInfinityCLPoolManager": "0x192138d14ba967c6305d8d8a08b522c643fc3cd7749c6def5b1ab45c586ff21d",
+    "pancakeInfinityPermit2": "0x1deb48ad28de823cb81b30a5709610395d483db4d377fdcf0dbf3f7df8ea94d7"
+  },
+  "dependencyIntegrity": {
+    "platform": {
+      "curveRegistry": "0x44491cbCb4B8C886906dA02f652B8b3e098e1f98",
+      "trustedGraduationAdapter": "0x91B788BB29d2FA4Aaa008352B08eDfb6165A578D",
+      "trustedGraduationAdapterCodeHash": "0x7ca1b64930aadb3121a1dee64ac83ce8b808f3343b2a42cbcfc9e043777886e4"
+    },
+    "adapter": {
+      "positionManagerCodeHash": "0x9fce71cc1babd30d64dcdb650b945f1e88266e3a9b102f64c216a4408732b8c8",
+      "poolManagerCodeHash": "0x192138d14ba967c6305d8d8a08b522c643fc3cd7749c6def5b1ab45c586ff21d",
+      "permit2CodeHash": "0x1deb48ad28de823cb81b30a5709610395d483db4d377fdcf0dbf3f7df8ea94d7"
+    },
+    "curves": {
+      "standardDebug": {
+        "factoryCreated": true,
+        "paramsHash": "0xad52a1baa3ae174936c46811fe41252ae12f6b0a20ec374e6df735d9c4e86c5b",
+        "pointsHash": "0x930506fc8107dce459fb8e6ac0a83c41602d7e8b6020496b53f4a4cfbba7acf3",
+        "codeHash": "0x98ca28d674b29108968ad9530890965e1bf5c8c0a151d97e39ed9cf485d04e5e",
+        "productionTable": false
+      },
+      "standardProdSim": {
+        "factoryCreated": true,
+        "paramsHash": "0x84fc393fc1e00c6ae6db4e46ce3355f7999066e7f88e70f0f7fe36a82d566bb9",
+        "pointsHash": "0x566c311629d4c809645f94f02bbd4ee14f35f90256fab8c12b09f6bfc8d8b115",
+        "codeHash": "0xe6a815f2acff3db2e082d9884349542c7cde69adf779e2504740ee94f293e6fe",
+        "productionTable": true
+      }
+    }
+  },
+  "deployer": {
+    "owner": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+    "platformPayout": "0xDb11Ba2E85dbfcD00d57c6790eb38540E4E6F5f2",
+    "platformAdmin": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+    "creationFeeAdmin": "0xDb11Ba2E85dbfcD00d57c6790eb38540E4E6F5f2"
+  },
+  "testAccounts": [
+    {
+      "label": "UserA",
+      "address": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a"
+    },
+    {
+      "label": "UserB",
+      "address": "0x64321Ee59D40DC177d16481637a987539ed9B39D"
+    },
+    {
+      "label": "UserC",
+      "address": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F"
+    },
+    {
+      "label": "UserD",
+      "address": "0x010d050AFacc1C175Be3B28dA436BaD2AEF317c2"
+    }
+  ],
+  "contracts": {
+    "usdtTest": "0x4d4d433Ca851f147A95350aF1c9bC05d3253fBff",
+    "curveTableRegistry": "0x44491cbCb4B8C886906dA02f652B8b3e098e1f98",
+    "standardDebugCurveTable": "0x7B4d8BFc3c16A7c0C144b650A839bC66181D0094",
+    "standardProdSimCurveTable": "0x465352E31032e54fe4203FBe59ab83B2ca34d299",
+    "pancakeInfinityCLGraduationAdapter": "0x91B788BB29d2FA4Aaa008352B08eDfb6165A578D",
+    "seedXInfinityHook": "0x410cfE9fBe1f29280EdFD46320106e477D6630a3",
+    "seedXProjectRules": "0xD5D1ECc29D94697ac9CbbfcbE7120CebC066f10d",
+    "pancakeInfinityCLPositionManager": "0x77DedB52EC6260daC4011313DBEE09616d30d122",
+    "pancakeInfinityCLPoolManager": "0x36A12c70c9Cf64f24E89ee132BF93Df2DCD199d4",
+    "pancakeInfinityPermit2": "0x31c2F6fcFf4F8759b3Bd5Bf0e1084A055615c768",
+    "seedXProjectImplementation": "0x31D3B0366A03BC0D96F20eDA9a31933bD710B3A8",
+    "platformMultisig": "0xDb11Ba2E85dbfcD00d57c6790eb38540E4E6F5f2",
+    "seedXPlatform": "0x4810c17427eE96ef030824Cb913677159FA3d840",
+    "demoProjectSDXT": "0x7191C6bA87985AA63C0f215613C6E8995649236f"
+  },
+  "params": {
+    "creationFee": "100000000000000000000",
+    "scaleTier": "0x8ba13e97c182dded16b38dca767cb7eec95abf53928bb8e0159c1d24ea7b18e4",
+    "scaleTierName": "standard-debug",
+    "nodeSizing": {
+      "minNodeCount": 100,
+      "defaultNodeCount": 100,
+      "maxNodeCount": 200,
+      "minNodePrice": "100000000000000000000",
+      "defaultNodePrice": "100000000000000000000",
+      "maxNodePrice": "150000000000000000000"
+    },
+    "maxNodePurchaseBps": 10000,
+    "timeConfig": {
+      "nodeSaleDuration": 604800,
+      "governanceVotingPeriod": 300,
+      "governanceTimelock": 60,
+      "graduationMinTradingDuration": 600,
+      "graduationNotice": 300,
+      "graduationVolumeWindow": 1800
+    },
+    "infinityPoolFee": 2500,
+    "infinityTickSpacing": 50,
+    "curveParamsHash": "0xad52a1baa3ae174936c46811fe41252ae12f6b0a20ec374e6df735d9c4e86c5b",
+    "curvePointsHash": "0x930506fc8107dce459fb8e6ac0a83c41602d7e8b6020496b53f4a4cfbba7acf3",
+    "standardDebugCurve": {
+      "productionTable": false,
+      "paramsHash": "0xad52a1baa3ae174936c46811fe41252ae12f6b0a20ec374e6df735d9c4e86c5b",
+      "pointsHash": "0x930506fc8107dce459fb8e6ac0a83c41602d7e8b6020496b53f4a4cfbba7acf3",
+      "supplies": [
+        "0",
+        "30000000000000000000000000",
+        "40000000000000000000000000",
+        "100000000000000000000000000",
+        "300000000000000000000000000"
+      ],
+      "prices": [
+        "1000000000000000",
+        "1000000000000000",
+        "2000000000000000",
+        "10000000000000000",
+        "10000000000000000"
+      ]
+    },
+    "standardProdSimCurve": {
+      "productionTable": true,
+      "paramsHash": "0x84fc393fc1e00c6ae6db4e46ce3355f7999066e7f88e70f0f7fe36a82d566bb9",
+      "pointsHash": "0x566c311629d4c809645f94f02bbd4ee14f35f90256fab8c12b09f6bfc8d8b115",
+      "pointCount": 513,
+      "controlSupplies": [
+        "0",
+        "30000000000000000000000000",
+        "40000000000000000000000000",
+        "100000000000000000000000000",
+        "300000000000000000000000000"
+      ],
+      "controlPrices": [
+        "1000000000000000",
+        "1000000000000000",
+        "2000000000000000",
+        "10000000000000000",
+        "10000000000000000"
+      ],
+      "segmentIntervals": [
+        154,
+        51,
+        306,
+        1
+      ]
+    },
+    "demoProject": {
+      "tokenName": "SeedX Demo Test",
+      "tokenSymbol": "SDXT",
+      "scaleTier": "0x8ba13e97c182dded16b38dca767cb7eec95abf53928bb8e0159c1d24ea7b18e4",
+      "nodeCount": 0,
+      "nodePrice": "0",
+      "altToken": "0x0000000000000000000000000000000000000000",
+      "altTokenPerNode": "0",
+      "buyFeeRate": 20000,
+      "sellFeeRate": 20000,
+      "profitTaxRate": 100000,
+      "minSingleBuy": "1000000000000000000",
+      "maxSingleBuy": "100000000000000000000000",
+      "feeFloorBps": 7000,
+      "feeNodeBps": 1500,
+      "feeIssuerBps": 750,
+      "feePlatformBps": 750,
+      "taxFloorBps": 7000,
+      "taxNodeBps": 1500,
+      "taxIssuerBps": 750,
+      "taxPlatformBps": 750,
+      "maxCreationFee": "100000000000000000000",
+      "expectedTierVersion": 1,
+      "deadline": 1784126904,
+      "scaleTierName": "standard-debug",
+      "nodeSaleDuration": 604800
+    }
+  },
+  "transactions": {
+    "nativeTransfers": [
+      {
+        "label": "UserA",
+        "address": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
+        "skipped": true
+      },
+      {
+        "label": "UserB",
+        "address": "0x64321Ee59D40DC177d16481637a987539ed9B39D",
+        "skipped": true
+      },
+      {
+        "label": "UserC",
+        "address": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+        "skipped": true
+      },
+      {
+        "label": "UserD",
+        "address": "0x010d050AFacc1C175Be3B28dA436BaD2AEF317c2",
+        "skipped": true
+      }
+    ],
+    "deployments": {
+      "usdtTest": "0xcde7b9ce23c1c802ae458463a965f334a52032e413a15683620a4a676ac1e4d8",
+      "curveTableRegistry": "0xa720fe15626be45154ffa795781b8a8b0c48cd339e56ec04da7095fe2278ac85",
+      "seedXProjectRules": "0x63a6cd732187b91600d17e7efe9ae64384575ca03d1f8a3d06cef00f0b5fb971",
+      "seedXProjectImplementation": "0x3b905e8596c6feb092a3d61c03ac2eecf6575570d1b5a91029a8cd1a47ef76b6",
+      "platformMultisig": "0xe694b7cbce9242e7e0f440012b89b954ff84479158f3bdac1a287cc828e4fb3b",
+      "seedXPlatform": "0x2733613217d8be0b9623e0cbf381e71b764f3fd9a467450007bdfcec3e8a3313"
+    },
+    "registerStandardDebugCurve": "0xe2ee2f934369c8ace261cd9b0ab706e55356dc4af3bd6b95cbb439e35f8ad987",
+    "createStandardProdSimCurve": "0xb3c0cd6781a6854e84fad5e70ca291294f365ba06e8f148224f0517c159e7961",
+    "appendStandardProdSimCurve": [
+      "0x02a0e9c549509619c8161b691826bf2272596a62d541b63be67a1d09f667a8c1",
+      "0x8457e8243dab1f4905d1793b3a0fbd094c3fc44666294582efa0663a2e004f5a",
+      "0x7e906090dc80f9f2b5263754fbb2829d34d12b9dcf50ddafe1565d2a3050170a",
+      "0xefd2b714df320cb11176405f0f1859f02829808c38253ba44908f2ba4b6f80ae",
+      "0x90893120528e4596a06eb2e110d2879d56e7448a756662d5397c50c7bf7b53a5",
+      "0x669dbe54299ace96da4d76228d0131f89d3296ce8af443c4a1b3d6c2aa519a38",
+      "0x5de451cd52cad5b0a4ff69e5ade19e3177bfadd83188005a63debd4d2e7a9873",
+      "0x781c49aaeb988f6f5bfb1d1ddd834bb3deaeea891b1dff5bb9a676b2d01f2aad",
+      "0xa296fedd7de75b61ad7ad1dfc75c93374307c11c46e297e35d13844cff970927"
+    ],
+    "finalizeStandardProdSimCurve": "0x83cde5eef4b6d4a9e982517220e802551bc95a2fec8b29eac54bf15b6bf6d167",
+    "registerStandardProdSimCurve": "0x339fcfba45ba0ede199be7e172f6d4768348974132a2d61ae325abc44682b146",
+    "scaleTierConfigs": [
+      {
+        "label": "standard-debug",
+        "txHash": "0xf244827f3fa92070a8ef9527bbbbaa2b7bcc735f991df761d895c3fd8f1e77f6"
+      },
+      {
+        "label": "standard-prod-sim",
+        "txHash": "0x295ec337911f1767cca0129bebdf2174628af9a18cd844e6e538b7e398a98096"
+      }
+    ],
+    "usdtMints": [
+      "0xee309466e3d0a698646024aa07cbdf550d5934a196bd6ee4afc2fc5f8d8deb5f",
+      "0x5e63019728902898f8193f47367314eb1942b9adbee5feb835e6ec0a125aca9e",
+      "0x55754d9a2324f887d0ba73b332d315c5ea861acfb5a3878b6100562d934a5910",
+      "0x5f041837cbdeda6b57abc2cb118d8bc285b15b88ad7582849ff24b03e3b94b8f",
+      "0xdf66b2192e5e33912a93eedf718f532431f63c8c41f16010e4def243eac4ce3f"
+    ],
+    "approvePlatform": "0xcd194e5d60ad4436b2e07b60586b33d73f2225153732b997a8045fb8c0393c02",
+    "createDemoProject": "0x6e14f02c7fd23796b984c4a2f9535a9a4bbc663bc4548c5d302cf3bc994235ba"
+  },
+  "generatedAt": "2026-07-15T14:18:38.356Z",
+  "deploymentVerification": {
+    "verifiedAt": "2026-07-15T14:39:18.862Z",
+    "blockNumber": 119291861,
+    "sourceBundleHashMatch": true,
+    "implementationBytecodeMatch": true,
+    "demoCloneTargetMatch": true,
+    "transactionEvidenceCount": 28,
+    "codeChecks": {
+      "usdtTest": 1813,
+      "curveTableRegistry": 12014,
+      "standardDebugCurveTable": 2951,
+      "standardProdSimCurveTable": 4235,
+      "pancakeInfinityCLGraduationAdapter": 10629,
+      "seedXInfinityHook": 1563,
+      "seedXProjectRules": 8557,
+      "pancakeInfinityCLPositionManager": 24004,
+      "pancakeInfinityCLPoolManager": 20886,
+      "pancakeInfinityPermit2": 7020,
+      "seedXProjectImplementation": 23470,
+      "platformMultisig": 4209,
+      "seedXPlatform": 10621,
+      "demoProjectSDXT": 45
+    },
+    "runtimeChecks": {
+      "usdtTest": {
+        "address": "0x4d4d433Ca851f147A95350aF1c9bC05d3253fBff",
+        "runtimeBytes": 1813,
+        "immutableSlotsMasked": 0,
+        "codeHash": "0xc7ac900c33a529fb5830fc291fec6183b33deb52554b939c4dc19c792cb364fc",
+        "comparableHash": "0xc7ac900c33a529fb5830fc291fec6183b33deb52554b939c4dc19c792cb364fc"
+      },
+      "curveTableRegistry": {
+        "address": "0x44491cbCb4B8C886906dA02f652B8b3e098e1f98",
+        "runtimeBytes": 12014,
+        "immutableSlotsMasked": 0,
+        "codeHash": "0xf90e820bdcae29e648dd0dd1ddc5047794db53b5b7b878bd9416f5c42058014a",
+        "comparableHash": "0xf90e820bdcae29e648dd0dd1ddc5047794db53b5b7b878bd9416f5c42058014a"
+      },
+      "standardDebugCurveTable": {
+        "address": "0x7B4d8BFc3c16A7c0C144b650A839bC66181D0094",
+        "runtimeBytes": 2951,
+        "immutableSlotsMasked": 3,
+        "codeHash": "0x98ca28d674b29108968ad9530890965e1bf5c8c0a151d97e39ed9cf485d04e5e",
+        "comparableHash": "0x863e4a49c7f1ef75e793dee5590669b3e366c9c9855b9ed94b1047200ddeaf23"
+      },
+      "standardProdSimCurveTable": {
+        "address": "0x465352E31032e54fe4203FBe59ab83B2ca34d299",
+        "runtimeBytes": 4235,
+        "immutableSlotsMasked": 5,
+        "codeHash": "0xe6a815f2acff3db2e082d9884349542c7cde69adf779e2504740ee94f293e6fe",
+        "comparableHash": "0xd878363627eee2fc69b8ede0f569a444f74d9465f7e514bc0e7b31f7bad53003"
+      },
+      "pancakeInfinityCLGraduationAdapter": {
+        "address": "0x91B788BB29d2FA4Aaa008352B08eDfb6165A578D",
+        "runtimeBytes": 10629,
+        "immutableSlotsMasked": 41,
+        "codeHash": "0x7ca1b64930aadb3121a1dee64ac83ce8b808f3343b2a42cbcfc9e043777886e4",
+        "comparableHash": "0x57a297a379033978a3d378ae17f274152f668b41c96083e224beeefda53be5fc"
+      },
+      "seedXInfinityHook": {
+        "address": "0x410cfE9fBe1f29280EdFD46320106e477D6630a3",
+        "runtimeBytes": 1563,
+        "immutableSlotsMasked": 9,
+        "codeHash": "0x754d00952ddd872310224b62cc71dcc301d5396b1078e7b1f583b7e3ebf700db",
+        "comparableHash": "0xd317972b7b06f99d37525045be341cbefeccfe7102396ad873cf01381d39777e"
+      },
+      "seedXProjectRules": {
+        "address": "0xD5D1ECc29D94697ac9CbbfcbE7120CebC066f10d",
+        "runtimeBytes": 8557,
+        "immutableSlotsMasked": 1,
+        "codeHash": "0xfb210288f6c5c95eb75060bd13a0a96d0a8ca42c5c2d448f95946ee755d98db5",
+        "comparableHash": "0xd2d7880cddbbd1612a0d64a38d839b193b420be21af37e079db76ce0078d1813"
+      },
+      "seedXProjectImplementation": {
+        "address": "0x31D3B0366A03BC0D96F20eDA9a31933bD710B3A8",
+        "runtimeBytes": 23470,
+        "immutableSlotsMasked": 0,
+        "codeHash": "0x03bc452aeec39e5a9ef811500054bbdd7ea1b6227525e3db5d2b2b4f732c625e",
+        "comparableHash": "0x03bc452aeec39e5a9ef811500054bbdd7ea1b6227525e3db5d2b2b4f732c625e"
+      },
+      "platformMultisig": {
+        "address": "0xDb11Ba2E85dbfcD00d57c6790eb38540E4E6F5f2",
+        "runtimeBytes": 4209,
+        "immutableSlotsMasked": 0,
+        "codeHash": "0xd31b261f93ff586255d5181b3a54805eedb7dbd66e1df24b27478e7292cc177c",
+        "comparableHash": "0xd31b261f93ff586255d5181b3a54805eedb7dbd66e1df24b27478e7292cc177c"
+      },
+      "seedXPlatform": {
+        "address": "0x4810c17427eE96ef030824Cb913677159FA3d840",
+        "runtimeBytes": 10621,
+        "immutableSlotsMasked": 32,
+        "codeHash": "0x5340c77491afe7beee6514fde5b69154fcc69b79c091bad166b1292cfad2ddb3",
+        "comparableHash": "0x949ccfed483f59f04de44f64e00938c4d4093cc6618ae147209658ad4d627db5"
+      }
+    },
+    "externalCodeHashes": {
+      "pancakeInfinityCLPositionManager": "0x9fce71cc1babd30d64dcdb650b945f1e88266e3a9b102f64c216a4408732b8c8",
+      "pancakeInfinityCLPoolManager": "0x192138d14ba967c6305d8d8a08b522c643fc3cd7749c6def5b1ab45c586ff21d",
+      "pancakeInfinityPermit2": "0x1deb48ad28de823cb81b30a5709610395d483db4d377fdcf0dbf3f7df8ea94d7"
+    },
+    "dependencyIntegrity": {
+      "registry": "0x44491cbCb4B8C886906dA02f652B8b3e098e1f98",
+      "trustedAdapter": "0x91B788BB29d2FA4Aaa008352B08eDfb6165A578D",
+      "trustedAdapterCodeHash": "0x7ca1b64930aadb3121a1dee64ac83ce8b808f3343b2a42cbcfc9e043777886e4",
+      "adapterDependencyCodeHashes": {
+        "positionManager": "0x9fce71cc1babd30d64dcdb650b945f1e88266e3a9b102f64c216a4408732b8c8",
+        "poolManager": "0x192138d14ba967c6305d8d8a08b522c643fc3cd7749c6def5b1ab45c586ff21d",
+        "permit2": "0x1deb48ad28de823cb81b30a5709610395d483db4d377fdcf0dbf3f7df8ea94d7"
+      }
+    },
+    "curves": {
+      "debugPointsHash": "0x930506fc8107dce459fb8e6ac0a83c41602d7e8b6020496b53f4a4cfbba7acf3",
+      "debugCodeHash": "0x98ca28d674b29108968ad9530890965e1bf5c8c0a151d97e39ed9cf485d04e5e",
+      "productionPointsHash": "0x566c311629d4c809645f94f02bbd4ee14f35f90256fab8c12b09f6bfc8d8b115",
+      "productionCodeHash": "0xe6a815f2acff3db2e082d9884349542c7cde69adf779e2504740ee94f293e6fe",
+      "productionPointCount": 513,
+      "productionOpenPrice": "1000000000000000",
+      "productionPriceAt100M": "10000000000000000",
+      "productionPriceAt300M": "10000000000000000"
+    },
+    "multisig": {
+      "signers": [
+        "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+        "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
+        "0x64321Ee59D40DC177d16481637a987539ed9B39D"
+      ],
+      "threshold": 2,
+      "configVersion": 0
+    },
+    "demoProject": {
+      "state": 4,
+      "nodeSold": "100",
+      "totalSupply": "10140997503000000000000001",
+      "supplyUserTotal": "40997503000000000000001",
+      "supplyNode": "10100000000000000000000000",
+      "supplyPledged": "0"
+    }
+  },
+  "graduationVerification": {
+    "trigger": {
+      "txHash": "0xb366cc7bafec1426fcc6a7a9421cb27f77b585bd0b7704ad33efec5ae8d5eb8d",
+      "blockNumber": 119290732
+    },
+    "execute": {
+      "txHash": "0x6889a0fffe592ccf11383df29ec0ca65fec4f434479119ef2db7510feb8a019c",
+      "blockNumber": 119291511,
+      "poolId": "0x5ab608c7254a0afe420aa5c3c39f9864dd96067a91a0df3dfb19ad4ab736d118",
+      "graduationPrice": "1000000000000000",
+      "migratedCash": "10143201966033967326958",
+      "pledgedBurned": "5000000000000000000000"
+    },
+    "infinityPosition": {
+      "project": "0x7191C6bA87985AA63C0f215613C6E8995649236f",
+      "state": "4",
+      "poolId": "0x5ab608c7254a0afe420aa5c3c39f9864dd96067a91a0df3dfb19ad4ab736d118",
+      "adapter": "0x91B788BB29d2FA4Aaa008352B08eDfb6165A578D",
+      "hook": "0x410cfE9fBe1f29280EdFD46320106e477D6630a3",
+      "tokenId": "1924",
+      "nftOwner": "0x91B788BB29d2FA4Aaa008352B08eDfb6165A578D",
+      "liquidity": "321060951630923665805983",
+      "tickLower": "69100",
+      "tickUpper": "887250",
+      "sqrtPriceX96": "2507918187738237668745126411450",
+      "currentTick": "69100",
+      "reserveCash": "0",
+      "floorPool": "0",
+      "projectStable": "944941095104443485",
+      "adapterStable": "0",
+      "projectAdapterAllowance": "0",
+      "adapterPermit2Allowance": "0",
+      "permit2PositionAllowance": "0",
+      "verifiedAt": "2026-07-15T14:39:36.464Z"
+    },
+    "infinitySwapsAndFees": {
+      "verifiedAt": "2026-07-15T14:37:52.036Z",
+      "universalRouter": "0x87FD5305E6a40F378da124864B2D479c2028BD86",
+      "trader": "0x5eCcF3e7cb4b56bcD3263353264Bd67B139018f8",
+      "tokenIn": "1000000000000000000000",
+      "stableReceived": "994286153905078934",
+      "stableIn": "497143076952539467",
+      "tokenBalanceBefore": "141000000000000000000000",
+      "tokenBalanceAfterSwaps": "140496305357309965550520",
+      "tokenFeesBurned": "2496999999999999999",
+      "supplyBeforeCollect": "10141000000000000000000000",
+      "supplyAfterCollect": "10140997503000000000000001",
+      "classifiedSupplyAfterCollect": "10140997503000000000000001",
+      "projectAdapterAllowance": "0",
+      "adapterPermit2Allowance": "0",
+      "permit2PositionAllowance": "0",
+      "transactions": {
+        "approvePermit2token": {
+          "txHash": "0xfb45d480361c43ddfdbb7b2bd203ad7230f09d4c4a496f72f6cf67605ca21e31",
+          "blockNumber": 119291569,
+          "gasUsed": "51213"
+        },
+        "approveRoutertoken": {
+          "txHash": "0xee3b3bdbec4d8963cc69a248079f4e3e5f0f494c4db04aa3bcc99f2783ba2657",
+          "blockNumber": 119291585,
+          "gasUsed": "47905"
+        },
+        "approvePermit2stable": {
+          "txHash": "0xf321aca5be1f7b45e9343dd14faab70d19acb1799ecae9c21d667854c8f8da9f",
+          "blockNumber": 119291602,
+          "gasUsed": "46293"
+        },
+        "approveRouterstable": {
+          "txHash": "0xa0dd0795e75f92751f24426d74b3b0f35c3510ab5a283843ea339601f7fbe2da",
+          "blockNumber": 119291616,
+          "gasUsed": "47905"
+        },
+        "tokenToStable": {
+          "txHash": "0x8f9b76c371e5940bdf846c21f34361e54d95f61f389b3b7869a6b07cd1f61bb4",
+          "blockNumber": 119291630,
+          "gasUsed": "273950"
+        },
+        "stableToToken": {
+          "txHash": "0x49311bf2d0052f54c25b32540251220ea776b18f88be14b7746f86a722a72024",
+          "blockNumber": 119291646,
+          "gasUsed": "198132"
+        },
+        "collectAndDistribute": {
+          "txHash": "0x4c22354a0668face0c9fd33d0a6b946a9bd75a08be84cd18a85c42149315d020",
+          "blockNumber": 119291658,
+          "gasUsed": "314855"
+        }
+      }
+    },
+    "postFeeNodeLock": {
+      "verifiedAt": "2026-07-15T14:38:23.483Z",
+      "trader": "0x5eCcF3e7cb4b56bcD3263353264Bd67B139018f8",
+      "txHash": "0x56ece726e99a3dc611dbc0e2a45e31e169b881816cc04ea70dfbf2f6438709ce",
+      "blockNumber": 119291724,
+      "gasUsed": "240389",
+      "nodeUnit": "100000000000000000000000",
+      "balanceBefore": "140496305357309965550520",
+      "balanceAfter": "40496305357309965550520",
+      "freeCostBasisBefore": "132067932067932067933",
+      "freeCostBasisAfter": "38066932018815383306",
+      "nodeCostBasis": "94001000049116684627",
+      "totalSupply": "10140997503000000000000001",
+      "classifiedSupply": "10140997503000000000000001"
+    }
+  },
+  "protocolVersion": "seedx_20260715_26360957",
+  "deploymentStartBlock": 119288707,
+  "deployedAt": "2026-07-15T14:18:38.356Z",
+  "latestProject": "0x7191C6bA87985AA63C0f215613C6E8995649236f",
+  "latestProjectSymbol": "SDXT",
+  "scaleTiers": [
+    {
+      "name": "standard-debug",
+      "id": "0x8ba13e97c182dded16b38dca767cb7eec95abf53928bb8e0159c1d24ea7b18e4"
+    },
+    {
+      "name": "standard-prod-sim",
+      "id": "0xcd2aa7726975e19f85c4a04a29ea2c90d911a003655ac0866882809559548f9c"
+    }
+  ]
+}

@@ -6,12 +6,30 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
-	"github.com/beego/beego/v2/server/web"
 	"github.com/gorilla/websocket"
 
+	"seedx-launchpad/backend/middleware"
 	"seedx-launchpad/backend/services"
 )
+
+const (
+	websocketMaxMessageBytes = 16 * 1024
+	websocketPongWait        = 60 * time.Second
+	websocketWriteWait       = 10 * time.Second
+	websocketPingPeriod      = 50 * time.Second
+	websocketMessagesPerMin  = 120
+	websocketMaxConnections  = 200
+	websocketMaxPerIP        = 20
+)
+
+var websocketConnections = struct {
+	sync.Mutex
+	total int
+	byIP  map[string]int
+}{byIP: map[string]int{}}
 
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
@@ -26,13 +44,7 @@ func websocketOriginAllowed(request *http.Request) bool {
 	if origin == "" {
 		return true
 	}
-	for _, allowed := range strings.Split(web.AppConfig.DefaultString("cors_allowed_origins", ""), ",") {
-		allowed = strings.TrimSpace(allowed)
-		if allowed == "*" || strings.EqualFold(allowed, origin) {
-			return true
-		}
-	}
-	return false
+	return requestOriginAllowed(request)
 }
 
 // WebSocketController WebSocket controller
@@ -44,8 +56,14 @@ type WebSocketController struct {
 // GET /api/ws
 func (c *WebSocketController) HandleWebSocket() {
 	c.EnableRender = false
+	clientIP := middleware.RequestClientIP(c.Ctx.Request)
+	if !acquireWebSocketConnection(clientIP) {
+		c.JSONErrorStatus(http.StatusTooManyRequests, 429, "too many WebSocket connections")
+		return
+	}
 	conn, err := upgrader.Upgrade(c.Ctx.ResponseWriter, c.Ctx.Request, nil)
 	if err != nil {
+		releaseWebSocketConnection(clientIP)
 		log.Printf("WebSocket upgrade error: %v", err)
 		return
 	}
@@ -56,7 +74,7 @@ func (c *WebSocketController) HandleWebSocket() {
 		Projects:             make(map[string]bool),
 		SupportConversations: make(map[uint64]bool),
 	}
-	token := c.Ctx.Input.Header("Authorization")
+	token, _ := c.sessionCredential()
 	if session := services.NewAuthService().Session(token); session.Authenticated {
 		client.Address = strings.ToLower(session.Address)
 		client.CanAccessSupport = func(conversationID uint64) bool {
@@ -72,14 +90,22 @@ func (c *WebSocketController) HandleWebSocket() {
 	services.GlobalWebSocketHub.RegisterClient(client)
 
 	go clientWritePump(client)
-	go clientReadPump(client)
+	go clientReadPump(client, clientIP)
 }
 
-func clientReadPump(client *services.Client) {
+func clientReadPump(client *services.Client, clientIP string) {
 	defer func() {
 		services.GlobalWebSocketHub.UnregisterClient(client)
-		client.Conn.Close()
+		_ = client.Conn.Close()
+		releaseWebSocketConnection(clientIP)
 	}()
+	client.Conn.SetReadLimit(websocketMaxMessageBytes)
+	_ = client.Conn.SetReadDeadline(time.Now().Add(websocketPongWait))
+	client.Conn.SetPongHandler(func(string) error {
+		return client.Conn.SetReadDeadline(time.Now().Add(websocketPongWait))
+	})
+	windowStart := time.Now()
+	messageCount := 0
 
 	for {
 		_, message, err := client.Conn.ReadMessage()
@@ -87,6 +113,14 @@ func clientReadPump(client *services.Client) {
 			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
 				log.Printf("WebSocket read error: %v", err)
 			}
+			break
+		}
+		if time.Since(windowStart) >= time.Minute {
+			windowStart = time.Now()
+			messageCount = 0
+		}
+		messageCount++
+		if messageCount > websocketMessagesPerMin {
 			break
 		}
 
@@ -128,11 +162,52 @@ func clientReadPump(client *services.Client) {
 }
 
 func clientWritePump(client *services.Client) {
-	defer client.Conn.Close()
+	ticker := time.NewTicker(websocketPingPeriod)
+	defer func() {
+		ticker.Stop()
+		_ = client.Conn.Close()
+	}()
 
-	for message := range client.Send {
-		if err := client.Conn.WriteMessage(websocket.TextMessage, message); err != nil {
-			break
+	for {
+		select {
+		case message, ok := <-client.Send:
+			_ = client.Conn.SetWriteDeadline(time.Now().Add(websocketWriteWait))
+			if !ok {
+				_ = client.Conn.WriteMessage(websocket.CloseMessage, nil)
+				return
+			}
+			if err := client.Conn.WriteMessage(websocket.TextMessage, message); err != nil {
+				return
+			}
+		case <-ticker.C:
+			_ = client.Conn.SetWriteDeadline(time.Now().Add(websocketWriteWait))
+			if err := client.Conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+				return
+			}
 		}
+	}
+}
+
+func acquireWebSocketConnection(ip string) bool {
+	websocketConnections.Lock()
+	defer websocketConnections.Unlock()
+	if websocketConnections.total >= websocketMaxConnections || websocketConnections.byIP[ip] >= websocketMaxPerIP {
+		return false
+	}
+	websocketConnections.total++
+	websocketConnections.byIP[ip]++
+	return true
+}
+
+func releaseWebSocketConnection(ip string) {
+	websocketConnections.Lock()
+	defer websocketConnections.Unlock()
+	if websocketConnections.total > 0 {
+		websocketConnections.total--
+	}
+	if websocketConnections.byIP[ip] <= 1 {
+		delete(websocketConnections.byIP, ip)
+	} else {
+		websocketConnections.byIP[ip]--
 	}
 }

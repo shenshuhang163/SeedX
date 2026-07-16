@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/beego/beego/v2/server/web"
-	"github.com/ethereum/go-ethereum/ethclient"
 
 	"seedx-launchpad/backend/chain"
 	app "seedx-launchpad/backend/internal/app"
@@ -176,6 +175,21 @@ func (s *TestnetService) ProjectPool(projectAddress string) (*models.ProjectPool
 	if err != nil {
 		return nil, err
 	}
+	collectPreview, previewErr := s.projectService.PreviewLPFeeCollection(projectAddress)
+	if previewErr != nil {
+		collectPreview = &models.LPFeeCollectPreview{
+			CanCollect:          false,
+			StableFees:          "0",
+			StableFeesWei:       "0",
+			TokenFees:           "0",
+			TokenFeesWei:        "0",
+			StableTokenAddress:  strings.ToLower(state.StableToken),
+			ProjectTokenAddress: strings.ToLower(projectAddress),
+			SnapshotBlock:       state.BlockNumber,
+			DataSource:          "unavailable",
+			UnavailableReason:   "live external pool fee preview is unavailable",
+		}
+	}
 	announcements := []models.GraduationAnnouncement{}
 	var infinityPosition *models.ExternalPoolPosition
 	graylistRepo := repositories.NewGraylistRepository(app.Store())
@@ -219,6 +233,7 @@ func (s *TestnetService) ProjectPool(projectAddress string) (*models.ProjectPool
 		RecentAnnouncements:    announcements,
 		RecentPoolEvents:       poolEvents,
 		InfinityPosition:       infinityPosition,
+		CollectPreview:         collectPreview,
 	}, nil
 }
 
@@ -584,14 +599,13 @@ func (s *TestnetService) sampleRPCHealth() models.RPCHealthSummary {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	client, err := ethclient.DialContext(ctx, rpcURL)
+	client, err := chain.GetSharedClient(rpcURL, chainID())
 	if err != nil {
 		out.Status = "error"
 		out.ErrorMessage = err.Error()
 		out.LatencyMS = int(time.Since(start).Milliseconds())
 		return out
 	}
-	defer client.Close()
 	block, err := client.BlockNumber(ctx)
 	out.LatencyMS = int(time.Since(start).Milliseconds())
 	if err != nil {
@@ -625,7 +639,7 @@ func readDeploymentSummary() models.DeploymentSummary {
 		StableTokenAddress:    stringFromAny(contracts["usdtTest"]),
 		PlatformMultisig:      stringFromAny(contracts["platformMultisig"]),
 		ProjectImplementation: stringFromAny(contracts["seedXProjectImplementation"]),
-		DeploymentProfile:     firstNonEmptyService(stringFromAny(payload["protocolVersion"]), "seedx_20260714_9db55ede"),
+		DeploymentProfile:     firstNonEmptyService(stringFromAny(payload["protocolVersion"]), "seedx_20260715_26360957"),
 		LatestProjectAddress:  stringFromAny(contracts["demoProjectSDXT"]),
 		LatestProjectSymbol:   "SDXT",
 		DeployedAt:            stringFromAny(payload["deployedAt"]),

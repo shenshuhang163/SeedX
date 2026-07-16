@@ -16,9 +16,11 @@ import (
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/ethclient"
 
 	"seedx-launchpad/backend/chainabi"
+	"seedx-launchpad/backend/internal/timeutil"
 	"seedx-launchpad/backend/models"
 )
 
@@ -29,7 +31,13 @@ type EventScanner struct {
 	projectABI  abi.ABI
 	multisigABI abi.ABI
 	adapterABI  abi.ABI
+	registryABI abi.ABI
 }
+
+var eventAltTokenDecimalsCache = newBoundedTTLCache[uint8](4096)
+var eventReceiptCache = newBoundedTTLCache[*types.Receipt](4096)
+var eventTransactionCache = newBoundedTTLCache[*types.Transaction](4096)
+var multisigConfigVersionCache = newBoundedTTLCache[*big.Int](4096)
 
 func NewEventScanner(rpcURL string, chainID int64) (*EventScanner, error) {
 	rpcURL = strings.TrimSpace(rpcURL)
@@ -52,15 +60,19 @@ func NewEventScanner(rpcURL string, chainID int64) (*EventScanner, error) {
 	if err != nil {
 		return nil, err
 	}
+	registryABI, err := chainabi.Registry()
+	if err != nil {
+		return nil, err
+	}
 	client, err := GetSharedClient(rpcURL, chainID)
 	if err != nil {
 		return nil, err
 	}
-	return &EventScanner{client: client, chainID: chainID, platformABI: platformABI, projectABI: projectABI, multisigABI: multisigABI, adapterABI: adapterABI}, nil
+	return &EventScanner{client: client, chainID: chainID, platformABI: platformABI, projectABI: projectABI, multisigABI: multisigABI, adapterABI: adapterABI, registryABI: registryABI}, nil
 }
 
 func (s *EventScanner) LatestBlock(ctx context.Context) (uint64, error) {
-	return s.client.BlockNumber(ctx)
+	return LatestBlockNumber(ctx, s.client)
 }
 
 func (s *EventScanner) BlockHash(ctx context.Context, blockNumber uint64) (string, error) {
@@ -98,11 +110,11 @@ func (s *EventScanner) Scan(ctx context.Context, contractAddresses []string, fro
 			continue
 		}
 		if _, exists := blockTimes[logEntry.BlockNumber]; !exists {
-			block, blockErr := s.client.BlockByNumber(ctx, new(big.Int).SetUint64(logEntry.BlockNumber))
+			header, blockErr := s.client.HeaderByNumber(ctx, new(big.Int).SetUint64(logEntry.BlockNumber))
 			if blockErr != nil {
 				return nil, fmt.Errorf("read timestamp for block %d: %w", logEntry.BlockNumber, blockErr)
 			}
-			blockTimes[logEntry.BlockNumber] = time.Unix(int64(block.Time()), 0).Format("2006-01-02 15:04:05.000")
+			blockTimes[logEntry.BlockNumber] = timeutil.FormatBeijing(time.Unix(int64(header.Time), 0), "2006-01-02 15:04:05.000")
 		}
 		event.BlockTime = blockTimes[logEntry.BlockNumber]
 		if event.EventName == "ScaleTierUpdated" {
@@ -150,7 +162,7 @@ func (s *EventScanner) enrichScaleTierVersion(ctx context.Context, event *models
 	if _, err := hex.DecodeString(tierID[2:]); err != nil {
 		return errors.New("ScaleTierUpdated has invalid scaleTier")
 	}
-	receipt, err := s.client.TransactionReceipt(ctx, txHash)
+	receipt, err := s.transactionReceipt(ctx, txHash)
 	if err != nil {
 		return err
 	}
@@ -159,12 +171,187 @@ func (s *EventScanner) enrichScaleTierVersion(ctx context.Context, event *models
 		return err
 	}
 	payload["version"] = version.String()
+	if err := s.enrichScaleTierDependencyIntegrity(ctx, event, payload, common.HexToHash(tierID)); err != nil {
+		return err
+	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
 	event.RawJSON = string(raw)
 	return nil
+}
+
+func (s *EventScanner) enrichScaleTierDependencyIntegrity(ctx context.Context, event *models.IndexedChainEvent, payload map[string]interface{}, tierID common.Hash) error {
+	if event == nil || event.BlockNumber == 0 {
+		return errors.New("ScaleTierUpdated missing block number")
+	}
+	block := new(big.Int).SetUint64(event.BlockNumber)
+	platform := common.HexToAddress(event.ContractAddress)
+	platformCalls := []struct {
+		method string
+		args   []interface{}
+	}{
+		{method: "curveCodeHashByTier", args: []interface{}{tierID}},
+		{method: "curveRegistry"},
+		{method: "trustedGraduationAdapter"},
+		{method: "trustedGraduationAdapterCodeHash"},
+	}
+	results, err := s.batchABIViews(ctx, s.platformABI, platform, block, platformCalls)
+	if err != nil {
+		return err
+	}
+	frozenCurveHash, okFrozen := results[0][0].([32]byte)
+	registry, okRegistry := results[1][0].(common.Address)
+	trustedAdapter, okAdapter := results[2][0].(common.Address)
+	trustedAdapterHash, okAdapterHash := results[3][0].([32]byte)
+	if !okFrozen || !okRegistry || registry == (common.Address{}) || !okAdapter || trustedAdapter == (common.Address{}) || !okAdapterHash || trustedAdapterHash == ([32]byte{}) {
+		return errors.New("invalid platform dependency-integrity getters")
+	}
+	payload["curveCodeHash"] = common.BytesToHash(frozenCurveHash[:]).Hex()
+	payload["integritySnapshotBlock"] = strconv.FormatUint(event.BlockNumber, 10)
+	enabled, _ := payload["enabled"].(bool)
+	if !enabled {
+		payload["curveRuntimeCodeHash"] = common.Hash{}.Hex()
+		payload["curveFactoryCreated"] = false
+		payload["curveRegistered"] = false
+		payload["curveProductionTable"] = false
+		payload["dependencyIntegrityVerified"] = false
+		return nil
+	}
+
+	curveAddressText, _ := payload["curveTable"].(string)
+	adapterAddressText, _ := payload["graduationAdapter"].(string)
+	paramsHashText, _ := payload["curveParamsHash"].(string)
+	pointsHashText, _ := payload["curvePointsHash"].(string)
+	if !common.IsHexAddress(curveAddressText) || !common.IsHexAddress(adapterAddressText) || len(paramsHashText) != 66 || len(pointsHashText) != 66 {
+		return errors.New("ScaleTierUpdated has invalid dependency fields")
+	}
+	curveTable := common.HexToAddress(curveAddressText)
+	adapter := common.HexToAddress(adapterAddressText)
+	paramsHash := common.HexToHash(paramsHashText)
+	pointsHash := common.HexToHash(pointsHashText)
+	curveRuntimeHash, err := runtimeCodeHash(ctx, s.client, curveTable, block)
+	if err != nil {
+		return err
+	}
+	adapterRuntimeHash, err := runtimeCodeHash(ctx, s.client, adapter, block)
+	if err != nil {
+		return err
+	}
+
+	registryCalls := []struct {
+		method string
+		args   []interface{}
+	}{
+		{method: "factoryCreated", args: []interface{}{curveTable}},
+		{method: "isRegistered", args: []interface{}{curveTable, paramsHash, pointsHash}},
+		{method: "registrations", args: []interface{}{curveTable}},
+	}
+	registryResults, err := s.batchABIViews(ctx, s.registryABI, registry, block, registryCalls)
+	if err != nil {
+		return err
+	}
+	factoryCreated, okFactory := registryResults[0][0].(bool)
+	registered, okRegistered := registryResults[1][0].(bool)
+	registeredParamsHash, okParams := registryResults[2][0].([32]byte)
+	registeredPointsHash, okPoints := registryResults[2][1].([32]byte)
+	registeredCodeHash, okCodeHash := registryResults[2][2].([32]byte)
+	productionTable, okProduction := registryResults[2][3].(bool)
+
+	adapterCalls := []struct {
+		method string
+		args   []interface{}
+	}{
+		{method: "positionManager"},
+		{method: "poolManager"},
+		{method: "permit2"},
+		{method: "dependencyCodeHashes"},
+	}
+	adapterResults, err := s.batchABIViews(ctx, s.adapterABI, adapter, block, adapterCalls)
+	if err != nil {
+		return err
+	}
+	positionManager, okPositionManager := adapterResults[0][0].(common.Address)
+	poolManager, okPoolManager := adapterResults[1][0].(common.Address)
+	permit2, okPermit2 := adapterResults[2][0].(common.Address)
+	positionManagerHash, okPositionHash := adapterResults[3][0].([32]byte)
+	poolManagerHash, okPoolHash := adapterResults[3][1].([32]byte)
+	permit2Hash, okPermit2Hash := adapterResults[3][2].([32]byte)
+	if !okPositionManager || !okPoolManager || !okPermit2 || !okPositionHash || !okPoolHash || !okPermit2Hash {
+		return errors.New("invalid adapter dependency-integrity getters")
+	}
+	positionRuntimeHash, err := runtimeCodeHash(ctx, s.client, positionManager, block)
+	if err != nil {
+		return err
+	}
+	poolRuntimeHash, err := runtimeCodeHash(ctx, s.client, poolManager, block)
+	if err != nil {
+		return err
+	}
+	permit2RuntimeHash, err := runtimeCodeHash(ctx, s.client, permit2, block)
+	if err != nil {
+		return err
+	}
+
+	frozenCurveHashHex := common.BytesToHash(frozenCurveHash[:]).Hex()
+	registeredCodeHashHex := common.BytesToHash(registeredCodeHash[:]).Hex()
+	trustedAdapterHashHex := common.BytesToHash(trustedAdapterHash[:]).Hex()
+	integrityVerified := okFactory && factoryCreated && okRegistered && registered && okParams && okPoints && okCodeHash && okProduction &&
+		registeredParamsHash == paramsHash && registeredPointsHash == pointsHash && strings.EqualFold(registeredCodeHashHex, frozenCurveHashHex) &&
+		strings.EqualFold(curveRuntimeHash, frozenCurveHashHex) && adapter == trustedAdapter && strings.EqualFold(adapterRuntimeHash, trustedAdapterHashHex) &&
+		strings.EqualFold(positionRuntimeHash, common.BytesToHash(positionManagerHash[:]).Hex()) &&
+		strings.EqualFold(poolRuntimeHash, common.BytesToHash(poolManagerHash[:]).Hex()) &&
+		strings.EqualFold(permit2RuntimeHash, common.BytesToHash(permit2Hash[:]).Hex())
+	if !integrityVerified {
+		return errors.New("ScaleTierUpdated dependency integrity verification failed")
+	}
+	payload["curveRuntimeCodeHash"] = curveRuntimeHash
+	payload["curveFactoryCreated"] = factoryCreated
+	payload["curveRegistered"] = registered
+	payload["curveProductionTable"] = productionTable
+	payload["dependencyIntegrityVerified"] = true
+	return nil
+}
+
+func (s *EventScanner) batchABIViews(ctx context.Context, contractABI abi.ABI, target common.Address, block *big.Int, calls []struct {
+	method string
+	args   []interface{}
+}) ([][]interface{}, error) {
+	contractCalls := make([]ContractCall, 0, len(calls))
+	for _, call := range calls {
+		data, err := contractABI.Pack(call.method, call.args...)
+		if err != nil {
+			return nil, err
+		}
+		contractCalls = append(contractCalls, ContractCall{Target: target, Data: data})
+	}
+	results, err := BatchContractCalls(ctx, s.client, s.chainID, block, contractCalls)
+	if err != nil {
+		return nil, err
+	}
+	decoded := make([][]interface{}, len(calls))
+	for index, call := range calls {
+		if results[index].Err != nil {
+			return nil, fmt.Errorf("%s call failed: %w", call.method, results[index].Err)
+		}
+		decoded[index], err = contractABI.Unpack(call.method, results[index].Data)
+		if err != nil || len(decoded[index]) == 0 {
+			return nil, fmt.Errorf("invalid %s response", call.method)
+		}
+	}
+	return decoded, nil
+}
+
+func runtimeCodeHash(ctx context.Context, client *ethclient.Client, address common.Address, block *big.Int) (string, error) {
+	code, err := client.CodeAt(ctx, address, block)
+	if err != nil {
+		return "", err
+	}
+	if len(code) == 0 {
+		return "", fmt.Errorf("contract %s has no runtime code", address.Hex())
+	}
+	return crypto.Keccak256Hash(code).Hex(), nil
 }
 
 func findScaleTierVersionInReceipt(platformABI abi.ABI, receipt *types.Receipt, target common.Address, tierID common.Hash, afterLogIndex uint) (*big.Int, error) {
@@ -232,6 +419,10 @@ func (s *EventScanner) enrichAltTokenDecimals(ctx context.Context, event *models
 	if event == nil || !common.IsHexAddress(event.ProjectAddress) {
 		return nil
 	}
+	cacheKey := fmt.Sprintf("%d:%s", s.chainID, strings.ToLower(event.ProjectAddress))
+	if decimals, ok := eventAltTokenDecimalsCache.get(cacheKey); ok {
+		return setEventAltTokenDecimals(event, decimals)
+	}
 	projectTarget := common.HexToAddress(event.ProjectAddress)
 	data, err := s.projectABI.Pack("altToken")
 	if err != nil {
@@ -275,6 +466,11 @@ func (s *EventScanner) enrichAltTokenDecimals(ctx context.Context, event *models
 			decimals = value
 		}
 	}
+	eventAltTokenDecimalsCache.set(cacheKey, decimals, 24*time.Hour)
+	return setEventAltTokenDecimals(event, decimals)
+}
+
+func setEventAltTokenDecimals(event *models.IndexedChainEvent, decimals uint8) error {
 	payload := map[string]interface{}{}
 	if err := json.Unmarshal([]byte(event.RawJSON), &payload); err != nil {
 		return err
@@ -318,7 +514,7 @@ func (s *EventScanner) enrichMultisigConfigVersion(ctx context.Context, event *m
 			return err
 		}
 	} else {
-		transaction, _, err := s.client.TransactionByHash(ctx, txHash)
+		transaction, err := s.transaction(ctx, txHash)
 		if err != nil {
 			return err
 		}
@@ -347,6 +543,10 @@ func (s *EventScanner) enrichMultisigConfigVersion(ctx context.Context, event *m
 }
 
 func (s *EventScanner) multisigTransactionConfigVersion(ctx context.Context, target common.Address, transactionID *big.Int) (*big.Int, error) {
+	cacheKey := fmt.Sprintf("%d:%s:%s", s.chainID, strings.ToLower(target.Hex()), transactionID.String())
+	if cached, ok := multisigConfigVersionCache.get(cacheKey); ok && cached != nil {
+		return new(big.Int).Set(cached), nil
+	}
 	data, err := s.multisigABI.Pack("transactions", transactionID)
 	if err != nil {
 		return nil, err
@@ -362,11 +562,13 @@ func (s *EventScanner) multisigTransactionConfigVersion(ctx context.Context, tar
 	if len(values) <= 4 {
 		return nil, errors.New("unexpected multisig transaction response")
 	}
-	return valueAsBigInt(values[4]), nil
+	version := valueAsBigInt(values[4])
+	multisigConfigVersionCache.set(cacheKey, new(big.Int).Set(version), 24*time.Hour)
+	return version, nil
 }
 
 func (s *EventScanner) multisigConfigTransactionID(ctx context.Context, target common.Address, txHash common.Hash) (*big.Int, error) {
-	receipt, err := s.client.TransactionReceipt(ctx, txHash)
+	receipt, err := s.transactionReceipt(ctx, txHash)
 	if err != nil {
 		return nil, err
 	}
@@ -477,7 +679,7 @@ func (s *EventScanner) enrichProjectCreated(ctx context.Context, event *models.I
 	if event == nil {
 		return nil
 	}
-	tx, _, err := s.client.TransactionByHash(ctx, txHash)
+	tx, err := s.transaction(ctx, txHash)
 	if err != nil {
 		return err
 	}
@@ -516,6 +718,35 @@ func (s *EventScanner) enrichProjectCreated(ctx context.Context, event *models.I
 	}
 	event.RawJSON = string(raw)
 	return nil
+}
+
+func (s *EventScanner) transactionReceipt(ctx context.Context, hash common.Hash) (*types.Receipt, error) {
+	cacheKey := fmt.Sprintf("%d:%s", s.chainID, strings.ToLower(hash.Hex()))
+	if cached, ok := eventReceiptCache.get(cacheKey); ok && cached != nil {
+		return cached, nil
+	}
+	receipt, err := s.client.TransactionReceipt(ctx, hash)
+	if err != nil {
+		return nil, err
+	}
+	eventReceiptCache.set(cacheKey, receipt, 30*time.Minute)
+	return receipt, nil
+}
+
+func (s *EventScanner) transaction(ctx context.Context, hash common.Hash) (*types.Transaction, error) {
+	cacheKey := fmt.Sprintf("%d:%s", s.chainID, strings.ToLower(hash.Hex()))
+	if cached, ok := eventTransactionCache.get(cacheKey); ok && cached != nil {
+		return cached, nil
+	}
+	transaction, pending, err := s.client.TransactionByHash(ctx, hash)
+	if err != nil {
+		return nil, err
+	}
+	if pending {
+		return nil, errors.New("indexed transaction is still pending")
+	}
+	eventTransactionCache.set(cacheKey, transaction, 30*time.Minute)
+	return transaction, nil
 }
 
 func stringifyABIValue(value interface{}) interface{} {

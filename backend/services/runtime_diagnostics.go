@@ -1,6 +1,7 @@
 package services
 
 import (
+	"fmt"
 	"net/url"
 	"strings"
 
@@ -96,6 +97,21 @@ func checkChainConfig() []models.RuntimeConfigCheck {
 	} else {
 		checks = append(checks, okCheck("chain.rpc_url", "chain RPC URL configured"))
 	}
+	fallbacks := splitCSV(web.AppConfig.DefaultString("chain_rpc_urls", ""))
+	validFallbacks := 0
+	for _, fallback := range fallbacks {
+		parsed, err := url.Parse(fallback)
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			checks = append(checks, warnCheck("chain.rpc_pool", "chain_rpc_urls contains an invalid HTTP endpoint"))
+			continue
+		}
+		validFallbacks++
+	}
+	if validFallbacks == 0 {
+		checks = append(checks, warnCheck("chain.rpc_pool", "no standby RPC endpoint is configured"))
+	} else {
+		checks = append(checks, okCheck("chain.rpc_pool", fmt.Sprintf("%d configured RPC pool endpoints", validFallbacks)))
+	}
 
 	id := chainID()
 	if id != 56 && id != 97 {
@@ -132,6 +148,23 @@ func checkChainConfig() []models.RuntimeConfigCheck {
 			checks = append(checks, warnCheck("chain.project_addresses", "chain_project_addresses contains an invalid EVM address: "+address))
 		}
 	}
+	deployment, err := loadCanonicalDeployment()
+	if err != nil {
+		checks = append(checks, errorCheck("chain.canonical_deployment", err.Error()))
+		return checks
+	}
+	startBlock, startErr := web.AppConfig.Int64("chain_deployment_start_block")
+	protocolVersion := strings.TrimSpace(web.AppConfig.DefaultString("protocol_version", ""))
+	multisig := strings.TrimSpace(web.AppConfig.DefaultString("platform_multisig_contract", ""))
+	if !strings.EqualFold(chainPlatformContract(), deployment.Contracts.SeedXPlatform) ||
+		!strings.EqualFold(stableToken, deployment.Contracts.USDTTest) ||
+		!strings.EqualFold(adapter, deployment.Contracts.PancakeInfinityCLGraduationAdapter) ||
+		!strings.EqualFold(multisig, deployment.Contracts.PlatformMultisig) || startErr != nil || startBlock != int64(deployment.DeploymentStartBlock) ||
+		protocolVersion != deployment.ProtocolVersion {
+		checks = append(checks, errorCheck("chain.canonical_deployment", "runtime chain addresses, start block or protocol version do not match deployments/bsc-testnet.json"))
+	} else {
+		checks = append(checks, okCheck("chain.canonical_deployment", "runtime configuration matches the SeedX 20260715 canonical deployment"))
+	}
 	return checks
 }
 
@@ -146,10 +179,23 @@ func checkAuthConfig() []models.RuntimeConfigCheck {
 	authURI := strings.TrimSpace(web.AppConfig.DefaultString("auth_uri", ""))
 	if parsed, err := url.Parse(authURI); authURI == "" || err != nil || parsed.Scheme == "" || parsed.Host == "" {
 		checks = append(checks, errorCheck("auth.uri", "auth_uri is not a valid absolute URL"))
+	} else if parsed.Scheme != "https" && !isLoopbackHostname(parsed.Hostname()) {
+		checks = append(checks, errorCheck("auth.uri", "auth_uri must use https because browser sessions use a Secure cookie"))
+	} else if parsed.Scheme != "https" {
+		checks = append(checks, warnCheck("auth.uri", "auth_uri uses http for local development; browsers require https outside loopback"))
 	} else {
 		checks = append(checks, okCheck("auth.uri", "auth URI configured"))
 	}
 	return checks
+}
+
+func isLoopbackHostname(host string) bool {
+	switch strings.ToLower(strings.TrimSpace(host)) {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	default:
+		return false
+	}
 }
 
 func checkWalletConnectConfig() []models.RuntimeConfigCheck {

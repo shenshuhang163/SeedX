@@ -84,3 +84,39 @@ func TestCheckWalletConnectConfigFailsInStrictModeWhenMissing(t *testing.T) {
 		t.Fatalf("expected strict-mode failure when WalletConnect project id is missing, got %#v", checks)
 	}
 }
+
+func TestCheckAuthConfigRequiresHTTPSOutsideLoopback(t *testing.T) {
+	restoreDomain := web.AppConfig.DefaultString("auth_domain", "")
+	restoreURI := web.AppConfig.DefaultString("auth_uri", "")
+	defer func() {
+		_ = web.AppConfig.Set("auth_domain", restoreDomain)
+		_ = web.AppConfig.Set("auth_uri", restoreURI)
+	}()
+	_ = web.AppConfig.Set("auth_domain", "api.seedx.example")
+
+	_ = web.AppConfig.Set("auth_uri", "http://api.seedx.example")
+	if got := authURICheck(t); got.Status != "fail" || got.Severity != "error" {
+		t.Fatalf("expected remote HTTP auth URI to fail, got %#v", got)
+	}
+
+	_ = web.AppConfig.Set("auth_uri", "http://127.0.0.1:8080")
+	if got := authURICheck(t); got.Status != "warn" {
+		t.Fatalf("expected loopback HTTP auth URI warning, got %#v", got)
+	}
+
+	_ = web.AppConfig.Set("auth_uri", "https://api.seedx.example")
+	if got := authURICheck(t); got.Status != "ok" {
+		t.Fatalf("expected HTTPS auth URI to pass, got %#v", got)
+	}
+}
+
+func authURICheck(t *testing.T) models.RuntimeConfigCheck {
+	t.Helper()
+	for _, check := range checkAuthConfig() {
+		if check.Name == "auth.uri" {
+			return check
+		}
+	}
+	t.Fatal("auth.uri check not returned")
+	return models.RuntimeConfigCheck{}
+}

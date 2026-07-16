@@ -68,7 +68,7 @@ func TestBatchProjectViewsUsesSingleJSONRPCBatch(t *testing.T) {
 		t.Fatalf("dial mock RPC: %v", err)
 	}
 	defer rpcClient.Close()
-	reader := &RPCProjectChainReader{client: ethclient.NewClient(rpcClient), chainID: 97, abi: parsedABI}
+	reader := &RPCProjectChainReader{client: ethclient.NewClient(rpcClient), chainID: 1, abi: parsedABI}
 	values, err := reader.batchProjectViews(context.Background(), "0x1111111111111111111111111111111111111111", 123, []string{"projectState", "currentPrice"})
 	if err != nil {
 		t.Fatalf("batch views: %v", err)
@@ -107,7 +107,7 @@ func TestBatchProjectViewsRejectsPartialRPCFailure(t *testing.T) {
 		t.Fatalf("dial mock RPC: %v", err)
 	}
 	defer rpcClient.Close()
-	reader := &RPCProjectChainReader{client: ethclient.NewClient(rpcClient), chainID: 97, abi: parsedABI}
+	reader := &RPCProjectChainReader{client: ethclient.NewClient(rpcClient), chainID: 1, abi: parsedABI}
 	_, err = reader.batchProjectViews(context.Background(), "0x1111111111111111111111111111111111111111", 123, []string{"projectState"})
 	if err == nil || !strings.Contains(err.Error(), "projectState eth_call failed") {
 		t.Fatalf("partial RPC failure was not propagated: %v", err)
@@ -173,7 +173,7 @@ func TestBatchProjectCallsPacksAddressArgumentsInSingleBatch(t *testing.T) {
 		t.Fatalf("dial mock RPC: %v", err)
 	}
 	defer rpcClient.Close()
-	reader := &RPCProjectChainReader{client: ethclient.NewClient(rpcClient), chainID: 97, abi: parsedABI}
+	reader := &RPCProjectChainReader{client: ethclient.NewClient(rpcClient), chainID: 1, abi: parsedABI}
 	values, err := reader.batchProjectCalls(context.Background(), "0x1111111111111111111111111111111111111111", 123, []projectViewCall{
 		{method: "claimableFees", args: []interface{}{user}},
 		{method: "accFeePerNode"},

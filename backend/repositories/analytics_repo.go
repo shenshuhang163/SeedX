@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"seedx-launchpad/backend/internal/timeutil"
 	"seedx-launchpad/backend/models"
 )
 
@@ -27,7 +28,7 @@ func (r *AnalyticsRepository) PlatformAnalytics(window string) (*models.Platform
 	resp := &models.PlatformAnalyticsResponse{
 		Window:      normalizeAnalyticsWindow(window),
 		DataSource:  "mysql",
-		GeneratedAt: time.Now().UTC().Format(timeLayout),
+		GeneratedAt: timeutil.FormatBeijing(time.Now(), timeLayout),
 		Operations:  models.PlatformOperationStats{ByAction: map[string]uint64{}},
 	}
 	if !r.IsAvailable() {

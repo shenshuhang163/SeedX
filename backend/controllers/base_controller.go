@@ -92,15 +92,44 @@ func (c *BaseController) JSONError(code int, message string) {
 }
 
 func (c *BaseController) JSONErrorStatus(status, code int, message string) {
+	publicMessage := sanitizePublicErrorMessage(message)
+	if publicMessage != message {
+		log.Printf("[api-error] status=%d code=%d path=%s internal=%q", status, code, c.Ctx.Request.URL.Path, message)
+	}
 	c.Ctx.Output.SetStatus(status)
-	c.Data["json"] = models.Error(code, message)
+	c.Data["json"] = models.Error(code, publicMessage)
 	c.ServeJSON()
 }
 
+func sanitizePublicErrorMessage(message string) string {
+	trimmed := strings.TrimSpace(message)
+	lower := strings.ToLower(trimmed)
+	for _, marker := range []string{
+		"sql:", "dial tcp", "connectex:", "connection refused", "no such host",
+		"error 1045", "error 1049", "error 1146", "i/o timeout", "context deadline exceeded",
+		"unsupported protocol scheme", "x509:",
+	} {
+		if strings.Contains(lower, marker) {
+			return "internal service error"
+		}
+	}
+	if trimmed == "" {
+		return "request failed"
+	}
+	return trimmed
+}
+
 func (c *BaseController) RequireSession() (string, bool) {
-	token := c.Ctx.Input.Header("Authorization")
-	session := services.NewAuthService().Session(token)
+	credential, fromCookie := c.sessionCredential()
+	if fromCookie && !cookieSessionRequestAllowed(c.Ctx.Request) {
+		c.JSONErrorStatus(403, 90005, "trusted request origin required")
+		return "", false
+	}
+	session := services.NewAuthService().Session(credential)
 	if !session.Authenticated {
+		if fromCookie {
+			c.clearSessionCookie()
+		}
 		c.JSONErrorStatus(401, 90001, "authentication required")
 		return "", false
 	}

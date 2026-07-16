@@ -22,6 +22,5 @@ func (c *HealthController) Get() {
 		Status:  services.RuntimeConfigStatus(checks),
 		Version: "0.1.0",
 		Storage: storage,
-		Checks:  checks,
 	})
 }

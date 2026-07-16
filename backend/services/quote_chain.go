@@ -11,9 +11,8 @@ import (
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/ethclient"
-	"github.com/ethereum/go-ethereum/rpc"
+	"golang.org/x/sync/singleflight"
 
 	"seedx-launchpad/backend/chain"
 	"seedx-launchpad/backend/chainabi"
@@ -56,10 +55,27 @@ var quoteProjectSnapshotMethods = []string{
 	"feeFloorBps", "feeNodeBps", "feeIssuerBps", "projectState", "curveTable",
 }
 
+var (
+	quoteContextFlight singleflight.Group
+	curvePointsFlight  singleflight.Group
+)
+
 func loadOnChainQuoteContext(ctx context.Context, address string) (*onChainQuoteContext, error) {
 	if !common.IsHexAddress(address) || !chainEnabled() || strings.TrimSpace(chainRPCURL()) == "" {
 		return nil, errors.New("valid projectAddress and chain RPC are required")
 	}
+	client, err := chain.GetSharedClient(chainRPCURL(), chainID())
+	if err != nil {
+		return nil, err
+	}
+	snapshotBlock, err := chain.LatestBlockNumber(ctx, client)
+	if err != nil {
+		return nil, err
+	}
+	return loadOnChainQuoteContextAtBlock(ctx, address, client, snapshotBlock)
+}
+
+func loadOnChainQuoteContextAtBlock(ctx context.Context, address string, client *ethclient.Client, snapshotBlock uint64) (*onChainQuoteContext, error) {
 	projectABI, err := chainabi.Project()
 	if err != nil {
 		return nil, err
@@ -68,49 +84,31 @@ func loadOnChainQuoteContext(ctx context.Context, address string) (*onChainQuote
 	if err != nil {
 		return nil, err
 	}
-	client, err := chain.GetSharedClient(chainRPCURL(), chainID())
-	if err != nil {
-		return nil, err
-	}
-	q := &onChainQuoteContext{client: client, projectABI: projectABI, curveABI: curveABI, project: common.HexToAddress(address)}
-	if q.snapshotBlock, err = client.BlockNumber(ctx); err != nil {
-		return nil, err
-	}
+	q := &onChainQuoteContext{client: client, projectABI: projectABI, curveABI: curveABI, project: common.HexToAddress(address), snapshotBlock: snapshotBlock}
 
 	methods := quoteProjectSnapshotMethods
-	results := make([]hexutil.Bytes, len(methods))
-	batch := make([]rpc.BatchElem, len(methods))
+	calls := make([]chain.ContractCall, len(methods))
 	for i, method := range methods {
 		data, err := projectABI.Pack(method)
 		if err != nil {
 			return nil, err
 		}
-		batch[i] = rpc.BatchElem{
-			Method: "eth_call",
-			Args: []interface{}{
-				map[string]interface{}{
-					"to":   q.project,
-					"data": hexutil.Bytes(data),
-				},
-				hexutil.EncodeUint64(q.snapshotBlock),
-			},
-			Result: &results[i],
-		}
+		calls[i] = chain.ContractCall{Target: q.project, Data: data}
 	}
-
-	if err := client.Client().BatchCallContext(ctx, batch); err != nil {
+	results, err := chain.BatchContractCalls(ctx, client, chainID(), new(big.Int).SetUint64(q.snapshotBlock), calls)
+	if err != nil {
 		return nil, err
 	}
 
 	decoded := make(map[string][]interface{})
 	for i, method := range methods {
-		if batch[i].Error != nil {
-			return nil, fmt.Errorf("failed to batch call %s: %w", method, batch[i].Error)
+		if results[i].Err != nil {
+			return nil, fmt.Errorf("failed to batch call %s: %w", method, results[i].Err)
 		}
-		if len(results[i]) == 0 {
+		if len(results[i].Data) == 0 {
 			return nil, fmt.Errorf("empty response for batch call %s", method)
 		}
-		unpackVal, err := projectABI.Unpack(method, results[i])
+		unpackVal, err := projectABI.Unpack(method, results[i].Data)
 		if err != nil {
 			return nil, fmt.Errorf("failed to unpack %s: %w", method, err)
 		}
@@ -251,14 +249,87 @@ func (q *onChainQuoteContext) call(ctx context.Context, contractABI abi.ABI, tar
 	}
 	return contractABI.Unpack(method, out)
 }
+
+type quoteBatchCall struct {
+	method string
+	args   []interface{}
+}
+
+func (q *onChainQuoteContext) batchCall(ctx context.Context, contractABI abi.ABI, target common.Address, calls []quoteBatchCall) ([][]interface{}, error) {
+	contractCalls := make([]chain.ContractCall, len(calls))
+	for index, call := range calls {
+		data, err := contractABI.Pack(call.method, call.args...)
+		if err != nil {
+			return nil, err
+		}
+		contractCalls[index] = chain.ContractCall{Target: target, Data: data}
+	}
+	results, err := chain.BatchContractCalls(ctx, q.client, chainID(), new(big.Int).SetUint64(q.snapshotBlock), contractCalls)
+	if err != nil {
+		return nil, err
+	}
+	decoded := make([][]interface{}, len(calls))
+	for index, call := range calls {
+		if results[index].Err != nil {
+			return nil, fmt.Errorf("%s eth_call failed: %w", call.method, results[index].Err)
+		}
+		if len(results[index].Data) == 0 {
+			return nil, fmt.Errorf("%s eth_call returned an empty result", call.method)
+		}
+		values, err := contractABI.Unpack(call.method, results[index].Data)
+		if err != nil {
+			return nil, fmt.Errorf("decode %s response: %w", call.method, err)
+		}
+		decoded[index] = values
+	}
+	return decoded, nil
+}
 func quoteContext(address string) (*onChainQuoteContext, context.Context, context.CancelFunc, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	q, err := loadOnChainQuoteContext(ctx, address)
+	q, err := cachedOnChainQuoteContext(ctx, address)
 	if err != nil {
 		cancel()
 		return nil, nil, nil, err
 	}
 	return q, ctx, cancel, nil
+}
+
+func cachedOnChainQuoteContext(ctx context.Context, address string) (*onChainQuoteContext, error) {
+	address = strings.ToLower(strings.TrimSpace(address))
+	if !common.IsHexAddress(address) || !chainEnabled() || strings.TrimSpace(chainRPCURL()) == "" {
+		return nil, errors.New("valid projectAddress and chain RPC are required")
+	}
+	client, err := chain.GetSharedClient(chainRPCURL(), chainID())
+	if err != nil {
+		return nil, err
+	}
+	blockNumber, err := chain.LatestBlockNumber(ctx, client)
+	if err != nil {
+		return nil, err
+	}
+	cacheKey := fmt.Sprintf("quote-context:%d:%s:%d", chainID(), address, blockNumber)
+	if cached, ok := GlobalCache.Get(cacheKey); ok {
+		if value, ok := cached.(*onChainQuoteContext); ok && value != nil {
+			return value, nil
+		}
+	}
+	value, err, _ := quoteContextFlight.Do(cacheKey, func() (interface{}, error) {
+		if cached, ok := GlobalCache.Get(cacheKey); ok {
+			if value, ok := cached.(*onChainQuoteContext); ok && value != nil {
+				return value, nil
+			}
+		}
+		loaded, loadErr := loadOnChainQuoteContextAtBlock(ctx, address, client, blockNumber)
+		if loadErr != nil {
+			return nil, loadErr
+		}
+		GlobalCache.Set(cacheKey, loaded, 12*time.Second)
+		return loaded, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return value.(*onChainQuoteContext), nil
 }
 func ceilPPM(amount, rate *big.Int) *big.Int {
 	n := new(big.Int).Mul(amount, rate)
@@ -321,16 +392,23 @@ func (s *QuoteService) previewBuyOnChain(req models.BuyQuoteRequest) (*models.Bu
 	if maxTokenOut.Sign() == 0 {
 		return nil, errors.New("buy exceeds the 1% single-trade limit")
 	}
-	maxCost, err := q.curveCall(ctx, "buyCost", q.supply, maxTokenOut, q.floor)
+	curveValues, err := q.batchCall(ctx, q.curveABI, q.curve, []quoteBatchCall{
+		{method: "buyCost", args: []interface{}{q.supply, maxTokenOut, q.floor}},
+		{method: "tokensForCash", args: []interface{}{q.supply, net, q.floor}},
+	})
 	if err != nil {
 		return nil, err
+	}
+	if len(curveValues) != 2 || len(curveValues[0]) == 0 || len(curveValues[1]) == 0 {
+		return nil, errors.New("invalid curve buy response")
+	}
+	maxCost, maxCostOK := quoteBigInt(curveValues[0][0])
+	tokenOut, tokenOutOK := quoteBigInt(curveValues[1][0])
+	if !maxCostOK || !tokenOutOK {
+		return nil, errors.New("invalid curve buy response")
 	}
 	if net.Cmp(maxCost) > 0 {
 		return nil, errors.New("buy exceeds the 1% single-trade limit")
-	}
-	tokenOut, err := q.curveCall(ctx, "tokensForCash", q.supply, net, q.floor)
-	if err != nil {
-		return nil, err
 	}
 	if tokenOut.Sign() == 0 || tokenOut.Cmp(maxTokenOut) > 0 {
 		return nil, errors.New("buy exceeds the 1% single-trade limit")
@@ -378,9 +456,17 @@ func (s *QuoteService) previewSellOnChain(req models.SellQuoteRequest) (*models.
 	if !common.IsHexAddress(req.UserAddress) {
 		return nil, errors.New("userAddress must be a valid EVM address")
 	}
-	balance, balanceErr := q.projectBig(ctx, "balanceOf", common.HexToAddress(req.UserAddress))
-	cost, costErr := q.projectBig(ctx, "costBasis", common.HexToAddress(req.UserAddress))
-	if balanceErr != nil || costErr != nil {
+	user := common.HexToAddress(req.UserAddress)
+	userValues, userErr := q.batchCall(ctx, q.projectABI, q.project, []quoteBatchCall{
+		{method: "balanceOf", args: []interface{}{user}},
+		{method: "costBasis", args: []interface{}{user}},
+	})
+	if userErr != nil || len(userValues) != 2 || len(userValues[0]) == 0 || len(userValues[1]) == 0 {
+		return nil, errors.New("cannot read user cost basis")
+	}
+	balance, balanceOK := quoteBigInt(userValues[0][0])
+	cost, costOK := quoteBigInt(userValues[1][0])
+	if !balanceOK || !costOK {
 		return nil, errors.New("cannot read user cost basis")
 	}
 	if tokenIn.Cmp(balance) > 0 {
@@ -493,13 +579,18 @@ func (s *QuoteService) previewUnpledgeOnChain(req models.UnpledgeQuoteRequest) (
 	if q.projectState != 2 && q.projectState != 3 {
 		return nil, errors.New("unpledge requires project state trading or graduating")
 	}
-	pledged, err := q.projectBig(ctx, "pledgedAmount", common.HexToAddress(req.UserAddress))
-	if err != nil || pledged.Sign() <= 0 {
+	user := common.HexToAddress(req.UserAddress)
+	positionValues, err := q.batchCall(ctx, q.projectABI, q.project, []quoteBatchCall{
+		{method: "pledgedAmount", args: []interface{}{user}},
+		{method: "pledgeDebt", args: []interface{}{user}},
+	})
+	if err != nil || len(positionValues) != 2 || len(positionValues[0]) == 0 || len(positionValues[1]) == 0 {
 		return nil, errors.New("no pledged position")
 	}
-	debt, err := q.projectBig(ctx, "pledgeDebt", common.HexToAddress(req.UserAddress))
-	if err != nil {
-		return nil, err
+	pledged, pledgedOK := quoteBigInt(positionValues[0][0])
+	debt, debtOK := quoteBigInt(positionValues[1][0])
+	if !pledgedOK || !debtOK || pledged.Sign() <= 0 {
+		return nil, errors.New("no pledged position")
 	}
 	if amount.Cmp(pledged) > 0 {
 		return nil, errors.New("tokenAmount exceeds pledgedAmount")
@@ -516,29 +607,17 @@ func (s *QuoteService) ProjectCurve(projectAddress string) (*models.ProjectCurve
 		return nil, err
 	}
 	defer cancel()
-	count, err := q.curveCall(ctx, "pointCount")
+	rawPoints, err := q.loadCurvePoints(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if count.Uint64() > 1000 {
-		return nil, errors.New("curve point count exceeds safety limit")
-	}
-	points := make([]models.CurvePoint, 0, count.Uint64())
-	for i := uint64(0); i < count.Uint64(); i++ {
-		values, callErr := q.call(ctx, q.curveABI, q.curve, "pointAt", new(big.Int).SetUint64(i))
-		if callErr != nil || len(values) != 2 {
-			return nil, errors.New("cannot read curve point")
-		}
-		supply, supplyOK := values[0].(*big.Int)
-		rawPrice, priceOK := values[1].(*big.Int)
-		if !supplyOK || !priceOK {
-			return nil, errors.New("invalid curve point response")
-		}
-		effective := new(big.Int).Set(rawPrice)
+	points := make([]models.CurvePoint, 0, len(rawPoints))
+	for i, rawPoint := range rawPoints {
+		effective := new(big.Int).Set(rawPoint.rawPrice)
 		if effective.Cmp(q.floor) < 0 {
 			effective.Set(q.floor)
 		}
-		points = append(points, models.CurvePoint{Index: i, Supply: formatWAD(supply, 18), RawPrice: formatWAD(rawPrice, 18), EffectivePrice: formatWAD(effective, 18)})
+		points = append(points, models.CurvePoint{Index: uint64(i), Supply: formatWAD(rawPoint.supply, 18), RawPrice: formatWAD(rawPoint.rawPrice, 18), EffectivePrice: formatWAD(effective, 18)})
 	}
 	hashValues, err := q.projectCall(ctx, "curveParamsHash")
 	if err != nil || len(hashValues) != 1 {
@@ -563,19 +642,73 @@ func (s *QuoteService) ProjectCurve(projectAddress string) (*models.ProjectCurve
 	}, nil
 }
 
+type curveRawPoint struct {
+	supply   *big.Int
+	rawPrice *big.Int
+}
+
+func (q *onChainQuoteContext) loadCurvePoints(ctx context.Context) ([]curveRawPoint, error) {
+	cacheKey := fmt.Sprintf("curve-points:%d:%s", chainID(), strings.ToLower(q.curve.Hex()))
+	if cached, ok := GlobalCache.Get(cacheKey); ok {
+		if points, ok := cached.([]curveRawPoint); ok {
+			return points, nil
+		}
+	}
+	value, err, _ := curvePointsFlight.Do(cacheKey, func() (interface{}, error) {
+		if cached, ok := GlobalCache.Get(cacheKey); ok {
+			if points, ok := cached.([]curveRawPoint); ok {
+				return points, nil
+			}
+		}
+		count, readErr := q.curveCall(ctx, "pointCount")
+		if readErr != nil {
+			return nil, readErr
+		}
+		if count.Uint64() > 1000 {
+			return nil, errors.New("curve point count exceeds safety limit")
+		}
+		points := make([]curveRawPoint, 0, count.Uint64())
+		const batchLimit = 100
+		for start := uint64(0); start < count.Uint64(); start += batchLimit {
+			end := start + batchLimit
+			if end > count.Uint64() {
+				end = count.Uint64()
+			}
+			calls := make([]quoteBatchCall, 0, end-start)
+			for index := start; index < end; index++ {
+				calls = append(calls, quoteBatchCall{method: "pointAt", args: []interface{}{new(big.Int).SetUint64(index)}})
+			}
+			values, batchErr := q.batchCall(ctx, q.curveABI, q.curve, calls)
+			if batchErr != nil {
+				return nil, batchErr
+			}
+			for _, item := range values {
+				if len(item) != 2 {
+					return nil, errors.New("cannot read curve point")
+				}
+				supply, supplyOK := item[0].(*big.Int)
+				rawPrice, priceOK := item[1].(*big.Int)
+				if !supplyOK || !priceOK {
+					return nil, errors.New("invalid curve point response")
+				}
+				points = append(points, curveRawPoint{supply: new(big.Int).Set(supply), rawPrice: new(big.Int).Set(rawPrice)})
+			}
+		}
+		GlobalCache.Set(cacheKey, points, CacheTTLHour)
+		return points, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return value.([]curveRawPoint), nil
+}
+
 func (s *QuoteService) ProjectFees(projectAddress string) (*models.ProjectFeesResponse, error) {
-	q, ctx, cancel, err := quoteContext(projectAddress)
+	q, _, cancel, err := quoteContext(projectAddress)
 	if err != nil {
 		return nil, err
 	}
 	defer cancel()
-	read := func(method string) (*big.Int, error) { return q.projectBig(ctx, method) }
-	buy, e1 := read("buyFeeRate")
-	sell, e2 := read("sellFeeRate")
-	tax, e3 := read("profitTaxRate")
-	if e1 != nil || e2 != nil || e3 != nil {
-		return nil, errors.New("cannot read project fee state")
-	}
 	repo := repositories.NewProjectRepository(app.Store())
 	if !repo.IsAvailable() {
 		return nil, errors.New("project fee snapshot requires mysql indexing")
@@ -585,7 +718,7 @@ func (s *QuoteService) ProjectFees(projectAddress string) (*models.ProjectFeesRe
 		return nil, errors.New("cannot read indexed fee split state: " + err.Error())
 	}
 	return &models.ProjectFeesResponse{
-		ProjectAddress: strings.ToLower(projectAddress), PlatformPayout: feeState.PlatformPayout, BuyFeeRatePPM: buy.Uint64(), SellFeeRatePPM: sell.Uint64(), ProfitTaxRatePPM: tax.Uint64(),
+		ProjectAddress: strings.ToLower(projectAddress), PlatformPayout: feeState.PlatformPayout, BuyFeeRatePPM: q.buyFee.Uint64(), SellFeeRatePPM: q.sellFee.Uint64(), ProfitTaxRatePPM: q.profitTax.Uint64(),
 		FeeFloorBps: feeState.FeeFloorBps, FeeNodeBps: feeState.FeeNodeBps, FeeIssuerBps: feeState.FeeIssuerBps, FeePlatformBps: feeState.FeePlatformBps,
 		TaxFloorBps: feeState.TaxFloorBps, TaxNodeBps: feeState.TaxNodeBps, TaxIssuerBps: feeState.TaxIssuerBps, TaxPlatformBps: feeState.TaxPlatformBps,
 		LPFeeNodeBps: feeState.LPFeeNodeBps, LPFeeCreatorBps: feeState.LPFeeCreatorBps, LPFeePlatformBps: feeState.LPFeePlatformBps, SnapshotBlock: q.snapshotBlock,
