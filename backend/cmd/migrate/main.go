@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"log"
 	"os"
@@ -72,7 +73,7 @@ func main() {
 		if err := resetDatabase(store); err != nil {
 			logger.Fatalf("reset database failed: %v", err)
 		}
-		logger.Printf("SeedX 20260714 database reset completed; applying baseline migrations")
+		logger.Printf("SeedX 20260715 database reset completed; applying baseline migrations")
 	}
 
 	if *dryRun || !*apply {
@@ -107,8 +108,15 @@ func main() {
 	logger.Printf("migration finished; planned=%d applied=%d skipped=%d", len(result.Planned), len(result.Applied), len(result.Skipped))
 }
 
-func resetDatabase(store *repositories.Store) error {
-	rows, err := store.DB().Query(`
+func resetDatabase(store *repositories.Store) (returnErr error) {
+	ctx := context.Background()
+	conn, err := store.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	rows, err := conn.QueryContext(ctx, `
 		SELECT TABLE_NAME
 		FROM INFORMATION_SCHEMA.TABLES
 		WHERE TABLE_SCHEMA = DATABASE()
@@ -118,7 +126,6 @@ func resetDatabase(store *repositories.Store) error {
 		return err
 	}
 	defer rows.Close()
-
 	tables := []string{}
 	for rows.Next() {
 		var table string
@@ -128,19 +135,25 @@ func resetDatabase(store *repositories.Store) error {
 		tables = append(tables, table)
 	}
 	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
 		return err
 	}
 
-	if _, err := store.DB().Exec("SET FOREIGN_KEY_CHECKS=0"); err != nil {
+	if _, err := conn.ExecContext(ctx, "SET FOREIGN_KEY_CHECKS=0"); err != nil {
 		return err
 	}
+	defer func() {
+		if _, err := conn.ExecContext(ctx, "SET FOREIGN_KEY_CHECKS=1"); returnErr == nil && err != nil {
+			returnErr = err
+		}
+	}()
 	for _, table := range tables {
-		if _, err := store.DB().Exec("DROP TABLE IF EXISTS `" + table + "`"); err != nil {
+		if _, err := conn.ExecContext(ctx, "DROP TABLE IF EXISTS `"+table+"`"); err != nil {
 			return err
 		}
-	}
-	if _, err := store.DB().Exec("SET FOREIGN_KEY_CHECKS=1"); err != nil {
-		return err
 	}
 	return nil
 }

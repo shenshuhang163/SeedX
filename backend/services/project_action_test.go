@@ -100,6 +100,14 @@ func TestRequiredApprovalSpenderMustMatchTransactionTarget(t *testing.T) {
 	}
 }
 
+func TestSetPreflightBlockReturnsActionableReason(t *testing.T) {
+	preflight := models.TxPreflight{ReadyToSubmit: true, SimulationStatus: "blocked_by_approval"}
+	setPreflightBlock(&preflight, "approval_required", "Token allowance is insufficient.", "submit_required_approval")
+	if preflight.ReadyToSubmit || preflight.ReasonCode != "approval_required" || preflight.Reason == "" || preflight.NextAction != "submit_required_approval" {
+		t.Fatalf("unexpected blocked preflight: %#v", preflight)
+	}
+}
+
 func TestLPFeeCollectionPreviewDecodesAdapterAmounts(t *testing.T) {
 	adapterABI, err := chainabi.GraduationAdapter()
 	if err != nil {

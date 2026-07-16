@@ -1,6 +1,7 @@
 package repositories
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"time"
@@ -118,6 +119,13 @@ func InitStore() (*Store, error) {
 
 func (s *Store) Enabled() bool {
 	return s != nil && s.enabled && s.db != nil
+}
+
+func (s *Store) Conn(ctx context.Context) (*sql.Conn, error) {
+	if s == nil || s.db == nil {
+		return nil, fmt.Errorf("mysql store unavailable")
+	}
+	return s.db.Conn(ctx)
 }
 
 func (s *Store) DB() *SQLExecutor {

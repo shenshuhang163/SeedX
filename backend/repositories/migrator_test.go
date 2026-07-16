@@ -59,6 +59,42 @@ func TestPlanMigrationsRejectsAppliedChecksumDrift(t *testing.T) {
 	}
 }
 
+func TestRunMigrationsExecutesSessionGuardOnPinnedConnection(t *testing.T) {
+	dir := t.TempDir()
+	writeMigration(t, dir, "001_session_guard.sql", `
+		SET @seedx_ddl = 'SELECT 1';
+		PREPARE seedx_stmt FROM @seedx_ddl;
+		EXECUTE seedx_stmt;
+		DEALLOCATE PREPARE seedx_stmt;
+	`)
+
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	mock.ExpectExec("CREATE TABLE IF NOT EXISTS schema_migrations").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery("SELECT checksum FROM schema_migrations").WithArgs("001_session_guard.sql").
+		WillReturnRows(sqlmock.NewRows([]string{"checksum"}))
+	mock.ExpectExec("SET @seedx_ddl = 'SELECT 1'").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("PREPARE seedx_stmt FROM @seedx_ddl").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("EXECUTE seedx_stmt").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("DEALLOCATE PREPARE seedx_stmt").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("INSERT INTO schema_migrations").WillReturnResult(sqlmock.NewResult(1, 1))
+
+	store := &Store{db: db, runner: db, enabled: true}
+	result, err := RunMigrations(store, dir)
+	if err != nil {
+		t.Fatalf("RunMigrations: %v", err)
+	}
+	if len(result.Applied) != 1 || result.Applied[0].Version != "001_session_guard.sql" {
+		t.Fatalf("unexpected result: %#v", result)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSplitSQLStatementsStripsUTF8BOMBeforeLeadingComment(t *testing.T) {
 	input := "\uFEFF-- baseline schema\nCREATE TABLE example (id INT);"
 

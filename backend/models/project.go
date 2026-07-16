@@ -269,6 +269,9 @@ type TxPreflight struct {
 	WalletType              string `json:"walletType"`
 	ApprovalsComplete       bool   `json:"approvalsComplete"`
 	SimulationStatus        string `json:"simulationStatus"`
+	ReasonCode              string `json:"reasonCode"`
+	Reason                  string `json:"reason"`
+	NextAction              string `json:"nextAction"`
 	EstimatedGas            string `json:"estimatedGas"`
 	NativeBalanceWei        string `json:"nativeBalanceWei"`
 	EstimatedGasCostWei     string `json:"estimatedGasCostWei"`

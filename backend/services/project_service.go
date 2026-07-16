@@ -2132,7 +2132,7 @@ func readERC20MetadataUncached(tokenAddress string) (erc20RuntimeMetadata, error
 }
 
 func evaluateTxPreflight(userAddress, targetAddress, calldata string, requiresEOA bool, approvals []models.RequiredApproval, checks []models.BalanceCheck) (models.TxPreflight, error) {
-	preflight := models.TxPreflight{WalletType: "unknown", SimulationStatus: "not_run", EstimatedGas: "0"}
+	preflight := models.TxPreflight{WalletType: "unknown", SimulationStatus: "not_run", ReasonCode: "preflight_not_completed", Reason: "Transaction preflight has not completed.", NextAction: "retry", EstimatedGas: "0"}
 	if !common.IsHexAddress(userAddress) || !common.IsHexAddress(targetAddress) {
 		return preflight, errors.New("valid wallet and target addresses are required for preflight")
 	}
@@ -2161,6 +2161,7 @@ func evaluateTxPreflight(userAddress, targetAddress, calldata string, requiresEO
 		preflight.WalletType = "contract"
 		if requiresEOA {
 			preflight.SimulationStatus = "contract_wallet_not_allowed"
+			setPreflightBlock(&preflight, "contract_wallet_not_allowed", "This action requires an EOA wallet; contract wallets are not supported.", "switch_to_eoa_wallet")
 			return preflight, nil
 		}
 	}
@@ -2269,23 +2270,32 @@ func evaluateTxPreflight(userAddress, targetAddress, calldata string, requiresEO
 	preflight.ApprovalsComplete = approvalsComplete
 	if !allBalancesSufficient {
 		preflight.SimulationStatus = "insufficient_balance"
+		setPreflightBlock(&preflight, "insufficient_token_balance", "One or more token balances are insufficient. Check balanceChecks for the exact shortfall.", "top_up_token_balance")
 		return preflight, nil
 	}
 	if !approvalsComplete {
 		preflight.SimulationStatus = "blocked_by_approval"
+		setPreflightBlock(&preflight, "approval_required", "Token allowance is insufficient. Submit the required approval and wait for confirmation before retrying.", "submit_required_approval")
 		return preflight, nil
 	}
 	msg := ethereum.CallMsg{From: user, To: &target, Data: common.FromHex(calldata)}
 	if _, err := client.CallContract(ctx, msg, block); err != nil {
-		return preflight, errors.New("transaction simulation failed: " + chain.DecodeCallError(err))
+		preflight.SimulationStatus = "simulation_failed"
+		setPreflightBlock(&preflight, "transaction_simulation_failed", "Transaction simulation failed: "+chain.DecodeCallError(err), "refresh_and_retry")
+		return preflight, nil
 	}
 	gas, err := client.EstimateGas(ctx, msg)
 	if err != nil {
-		return preflight, errors.New("gas estimation failed: " + chain.DecodeCallError(err))
+		preflight.SimulationStatus = "gas_estimation_failed"
+		setPreflightBlock(&preflight, "gas_estimation_failed", "Gas estimation failed: "+chain.DecodeCallError(err), "refresh_and_retry")
+		return preflight, nil
 	}
 	preflight.ReadyToSubmit = true
 	preflight.ApprovalsComplete = true
 	preflight.SimulationStatus = "passed"
+	preflight.ReasonCode = "ready"
+	preflight.Reason = "Transaction preflight passed."
+	preflight.NextAction = "submit_transaction"
 	preflight.EstimatedGas = strconv.FormatUint(gas, 10)
 	nativeBalance, err := client.BalanceAt(ctx, user, block)
 	if err != nil {
@@ -2302,8 +2312,16 @@ func evaluateTxPreflight(userAddress, targetAddress, calldata string, requiresEO
 	if !preflight.NativeBalanceSufficient {
 		preflight.ReadyToSubmit = false
 		preflight.SimulationStatus = "insufficient_native_balance"
+		setPreflightBlock(&preflight, "insufficient_native_balance", "Native BNB balance is insufficient to pay the estimated gas cost.", "top_up_native_balance")
 	}
 	return preflight, nil
+}
+
+func setPreflightBlock(preflight *models.TxPreflight, reasonCode, reason, nextAction string) {
+	preflight.ReadyToSubmit = false
+	preflight.ReasonCode = reasonCode
+	preflight.Reason = reason
+	preflight.NextAction = nextAction
 }
 
 func validateApprovalTargets(targetAddress string, approvals []models.RequiredApproval) error {

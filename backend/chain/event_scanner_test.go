@@ -56,6 +56,29 @@ func TestParseLogHandlesSeedXPlatformProjectCreated(t *testing.T) {
 	}
 }
 
+func TestPlatformABIRecognizesDeployedProjectCreatedTopic(t *testing.T) {
+	platformABI, err := chainabi.Platform()
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectABI, err := chainabi.Project()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	topic := common.HexToHash("0x7a6f9ca87f53663f433cb13fec52a54d67d2321b0f94166e39f01d60f82dbffd")
+	event, err := platformABI.EventByID(topic)
+	if err != nil {
+		t.Fatalf("deployed ProjectCreated topic missing from platform ABI: %v", err)
+	}
+	if event.Name != "ProjectCreated" {
+		t.Fatalf("topic resolved to %s", event.Name)
+	}
+	if _, err := projectABI.EventByID(topic); err == nil {
+		t.Fatal("deployed ProjectCreated topic unexpectedly resolves in project ABI")
+	}
+}
+
 func TestEnrichMultisigTransactionUsesSubmittedConfigVersion(t *testing.T) {
 	multisigABI, err := chainabi.Multisig()
 	if err != nil {

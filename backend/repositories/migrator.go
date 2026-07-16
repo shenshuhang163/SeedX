@@ -1,6 +1,7 @@
 package repositories
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -104,19 +105,34 @@ func RunMigrations(store *Store, migrationsDir string) (MigrationResult, error) 
 			return result, err
 		}
 		statements := SplitSQLStatements(string(raw))
-		for _, statement := range statements {
-			if strings.TrimSpace(statement) == "" {
-				continue
+		ctx := context.Background()
+		if err := func() error {
+			// DDL auto-commits in MySQL, so resumable migrations use session-scoped
+			// information_schema guards. Pin every statement to one connection so
+			// PREPARE/EXECUTE and user variables cannot move across pooled sessions.
+			conn, err := store.db.Conn(ctx)
+			if err != nil {
+				return err
 			}
-			if _, err := store.DB().Exec(statement); err != nil {
-				return result, err
+			defer conn.Close()
+
+			for index, statement := range statements {
+				if strings.TrimSpace(statement) == "" {
+					continue
+				}
+				if _, err := conn.ExecContext(ctx, statement); err != nil {
+					return fmt.Errorf("apply %s statement %d: %w", item.Version, index+1, err)
+				}
 			}
-		}
-		if _, err := store.DB().Exec(`
-			INSERT INTO schema_migrations (version, checksum, applied_at)
-			VALUES (?, ?, ?)
-			ON DUPLICATE KEY UPDATE checksum = VALUES(checksum)
-		`, item.Version, item.Checksum, time.Now().UTC()); err != nil {
+			if _, err := conn.ExecContext(ctx, `
+				INSERT INTO schema_migrations (version, checksum, applied_at)
+				VALUES (?, ?, ?)
+				ON DUPLICATE KEY UPDATE checksum = VALUES(checksum)
+			`, item.Version, item.Checksum, time.Now().UTC()); err != nil {
+				return fmt.Errorf("record %s: %w", item.Version, err)
+			}
+			return nil
+		}(); err != nil {
 			return result, err
 		}
 		result.Applied = append(result.Applied, item)
