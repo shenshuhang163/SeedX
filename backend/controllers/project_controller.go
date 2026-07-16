@@ -64,6 +64,10 @@ func (c *ProjectController) ActionTxParams() {
 	}
 	resp, err := c.projectService.BuildProjectActionTxParamsForUser(projectAddress, address, req)
 	if err != nil {
+		if data, ok := services.PledgeConstraintErrorData(err); ok {
+			c.JSONErrorData(20013, err.Error(), data)
+			return
+		}
 		c.JSONError(20013, err.Error())
 		return
 	}

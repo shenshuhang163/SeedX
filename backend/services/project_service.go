@@ -228,7 +228,8 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 	if err := validateFourWaySplitBPS(toBPS(req.TaxFloorBps), toBPS(req.TaxNodeBps), toBPS(req.TaxIssuerBps), toBPS(req.TaxPlatformBps), "tax", false); err != nil {
 		return nil, err
 	}
-	if err := validateAltTokenConfig(req.AltTokenAddress, req.AltTokenPerNode); err != nil {
+	altTokenSnapshot, err := buildAltTokenConfigSnapshot(req.AltTokenAddress, req.AltTokenPerNode)
+	if err != nil {
 		return nil, err
 	}
 	fOpen, err := parseDecimalToWei(tier.FOpen)
@@ -289,7 +290,7 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 	if !symbolAvailable {
 		warnings = append(warnings, "Token symbol is already occupied by another project.")
 	}
-	if req.AltTokenAddress != "" {
+	if altTokenSnapshot.Enabled {
 		warnings = append(warnings, "Alt token custody is enabled and every node subscription must escrow the configured alt token amount.")
 	}
 
@@ -297,6 +298,15 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 		Valid:           true,
 		SymbolAvailable: symbolAvailable,
 		Warnings:        warnings,
+		NormalizedConfig: models.NormalizedProjectConfig{
+			TokenName: req.TokenName, TokenSymbol: req.TokenSymbol, ScaleTier: req.ScaleTier,
+			NodeCount: nodeCount, NodePrice: formatDecimalUnits(nodePrice, 18),
+			BuyFeeRatePPM: req.BuyFeeRatePPM, SellFeeRatePPM: req.SellFeeRatePPM, ProfitTaxRatePPM: req.ProfitTaxRatePPM,
+			MinSingleBuy: formatDecimalUnits(minSingleBuy, 18), MaxSingleBuy: formatDecimalUnits(maxSingleBuy, 18),
+			FeeFloorBps: req.FeeFloorBps, FeeNodeBps: req.FeeNodeBps, FeeIssuerBps: req.FeeIssuerBps, FeePlatformBps: req.FeePlatformBps,
+			TaxFloorBps: req.TaxFloorBps, TaxNodeBps: req.TaxNodeBps, TaxIssuerBps: req.TaxIssuerBps, TaxPlatformBps: req.TaxPlatformBps,
+			AltToken: altTokenSnapshot,
+		},
 		ScaleTierSnapshot: models.ScaleTierSnapshot{
 			ScaleTier: tier.ScaleTier, TierName: tier.TierName, Version: tier.Version, CurveTableAddress: tier.CurveTableAddress, GraduationAdapter: tier.GraduationAdapter,
 			FOpen: tier.FOpen, MinNodeCount: tier.MinNodeCount, DefaultNodeCount: tier.DefaultNodeCount, MaxNodeCount: tier.MaxNodeCount,
@@ -384,6 +394,7 @@ func (s *ProjectService) BuildCreateTxParamsForUser(userAddress string, req mode
 			"deadline": strconv.FormatUint(guards.Deadline, 10),
 		},
 		MaxCreationFee: creationFee, MaxCreationFeeWei: creationFeeWei.String(), ExpectedTierVersion: guards.ExpectedTierVersion, Deadline: guards.Deadline,
+		NormalizedConfig:  preview.NormalizedConfig,
 		ScaleTierSnapshot: preview.ScaleTierSnapshot,
 		RequiredApprovals: approvals, BalanceChecks: checks,
 		Warnings: preview.Warnings, SnapshotBlock: guards.SnapshotBlock, Preflight: preflight,
@@ -890,7 +901,7 @@ func (s *ProjectService) projectActionPreflight(projectAddress string, userAddre
 			ProjectAddress: projectAddress, PledgeToken: req.PledgeToken, BuyToken: req.BuyToken,
 		})
 		if quoteErr != nil {
-			return nil, nil, nil, errors.New("calculate pledgeBuy user self-pay failed: " + quoteErr.Error())
+			return nil, nil, nil, fmt.Errorf("calculate pledgeBuy user self-pay failed: %w", quoteErr)
 		}
 		userPay := quote.UserPayStable
 		maxUserPay, parseErr := parseDecimalToWei(req.MaxUserPay)
@@ -2385,33 +2396,38 @@ func normalizeOptionalAddress(value string) string {
 	return value
 }
 
-func validateAltTokenConfig(address string, perNode string) error {
+func buildAltTokenConfigSnapshot(address string, perNode string) (models.AltTokenConfigSnapshot, error) {
 	address = normalizeOptionalAddress(address)
 	perNode = strings.TrimSpace(perNode)
 	if address == "" {
 		if perNode != "" && perNode != "0" && perNode != "0.0" {
-			return errors.New("altTokenPerNode requires altTokenAddress")
+			return models.AltTokenConfigSnapshot{}, errors.New("altTokenPerNode requires altTokenAddress")
 		}
-		return nil
+		return models.AltTokenConfigSnapshot{
+			Enabled: false, Address: zeroHexAddress, AmountPerNode: "0", AmountPerNodeWei: "0",
+		}, nil
 	}
 	if !common.IsHexAddress(address) {
-		return errors.New("invalid altTokenAddress")
+		return models.AltTokenConfigSnapshot{}, errors.New("invalid altTokenAddress")
 	}
 	if strings.EqualFold(address, chainStableToken()) {
-		return errors.New("altTokenAddress cannot equal the stable token")
+		return models.AltTokenConfigSnapshot{}, errors.New("altTokenAddress cannot equal the stable token")
 	}
 	metadata, err := readERC20Metadata(address)
 	if err != nil {
-		return errors.New("altTokenAddress must be a readable BEP-20 contract")
+		return models.AltTokenConfigSnapshot{}, errors.New("altTokenAddress must be a readable BEP-20 contract")
 	}
 	value, err := parseDecimalToUnits(defaultString(perNode, "0"), metadata.Decimals)
 	if err != nil {
-		return errors.New("invalid altTokenPerNode")
+		return models.AltTokenConfigSnapshot{}, errors.New("invalid altTokenPerNode")
 	}
 	if value.Sign() <= 0 {
-		return errors.New("altTokenPerNode must be positive when altTokenAddress is set")
+		return models.AltTokenConfigSnapshot{}, errors.New("altTokenPerNode must be positive when altTokenAddress is set")
 	}
-	return nil
+	return models.AltTokenConfigSnapshot{
+		Enabled: true, Address: strings.ToLower(address), Symbol: metadata.Symbol, Decimals: metadata.Decimals,
+		AmountPerNode: formatDecimalUnits(value, int(metadata.Decimals)), AmountPerNodeWei: value.String(),
+	}, nil
 }
 
 func firstNonEmptyProject(values ...string) string {

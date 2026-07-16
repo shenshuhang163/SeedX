@@ -35,3 +35,11 @@ func Error(code int, message string) APIResponse {
 		Data:    nil,
 	}
 }
+
+func ErrorWithData(code int, message string, data interface{}) APIResponse {
+	return APIResponse{
+		Code:    code,
+		Message: message,
+		Data:    data,
+	}
+}

@@ -125,12 +125,44 @@ type ProjectionSummary struct {
 	ProjectionModel              string `json:"projectionModel"`
 }
 
+type AltTokenConfigSnapshot struct {
+	Enabled          bool   `json:"enabled"`
+	Address          string `json:"address"`
+	Symbol           string `json:"symbol"`
+	Decimals         uint8  `json:"decimals"`
+	AmountPerNode    string `json:"amountPerNode"`
+	AmountPerNodeWei string `json:"amountPerNodeWei"`
+}
+
+type NormalizedProjectConfig struct {
+	TokenName        string                 `json:"tokenName"`
+	TokenSymbol      string                 `json:"tokenSymbol"`
+	ScaleTier        string                 `json:"scaleTier"`
+	NodeCount        int64                  `json:"nodeCount"`
+	NodePrice        string                 `json:"nodePrice"`
+	BuyFeeRatePPM    uint64                 `json:"buyFeeRatePpm"`
+	SellFeeRatePPM   uint64                 `json:"sellFeeRatePpm"`
+	ProfitTaxRatePPM uint64                 `json:"profitTaxRatePpm"`
+	MinSingleBuy     string                 `json:"minSingleBuy"`
+	MaxSingleBuy     string                 `json:"maxSingleBuy"`
+	FeeFloorBps      uint16                 `json:"feeFloorBps"`
+	FeeNodeBps       uint16                 `json:"feeNodeBps"`
+	FeeIssuerBps     uint16                 `json:"feeIssuerBps"`
+	FeePlatformBps   uint16                 `json:"feePlatformBps"`
+	TaxFloorBps      uint16                 `json:"taxFloorBps"`
+	TaxNodeBps       uint16                 `json:"taxNodeBps"`
+	TaxIssuerBps     uint16                 `json:"taxIssuerBps"`
+	TaxPlatformBps   uint16                 `json:"taxPlatformBps"`
+	AltToken         AltTokenConfigSnapshot `json:"altToken"`
+}
+
 type ProjectPreviewResponse struct {
-	Valid             bool              `json:"valid"`
-	SymbolAvailable   bool              `json:"symbolAvailable"`
-	Warnings          []string          `json:"warnings"`
-	ScaleTierSnapshot ScaleTierSnapshot `json:"scaleTierSnapshot"`
-	Projection        ProjectionSummary `json:"projection"`
+	Valid             bool                    `json:"valid"`
+	SymbolAvailable   bool                    `json:"symbolAvailable"`
+	Warnings          []string                `json:"warnings"`
+	NormalizedConfig  NormalizedProjectConfig `json:"normalizedConfig"`
+	ScaleTierSnapshot ScaleTierSnapshot       `json:"scaleTierSnapshot"`
+	Projection        ProjectionSummary       `json:"projection"`
 }
 
 type CreateTxParamsRequest struct {
@@ -138,22 +170,23 @@ type CreateTxParamsRequest struct {
 }
 
 type CreateTxParamsResponse struct {
-	Target              string             `json:"target"`
-	Method              string             `json:"method"`
-	Value               string             `json:"value"`
-	ChainID             int64              `json:"chainId"`
-	Calldata            string             `json:"calldata"`
-	Args                map[string]string  `json:"args"`
-	MaxCreationFee      string             `json:"maxCreationFee"`
-	MaxCreationFeeWei   string             `json:"maxCreationFeeWei"`
-	ExpectedTierVersion uint64             `json:"expectedTierVersion"`
-	Deadline            uint64             `json:"deadline"`
-	ScaleTierSnapshot   ScaleTierSnapshot  `json:"scaleTierSnapshot"`
-	RequiredApprovals   []RequiredApproval `json:"requiredApprovals"`
-	BalanceChecks       []BalanceCheck     `json:"balanceChecks"`
-	Warnings            []string           `json:"warnings"`
-	SnapshotBlock       uint64             `json:"snapshotBlock"`
-	Preflight           TxPreflight        `json:"preflight"`
+	Target              string                  `json:"target"`
+	Method              string                  `json:"method"`
+	Value               string                  `json:"value"`
+	ChainID             int64                   `json:"chainId"`
+	Calldata            string                  `json:"calldata"`
+	Args                map[string]string       `json:"args"`
+	MaxCreationFee      string                  `json:"maxCreationFee"`
+	MaxCreationFeeWei   string                  `json:"maxCreationFeeWei"`
+	ExpectedTierVersion uint64                  `json:"expectedTierVersion"`
+	Deadline            uint64                  `json:"deadline"`
+	NormalizedConfig    NormalizedProjectConfig `json:"normalizedConfig"`
+	ScaleTierSnapshot   ScaleTierSnapshot       `json:"scaleTierSnapshot"`
+	RequiredApprovals   []RequiredApproval      `json:"requiredApprovals"`
+	BalanceChecks       []BalanceCheck          `json:"balanceChecks"`
+	Warnings            []string                `json:"warnings"`
+	SnapshotBlock       uint64                  `json:"snapshotBlock"`
+	Preflight           TxPreflight             `json:"preflight"`
 }
 
 type ProjectActionTxParamsRequest struct {

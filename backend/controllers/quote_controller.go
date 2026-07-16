@@ -50,7 +50,29 @@ func (c *QuoteController) PreviewPledge() {
 	}
 	resp, err := c.quoteService.PreviewPledge(req)
 	if err != nil {
+		if data, ok := services.PledgeConstraintErrorData(err); ok {
+			c.JSONErrorData(30008, err.Error(), data)
+			return
+		}
 		c.JSONError(30008, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *QuoteController) PledgeBuyRange() {
+	var req models.PledgeBuyRangeRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(30011, "invalid request body")
+		return
+	}
+	resp, err := c.quoteService.PledgeBuyRange(req)
+	if err != nil {
+		if data, ok := services.PledgeConstraintErrorData(err); ok {
+			c.JSONErrorData(30012, err.Error(), data)
+			return
+		}
+		c.JSONError(30012, err.Error())
 		return
 	}
 	c.JSONOK(resp)

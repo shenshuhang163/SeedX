@@ -119,3 +119,18 @@ func TestBuildCreateProjectCalldataRequiresFreshChainGuards(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildAltTokenConfigSnapshotDisabled(t *testing.T) {
+	for _, amount := range []string{"", "0", "0.0"} {
+		snapshot, err := buildAltTokenConfigSnapshot("0x0000000000000000000000000000000000000000", amount)
+		if err != nil {
+			t.Fatalf("amount %q: %v", amount, err)
+		}
+		if snapshot.Enabled || snapshot.Address != zeroHexAddress || snapshot.AmountPerNode != "0" || snapshot.AmountPerNodeWei != "0" {
+			t.Fatalf("amount %q produced unexpected snapshot: %+v", amount, snapshot)
+		}
+	}
+	if _, err := buildAltTokenConfigSnapshot("", "1"); err == nil {
+		t.Fatal("altTokenPerNode without altTokenAddress was accepted")
+	}
+}

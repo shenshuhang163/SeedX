@@ -14,6 +14,35 @@ type QuoteService struct{}
 
 func NewQuoteService() *QuoteService { return &QuoteService{} }
 
+type pledgeConstraintError struct {
+	message string
+	data    models.PledgeQuoteErrorData
+}
+
+func (e *pledgeConstraintError) Error() string { return e.message }
+
+func newPledgeConstraintError(message, reasonCode, direction, boundBuyToken, suggestedAction string, snapshotBlock uint64) error {
+	return &pledgeConstraintError{
+		message: message,
+		data: models.PledgeQuoteErrorData{
+			ReasonCode:      reasonCode,
+			Direction:       direction,
+			BoundBuyToken:   boundBuyToken,
+			SuggestedAction: suggestedAction,
+			SnapshotBlock:   snapshotBlock,
+		},
+	}
+}
+
+func PledgeConstraintErrorData(err error) (*models.PledgeQuoteErrorData, bool) {
+	var constraintErr *pledgeConstraintError
+	if !errors.As(err, &constraintErr) {
+		return nil, false
+	}
+	data := constraintErr.data
+	return &data, true
+}
+
 func (s *QuoteService) PreviewBuy(req models.BuyQuoteRequest) (*models.BuyQuoteResponse, error) {
 	if strings.TrimSpace(req.ProjectAddress) == "" || strings.TrimSpace(req.CashIn) == "" {
 		return nil, errors.New("projectAddress and cashIn are required")
@@ -33,6 +62,13 @@ func (s *QuoteService) PreviewPledge(req models.PledgeQuoteRequest) (*models.Ple
 		return nil, errors.New("projectAddress, pledgeToken and buyToken are required")
 	}
 	return s.previewPledgeOnChain(req)
+}
+
+func (s *QuoteService) PledgeBuyRange(req models.PledgeBuyRangeRequest) (*models.PledgeBuyRangeResponse, error) {
+	if strings.TrimSpace(req.ProjectAddress) == "" || strings.TrimSpace(req.UserAddress) == "" || strings.TrimSpace(req.PledgeToken) == "" {
+		return nil, errors.New("projectAddress, userAddress and pledgeToken are required")
+	}
+	return s.pledgeBuyRangeOnChain(req)
 }
 
 func (s *QuoteService) PreviewUnpledge(req models.UnpledgeQuoteRequest) (*models.UnpledgeQuoteResponse, error) {

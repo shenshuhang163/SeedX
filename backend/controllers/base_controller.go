@@ -91,6 +91,10 @@ func (c *BaseController) JSONError(code int, message string) {
 	c.JSONErrorStatus(400, code, message)
 }
 
+func (c *BaseController) JSONErrorData(code int, message string, data interface{}) {
+	c.JSONErrorDataStatus(400, code, message, data)
+}
+
 func (c *BaseController) JSONErrorStatus(status, code int, message string) {
 	publicMessage := sanitizePublicErrorMessage(message)
 	if publicMessage != message {
@@ -98,6 +102,17 @@ func (c *BaseController) JSONErrorStatus(status, code int, message string) {
 	}
 	c.Ctx.Output.SetStatus(status)
 	c.Data["json"] = models.Error(code, publicMessage)
+	c.ServeJSON()
+}
+
+func (c *BaseController) JSONErrorDataStatus(status, code int, message string, data interface{}) {
+	publicMessage := sanitizePublicErrorMessage(message)
+	if publicMessage != message {
+		log.Printf("[api-error] status=%d code=%d path=%s internal=%q", status, code, c.Ctx.Request.URL.Path, message)
+		data = nil
+	}
+	c.Ctx.Output.SetStatus(status)
+	c.Data["json"] = models.ErrorWithData(code, publicMessage, data)
 	c.ServeJSON()
 }
 

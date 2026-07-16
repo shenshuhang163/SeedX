@@ -51,6 +51,50 @@ type PledgeQuoteResponse struct {
 	SnapshotBlock      uint64 `json:"snapshotBlock"`
 }
 
+type PledgeBuyRangeRequest struct {
+	ProjectAddress string `json:"projectAddress"`
+	UserAddress    string `json:"userAddress"`
+	PledgeToken    string `json:"pledgeToken"`
+}
+
+type PledgeQuoteErrorData struct {
+	ReasonCode      string `json:"reasonCode"`
+	Direction       string `json:"direction"`
+	BoundBuyToken   string `json:"boundBuyToken,omitempty"`
+	SuggestedAction string `json:"suggestedAction"`
+	SnapshotBlock   uint64 `json:"snapshotBlock,omitempty"`
+}
+
+type PledgeBuyConstraint struct {
+	ReasonCode    string `json:"reasonCode"`
+	Direction     string `json:"direction"`
+	BoundBuyToken string `json:"boundBuyToken,omitempty"`
+	BoundStable   string `json:"boundStable,omitempty"`
+	CurrentValue  string `json:"currentValue,omitempty"`
+	Satisfied     bool   `json:"satisfied"`
+}
+
+type PledgeBuyRangeResponse struct {
+	ProjectAddress         string                `json:"projectAddress"`
+	UserAddress            string                `json:"userAddress"`
+	PledgeToken            string                `json:"pledgeToken"`
+	RangeAvailable         bool                  `json:"rangeAvailable"`
+	ProtocolRangeAvailable bool                  `json:"protocolRangeAvailable"`
+	CollateralSufficient   bool                  `json:"collateralSufficient"`
+	MinBuyToken            string                `json:"minBuyToken"`
+	MaxBuyToken            string                `json:"maxBuyToken"`
+	MaxAffordableBuyToken  string                `json:"maxAffordableBuyToken"`
+	EffectiveMaxBuyToken   string                `json:"effectiveMaxBuyToken"`
+	RecommendedBuyToken    string                `json:"recommendedBuyToken"`
+	ProjectTokenBalance    string                `json:"projectTokenBalance"`
+	StableBalance          string                `json:"stableBalance"`
+	StableTokenAddress     string                `json:"stableTokenAddress"`
+	StableTokenSymbol      string                `json:"stableTokenSymbol"`
+	StableTokenDecimals    uint8                 `json:"stableTokenDecimals"`
+	SnapshotBlock          uint64                `json:"snapshotBlock"`
+	Constraints            []PledgeBuyConstraint `json:"constraints"`
+}
+
 type UnpledgeQuoteRequest struct {
 	ProjectAddress string `json:"projectAddress"`
 	UserAddress    string `json:"userAddress"`
