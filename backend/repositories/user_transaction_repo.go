@@ -157,11 +157,11 @@ func summarizeUserTransaction(txType, amountStable, amountToken, tokenSymbol str
 	stableAmount := displayDecimal(defaultZero(amountStable))
 	switch txType {
 	case "buy":
-		return "买入 " + symbol + "，花费 " + stableAmount + " USDT"
+		return "买入 " + displayDecimal(amountToken) + " " + symbol + "，花费 " + stableAmount + " USDT"
 	case "sell":
 		return "卖出 " + displayDecimal(amountToken) + " " + symbol + "，获得 " + stableAmount + " USDT"
 	case "pledge_buy":
-		return "质押加仓 " + symbol + "，自付 " + stableAmount + " USDT"
+		return "质押加仓获得 " + displayDecimal(amountToken) + " " + symbol + "，自付 " + stableAmount + " USDT"
 	case "unpledge":
 		return "解除质押 " + displayDecimal(amountToken) + " " + symbol + "，还款 " + stableAmount + " USDT"
 	case "subscribe_node":

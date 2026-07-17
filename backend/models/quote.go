@@ -16,6 +16,24 @@ type BuyQuoteResponse struct {
 	SnapshotBlock  uint64 `json:"snapshotBlock"`
 }
 
+type BuyByTokenQuoteRequest struct {
+	ProjectAddress string `json:"projectAddress"`
+	TokenOut       string `json:"tokenOut"`
+}
+
+type BuyByTokenQuoteResponse struct {
+	RequestedTokenOut string `json:"requestedTokenOut"`
+	CashIn            string `json:"cashIn"`
+	TokenOut          string `json:"tokenOut"`
+	FeeStable         string `json:"feeStable"`
+	NetCash           string `json:"netCash"`
+	CurrentPrice      string `json:"currentPrice"`
+	NewPrice          string `json:"newPrice"`
+	AveragePrice      string `json:"averagePrice"`
+	PriceImpactPct    string `json:"priceImpactPct"`
+	SnapshotBlock     uint64 `json:"snapshotBlock"`
+}
+
 type SellQuoteRequest struct {
 	ProjectAddress string `json:"projectAddress"`
 	UserAddress    string `json:"userAddress"`
@@ -33,6 +51,27 @@ type SellQuoteResponse struct {
 	AveragePrice    string `json:"averagePrice"`
 	PriceImpactPct  string `json:"priceImpactPct"`
 	SnapshotBlock   uint64 `json:"snapshotBlock"`
+}
+
+type SellByCashQuoteRequest struct {
+	ProjectAddress string `json:"projectAddress"`
+	UserAddress    string `json:"userAddress"`
+	CashOut        string `json:"cashOut"`
+}
+
+type SellByCashQuoteResponse struct {
+	RequestedCashOut string `json:"requestedCashOut"`
+	TokenIn          string `json:"tokenIn"`
+	GrossStable      string `json:"grossStable"`
+	FeeStable        string `json:"feeStable"`
+	ProfitStable     string `json:"profitStable"`
+	ProfitTaxStable  string `json:"profitTaxStable"`
+	CashOut          string `json:"cashOut"`
+	CurrentPrice     string `json:"currentPrice"`
+	NewPrice         string `json:"newPrice"`
+	AveragePrice     string `json:"averagePrice"`
+	PriceImpactPct   string `json:"priceImpactPct"`
+	SnapshotBlock    uint64 `json:"snapshotBlock"`
 }
 
 type PledgeQuoteRequest struct {

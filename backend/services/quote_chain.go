@@ -386,6 +386,46 @@ func (s *QuoteService) previewBuyOnChain(req models.BuyQuoteRequest) (*models.Bu
 	if err != nil || cash.Sign() <= 0 {
 		return nil, errors.New("invalid cashIn")
 	}
+	return previewBuyWithContext(q, ctx, cash)
+}
+
+func (s *QuoteService) previewBuyByTokenOnChain(req models.BuyByTokenQuoteRequest) (*models.BuyByTokenQuoteResponse, error) {
+	q, ctx, cancel, err := quoteContext(req.ProjectAddress)
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	tokenOut, err := parseDecimalToWAD(req.TokenOut)
+	if err != nil || tokenOut.Sign() <= 0 {
+		return nil, errors.New("invalid tokenOut")
+	}
+	if q.projectState != 2 {
+		return nil, errors.New("buy requires project state trading")
+	}
+	maxTokenOut := new(big.Int).Div(new(big.Int).Set(q.supply), big.NewInt(100))
+	if tokenOut.Cmp(maxTokenOut) > 0 {
+		return nil, errors.New("tokenOut exceeds the 1% single-trade limit")
+	}
+	netCost, err := q.curveCall(ctx, "buyCost", q.supply, tokenOut, q.floor)
+	if err != nil {
+		return nil, err
+	}
+	cashIn, ok := minimumBuyCashForNet(netCost, q.buyFee)
+	if !ok {
+		return nil, errors.New("cannot calculate buy cashIn")
+	}
+	quote, err := previewBuyWithContext(q, ctx, cashIn)
+	if err != nil {
+		return nil, err
+	}
+	return &models.BuyByTokenQuoteResponse{
+		RequestedTokenOut: formatWAD(tokenOut, 18), CashIn: formatWAD(cashIn, 18), TokenOut: quote.TokenOut,
+		FeeStable: quote.FeeStable, NetCash: quote.NetCash, CurrentPrice: quote.CurrentPrice, NewPrice: quote.NewPrice,
+		AveragePrice: quote.AveragePrice, PriceImpactPct: quote.PriceImpactPct, SnapshotBlock: quote.SnapshotBlock,
+	}, nil
+}
+
+func previewBuyWithContext(q *onChainQuoteContext, ctx context.Context, cash *big.Int) (*models.BuyQuoteResponse, error) {
 	if q.projectState != 2 {
 		return nil, errors.New("buy requires project state trading")
 	}
@@ -447,6 +487,98 @@ func (s *QuoteService) previewSellOnChain(req models.SellQuoteRequest) (*models.
 	if err != nil || tokenIn.Sign() <= 0 {
 		return nil, errors.New("invalid tokenIn")
 	}
+	user, err := loadSellUserSnapshot(q, ctx, req.UserAddress)
+	if err != nil {
+		return nil, err
+	}
+	return previewSellWithContext(q, ctx, user, tokenIn)
+}
+
+type sellUserSnapshot struct {
+	balance   *big.Int
+	costBasis *big.Int
+}
+
+func loadSellUserSnapshot(q *onChainQuoteContext, ctx context.Context, userAddress string) (sellUserSnapshot, error) {
+	if !common.IsHexAddress(userAddress) {
+		return sellUserSnapshot{}, errors.New("userAddress must be a valid EVM address")
+	}
+	user := common.HexToAddress(userAddress)
+	userValues, err := q.batchCall(ctx, q.projectABI, q.project, []quoteBatchCall{
+		{method: "balanceOf", args: []interface{}{user}},
+		{method: "costBasis", args: []interface{}{user}},
+	})
+	if err != nil || len(userValues) != 2 || len(userValues[0]) == 0 || len(userValues[1]) == 0 {
+		return sellUserSnapshot{}, errors.New("cannot read user cost basis")
+	}
+	balance, balanceOK := quoteBigInt(userValues[0][0])
+	cost, costOK := quoteBigInt(userValues[1][0])
+	if !balanceOK || !costOK {
+		return sellUserSnapshot{}, errors.New("cannot read user cost basis")
+	}
+	return sellUserSnapshot{balance: balance, costBasis: cost}, nil
+}
+
+func (s *QuoteService) previewSellByCashOnChain(req models.SellByCashQuoteRequest) (*models.SellByCashQuoteResponse, error) {
+	q, ctx, cancel, err := quoteContext(req.ProjectAddress)
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	targetCashOut, err := parseDecimalToWAD(req.CashOut)
+	if err != nil || targetCashOut.Sign() <= 0 {
+		return nil, errors.New("invalid cashOut")
+	}
+	if q.projectState != 2 {
+		return nil, errors.New("sell requires project state trading")
+	}
+	if targetCashOut.Cmp(q.reserveCash) > 0 {
+		return nil, errors.New("cashOut exceeds available project reserve")
+	}
+	user, err := loadSellUserSnapshot(q, ctx, req.UserAddress)
+	if err != nil {
+		return nil, err
+	}
+	maxTokenIn := minBigQuote(user.balance, new(big.Int).Div(new(big.Int).Set(q.supply), big.NewInt(100)))
+	if maxTokenIn.Sign() <= 0 {
+		return nil, errors.New("user has no token balance available within the sell limit")
+	}
+	points, err := q.loadCurvePoints(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tokenIn, ok := minCostSatisfyingQuote(big.NewInt(1), maxTokenIn, func(candidate *big.Int) bool {
+		gross, areaErr := curveEffectiveArea(points, new(big.Int).Sub(q.supply, candidate), q.supply, q.floor, false)
+		if areaErr != nil {
+			return false
+		}
+		_, _, _, cashOut := sellAmountsForGross(q, user, candidate, gross)
+		return cashOut.Cmp(targetCashOut) >= 0
+	})
+	if !ok {
+		return nil, errors.New("target cashOut cannot be reached within wallet balance and the 1% single-trade limit")
+	}
+	verifiedGross, err := q.curveCall(ctx, "sellReturn", q.supply, tokenIn, q.floor)
+	if err != nil {
+		return nil, err
+	}
+	_, _, _, verifiedCashOut := sellAmountsForGross(q, user, tokenIn, verifiedGross)
+	if verifiedCashOut.Cmp(targetCashOut) < 0 {
+		return nil, errors.New("sell reverse quote verification failed")
+	}
+	quote, err := previewSellWithContext(q, ctx, user, tokenIn)
+	if err != nil {
+		return nil, err
+	}
+	return &models.SellByCashQuoteResponse{
+		RequestedCashOut: formatWAD(targetCashOut, 18), TokenIn: formatWAD(tokenIn, 18), GrossStable: quote.GrossStable,
+		FeeStable: quote.FeeStable, ProfitStable: quote.ProfitStable, ProfitTaxStable: quote.ProfitTaxStable, CashOut: quote.CashOut,
+		CurrentPrice: quote.CurrentPrice, NewPrice: quote.NewPrice, AveragePrice: quote.AveragePrice,
+		PriceImpactPct: quote.PriceImpactPct, SnapshotBlock: quote.SnapshotBlock,
+	}, nil
+}
+
+func previewSellWithContext(q *onChainQuoteContext, ctx context.Context, user sellUserSnapshot, tokenIn *big.Int) (*models.SellQuoteResponse, error) {
 	if q.projectState != 2 {
 		return nil, errors.New("sell requires project state trading")
 	}
@@ -457,36 +589,10 @@ func (s *QuoteService) previewSellOnChain(req models.SellQuoteRequest) (*models.
 	if err != nil {
 		return nil, err
 	}
-	fee := ceilPPM(gross, q.sellFee)
-	tax := big.NewInt(0)
-	if !common.IsHexAddress(req.UserAddress) {
-		return nil, errors.New("userAddress must be a valid EVM address")
-	}
-	user := common.HexToAddress(req.UserAddress)
-	userValues, userErr := q.batchCall(ctx, q.projectABI, q.project, []quoteBatchCall{
-		{method: "balanceOf", args: []interface{}{user}},
-		{method: "costBasis", args: []interface{}{user}},
-	})
-	if userErr != nil || len(userValues) != 2 || len(userValues[0]) == 0 || len(userValues[1]) == 0 {
-		return nil, errors.New("cannot read user cost basis")
-	}
-	balance, balanceOK := quoteBigInt(userValues[0][0])
-	cost, costOK := quoteBigInt(userValues[1][0])
-	if !balanceOK || !costOK {
-		return nil, errors.New("cannot read user cost basis")
-	}
-	if tokenIn.Cmp(balance) > 0 {
+	if tokenIn.Cmp(user.balance) > 0 {
 		return nil, errors.New("tokenIn exceeds user balance")
 	}
-	profit := big.NewInt(0)
-	if balance.Sign() > 0 {
-		basis := new(big.Int).Div(new(big.Int).Mul(cost, tokenIn), balance)
-		if gross.Cmp(basis) > 0 {
-			profit.Sub(gross, basis)
-			tax = ceilPPM(profit, q.profitTax)
-		}
-	}
-	cashOut := new(big.Int).Sub(new(big.Int).Sub(gross, fee), tax)
+	fee, profit, tax, cashOut := sellAmountsForGross(q, user, tokenIn, gross)
 	if cashOut.Sign() < 0 {
 		return nil, errors.New("sell fees and tax exceed gross return")
 	}
@@ -514,6 +620,21 @@ func (s *QuoteService) previewSellOnChain(req models.SellQuoteRequest) (*models.
 		CurrentPrice: formatWAD(q.currentPrice, 12), NewPrice: formatWAD(newPrice, 12), AveragePrice: formatWAD(averagePriceFixed(cashOut, tokenIn), 12),
 		PriceImpactPct: formatWAD(priceImpactPctFixed(q.currentPrice, newPrice), 6), SnapshotBlock: q.snapshotBlock,
 	}, nil
+}
+
+func sellAmountsForGross(q *onChainQuoteContext, user sellUserSnapshot, tokenIn, gross *big.Int) (fee, profit, tax, cashOut *big.Int) {
+	fee = ceilPPM(gross, q.sellFee)
+	profit = new(big.Int)
+	tax = new(big.Int)
+	if user.balance.Sign() > 0 {
+		basis := new(big.Int).Div(new(big.Int).Mul(new(big.Int).Set(user.costBasis), tokenIn), user.balance)
+		if gross.Cmp(basis) > 0 {
+			profit.Sub(new(big.Int).Set(gross), basis)
+			tax = ceilPPM(profit, q.profitTax)
+		}
+	}
+	cashOut = new(big.Int).Sub(new(big.Int).Sub(new(big.Int).Set(gross), fee), tax)
+	return
 }
 
 func (s *QuoteService) previewPledgeOnChain(req models.PledgeQuoteRequest) (*models.PledgeQuoteResponse, error) {
@@ -808,6 +929,112 @@ func ceilDivQuote(numerator, denominator *big.Int) *big.Int {
 		return new(big.Int)
 	}
 	return new(big.Int).Div(new(big.Int).Add(new(big.Int).Set(numerator), new(big.Int).Sub(new(big.Int).Set(denominator), big.NewInt(1))), denominator)
+}
+
+func minimumBuyCashForNet(netCost, buyFeeRate *big.Int) (*big.Int, bool) {
+	if netCost == nil || netCost.Sign() <= 0 || buyFeeRate == nil || buyFeeRate.Sign() < 0 || buyFeeRate.Cmp(big.NewInt(1_000_000)) >= 0 {
+		return nil, false
+	}
+	denominator := new(big.Int).Sub(big.NewInt(1_000_000), buyFeeRate)
+	high := ceilDivQuote(new(big.Int).Mul(new(big.Int).Set(netCost), big.NewInt(1_000_000)), denominator)
+	high.Add(high, big.NewInt(2))
+	return minCostSatisfyingQuote(netCost, high, func(cash *big.Int) bool {
+		net := new(big.Int).Sub(new(big.Int).Set(cash), ceilPPM(cash, buyFeeRate))
+		return net.Cmp(netCost) >= 0
+	})
+}
+
+func curveEffectiveArea(points []curveRawPoint, fromSupply, toSupply, floorPrice *big.Int, roundUp bool) (*big.Int, error) {
+	if len(points) < 2 || fromSupply == nil || toSupply == nil || floorPrice == nil || fromSupply.Sign() < 0 || fromSupply.Cmp(toSupply) >= 0 {
+		return nil, errors.New("invalid curve area input")
+	}
+	area := new(big.Int)
+	cursor := new(big.Int).Set(fromSupply)
+	for cursor.Cmp(toSupply) < 0 {
+		left, right := curveSegment(points, cursor)
+		segmentEnd := new(big.Int).Set(points[right].supply)
+		if segmentEnd.Cmp(cursor) <= 0 || segmentEnd.Cmp(toSupply) > 0 {
+			segmentEnd.Set(toSupply)
+		}
+		segmentArea := curveEffectiveAreaInSegment(points, cursor, segmentEnd, left, right, floorPrice, roundUp)
+		area.Add(area, segmentArea)
+		cursor.Set(segmentEnd)
+	}
+	return area, nil
+}
+
+func curveSegment(points []curveRawPoint, supply *big.Int) (int, int) {
+	last := len(points) - 1
+	if supply.Cmp(points[last].supply) >= 0 {
+		return last - 1, last
+	}
+	low, high := 0, last
+	for low+1 < high {
+		mid := (low + high) / 2
+		if points[mid].supply.Cmp(supply) <= 0 {
+			low = mid
+		} else {
+			high = mid
+		}
+	}
+	return low, high
+}
+
+func curveRawPrice(points []curveRawPoint, supply *big.Int, left, right int) *big.Int {
+	leftSupply, rightSupply := points[left].supply, points[right].supply
+	leftPrice, rightPrice := points[left].rawPrice, points[right].rawPrice
+	if rightPrice.Cmp(leftPrice) == 0 {
+		return new(big.Int).Set(leftPrice)
+	}
+	priceDelta := new(big.Int).Sub(rightPrice, leftPrice)
+	supplyDelta := new(big.Int).Sub(supply, leftSupply)
+	width := new(big.Int).Sub(rightSupply, leftSupply)
+	return new(big.Int).Add(new(big.Int).Set(leftPrice), mulDivQuote(priceDelta, supplyDelta, width, false))
+}
+
+func curveEffectiveAreaInSegment(points []curveRawPoint, fromSupply, toSupply *big.Int, left, right int, floorPrice *big.Int, roundUp bool) *big.Int {
+	startPrice := curveRawPrice(points, fromSupply, left, right)
+	endPrice := curveRawPrice(points, toSupply, left, right)
+	if floorPrice.Cmp(startPrice) <= 0 {
+		return curveTrapezoidArea(fromSupply, toSupply, startPrice, endPrice, roundUp)
+	}
+	if floorPrice.Cmp(endPrice) >= 0 {
+		return mulDivQuote(floorPrice, new(big.Int).Sub(toSupply, fromSupply), quoteWAD, roundUp)
+	}
+	cross := curveCrossSupply(points, left, right, floorPrice)
+	if cross.Cmp(fromSupply) < 0 {
+		cross.Set(fromSupply)
+	}
+	if cross.Cmp(toSupply) > 0 {
+		cross.Set(toSupply)
+	}
+	floorArea := mulDivQuote(floorPrice, new(big.Int).Sub(cross, fromSupply), quoteWAD, roundUp)
+	return floorArea.Add(floorArea, curveTrapezoidArea(cross, toSupply, floorPrice, endPrice, roundUp))
+}
+
+func curveTrapezoidArea(fromSupply, toSupply, startPrice, endPrice *big.Int, roundUp bool) *big.Int {
+	prices := new(big.Int).Add(new(big.Int).Set(startPrice), endPrice)
+	width := new(big.Int).Sub(toSupply, fromSupply)
+	return mulDivQuote(prices, width, new(big.Int).Mul(big.NewInt(2), quoteWAD), roundUp)
+}
+
+func curveCrossSupply(points []curveRawPoint, left, right int, price *big.Int) *big.Int {
+	leftSupply, rightSupply := points[left].supply, points[right].supply
+	leftPrice, rightPrice := points[left].rawPrice, points[right].rawPrice
+	if rightPrice.Cmp(leftPrice) <= 0 {
+		return new(big.Int).Set(rightSupply)
+	}
+	priceDelta := new(big.Int).Sub(price, leftPrice)
+	width := new(big.Int).Sub(rightSupply, leftSupply)
+	return new(big.Int).Add(new(big.Int).Set(leftSupply), mulDivQuote(priceDelta, width, new(big.Int).Sub(rightPrice, leftPrice), true))
+}
+
+func mulDivQuote(x, y, denominator *big.Int, roundUp bool) *big.Int {
+	product := new(big.Int).Mul(new(big.Int).Set(x), y)
+	if roundUp && product.Sign() > 0 {
+		product.Add(product, new(big.Int).Sub(new(big.Int).Set(denominator), big.NewInt(1)))
+	}
+	return product.Div(product, denominator)
 }
 
 func maxBigQuote(values ...*big.Int) *big.Int {

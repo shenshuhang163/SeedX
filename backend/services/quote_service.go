@@ -50,11 +50,25 @@ func (s *QuoteService) PreviewBuy(req models.BuyQuoteRequest) (*models.BuyQuoteR
 	return s.previewBuyOnChain(req)
 }
 
+func (s *QuoteService) PreviewBuyByToken(req models.BuyByTokenQuoteRequest) (*models.BuyByTokenQuoteResponse, error) {
+	if strings.TrimSpace(req.ProjectAddress) == "" || strings.TrimSpace(req.TokenOut) == "" {
+		return nil, errors.New("projectAddress and tokenOut are required")
+	}
+	return s.previewBuyByTokenOnChain(req)
+}
+
 func (s *QuoteService) PreviewSell(req models.SellQuoteRequest) (*models.SellQuoteResponse, error) {
 	if strings.TrimSpace(req.ProjectAddress) == "" || strings.TrimSpace(req.UserAddress) == "" || strings.TrimSpace(req.TokenIn) == "" {
 		return nil, errors.New("projectAddress, userAddress and tokenIn are required")
 	}
 	return s.previewSellOnChain(req)
+}
+
+func (s *QuoteService) PreviewSellByCash(req models.SellByCashQuoteRequest) (*models.SellByCashQuoteResponse, error) {
+	if strings.TrimSpace(req.ProjectAddress) == "" || strings.TrimSpace(req.UserAddress) == "" || strings.TrimSpace(req.CashOut) == "" {
+		return nil, errors.New("projectAddress, userAddress and cashOut are required")
+	}
+	return s.previewSellByCashOnChain(req)
 }
 
 func (s *QuoteService) PreviewPledge(req models.PledgeQuoteRequest) (*models.PledgeQuoteResponse, error) {

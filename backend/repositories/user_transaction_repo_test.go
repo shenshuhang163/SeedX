@@ -14,13 +14,15 @@ func TestSummarizeUserTransactionUsesUSDTDisplayAmount(t *testing.T) {
 			name:         "buy trims trailing stable decimals",
 			txType:       "buy",
 			amountStable: "100.000000000000000000",
-			want:         "买入 RISEAI，花费 100 USDT",
+			amountToken:  "98000.000000000000000000",
+			want:         "买入 98000 RISEAI，花费 100 USDT",
 		},
 		{
 			name:         "pledge trims trailing stable decimals",
 			txType:       "pledge_buy",
 			amountStable: "0.950620000000000000",
-			want:         "质押加仓 RISEAI，自付 0.95062 USDT",
+			amountToken:  "981.000000000000000000",
+			want:         "质押加仓获得 981 RISEAI，自付 0.95062 USDT",
 		},
 		{
 			name:         "sell trims token and stable decimals",

@@ -109,3 +109,51 @@ func TestPledgeConstraintErrorSurvivesWrapping(t *testing.T) {
 		t.Fatalf("unexpected error data: %+v", data)
 	}
 }
+
+func TestMinimumBuyCashForNetMatchesContractCeilFee(t *testing.T) {
+	netCost := new(big.Int).Mul(big.NewInt(98), quoteWAD)
+	cash, ok := minimumBuyCashForNet(netCost, big.NewInt(20_000))
+	if !ok || cash.Cmp(new(big.Int).Mul(big.NewInt(100), quoteWAD)) != 0 {
+		t.Fatalf("cash = %v, %t; want 100 WAD", cash, ok)
+	}
+	net := new(big.Int).Sub(new(big.Int).Set(cash), ceilPPM(cash, big.NewInt(20_000)))
+	if net.Cmp(netCost) < 0 {
+		t.Fatalf("net cash %s is below cost %s", net, netCost)
+	}
+	previous := new(big.Int).Sub(new(big.Int).Set(cash), big.NewInt(1))
+	previousNet := new(big.Int).Sub(previous, ceilPPM(previous, big.NewInt(20_000)))
+	if previousNet.Cmp(netCost) >= 0 {
+		t.Fatal("buy cash result is not minimal")
+	}
+}
+
+func TestCurveEffectiveAreaMatchesLinearSellReturn(t *testing.T) {
+	points := []curveRawPoint{
+		{supply: new(big.Int), rawPrice: new(big.Int).Set(quoteWAD)},
+		{supply: new(big.Int).Mul(big.NewInt(100), quoteWAD), rawPrice: new(big.Int).Mul(big.NewInt(2), quoteWAD)},
+	}
+	from := new(big.Int).Mul(big.NewInt(90), quoteWAD)
+	to := new(big.Int).Mul(big.NewInt(100), quoteWAD)
+	area, err := curveEffectiveArea(points, from, to, new(big.Int), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := new(big.Int).Div(new(big.Int).Mul(big.NewInt(195), quoteWAD), big.NewInt(10))
+	if area.Cmp(want) != 0 {
+		t.Fatalf("area = %s, want %s", area, want)
+	}
+}
+
+func TestSellAmountsIncludeUserSpecificProfitTax(t *testing.T) {
+	q := &onChainQuoteContext{sellFee: big.NewInt(20_000), profitTax: big.NewInt(100_000)}
+	user := sellUserSnapshot{
+		balance:   new(big.Int).Mul(big.NewInt(100), quoteWAD),
+		costBasis: new(big.Int).Mul(big.NewInt(50), quoteWAD),
+	}
+	tokenIn := new(big.Int).Mul(big.NewInt(10), quoteWAD)
+	gross := new(big.Int).Mul(big.NewInt(10), quoteWAD)
+	fee, profit, tax, cashOut := sellAmountsForGross(q, user, tokenIn, gross)
+	if formatWAD(fee, 18) != "0.2" || formatWAD(profit, 18) != "5" || formatWAD(tax, 18) != "0.5" || formatWAD(cashOut, 18) != "9.3" {
+		t.Fatalf("unexpected sell amounts fee=%s profit=%s tax=%s cash=%s", fee, profit, tax, cashOut)
+	}
+}

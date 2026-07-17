@@ -28,6 +28,20 @@ func (c *QuoteController) PreviewBuy() {
 	c.JSONOK(resp)
 }
 
+func (c *QuoteController) PreviewBuyByToken() {
+	var req models.BuyByTokenQuoteRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(30013, "invalid request body")
+		return
+	}
+	resp, err := c.quoteService.PreviewBuyByToken(req)
+	if err != nil {
+		c.JSONError(30014, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
 func (c *QuoteController) PreviewSell() {
 	var req models.SellQuoteRequest
 	if err := c.DecodeJSON(&req); err != nil {
@@ -37,6 +51,20 @@ func (c *QuoteController) PreviewSell() {
 	resp, err := c.quoteService.PreviewSell(req)
 	if err != nil {
 		c.JSONError(30004, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *QuoteController) PreviewSellByCash() {
+	var req models.SellByCashQuoteRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(30015, "invalid request body")
+		return
+	}
+	resp, err := c.quoteService.PreviewSellByCash(req)
+	if err != nil {
+		c.JSONError(30016, err.Error())
 		return
 	}
 	c.JSONOK(resp)
