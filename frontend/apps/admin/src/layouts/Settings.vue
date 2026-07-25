@@ -80,7 +80,6 @@
 import {
   ExpandIcon,
   GlobeIcon,
-  LockIcon,
   LogOutIcon,
   MoonIcon,
   PaletteIcon,
@@ -93,17 +92,14 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
-import { useModal } from '../hooks';
 import { changeLocale, SUPPORTED_LOCALES } from '../locales';
 import { useThemeStore, useUserStore } from '../stores';
 import { eventBus } from '../utils/eventBus';
-import ChangePasswordModal from '../views/profile/ChangePasswordModal.vue';
 
 const { locale, t } = useI18n();
 const themeStore = useThemeStore();
 const userStore = useUserStore();
 const router = useRouter();
-const { showModal } = useModal();
 
 const isFullscreen = ref(false);
 
@@ -112,11 +108,6 @@ const menus = computed(() => [
     icon: SettingsIcon,
     label: t('profile.title'),
     onClick: () => router.push('/profile'),
-  },
-  {
-    icon: LockIcon,
-    label: t('profile.changePassword'),
-    onClick: () => showModal(ChangePasswordModal),
   },
 ]);
 

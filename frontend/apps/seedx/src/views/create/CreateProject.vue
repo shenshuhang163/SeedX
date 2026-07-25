@@ -94,7 +94,7 @@
               {{
                 isZh
                   ? '请拖拽或选择您项目的官方标识/主视觉。该资产会在代币大厅卡片与二级曲线详情页中做核心展示。'
-                  : 'Upload a custom emblem or vector image for your protocol. This logo anchors roadshow presentations.'
+                  : 'Upload a custom emblem or brand image for your protocol. This logo anchors roadshow presentations.'
               }}
             </p>
 
@@ -115,7 +115,7 @@
               <input
                 ref="logoInputRef"
                 type="file"
-                accept="image/jpeg,image/png,image/gif,image/webp,image/svg+xml"
+                accept="image/jpeg,image/png,image/gif,image/webp"
                 class="absolute inset-0 z-20 h-full w-full cursor-pointer opacity-0"
                 :disabled="logoUploading"
                 @change="handleLogoUpload"
@@ -167,7 +167,7 @@
                   </span>
                   {{ isZh ? ' 或将图像拖拽至此' : ' or drag & drop logo here' }}
                 </div>
-                <p class="font-mono text-[12px] text-slate-500">PNG, JPG, WEBP, SVG (Max 2MB)</p>
+                <p class="font-mono text-[12px] text-slate-500">PNG, JPG, GIF, WEBP (Max 2MB)</p>
               </div>
             </div>
           </div>
@@ -180,7 +180,7 @@
                 3
               </span>
               <h3 class="text-lg font-medium text-white">
-                {{ isZh ? '验证节点质押与年化设定' : 'Staking & Node Parameters' }}
+                {{ isZh ? '验证节点与档位参数' : 'Node & Scale Tier Parameters' }}
               </h3>
             </div>
 
@@ -252,24 +252,14 @@
                   }}
                 </div>
               </a-form-item>
-              <div class="space-y-1 md:col-span-2">
-                <div class="mb-2 flex items-center justify-between font-mono text-xs">
-                  <span class="text-slate-450">
-                    {{ isZh ? '链下估算 APY（非合约参数）' : 'Off-chain APY estimate (not on-chain)' }}
-                  </span>
-                  <span class="font-bold text-[#f7d794]">{{ form.pledgeApy }}% APY</span>
-                </div>
-                <input
-                  v-model.number="form.pledgeApy"
-                  type="range"
-                  min="5"
-                  max="40"
-                  class="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-900 accent-amber-400"
-                />
-                <div class="mt-1 flex justify-between font-mono text-[12px] text-slate-500">
-                  <span>5% {{ isZh ? '稳定分配' : 'Stabilizer' }}</span>
-                  <span>40% {{ isZh ? '激进高爆' : 'Extreme APY' }}</span>
-                </div>
+              <div
+                class="md:col-span-2 rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2 font-sans text-[11px] text-slate-400"
+              >
+                {{
+                  isZh
+                    ? '普通质押仓位不计年息；质押用于抵押加仓买入，请勿配置虚假 APY。'
+                    : 'Ordinary pledge positions do not accrue APY; pledge is collateral for leveraged buy-in.'
+                }}
               </div>
             </div>
 
@@ -321,18 +311,20 @@
               <a-form-item class="mb-0" :label="isZh ? '买入手续费 %' : 'Buy fee %'">
                 <a-input-number
                   v-model:value="form.buyFeeRatePct"
-                  :min="0"
+                  :min="0.01"
                   :max="5"
-                  :step="0.1"
+                  :step="0.01"
+                  :precision="2"
                   class="launchpad-input w-full"
                 />
               </a-form-item>
               <a-form-item class="mb-0" :label="isZh ? '卖出手续费 %' : 'Sell fee %'">
                 <a-input-number
                   v-model:value="form.sellFeeRatePct"
-                  :min="0"
+                  :min="0.01"
                   :max="5"
-                  :step="0.1"
+                  :step="0.01"
+                  :precision="2"
                   class="launchpad-input w-full"
                 />
               </a-form-item>
@@ -341,14 +333,15 @@
                   v-model:value="form.profitTaxRatePct"
                   :min="0"
                   :max="30"
-                  :step="0.1"
+                  :step="0.01"
+                  :precision="2"
                   class="launchpad-input w-full"
                 />
               </a-form-item>
               <a-form-item class="mb-0" :label="isZh ? '单笔买入最小' : 'Min single buy'">
                 <a-input-number
                   v-model:value="form.minSingleBuy"
-                  :min="0.000001"
+                  :min="1"
                   :step="1"
                   class="launchpad-input w-full"
                 />
@@ -361,6 +354,66 @@
                   class="launchpad-input w-full"
                 />
               </a-form-item>
+            </div>
+            <p class="font-mono text-[11px] text-slate-500">
+              {{
+                isZh
+                  ? '买卖费 0.01%–5.00%（步长 0.01%）；盈利税 0%–30.00%（步长 0.01%）；单笔最小 ≥ 1 稳定币。'
+                  : 'Buy/sell fee 0.01%–5.00% (step 0.01%); profit tax 0%–30.00% (step 0.01%); min single buy ≥ 1 stable.'
+              }}
+            </p>
+
+            <div class="space-y-3 rounded-xl border border-white/10 bg-white/[0.02] p-4">
+              <div class="font-sans text-sm text-slate-200">
+                {{ isZh ? '手续费四路分配（合计 10000 bps）' : 'Fee split (must total 10000 bps)' }}
+              </div>
+              <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+                <a-form-item class="mb-0" :label="isZh ? '地板 bps' : 'Floor bps'">
+                  <a-input-number v-model:value="form.feeFloorBps" :min="5000" :max="10000" :step="1" class="launchpad-input w-full" />
+                </a-form-item>
+                <a-form-item class="mb-0" :label="isZh ? '节点 bps' : 'Node bps'">
+                  <a-input-number v-model:value="form.feeNodeBps" :min="0" :max="5000" :step="1" class="launchpad-input w-full" />
+                </a-form-item>
+                <a-form-item class="mb-0" :label="isZh ? 'Issuer bps' : 'Issuer bps'">
+                  <a-input-number v-model:value="form.feeIssuerBps" :min="0" :max="2500" :step="1" class="launchpad-input w-full" />
+                </a-form-item>
+                <a-form-item class="mb-0" :label="isZh ? '平台 bps' : 'Platform bps'">
+                  <a-input-number v-model:value="form.feePlatformBps" :min="0" :max="2500" :step="1" class="launchpad-input w-full" />
+                </a-form-item>
+              </div>
+              <div class="font-mono text-[11px]" :class="feeSplitValid ? 'text-emerald-400' : 'text-rose-400'">
+                {{ isZh ? '手续费合计' : 'Fee total' }}: {{ feeSplitTotal }} / 10000
+              </div>
+            </div>
+
+            <div class="space-y-3 rounded-xl border border-white/10 bg-white/[0.02] p-4">
+              <div class="font-sans text-sm text-slate-200">
+                {{ isZh ? '盈利税四路分配（合计 10000 bps）' : 'Tax split (must total 10000 bps)' }}
+              </div>
+              <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+                <a-form-item class="mb-0" :label="isZh ? '地板 bps' : 'Floor bps'">
+                  <a-input-number v-model:value="form.taxFloorBps" :min="5000" :max="10000" :step="1" class="launchpad-input w-full" />
+                </a-form-item>
+                <a-form-item class="mb-0" :label="isZh ? '节点 bps' : 'Node bps'">
+                  <a-input-number v-model:value="form.taxNodeBps" :min="0" :max="5000" :step="1" class="launchpad-input w-full" />
+                </a-form-item>
+                <a-form-item class="mb-0" :label="isZh ? 'Issuer bps' : 'Issuer bps'">
+                  <a-input-number v-model:value="form.taxIssuerBps" :min="0" :max="2500" :step="1" class="launchpad-input w-full" />
+                </a-form-item>
+                <a-form-item class="mb-0" :label="isZh ? '平台 bps' : 'Platform bps'">
+                  <a-input-number v-model:value="form.taxPlatformBps" :min="0" :max="2500" :step="1" class="launchpad-input w-full" />
+                </a-form-item>
+              </div>
+              <div class="font-mono text-[11px]" :class="taxSplitValid ? 'text-emerald-400' : 'text-rose-400'">
+                {{ isZh ? '盈利税合计' : 'Tax total' }}: {{ taxSplitTotal }} / 10000
+              </div>
+              <p class="font-mono text-[11px] text-slate-500">
+                {{
+                  isZh
+                    ? '地板 ≥ 5000；Issuer+平台 ≤ 2500；手续费非地板三项派生的 LP creator+platform ≥ 1000。'
+                    : 'Floor ≥ 5000; Issuer+Platform ≤ 2500; fee-derived LP creator+platform ≥ 1000.'
+                }}
+              </p>
             </div>
 
             <div class="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3">
@@ -612,9 +665,9 @@
               </div>
               <div>
                 <div class="font-mono text-slate-500">
-                  {{ isZh ? '预计质押年息' : 'Pledge Yield' }}
+                  {{ isZh ? '买入手续费' : 'Buy fee' }}
                 </div>
-                <div class="text-xs font-bold text-amber-300">{{ form.pledgeApy }}% APY</div>
+                <div class="text-xs font-bold text-amber-300">{{ form.buyFeeRatePct }}%</div>
               </div>
             </div>
           </div>
@@ -708,6 +761,18 @@ function pctToPpm(pct: number) {
   return Math.round(Math.max(0, pct) * 10_000);
 }
 
+function isValidPpmStep(ppm: number, min: number, max: number) {
+  return Number.isInteger(ppm) && ppm >= min && ppm <= max && ppm % 100 === 0;
+}
+
+function validateSplitBps(floor: number, node: number, issuer: number, platform: number) {
+  const total = floor + node + issuer + platform;
+  if (total !== 10000) return 'sum';
+  if (floor < 5000) return 'floor';
+  if (issuer + platform > 2500) return 'issuer_platform';
+  return null;
+}
+
 const enabledTiers = computed(() => {
   const tiers = store.publicConfig?.scaleTiers || [];
   const enabled = tiers.filter((tier) => tier.enabled);
@@ -777,7 +842,6 @@ const form = reactive({
   nodeCount: 0,
   nodePrice: 0,
   maxSupply: 5000000,
-  pledgeApy: 22,
   buyFeeRatePct: 2,
   sellFeeRatePct: 2,
   profitTaxRatePct: 10,
@@ -827,12 +891,24 @@ const symbolValidationHelp = computed(() => {
 });
 const symbolValidationStatus = computed(() => (symbolValidationHelp.value ? 'error' : undefined));
 
+const feeSplitTotal = computed(
+  () => form.feeFloorBps + form.feeNodeBps + form.feeIssuerBps + form.feePlatformBps,
+);
+const taxSplitTotal = computed(
+  () => form.taxFloorBps + form.taxNodeBps + form.taxIssuerBps + form.taxPlatformBps,
+);
+const feeSplitValid = computed(
+  () => validateSplitBps(form.feeFloorBps, form.feeNodeBps, form.feeIssuerBps, form.feePlatformBps) == null,
+);
+const taxSplitValid = computed(
+  () => validateSplitBps(form.taxFloorBps, form.taxNodeBps, form.taxIssuerBps, form.taxPlatformBps) == null,
+);
+
 const ALLOWED_LOGO_TYPES = new Set([
   'image/jpeg',
   'image/png',
   'image/gif',
   'image/webp',
-  'image/svg+xml',
 ]);
 
 const floorPrice = computed(() =>
@@ -854,8 +930,8 @@ function validateLogoFile(file: File) {
   if (!ALLOWED_LOGO_TYPES.has(file.type)) {
     message.warning(
       isZh.value
-        ? '仅支持 JPG、PNG、GIF、WebP 或 SVG 格式。'
-        : 'Only JPG, PNG, GIF, WebP, or SVG images are supported.',
+        ? '仅支持 JPG、PNG、GIF、WebP 格式。'
+        : 'Only JPG, PNG, GIF, or WebP images are supported.',
     );
     return false;
   }
@@ -996,11 +1072,70 @@ function triggerLaunchSimulation() {
     return;
   }
 
-  if (form.minSingleBuy <= 0 || form.maxSingleBuy < form.minSingleBuy) {
+  if (form.minSingleBuy < 1 || form.maxSingleBuy < form.minSingleBuy) {
     message.warning(
-      isZh.value ? '单笔买入范围不合法。' : 'Invalid min/max single buy range.',
+      isZh.value
+        ? '单笔买入最小须 ≥ 1 稳定币，且最大不得小于最小。'
+        : 'Min single buy must be ≥ 1 stable, and max must be ≥ min.',
     );
     return;
+  }
+
+  const buyPpm = pctToPpm(form.buyFeeRatePct);
+  const sellPpm = pctToPpm(form.sellFeeRatePct);
+  const taxPpm = pctToPpm(form.profitTaxRatePct);
+  if (!isValidPpmStep(buyPpm, 100, 50000) || !isValidPpmStep(sellPpm, 100, 50000)) {
+    message.warning(
+      isZh.value
+        ? '买卖手续费须为 0.01%–5.00%，且步长 0.01%。'
+        : 'Buy/sell fee must be 0.01%–5.00% in 0.01% steps.',
+    );
+    return;
+  }
+  if (taxPpm < 0 || taxPpm > 300000 || taxPpm % 100 !== 0) {
+    message.warning(
+      isZh.value
+        ? '盈利税须为 0%–30.00%，且步长 0.01%。'
+        : 'Profit tax must be 0%–30.00% in 0.01% steps.',
+    );
+    return;
+  }
+
+  const feeSplitError = validateSplitBps(
+    form.feeFloorBps,
+    form.feeNodeBps,
+    form.feeIssuerBps,
+    form.feePlatformBps,
+  );
+  const taxSplitError = validateSplitBps(
+    form.taxFloorBps,
+    form.taxNodeBps,
+    form.taxIssuerBps,
+    form.taxPlatformBps,
+  );
+  if (feeSplitError || taxSplitError) {
+    message.warning(
+      isZh.value
+        ? '手续费/盈利税四路分配须合计 10000 bps，地板 ≥ 5000，Issuer+平台 ≤ 2500。'
+        : 'Fee/tax splits must total 10000 bps, floor ≥ 5000, issuer+platform ≤ 2500.',
+    );
+    return;
+  }
+
+  // 手续费非地板三项归一化后的 LP creator+platform ≥ 1000 bps
+  const nonFloor = form.feeNodeBps + form.feeIssuerBps + form.feePlatformBps;
+  if (nonFloor > 0) {
+    const lpCreatorPlusPlatform = Math.floor(
+      ((form.feeIssuerBps + form.feePlatformBps) * 10000) / nonFloor,
+    );
+    if (lpCreatorPlusPlatform < 1000) {
+      message.warning(
+        isZh.value
+          ? '手续费非地板分配派生的 LP creator+platform 须至少 1000 bps。'
+          : 'Fee-derived LP creator+platform share must be at least 1000 bps.',
+      );
+      return;
+    }
   }
 
   if (form.altTokenEnabled) {
@@ -1109,30 +1244,63 @@ function confirmCreateGuards(txParams: CreateProjectTxParams): Promise<boolean> 
     ? new Date(Number(txParams.deadline) * 1000).toLocaleString()
     : '-';
   const stable = store.stableTokenSymbol || 'USDTTest';
+  const cfg = txParams.normalizedConfig;
+  const ppmToPct = (ppm?: number) =>
+    ppm == null ? '-' : (ppm / 10_000).toFixed(2);
+  const alt = cfg?.altToken;
+  const altLine = alt?.enabled
+    ? `${alt.symbol || 'ALT'} @ ${alt.address} × ${alt.amountPerNode} / node (decimals=${alt.decimals})`
+    : isZh.value
+      ? '未启用'
+      : 'Disabled';
+
+  const rows = cfg
+    ? [
+        `${isZh.value ? '代币' : 'Token'}: ${cfg.tokenName} (${cfg.tokenSymbol})`,
+        `${isZh.value ? '节点' : 'Nodes'}: ${cfg.nodeCount} × ${cfg.nodePrice} ${stable}`,
+        `${isZh.value ? '买入/卖出费' : 'Buy/Sell fee'}: ${ppmToPct(cfg.buyFeeRatePpm)}% / ${ppmToPct(cfg.sellFeeRatePpm)}%`,
+        `${isZh.value ? '盈利税' : 'Profit tax'}: ${ppmToPct(cfg.profitTaxRatePpm)}%`,
+        `${isZh.value ? '单笔买入' : 'Single buy'}: ${cfg.minSingleBuy} – ${cfg.maxSingleBuy} ${stable}`,
+        `${isZh.value ? '手续费分配' : 'Fee split'}: F${cfg.feeFloorBps}/N${cfg.feeNodeBps}/I${cfg.feeIssuerBps}/P${cfg.feePlatformBps}`,
+        `${isZh.value ? '盈利税分配' : 'Tax split'}: F${cfg.taxFloorBps}/N${cfg.taxNodeBps}/I${cfg.taxIssuerBps}/P${cfg.taxPlatformBps}`,
+        `${isZh.value ? '附带资产' : 'Alt token'}: ${altLine}`,
+      ]
+    : [];
 
   return new Promise((resolve) => {
     Modal.confirm({
-      title: isZh.value ? '确认创建项目交易参数' : 'Confirm create-project guards',
-      content: h('div', { class: '!mt-4 space-y-2 text-sm' }, [
+      title: isZh.value ? '最终确认建项参数（normalizedConfig）' : 'Confirm normalized create config',
+      width: 560,
+      content: h('div', { class: '!mt-4 max-h-[50vh] space-y-2 overflow-y-auto text-sm' }, [
+        ...rows.map((text) => h('p', { class: 'm-0' }, text)),
         h(
           'p',
-          null,
+          { class: 'm-0 border-t border-slate-200 pt-2' },
           isZh.value
             ? `最高建项费 maxCreationFee：${fee} ${stable}`
             : `maxCreationFee: ${fee} ${stable}`,
         ),
         h(
           'p',
-          null,
+          { class: 'm-0' },
           isZh.value
             ? `档位版本 expectedTierVersion：${tierVersion}`
             : `expectedTierVersion: ${tierVersion}`,
         ),
         h(
           'p',
-          null,
+          { class: 'm-0' },
           isZh.value ? `交易截止 deadline：${deadlineText}` : `deadline: ${deadlineText}`,
         ),
+        !cfg
+          ? h(
+              'p',
+              { class: 'm-0 text-amber-600' },
+              isZh.value
+                ? '后端未返回 normalizedConfig，请核对接口版本后再提交。'
+                : 'normalizedConfig missing from API; verify backend version before submitting.',
+            )
+          : null,
       ]),
       okText: isZh.value ? '确认并签名' : 'Confirm & sign',
       cancelText: isZh.value ? '取消' : 'Cancel',

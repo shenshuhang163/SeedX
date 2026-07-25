@@ -1,6 +1,7 @@
 import { request } from '../utils';
 
 import type {
+  PledgeBuyRangeResult,
   QuoteBuyResult,
   QuotePledgeResult,
   QuoteSellResult,
@@ -21,6 +22,21 @@ export async function previewSell(projectAddress: string, userAddress: string, t
     url: '/api/quotes/preview-sell',
     method: 'post',
     data: { projectAddress, userAddress, tokenIn },
+  });
+  return res.data;
+}
+
+export async function fetchPledgeBuyRange(
+  projectAddress: string,
+  userAddress: string,
+  pledgeToken: string,
+  options?: { showError?: boolean },
+) {
+  const res = await request<PledgeBuyRangeResult>({
+    url: '/api/quotes/pledge-buy-range',
+    method: 'post',
+    data: { projectAddress, userAddress, pledgeToken },
+    showError: options?.showError,
   });
   return res.data;
 }

@@ -8,15 +8,18 @@ export interface AuthNonceData {
   expiresAt: string;
 }
 
+/** Cookie 会话下登录 JSON 只保证 address/expiresAt；token 为兼容字段，浏览器不得依赖 */
 export interface AuthLoginData {
   address: string;
-  token: string;
   expiresAt: string;
+  token?: string;
 }
 
 export interface AuthSessionData {
   authenticated: boolean;
   address?: string;
+  expiresAt?: string;
+  /** @deprecated 兼容旧后端；浏览器 Cookie 会话不应依赖此字段 */
   token?: string;
 }
 
@@ -55,7 +58,7 @@ export async function fetchAuthSession() {
 }
 
 export async function logoutAuth() {
-  const res = await request<{ loggedOut: boolean; token?: string }>({
+  const res = await request<{ loggedOut: boolean }>({
     url: '/api/auth/logout',
     method: 'post',
   });

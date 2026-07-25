@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 
 import tailwindcss from '@tailwindcss/vite';
@@ -7,6 +8,8 @@ import { defineConfig } from 'vite';
 import { viteMockServe } from 'vite-plugin-mock';
 import { createSvgIconsPlugin } from 'vite-plugin-svg-icons';
 import viteZip from 'vite-plugin-zip-pack';
+
+const certDir = path.resolve(__dirname, '../../certs');
 
 // https://vite.dev/config/
 export default defineConfig(({ command }) => ({
@@ -38,13 +41,17 @@ export default defineConfig(({ command }) => ({
   server: {
     host: true,
     port: 6002,
+    https: {
+      key: fs.readFileSync(path.join(certDir, 'localhost-key.pem')),
+      cert: fs.readFileSync(path.join(certDir, 'localhost.pem')),
+    },
     proxy: {
       '/api': {
-        target: 'http://47.236.43.234',
+        target: 'https://47.236.43.234',
         changeOrigin: true,
       },
       '/uploads': {
-        target: 'http://47.236.43.234',
+        target: 'https://47.236.43.234',
         changeOrigin: true,
       },
     },

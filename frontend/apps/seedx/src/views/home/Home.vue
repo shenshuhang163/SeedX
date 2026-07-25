@@ -21,9 +21,10 @@ import { useLaunchpadStore } from '@/stores/launchpad';
 import type { ProjectStatus } from '@/types/launchpad';
 
 const router = useRouter();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const { theme } = useLaunchpadTheme();
 const { localizeProject } = useLaunchpadLocalize();
+const isZh = computed(() => locale.value.startsWith('zh'));
 const launchpadStore = useLaunchpadStore();
 const { projects, stableTokenSymbol } = storeToRefs(launchpadStore);
 
@@ -616,14 +617,16 @@ function getCarouselProgress(project: NonNullable<typeof activeProject.value>) {
                   {{
                     activeProject.status === 'node_sale'
                       ? t('launchpad.list.columns.fdv')
-                      : t('launchpad.hall.card.apy')
+                      : isZh
+                        ? '相对地板'
+                        : 'Above floor'
                   }}
                 </div>
                 <div class="text-lg font-semibold text-[#f7d794]">
                   {{
                     activeProject.status === 'node_sale'
                       ? formatUsdAmount(activeProject.fdv || 0)
-                      : `${activeProject.pledgeApy}% APY`
+                      : `${activeProject.aboveFloor || 0}%`
                   }}
                 </div>
               </div>

@@ -40,18 +40,39 @@
           <div class="max-w-full truncate text-[12px] text-slate-500" :title="tx.txHash">
             {{ tx.txHash }}
           </div>
-          <p v-if="tx.summary" class="line-clamp-2 text-[11px] text-slate-400">{{ tx.summary }}</p>
+          <p
+            v-if="tx.summary && !isPledgeType(tx.type)"
+            class="line-clamp-2 text-[11px] text-slate-400"
+          >
+            {{ tx.summary }}
+          </p>
         </div>
         <div class="ml-3 shrink-0 text-right">
           <div
-            class="font-bold transition-colors"
-            :class="theme.isLight ? 'text-slate-800' : 'text-white'"
+            v-if="isPledgeType(tx.type) && tx.summary"
+            class="space-y-0.5 text-[11px] leading-relaxed font-medium"
+            :class="theme.isLight ? 'text-slate-700' : 'text-slate-200'"
           >
-            {{ amountPrefix(tx.type) }}{{ formatAmount(tx.amount) }}
+            <div v-for="(line, index) in tx.summary.split('\n')" :key="index">
+              {{ line }}
+            </div>
           </div>
-          <div v-if="Number(tx.valueUsd) > 0" class="text-[12px] text-slate-500">
-            ${{ formatAmount(tx.valueUsd) }}
-          </div>
+          <template v-else>
+            <div
+              v-if="hasTokenAmount(tx)"
+              class="font-bold transition-colors"
+              :class="theme.isLight ? 'text-slate-800' : 'text-white'"
+            >
+              {{ tokenSign(tx.type) }}{{ formatAmount(tx.amount) }}
+            </div>
+            <div
+              v-if="hasStableAmount(tx)"
+              class="text-[12px] text-slate-500"
+              :class="{ 'mt-0.5': hasTokenAmount(tx) }"
+            >
+              {{ stableSign(tx.type) }}${{ formatAmount(tx.valueUsd) }}
+            </div>
+          </template>
         </div>
       </div>
     </div>
@@ -62,6 +83,7 @@
 import { useLaunchpadLocalize } from '@/composables/useLaunchpadLocalize';
 import { useLaunchpadTheme } from '@/composables/useLaunchpadTheme';
 import type { TxHistory } from '@/types/launchpad';
+import { getTxAmountSign } from '@/utils/txMapper';
 
 defineProps<{
   items: TxHistory[];
@@ -79,8 +101,24 @@ function formatAmount(value: string) {
   return num.toLocaleString(undefined, { maximumFractionDigits: 4 });
 }
 
-function amountPrefix(type: TxHistory['type']) {
-  return type === 'sell' || type === 'unpledge' ? '+' : '-';
+function hasTokenAmount(tx: TxHistory) {
+  return Number(tx.amount) > 0;
+}
+
+function hasStableAmount(tx: TxHistory) {
+  return Number(tx.valueUsd) > 0;
+}
+
+function tokenSign(type: TxHistory['type']) {
+  return getTxAmountSign(type, 'token');
+}
+
+function stableSign(type: TxHistory['type']) {
+  return getTxAmountSign(type, 'stable');
+}
+
+function isPledgeType(type: TxHistory['type']) {
+  return type === 'pledge' || type === 'unpledge';
 }
 
 function txTypeClass(type: TxHistory['type']) {

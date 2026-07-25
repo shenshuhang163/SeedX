@@ -12,7 +12,6 @@ export default {
   },
   profile: {
     title: '账户设置',
-    changePassword: '修改密码',
   },
   dashboard: {
     title: '仪表盘',

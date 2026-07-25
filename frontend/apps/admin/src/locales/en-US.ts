@@ -12,7 +12,6 @@ export default {
   },
   profile: {
     title: 'My Profile',
-    changePassword: 'Change Password',
   },
   dashboard: {
     title: 'Dashboard',

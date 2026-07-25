@@ -48,7 +48,7 @@
                 </button>
               </div>
             </div>
-            <div class="mt-3 grid grid-cols-2 gap-2 text-[11px]">
+            <div class="mt-3 grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-3">
               <div>
                 <div class="text-slate-500">{{ isZh ? '质押数量' : 'Pledged' }}</div>
                 <div :class="theme.isLight ? 'text-slate-800' : 'text-white'">
@@ -59,6 +59,12 @@
                 <div class="text-slate-500">{{ isZh ? '质押负债' : 'Debt' }}</div>
                 <div :class="theme.isLight ? 'text-slate-800' : 'text-white'">
                   ${{ formatAmount(position.pledgeDebtStable) }}
+                </div>
+              </div>
+              <div v-if="Number(position.pledgeCostBasisStable || 0) > 0">
+                <div class="text-slate-500">{{ isZh ? '质押成本基准' : 'Cost basis' }}</div>
+                <div :class="theme.isLight ? 'text-slate-800' : 'text-white'">
+                  ${{ formatAmount(position.pledgeCostBasisStable) }}
                 </div>
               </div>
             </div>

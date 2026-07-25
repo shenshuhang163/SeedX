@@ -142,7 +142,9 @@
                         : 'border-white/5 bg-white/[0.03]'
                     "
                   >
-                    <div class="mb-2 text-sm text-slate-400 font-medium">USDT</div>
+                    <div class="mb-2 text-sm text-slate-400 font-medium">
+                      {{ store.stableTokenSymbol }}
+                    </div>
                     <div
                       class="truncate font-mono text-base font-bold"
                       :class="theme.isLight ? 'text-emerald-600' : 'text-emerald-400'"
@@ -409,6 +411,7 @@ const navItems = computed(() => [
   { id: 'projects', path: '/projects', label: t('launchpad.nav.projects') },
   { id: 'create', path: '/create', label: t('launchpad.nav.launch') },
   { id: 'governance', path: '/governance', label: t('launchpad.nav.governance') },
+  { id: 'bridge', path: '/bridge', label: isZh.value ? '跨链' : 'Bridge' },
   { id: 'dashboard', path: '/portfolio', label: t('launchpad.nav.dashboard') },
   // { id: 'admin', path: '/operations', label: t('launchpad.nav.operations') },
 ]);

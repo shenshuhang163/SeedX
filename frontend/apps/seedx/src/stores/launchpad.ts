@@ -1,17 +1,23 @@
 import { formatAddress } from '@packages/utils';
 import {
   applyPublicWeb3Config,
+  assertPreflightReadyOrThrow,
   connectWallet,
   disconnectWallet,
   ensureCorrectChain,
+  ensureWalletProvider,
   executeTxFlow,
   EXPECTED_PROTOCOL_VERSION,
+  EXPECTED_SOURCE_BUNDLE_HASH,
   getChainId,
   getTokenBalance,
   getUsdtBalance,
+  isApprovalRequiredPreflight,
   isCreateProjectRefreshError,
-  mintTestUsdt,
+  ROBINHOOD_TESTNET_FAUCET_URL,
+  onWalletChange,
   personalSign,
+  submitRequiredApprovals,
 } from '@packages/web3';
 import { message } from 'ant-design-vue';
 import { defineStore } from 'pinia';
@@ -110,12 +116,15 @@ export const useLaunchpadStore = defineStore('launchpad', {
     messages: [...mockMessages] as Message[],
     systemStatus: { ...initialAdminStatus },
     auditLogs: [...mockAuditLogs] as AuditLog[],
+    /** Cookie 会话为主；token 仅作过渡兼容，不落盘 */
     authToken: '',
+    sessionAuthenticated: false,
     walletAddress: '',
     walletChainId: '',
     walletBalance: { usdt: 0, avm: 0 } as WalletBalance,
     projectFilter: 'all' as 'all' | 'node' | 'curve' | 'graduated',
     initialized: false,
+    walletListenersBound: false,
     loadingProjects: false,
     walletConnecting: false,
     actionLoading: false,
@@ -160,11 +169,13 @@ export const useLaunchpadStore = defineStore('launchpad', {
       state.poolByProject[projectId.toLowerCase()],
     getPositionByProject: (state) => (projectId: string) =>
       state.positionByProject[projectId.toLowerCase()] ?? null,
-    walletConnected: (state) => !!state.authToken && !!state.walletAddress,
+    walletConnected: (state) =>
+      state.sessionAuthenticated && !!state.walletAddress,
     activeCreatorAddress: (state) => state.walletAddress || '',
     formattedWallet: (state) => formatAddress(state.walletAddress),
     unreadMessageCount: (state) => state.messages.filter((m) => m.unread).length,
-    stableTokenSymbol: (state) => state.publicConfig?.stableTokenSymbol || 'USDTTest',
+    stableTokenSymbol: (state) => state.publicConfig?.stableTokenSymbol || 'USDGTest',
+    graduationEnabled: (state) => state.publicConfig?.graduationEnabled === true,
     filteredProjects: (state) => {
       return state.projects.filter((p) => {
         if (state.projectFilter === 'all') return true;
@@ -186,6 +197,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
       if (this.initialized) return;
 
       captureReferralFromLocation();
+      this.bindWalletListeners();
 
       try {
         this.publicConfig = await fetchPublicConfig();
@@ -196,9 +208,17 @@ export const useLaunchpadStore = defineStore('launchpad', {
 
       try {
         const session = await fetchAuthSession();
-        if (session.authenticated && session.token && session.address) {
-          this.authToken = session.token;
+        if (session.authenticated && session.address) {
+          this.sessionAuthenticated = true;
           this.walletAddress = session.address;
+          // 过渡兼容：旧后端仍可能回显 token，但不依赖它作为会话来源
+          this.authToken = session.token || '';
+          try {
+            await ensureWalletProvider(session.address);
+            this.walletChainId = await getChainId();
+          } catch {
+            // 钱包扩展未授权或未解锁时，会话仍有效但链上操作需重新连接
+          }
           await this.refreshWalletBalances();
           await this.fetchPortfolio();
           await this.fetchMemberInfo();
@@ -210,6 +230,41 @@ export const useLaunchpadStore = defineStore('launchpad', {
 
       await this.fetchProjects();
       this.initialized = true;
+    },
+
+    bindWalletListeners() {
+      if (this.walletListenersBound) return;
+      this.walletListenersBound = true;
+      onWalletChange(({ accounts, chainId, reason }) => {
+        const next = accounts[0]?.toLowerCase() || '';
+        const current = this.walletAddress.toLowerCase();
+        if (reason === 'accountsChanged' || reason === 'disconnect') {
+          if (!next || next !== current) {
+            void this.clearLocalSession(reason);
+            if (next) {
+              message.warning('钱包账户已切换，请重新连接并签名登录');
+            }
+          }
+        }
+        if (reason === 'chainChanged') {
+          // 跨链桥需在源链与 Robinhood 间切换；SIWE 按钱包地址，不清会话。
+          // SeedX 写操作仍由 ensureCorrectChain / assertWalletMatchesSession 强制回目标链。
+          this.walletChainId = chainId || '';
+        }
+      });
+    },
+
+    async clearLocalSession(_reason?: string) {
+      this.authToken = '';
+      this.sessionAuthenticated = false;
+      this.walletAddress = '';
+      this.walletChainId = '';
+      this.portfolio = null;
+      this.memberProfile = null;
+      this.userPoints = null;
+      this.userTransactions = [];
+      this.walletBalance = { usdt: 0, avm: 0 };
+      this.positionByProject = {};
     },
 
     applyPublicConfig(config: PublicConfig) {
@@ -231,6 +286,17 @@ export const useLaunchpadStore = defineStore('launchpad', {
       }
       if (!config.stableTokenAddress || !config.platformAddress) {
         mismatches.push('公共配置缺少 stableTokenAddress 或 platformAddress');
+      }
+      if (config.sourceBundleHash) {
+        const normalized = config.sourceBundleHash.replace(/^0x/i, '').toLowerCase();
+        if (normalized !== EXPECTED_SOURCE_BUNDLE_HASH) {
+          mismatches.push(
+            `sourceBundleHash 不匹配：后端 ${config.sourceBundleHash}，前端期望 0x${EXPECTED_SOURCE_BUNDLE_HASH}`,
+          );
+        }
+      }
+      if (config.chainId === 46630 && config.graduationEnabled) {
+        mismatches.push('Robinhood 测试网不得启用毕业功能');
       }
 
       this.protocolMismatch = mismatches.length > 0;
@@ -619,8 +685,9 @@ export const useLaunchpadStore = defineStore('launchpad', {
         });
         const chainId = await getChainId();
 
-        this.authToken = loginData.token;
-        this.walletAddress = loginData.address;
+        this.sessionAuthenticated = true;
+        this.authToken = loginData.token || '';
+        this.walletAddress = loginData.address || normalizedAddress;
         this.walletChainId = chainId;
 
         await this.refreshWalletBalances();
@@ -634,7 +701,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
 
     async disconnectWallet() {
       try {
-        if (this.authToken) {
+        if (this.sessionAuthenticated || this.authToken) {
           await logoutAuth();
         }
       } catch {
@@ -642,14 +709,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
       }
 
       await disconnectWallet();
-      this.authToken = '';
-      this.walletAddress = '';
-      this.walletChainId = '';
-      this.portfolio = null;
-      this.memberProfile = null;
-      this.userPoints = null;
-      this.userTransactions = [];
-      this.walletBalance = { usdt: 0, avm: 0 };
+      await this.clearLocalSession('logout');
     },
 
     async refillFaucet() {
@@ -657,9 +717,12 @@ export const useLaunchpadStore = defineStore('launchpad', {
         throw new Error('Wallet is not connected');
       }
 
-      await ensureCorrectChain();
-      await mintTestUsdt('10000');
+      // Robinhood 测试网使用官方 Faucet，不再假设稳定币合约有 mint()
+      if (typeof window !== 'undefined') {
+        window.open(ROBINHOOD_TESTNET_FAUCET_URL, '_blank', 'noopener,noreferrer');
+      }
       await this.refreshWalletBalances();
+      return ROBINHOOD_TESTNET_FAUCET_URL;
     },
 
     async previewProjectCreate(payload: ProjectPreviewPayload) {
@@ -691,7 +754,9 @@ export const useLaunchpadStore = defineStore('launchpad', {
               throw new Error('用户取消创建交易');
             }
           }
-          const receipt = await executeTxFlow(txParams);
+          const receipt = await executeTxFlow(txParams, {
+            expectedAddress: this.walletAddress,
+          });
           const txHash = receipt.transactionHash as string;
 
           await waitForTxIndexed(txHash);
@@ -761,11 +826,33 @@ export const useLaunchpadStore = defineStore('launchpad', {
       }
 
       this.assertWritableProtocol();
+      if (
+        (action === 'trigger_graduation' ||
+          action === 'execute_graduation' ||
+          action === 'collect_and_distribute') &&
+        !this.graduationEnabled
+      ) {
+        throw new Error(
+          this.publicConfig?.graduationDisabledReason || '当前网络未开放毕业及 LP 手续费领取',
+        );
+      }
       this.actionLoading = true;
       try {
         await ensureCorrectChain();
-        const txParams = await fetchActionTxParams(projectAddress, action, params);
-        const receipt = await executeTxFlow(txParams);
+        let txParams = await fetchActionTxParams(projectAddress, action, params);
+
+        if (isApprovalRequiredPreflight(txParams)) {
+          await submitRequiredApprovals(txParams, {
+            expectedAddress: this.walletAddress,
+          });
+          txParams = await fetchActionTxParams(projectAddress, action, params);
+        }
+
+        assertPreflightReadyOrThrow(txParams);
+
+        const receipt = await executeTxFlow(txParams, {
+          expectedAddress: this.walletAddress,
+        });
         const txHash = receipt.transactionHash as string;
 
         try {

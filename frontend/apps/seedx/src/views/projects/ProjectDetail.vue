@@ -21,23 +21,22 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 
-import { previewPledge } from '@/api';
+import { fetchPledgeBuyRange, fetchTxStatus, previewPledge } from '@/api';
 import GovernancePanel from '@/components/launchpad/GovernancePanel.vue';
 import KLineChart from '@/components/launchpad/KLineChart.vue';
 import { useLaunchpadLocalize } from '@/composables/useLaunchpadLocalize';
 import { useLaunchpadTheme } from '@/composables/useLaunchpadTheme';
 import { useClipboard } from '@/hooks';
 import { useLaunchpadStore } from '@/stores/launchpad';
-import type { QuotePledgeResult } from '@/types/api';
+import type { PledgeBuyRangeResult, QuotePledgeResult } from '@/types/api';
 import type { TxHistory } from '@/types/launchpad';
+import { getTxAmountSign } from '@/utils/txMapper';
 import {
   formatTradeUnitPrice,
-  resolveBuyTokenRange,
+  mapPledgeReasonCode,
   resolveNodeTokenUnitPrice,
   resolvePledgePreviewError,
-  resolvePledgeTokenMax,
   resolveTradeUnitPrice,
-  suggestPledgeBuyToken,
 } from '@/utils/projectMapper';
 
 type ActiveTab = 'swap' | 'node' | 'pledge' | 'capsule' | 'governance' | 'events';
@@ -69,12 +68,15 @@ const nodeActionLoading = ref(false);
 const nodeActionStatus = ref('');
 const pledgeLockLoading = ref(false);
 const pledgeLockStatus = ref('');
-/** 文档约定默认质押量；buyToken 由 suggestPledgeBuyToken 按项目参数派生 */
+/** 默认质押量；买入范围由 /api/quotes/pledge-buy-range 精确计算 */
 const DEFAULT_PLEDGE_TOKEN = 500;
 const pledgeInput = ref(DEFAULT_PLEDGE_TOKEN);
 const buyTokenInput = ref(0);
 const pledgeQuote = ref<QuotePledgeResult | null>(null);
 const pledgeQuoteError = ref('');
+const pledgeBuyRange = ref<PledgeBuyRangeResult | null>(null);
+const pledgeRangeError = ref('');
+const pledgeRangeLoading = ref(false);
 const successMsg = ref('');
 const governanceLoading = ref(false);
 const graduationLoading = ref(false);
@@ -97,7 +99,9 @@ const projectPool = computed(() => {
   const id = project.value?.id;
   return id ? store.getPoolByProject(id) : undefined;
 });
-const infinityPosition = computed(() => projectPool.value?.infinityPosition || null);
+const infinityPosition = computed(
+  () => projectPool.value?.uniswapV4Position || projectPool.value?.infinityPosition || null,
+);
 const poolAnnouncements = computed(() => projectPool.value?.recentAnnouncements || []);
 const poolEvents = computed(() => projectPool.value?.recentPoolEvents || []);
 
@@ -227,6 +231,73 @@ watch(
 
 let pledgeQuoteTimer: ReturnType<typeof setTimeout> | null = null;
 let pledgeQuoteRequestId = 0;
+let pledgeRangeTimer: ReturnType<typeof setTimeout> | null = null;
+let pledgeRangeRequestId = 0;
+
+watch(
+  () =>
+    [
+      activeTab.value,
+      pledgeInput.value,
+      project.value?.id,
+      project.value?.lifecycleState,
+      store.walletAddress,
+    ] as const,
+  () => {
+    if (pledgeRangeTimer) clearTimeout(pledgeRangeTimer);
+    if (activeTab.value !== 'pledge') return;
+
+    pledgeRangeTimer = setTimeout(async () => {
+      if (activeTab.value !== 'pledge') return;
+      const requestId = ++pledgeRangeRequestId;
+      const p = project.value;
+      if (!p?.id || !store.walletAddress || pledgeInput.value <= 0 || !canPledge.value) {
+        pledgeBuyRange.value = null;
+        pledgeRangeError.value = '';
+        return;
+      }
+
+      pledgeRangeLoading.value = true;
+      try {
+        const range = await fetchPledgeBuyRange(
+          p.id,
+          store.walletAddress,
+          String(pledgeInput.value),
+          { showError: false },
+        );
+        if (requestId !== pledgeRangeRequestId) return;
+        pledgeBuyRange.value = range;
+        pledgeRangeError.value = '';
+
+        if (range.rangeAvailable) {
+          const min = Number(range.minBuyToken);
+          const max = Number(range.effectiveMaxBuyToken || range.maxBuyToken);
+          const current = buyTokenInput.value;
+          if (!(current >= min && current <= max)) {
+            buyTokenInput.value = Number(range.recommendedBuyToken || range.minBuyToken) || min;
+          }
+        } else {
+          const blocking = (range.constraints || []).find((c) => c.satisfied === false);
+          pledgeRangeError.value =
+            mapPledgeReasonCode(blocking?.reasonCode, lang.value, blocking?.boundBuyToken) ||
+            (lang.value === 'zh'
+              ? '当前质押数量下没有合法买入区间，请减少质押数量。'
+              : 'No valid buy range for this pledge amount; reduce pledgeToken.');
+          buyTokenInput.value = 0;
+          pledgeQuote.value = null;
+        }
+      } catch (error: any) {
+        if (requestId !== pledgeRangeRequestId) return;
+        pledgeBuyRange.value = null;
+        pledgeRangeError.value = resolvePledgePreviewError(error, lang.value);
+      } finally {
+        if (requestId === pledgeRangeRequestId) {
+          pledgeRangeLoading.value = false;
+        }
+      }
+    }, 300);
+  },
+);
 
 watch(
   () =>
@@ -236,6 +307,8 @@ watch(
       buyTokenInput.value,
       project.value?.id,
       project.value?.lifecycleState,
+      pledgeBuyRange.value?.rangeAvailable,
+      pledgeBuyRange.value?.snapshotBlock,
     ] as const,
   () => {
     if (pledgeQuoteTimer) clearTimeout(pledgeQuoteTimer);
@@ -246,7 +319,12 @@ watch(
 
       const requestId = ++pledgeQuoteRequestId;
       const p = project.value;
-      if (!p?.id || pledgeInput.value <= 0 || buyTokenInput.value <= 0) {
+      if (
+        !p?.id ||
+        pledgeInput.value <= 0 ||
+        buyTokenInput.value <= 0 ||
+        !pledgeBuyRange.value?.rangeAvailable
+      ) {
         pledgeQuote.value = null;
         pledgeQuoteError.value = '';
         return;
@@ -277,34 +355,11 @@ watch(
 onUnmounted(() => {
   if (quoteTimer) clearTimeout(quoteTimer);
   if (pledgeQuoteTimer) clearTimeout(pledgeQuoteTimer);
+  if (pledgeRangeTimer) clearTimeout(pledgeRangeTimer);
   quoteRequestId += 1;
   pledgeQuoteRequestId += 1;
+  pledgeRangeRequestId += 1;
 });
-
-watch(
-  () => [pledgeInput.value, project.value?.id, project.value?.floorPrice] as const,
-  ([pledgeToken]) => {
-    const p = project.value;
-    if (!p || pledgeToken <= 0 || buyTokenInput.value > 0) return;
-    buyTokenInput.value = suggestPledgeBuyToken(pledgeToken, p);
-  },
-  { immediate: true },
-);
-
-watch(
-  () => project.value?.id,
-  (id, prevId) => {
-    const p = project.value;
-    if (!p || !id || pledgeInput.value <= 0) return;
-    // 切换项目时按新项目参数重算推荐买入量；同项目仅在尚未填写时补默认
-    if (prevId && prevId !== id) {
-      buyTokenInput.value = suggestPledgeBuyToken(pledgeInput.value, p);
-      return;
-    }
-    if (buyTokenInput.value > 0) return;
-    buyTokenInput.value = suggestPledgeBuyToken(pledgeInput.value, p);
-  },
-);
 
 const walletConnected = computed(() => store.walletConnected);
 const walletBalance = computed(() => store.walletBalance);
@@ -318,38 +373,62 @@ const freePledgeBalance = computed(() => {
   return Math.max(0, walletBalance.value.avm || 0);
 });
 
-const pledgeTokenMax = computed(() =>
-  resolvePledgeTokenMax(freePledgeBalance.value, buyTokenInput.value),
-);
+const pledgeTokenMax = computed(() => Math.max(0, freePledgeBalance.value));
 
-const buyTokenRange = computed(() => resolveBuyTokenRange(pledgeInput.value, project.value));
+const buyTokenRange = computed(() => {
+  const range = pledgeBuyRange.value;
+  if (!range?.rangeAvailable) return { min: 0, max: null as number | null };
+  return {
+    min: Number(range.minBuyToken) || 0,
+    max: Number(range.effectiveMaxBuyToken || range.maxBuyToken) || null,
+  };
+});
 
-function formatPledgeRangeNum(value: number): string {
-  return value.toLocaleString(undefined, { maximumFractionDigits: 4 });
+function formatPledgeRangeNum(value: number | string): string {
+  const n = typeof value === 'string' ? Number(value) : value;
+  if (!Number.isFinite(n)) return String(value);
+  return n.toLocaleString(undefined, { maximumFractionDigits: 4 });
 }
 
 const pledgeTokenRangeHint = computed(() => {
   const max = pledgeTokenMax.value;
   if (lang.value === 'zh') {
     return max > 0
-      ? `输入范围：大于 0，且 ≤ ${formatPledgeRangeNum(max)}（可用余额与目标买入量取较小值）`
-      : '输入范围：大于 0，且不超过可用余额与目标买入量';
+      ? `输入范围：大于 0，且 ≤ ${formatPledgeRangeNum(max)}（当前项目 Token 可用余额）`
+      : '输入范围：大于 0，且不超过可用余额';
   }
   return max > 0
-    ? `Range: > 0 and ≤ ${formatPledgeRangeNum(max)} (min of available balance and buyToken)`
-    : 'Range: > 0, and not exceeding available balance or buyToken';
+    ? `Range: > 0 and ≤ ${formatPledgeRangeNum(max)} (available project token balance)`
+    : 'Range: > 0, and not exceeding available balance';
 });
 
 const buyTokenRangeHint = computed(() => {
+  const range = pledgeBuyRange.value;
+  if (pledgeRangeLoading.value) {
+    return lang.value === 'zh' ? '正在计算可输入买入范围…' : 'Calculating buy range…';
+  }
+  if (!range) {
+    return lang.value === 'zh'
+      ? '请先输入质押数量并连接钱包，以获取链上精确买入范围。'
+      : 'Enter pledge amount and connect wallet to load the on-chain buy range.';
+  }
+  if (!range.rangeAvailable) {
+    return (
+      pledgeRangeError.value ||
+      (lang.value === 'zh'
+        ? '当前质押数量下没有合法买入区间。'
+        : 'No valid buy range for the current pledge amount.')
+    );
+  }
   const { min, max } = buyTokenRange.value;
   if (lang.value === 'zh') {
     return max != null
-      ? `输入范围：${formatPledgeRangeNum(min)} ~ ${formatPledgeRangeNum(max)}（须 ≥ 质押量，且不超过供应量 1% / 单笔上限）`
-      : `输入范围：≥ ${formatPledgeRangeNum(min)}（须 ≥ 质押量，并满足自付 ≥ 20% 与单笔最小买入）`;
+      ? `本次新增买入可输入范围：${formatPledgeRangeNum(min)} – ${formatPledgeRangeNum(max)}（协议上限 ${formatPledgeRangeNum(range.maxBuyToken)}，余额可支付 ${formatPledgeRangeNum(range.maxAffordableBuyToken)}）`
+      : `本次新增买入可输入范围：≥ ${formatPledgeRangeNum(min)}`;
   }
   return max != null
-    ? `Range: ${formatPledgeRangeNum(min)} ~ ${formatPledgeRangeNum(max)} (≥ pledge, ≤ 1% supply / single-buy cap)`
-    : `Range: ≥ ${formatPledgeRangeNum(min)} (≥ pledge, self-pay ≥ 20%, min single buy)`;
+    ? `Buy range: ${formatPledgeRangeNum(min)} – ${formatPledgeRangeNum(max)} (protocol max ${formatPledgeRangeNum(range.maxBuyToken)}, affordable ${formatPledgeRangeNum(range.maxAffordableBuyToken)})`
+    : `Buy range: ≥ ${formatPledgeRangeNum(min)}`;
 });
 
 const timeline = computed(() => store.timeline);
@@ -384,22 +463,25 @@ function mapEventToTransaction(event: (typeof rawProjectEvents.value)[number]): 
   if (!txType) return null;
 
   const stableSymbol = store.stableTokenSymbol;
-  let amount = event.amountToken || '-';
-  let valueUsd = event.amountStable ? `${event.amountStable} ${stableSymbol}` : '-';
+  const localized = localizeTimelineItem(event);
+  const isPledgeEvent = txType === 'pledge' || txType === 'unpledge';
+
+  let amount = event.amountToken || '0';
+  let valueUsd = event.amountStable || '0';
 
   const fallbackUnitPrice =
     event.type === 'NodeSubscribed' ? resolveNodeTokenUnitPrice(p) : p.currentPrice || 0;
-  const price = formatTradeUnitPrice(
-    resolveTradeUnitPrice({
-      price: event.price,
-      amountStable: event.amountStable,
-      amountToken: event.amountToken,
-      fallback: fallbackUnitPrice,
-    }),
-    stableSymbol,
-  );
-
-  const localized = localizeTimelineItem(event);
+  const price = isPledgeEvent
+    ? '-'
+    : formatTradeUnitPrice(
+        resolveTradeUnitPrice({
+          price: event.price,
+          amountStable: event.amountStable,
+          amountToken: event.amountToken,
+          fallback: fallbackUnitPrice,
+        }),
+        stableSymbol,
+      );
 
   return {
     id: event.id,
@@ -412,6 +494,7 @@ function mapEventToTransaction(event: (typeof rawProjectEvents.value)[number]): 
     timestamp: localized.time,
     txHash: event.txHash || event.id.split('-')[0] || '',
     price,
+    summary: isPledgeEvent ? localized.msg || event.msg : undefined,
   };
 }
 
@@ -451,7 +534,7 @@ const tabs = computed(() => {
   const items: Array<{ id: ActiveTab; label: string }> = [
     { id: 'swap', label: lang.value === 'zh' ? '兑换交易' : 'Swap' },
     { id: 'node', label: lang.value === 'zh' ? '节点认购' : 'Nodes' },
-    { id: 'pledge', label: lang.value === 'zh' ? '质押高息' : 'Pledge' },
+    { id: 'pledge', label: lang.value === 'zh' ? '质押加仓' : 'Pledge Buy' },
     { id: 'capsule', label: lang.value === 'zh' ? 'LP分税' : 'LP splits' },
   ];
 
@@ -471,6 +554,7 @@ const canGovern = computed(
 const graduationPhase = computed(
   () => project.value?.lifecycleState || project.value?.status || '',
 );
+const graduationFeatureEnabled = computed(() => store.graduationEnabled);
 
 const canCurveSwap = computed(() => project.value?.lifecycleState === 'trading');
 const canCurveBuy = canCurveSwap;
@@ -497,9 +581,37 @@ const graduationReadyAtText = computed(() => {
   return new Date(graduationReadyAt.value * 1000).toLocaleString();
 });
 
-const canTriggerGraduation = computed(() => graduationPhase.value === 'trading');
-const canExecuteGraduation = computed(() => graduationPhase.value === 'graduating');
-const canCollectGraduationFees = computed(() => graduationPhase.value === 'graduated');
+const canTriggerGraduation = computed(
+  () => graduationFeatureEnabled.value && graduationPhase.value === 'trading',
+);
+const canExecuteGraduation = computed(
+  () => graduationFeatureEnabled.value && graduationPhase.value === 'graduating',
+);
+const collectPreview = computed(() => projectPool.value?.collectPreview || null);
+const canCollectGraduationFees = computed(() => {
+  if (!graduationFeatureEnabled.value) return false;
+  if (graduationPhase.value !== 'graduated') return false;
+  const preview = collectPreview.value;
+  if (!preview) return false;
+  return preview.dataSource === 'chain_eth_call' && preview.canCollect === true;
+});
+const collectUnavailableReason = computed(() => {
+  if (graduationPhase.value !== 'graduated') return '';
+  const preview = collectPreview.value;
+  if (!preview) {
+    return lang.value === 'zh'
+      ? '请先刷新池状态以获取待收取预览。'
+      : 'Refresh pool status to load collect preview.';
+  }
+  if (preview.unavailableReason) return preview.unavailableReason;
+  if (preview.dataSource === 'unavailable') {
+    return lang.value === 'zh' ? '待收取预览暂不可用。' : 'Collect preview unavailable.';
+  }
+  if (!preview.canCollect) {
+    return lang.value === 'zh' ? '当前无待收取代币。' : 'No claimable fees right now.';
+  }
+  return '';
+});
 const isNodeSaleExpired = computed(() => {
   const deadline = project.value?.nodeSaleDeadline;
   if (!deadline || deadline <= 0) return false;
@@ -574,11 +686,53 @@ async function handleGraduationAction(
     return;
   }
 
+  if (action === 'collect_and_distribute') {
+    try {
+      await loadProjectPool();
+    } catch {
+      // loadProjectPool 内部已提示
+    }
+    if (!canCollectGraduationFees.value) {
+      message.warning(
+        collectUnavailableReason.value ||
+          (lang.value === 'zh' ? '当前无待收取代币。' : 'No claimable fees right now.'),
+      );
+      return;
+    }
+  }
+
   graduationLoading.value = true;
   graduationStatus.value = lang.value === 'zh' ? '等待钱包签名...' : 'Awaiting wallet signature...';
 
   try {
-    await store.executeProjectAction(p.id, action);
+    const txHash = await store.executeProjectAction(p.id, action);
+    if (action === 'collect_and_distribute') {
+      await loadProjectPool();
+      let distributed = false;
+      try {
+        const status = await fetchTxStatus(txHash);
+        distributed = (status.events || []).some(
+          (event) => event.eventName === 'LPFeeDistributed',
+        );
+      } catch {
+        distributed = false;
+      }
+      if (distributed) {
+        showSuccess(
+          lang.value === 'zh'
+            ? '外部池手续费已完成收取并分配。'
+            : 'External pool fees collected and distributed.',
+        );
+      } else {
+        message.warning(
+          lang.value === 'zh'
+            ? '交易已上链，但未检测到 LPFeeDistributed 事件，请刷新池状态确认，勿重复提示已完成分配。'
+            : 'Tx confirmed but LPFeeDistributed was not detected. Refresh pool status; do not treat as distributed.',
+        );
+      }
+      return;
+    }
+
     const successMap = {
       trigger_graduation:
         lang.value === 'zh'
@@ -588,13 +742,17 @@ async function handleGraduationAction(
         lang.value === 'zh'
           ? '毕业迁移已执行，外部池信息将随索引同步更新。'
           : 'Graduation migration executed. External pool details will sync shortly.',
-      collect_and_distribute:
-        lang.value === 'zh'
-          ? '外部池手续费已触发收取并按分配比例结算。'
-          : 'External pool fees collected and distributed.',
     };
     showSuccess(successMap[action]);
   } catch (error: any) {
+    const code = error?.code ?? error?.response?.data?.code;
+    if (action === 'collect_and_distribute' && code === 20013) {
+      await loadProjectPool();
+      message.warning(
+        lang.value === 'zh' ? '当前无待收取代币。' : 'No claimable fees right now.',
+      );
+      return;
+    }
     message.error(
       error?.response?.data?.message || error?.message || (lang.value === 'zh' ? '毕业操作失败' : 'Graduation action failed'),
     );
@@ -865,6 +1023,16 @@ async function handleNodeLifecycleAction(
   }
 }
 
+function applyRecommendedBuyToken(kind: 'min' | 'max') {
+  const range = pledgeBuyRange.value;
+  if (!range?.rangeAvailable) return;
+  if (kind === 'min') {
+    buyTokenInput.value = Number(range.recommendedBuyToken || range.minBuyToken) || 0;
+    return;
+  }
+  buyTokenInput.value = Number(range.effectiveMaxBuyToken || range.maxBuyToken) || 0;
+}
+
 async function handlePledgeLock() {
   const p = project.value;
   if (!p) return;
@@ -877,15 +1045,38 @@ async function handlePledgeLock() {
   if (pledgeInput.value <= 0 || buyTokenInput.value <= 0) {
     message.warning(
       lang.value === 'zh'
-        ? '请同时输入质押数量与目标买入数量。'
+        ? '请同时输入质押数量与本次新增买入数量。'
         : 'Enter both pledgeToken and buyToken amounts.',
+    );
+    return;
+  }
+
+  if (!pledgeBuyRange.value?.rangeAvailable) {
+    message.warning(
+      pledgeRangeError.value ||
+        (lang.value === 'zh'
+          ? '当前质押数量下没有合法买入区间。'
+          : 'No valid buy range for the current pledge amount.'),
+    );
+    return;
+  }
+
+  const min = Number(pledgeBuyRange.value.minBuyToken);
+  const max = Number(
+    pledgeBuyRange.value.effectiveMaxBuyToken || pledgeBuyRange.value.maxBuyToken,
+  );
+  if (buyTokenInput.value < min || buyTokenInput.value > max) {
+    message.warning(
+      lang.value === 'zh'
+        ? `本次新增买入须在 ${formatPledgeRangeNum(min)} – ${formatPledgeRangeNum(max)} 范围内。`
+        : `Buy amount must be within ${formatPledgeRangeNum(min)} – ${formatPledgeRangeNum(max)}.`,
     );
     return;
   }
 
   if (pledgeInput.value > buyTokenInput.value) {
     message.warning(
-      lang.value === 'zh' ? '质押数量不能大于目标买入数量。' : 'pledgeToken must be <= buyToken.',
+      lang.value === 'zh' ? '质押数量不能大于本次新增买入数量。' : 'pledgeToken must be <= buyToken.',
     );
     return;
   }
@@ -930,8 +1121,8 @@ async function handlePledgeLock() {
 
     showSuccess(
       lang.value === 'zh'
-        ? `质押 ${pledgeInput.value} / 买入 ${buyTokenInput.value} ${p.symbol} 已提交。`
-        : `Pledge ${pledgeInput.value} / buy ${buyTokenInput.value} ${p.symbol} submitted.`,
+        ? `质押加仓 ${pledgeInput.value} / 买入 ${buyTokenInput.value} ${p.symbol} 已提交。`
+        : `Pledge-buy ${pledgeInput.value} / ${buyTokenInput.value} ${p.symbol} submitted.`,
     );
   } catch (error: any) {
     message.error(
@@ -957,6 +1148,7 @@ function txDirection(tx: TxHistory) {
   const isBuy = tx.type === 'buy';
   const isSell = tx.type === 'sell';
   const isNode = tx.type === 'node_buy' || tx.type === 'node';
+  const isUnpledge = tx.type === 'unpledge';
 
   if (isBuy) {
     return {
@@ -982,6 +1174,14 @@ function txDirection(tx: TxHistory) {
         : 'bg-sky-500/10 text-sky-400 border border-sky-500/20',
     };
   }
+  if (isUnpledge) {
+    return {
+      label: lang.value === 'zh' ? '解押 Unpledge' : 'UNPLEDGE',
+      class: theme.value.isLight
+        ? 'bg-rose-50 border-rose-250 text-rose-800'
+        : 'bg-rose-500/10 text-rose-400 border border-rose-500/20',
+    };
+  }
   return {
     label: lang.value === 'zh' ? '质押 Pledge' : 'PLEDGE',
     class: theme.value.isLight
@@ -992,6 +1192,18 @@ function txDirection(tx: TxHistory) {
 
 function txPrice(tx: TxHistory) {
   return tx.price || '-';
+}
+
+function txTokenSign(tx: TxHistory) {
+  return getTxAmountSign(tx.type, 'token');
+}
+
+function txStableSign(tx: TxHistory) {
+  return getTxAmountSign(tx.type, 'stable');
+}
+
+function isPledgeTxRow(tx: TxHistory) {
+  return tx.type === 'pledge' || tx.type === 'unpledge';
 }
 
 function eventTypeBadge(type: string) {
@@ -1664,10 +1876,10 @@ function eventTypeBadge(type: string) {
               </div>
               <div class="flex justify-between">
                 <span :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'">
-                  {{ lang === 'zh' ? '出块质押预期年化年息 APY:' : 'Assigned Pledge APY split:' }}
+                  {{ lang === 'zh' ? '买入手续费率:' : 'Buy fee rate:' }}
                 </span>
                 <span :class="theme.isLight ? 'font-bold text-amber-700' : 'text-[#f7d794]'">
-                  {{ project.pledgeApy }}% APY
+                  {{ ((project.buyFeeRate || 0) * 100).toFixed(2) }}%
                 </span>
               </div>
               <div
@@ -1879,8 +2091,8 @@ function eventTypeBadge(type: string) {
               >
                 {{
                   lang === 'zh'
-                    ? `规划 of ${project.totalNodes} 台二级计算许可证全部售罄划转。出块奖励参数已启动上线，自动按比例源源不断分税给持有 stakers 钱包。`
-                    : `All ${project.totalNodes} licensing nodes are packed. APY reward parameters are active and yield streams are routing to holders automatically.`
+                    ? `规划 of ${project.totalNodes} 台二级计算许可证全部售罄划转。曲线交易已开启，可进行买卖与质押加仓。`
+                    : `All ${project.totalNodes} licensing nodes are packed. Curve trading is live for swap and pledge-buy.`
                 }}
               </p>
             </div>
@@ -1890,12 +2102,22 @@ function eventTypeBadge(type: string) {
           <div v-else-if="activeTab === 'pledge'" class="space-y-4 font-mono text-xs">
             <div class="flex items-center justify-between">
               <span :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'">
-                {{ lang === 'zh' ? '创世地板价保锁仓生单' : 'Pledge Lock Module' }}
+                {{ lang === 'zh' ? '抵押买入 / 质押加仓' : 'Collateral Pledge Buy' }}
               </span>
               <span :class="theme.isLight ? 'text-amber-700' : 'text-[#f7d794]'" class="font-bold">
-                {{ project.pledgeApy }}% {{ lang === 'zh' ? '年化年息' : 'APY Yield' }}
+                {{ lang === 'zh' ? '不计年息' : 'No APY' }}
               </span>
             </div>
+            <p
+              class="font-sans text-[11px] leading-relaxed"
+              :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+            >
+              {{
+                lang === 'zh'
+                  ? '锁定已有 Token 作为信用，同时加仓购买新 Token。解押需按比例偿还借款本金，合约不对普通质押仓位持续计息。'
+                  : 'Lock existing tokens as credit while buying more. Unpledge repays proportional debt principal; ordinary pledge positions do not accrue APY.'
+              }}
+            </p>
 
             <div
               class="space-y-2.5 rounded-xl border p-4 transition-colors"
@@ -2032,33 +2254,57 @@ function eventTypeBadge(type: string) {
                 class="block text-[12px] uppercase"
                 :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
               >
-                {{ lang === 'zh' ? '目标买入数量 (buyToken)' : 'Target buy amount' }}
+                {{ lang === 'zh' ? '本次新增买入数量 (buyToken)' : 'Additional buy amount' }}
               </label>
               <div
                 class="flex items-center gap-3 rounded-xl border p-3 transition-colors"
-                :class="theme.isLight ? 'border-slate-200 bg-white' : 'border-white/5 bg-slate-950'"
+                :class="
+                  !pledgeBuyRange?.rangeAvailable
+                    ? theme.isLight
+                      ? 'border-slate-200 bg-slate-100 opacity-70'
+                      : 'border-white/5 bg-slate-950 opacity-60'
+                    : theme.isLight
+                      ? 'border-slate-200 bg-white'
+                      : 'border-white/5 bg-slate-950'
+                "
               >
                 <input
                   v-model.number="buyTokenInput"
                   type="number"
                   :min="buyTokenRange.min"
                   :max="buyTokenRange.max ?? undefined"
-                  class="flex-grow bg-transparent text-base font-bold focus:outline-none"
+                  :disabled="!pledgeBuyRange?.rangeAvailable"
+                  class="flex-grow bg-transparent text-base font-bold focus:outline-none disabled:cursor-not-allowed"
                   :class="theme.isLight ? 'text-slate-950' : 'text-white'"
                 />
-                <button
-                  type="button"
-                  class="rounded-lg border px-2 py-1 font-mono text-[10px]"
-                  :class="
-                    theme.isLight
-                      ? 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                      : 'border-white/10 text-slate-400 hover:bg-white/5'
-                  "
-                  :disabled="pledgeInput <= 0"
-                  @click="buyTokenInput = suggestPledgeBuyToken(pledgeInput, project)"
-                >
-                  {{ lang === 'zh' ? '推荐' : 'Suggest' }}
-                </button>
+                <div class="flex shrink-0 gap-1">
+                  <button
+                    type="button"
+                    class="rounded-lg border px-2 py-1 font-mono text-[10px]"
+                    :class="
+                      theme.isLight
+                        ? 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                        : 'border-white/10 text-slate-400 hover:bg-white/5'
+                    "
+                    :disabled="!pledgeBuyRange?.rangeAvailable"
+                    @click="applyRecommendedBuyToken('min')"
+                  >
+                    {{ lang === 'zh' ? '最小可执行' : 'Min' }}
+                  </button>
+                  <button
+                    type="button"
+                    class="rounded-lg border px-2 py-1 font-mono text-[10px]"
+                    :class="
+                      theme.isLight
+                        ? 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                        : 'border-white/10 text-slate-400 hover:bg-white/5'
+                    "
+                    :disabled="!pledgeBuyRange?.rangeAvailable"
+                    @click="applyRecommendedBuyToken('max')"
+                  >
+                    {{ lang === 'zh' ? '最大可执行' : 'Max' }}
+                  </button>
+                </div>
               </div>
               <p
                 class="font-mono text-[11px] leading-relaxed"
@@ -2066,6 +2312,17 @@ function eventTypeBadge(type: string) {
               >
                 {{ buyTokenRangeHint }}
               </p>
+              <div
+                v-if="pledgeRangeError"
+                class="rounded-lg border px-3 py-2 text-[11px]"
+                :class="
+                  theme.isLight
+                    ? 'border-amber-200 bg-amber-50 text-amber-800'
+                    : 'border-amber-500/20 bg-amber-500/10 text-amber-200'
+                "
+              >
+                {{ pledgeRangeError }}
+              </div>
               <div
                 v-if="pledgeQuoteError"
                 class="rounded-lg border px-3 py-2 text-[11px]"
@@ -2091,6 +2348,14 @@ function eventTypeBadge(type: string) {
                   <span>{{ pledgeQuote.curveCostStable }} {{ store.stableTokenSymbol }}</span>
                 </div>
                 <div class="flex justify-between">
+                  <span>{{ lang === 'zh' ? '买入手续费' : 'Buy fee' }}</span>
+                  <span>{{ pledgeQuote.feeStable }} {{ store.stableTokenSymbol }}</span>
+                </div>
+                <div class="flex justify-between">
+                  <span>{{ lang === 'zh' ? '抵押信用 / 新增债务' : 'Borrowed credit' }}</span>
+                  <span>{{ pledgeQuote.borrowedStable }} {{ store.stableTokenSymbol }}</span>
+                </div>
+                <div class="flex justify-between">
                   <span>{{ lang === 'zh' ? '预计自付 Stable' : 'Est. self-pay' }}</span>
                   <span class="font-bold" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
                     {{ pledgeQuote.userPayStable }} {{ store.stableTokenSymbol }}
@@ -2109,10 +2374,20 @@ function eventTypeBadge(type: string) {
 
             <button
               type="button"
-              :disabled="pledgeLockLoading || !walletConnected"
+              :disabled="
+                pledgeLockLoading ||
+                !walletConnected ||
+                !pledgeBuyRange?.rangeAvailable ||
+                !pledgeQuote ||
+                !!pledgeQuoteError
+              "
               class="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border py-3 font-mono text-xs font-bold transition-all"
               :class="
-                pledgeLockLoading || !walletConnected
+                pledgeLockLoading ||
+                !walletConnected ||
+                !pledgeBuyRange?.rangeAvailable ||
+                !pledgeQuote ||
+                !!pledgeQuoteError
                   ? theme.isLight
                     ? 'cursor-not-allowed border-indigo-200/50 bg-indigo-50/50 text-indigo-700/50 opacity-60'
                     : 'cursor-not-allowed border-amber-500/10 bg-amber-500/5 text-[#f7d794]/50 opacity-60'
@@ -2127,8 +2402,8 @@ function eventTypeBadge(type: string) {
                 pledgeLockLoading
                   ? pledgeLockStatus
                   : lang === 'zh'
-                    ? '申请签署确定锁仓并授权承兑保底'
-                    : 'Confirm Underwriting Pledge Lock'
+                    ? '确认抵押买入'
+                    : 'Confirm Pledge Buy'
               }}
             </button>
             </template>
@@ -2137,6 +2412,7 @@ function eventTypeBadge(type: string) {
           <!-- CAPSULE TAB -->
           <div v-else-if="activeTab === 'capsule'" class="space-y-5 text-left font-mono text-xs">
             <div
+              v-if="graduationFeatureEnabled"
               class="space-y-4 rounded-2xl border p-5 transition-colors"
               :class="
                 theme.isLight
@@ -2486,6 +2762,41 @@ function eventTypeBadge(type: string) {
                 }}
               </div>
 
+              <div
+                v-if="graduationPhase === 'graduated'"
+                class="space-y-1 rounded-xl border px-3 py-2 text-[11px]"
+                :class="
+                  theme.isLight
+                    ? 'border-sky-200 bg-sky-50 text-sky-900'
+                    : 'border-sky-400/20 bg-sky-500/10 text-sky-100'
+                "
+              >
+                <div class="font-bold">
+                  {{ lang === 'zh' ? '待收取预览（链上模拟）' : 'Collect preview (on-chain)' }}
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span>{{ lang === 'zh' ? '待收取稳定币' : 'Stable fees' }}</span>
+                  <span>
+                    {{ collectPreview?.stableFees || '0' }}
+                    {{ collectPreview?.stableTokenSymbol || store.stableTokenSymbol }}
+                  </span>
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span>{{ lang === 'zh' ? '待收取项目币' : 'Project token fees' }}</span>
+                  <span>
+                    {{ collectPreview?.tokenFees || '0' }}
+                    {{ collectPreview?.projectTokenSymbol || project.symbol }}
+                  </span>
+                </div>
+                <div
+                  v-if="collectUnavailableReason"
+                  class="pt-1"
+                  :class="theme.isLight ? 'text-amber-700' : 'text-amber-200'"
+                >
+                  {{ collectUnavailableReason }}
+                </div>
+              </div>
+
               <div class="grid gap-2 sm:grid-cols-3">
                 <button
                   type="button"
@@ -2549,13 +2860,29 @@ function eventTypeBadge(type: string) {
                 {{ graduationStatus }}
               </p>
             </div>
+            <div
+              v-else
+              class="rounded-2xl border p-5 text-sm"
+              :class="
+                theme.isLight
+                  ? 'border-amber-200 bg-amber-50 text-amber-800'
+                  : 'border-amber-400/20 bg-amber-400/10 text-amber-200'
+              "
+            >
+              {{
+                store.publicConfig?.graduationDisabledReason ||
+                (lang === 'zh'
+                  ? '当前网络使用测试用 Uniswap v4 依赖，毕业和 LP 手续费领取功能未开放。'
+                  : 'Graduation and LP collection are unavailable on this network.')
+              }}
+            </div>
 
             <div class="space-y-1">
               <span :class="theme.isLight ? 'text-indigo-700' : 'text-sky-400'" class="font-bold">
                 {{
                   lang === 'zh'
-                    ? 'Pancake Infinity 毕业流动池分税计划'
-                    : 'Pancake Infinity Adapter Split'
+                    ? '外部流动池手续费分配计划'
+                    : 'External Pool Fee Split'
                 }}
               </span>
               <div
@@ -2564,8 +2891,8 @@ function eventTypeBadge(type: string) {
               >
                 {{
                   lang === 'zh'
-                    ? '毕业后在 PancakeSwap Infinity CLAMM 池中产生 LP 手续费，并按分配比例结算。'
-                    : 'Post-graduation LP fees flow from PancakeSwap Infinity CLAMM.'
+                    ? '生产网络开放毕业后，外部池 LP 手续费将按配置比例结算。'
+                    : 'External-pool LP fees are distributed by the configured split after production graduation is enabled.'
                 }}
               </div>
             </div>
@@ -2918,14 +3245,32 @@ function eventTypeBadge(type: string) {
                 class="py-3 text-right font-semibold"
                 :class="theme.isLight ? 'text-slate-900' : 'text-white'"
               >
-                {{ tx.amount }}
-                <span class="text-[12px] text-slate-500 uppercase">{{ project.symbol }}</span>
+                <template v-if="isPledgeTxRow(tx) && tx.summary">
+                  <div
+                    class="space-y-0.5 text-left text-[11px] leading-relaxed font-normal text-slate-500"
+                  >
+                    <div v-for="(line, index) in tx.summary.split('\n')" :key="index">
+                      {{ line }}
+                    </div>
+                  </div>
+                </template>
+                <template v-else>
+                  <span v-if="Number(tx.amount) > 0">{{ txTokenSign(tx) }}</span>{{ tx.amount }}
+                  <span class="text-[12px] text-slate-500 uppercase">{{ project.symbol }}</span>
+                </template>
               </td>
               <td
                 class="py-3 text-right font-extrabold"
                 :class="theme.isLight ? 'text-indigo-600' : 'text-[#f7d794]'"
               >
-                {{ tx.valueUsd }}
+                <template v-if="isPledgeTxRow(tx) && tx.summary">-</template>
+                <template v-else-if="Number(tx.valueUsd) > 0">
+                  <span>{{ txStableSign(tx) }}</span>{{ tx.valueUsd }}
+                  <span class="text-[12px] font-normal text-slate-500 uppercase">
+                    {{ store.stableTokenSymbol }}
+                  </span>
+                </template>
+                <template v-else>-</template>
               </td>
               <td class="py-3 text-center">
                 <button

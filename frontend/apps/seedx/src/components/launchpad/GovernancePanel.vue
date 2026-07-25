@@ -118,192 +118,194 @@
         {{ isZh ? '加载治理数据中...' : 'Loading governance data...' }}
       </div>
 
-    <div
-      v-else-if="displayProposals.length === 0"
-      class="rounded-2xl border border-dashed p-8 text-center text-sm text-slate-500"
-      :class="theme.cardBorder"
-    >
-      {{ isZh ? '暂无治理提案' : 'No governance proposals yet' }}
-    </div>
-
-    <div v-else class="grid grid-cols-1 gap-4" :class="compact ? '' : 'md:grid-cols-2'">
       <div
-        v-for="prop in displayProposals"
-        :key="`${prop.projectId}-${prop.id}`"
-        class="flex flex-col justify-between space-y-4 rounded-2xl border p-5 transition-all duration-300"
-        :class="[theme.cardBg, theme.cardBorder]"
+        v-else-if="displayProposals.length === 0"
+        class="rounded-2xl border border-dashed p-8 text-center text-sm text-slate-500"
+        :class="theme.cardBorder"
       >
-        <div class="space-y-3">
-          <div class="flex items-center justify-between font-mono text-[12px]">
-            <div class="flex items-center gap-1.5">
+        {{ isZh ? '暂无治理提案' : 'No governance proposals yet' }}
+      </div>
+
+      <div v-else class="grid grid-cols-1 gap-4" :class="compact ? '' : 'md:grid-cols-2'">
+        <div
+          v-for="prop in displayProposals"
+          :key="`${prop.projectId}-${prop.id}`"
+          class="flex flex-col justify-between space-y-4 rounded-2xl border p-5 transition-all duration-300"
+          :class="[theme.cardBg, theme.cardBorder]"
+        >
+          <div class="space-y-3">
+            <div class="flex items-center justify-between font-mono text-[12px]">
+              <div class="flex items-center gap-1.5">
+                <span
+                  class="rounded border px-2 py-0.5 text-[12px] font-bold uppercase"
+                  :class="
+                    theme.isLight
+                      ? 'border-indigo-150 bg-indigo-50 text-indigo-700'
+                      : 'border-sky-450/20 bg-sky-500/10 text-sky-400'
+                  "
+                >
+                  {{
+                    prop.category === 'fee_split'
+                      ? isZh
+                        ? '手续费分配'
+                        : 'Fee Split'
+                      : isZh
+                        ? '协议参数'
+                        : 'Parameter'
+                  }}
+                </span>
+                <span v-if="!projectId" class="text-slate-450 font-bold">
+                  {{ prop.projectSymbol }}
+                </span>
+              </div>
               <span
-                class="rounded border px-2 py-0.5 text-[12px] font-bold uppercase"
-                :class="
-                  theme.isLight
-                    ? 'border-indigo-150 bg-indigo-50 text-indigo-700'
-                    : 'border-sky-450/20 bg-sky-500/10 text-sky-400'
-                "
+                class="rounded px-2 py-0.5 text-[12px] font-bold uppercase"
+                :class="statusClass(prop.status)"
               >
-                {{
-                  prop.category === 'fee_split'
-                    ? isZh
-                      ? '手续费分配'
-                      : 'Fee Split'
-                    : isZh
-                      ? '协议参数'
-                      : 'Parameter'
-                }}
-              </span>
-              <span v-if="!projectId" class="text-slate-450 font-bold">
-                {{ prop.projectSymbol }}
+                {{ statusLabel(prop.status) }}
               </span>
             </div>
-            <span
-              class="rounded px-2 py-0.5 text-[12px] font-bold uppercase"
-              :class="statusClass(prop.status)"
-            >
-              {{ statusLabel(prop.status) }}
-            </span>
+
+            <div class="space-y-1.5">
+              <h4
+                class="text-sm font-bold sm:text-base"
+                :class="theme.isLight ? 'text-slate-900' : 'text-white'"
+              >
+                {{ prop.title }}
+              </h4>
+              <p class="text-slate-450 text-xs leading-relaxed sm:text-sm">
+                {{ prop.description }}
+              </p>
+              <p v-if="prop.proposer" class="font-mono text-[11px] text-slate-500">
+                {{ isZh ? '提案人: ' : 'Proposer: ' }}{{ formatAddress(prop.proposer) }}
+              </p>
+            </div>
           </div>
 
-          <div class="space-y-1.5">
-            <h4
-              class="text-sm font-bold sm:text-base"
-              :class="theme.isLight ? 'text-slate-900' : 'text-white'"
-            >
-              {{ prop.title }}
-            </h4>
-            <p class="text-slate-450 text-xs leading-relaxed sm:text-sm">{{ prop.description }}</p>
-            <p v-if="prop.proposer" class="font-mono text-[11px] text-slate-500">
-              {{ isZh ? '提案人: ' : 'Proposer: ' }}{{ formatAddress(prop.proposer) }}
-            </p>
-          </div>
-        </div>
-
-        <div class="space-y-1.5 font-mono text-[12px]">
-          <div class="text-slate-450 flex justify-between">
-            <span>
-              {{ isZh ? '赞成' : 'For' }}:
-              {{ formatProposalVotes(prop.votesForDisplay, prop.votesFor) }}
-            </span>
-            <span>
-              {{ isZh ? '反对' : 'Against' }}:
-              {{ formatProposalVotes(prop.votesAgainstDisplay, prop.votesAgainst) }}
-            </span>
-          </div>
-          <div
-            class="flex h-2 w-full overflow-hidden rounded-full"
-            :class="theme.isLight ? 'bg-slate-200' : 'bg-red-950/40'"
-          >
+          <div class="space-y-1.5 font-mono text-[12px]">
+            <div class="text-slate-450 flex justify-between">
+              <span>
+                {{ isZh ? '赞成' : 'For' }}:
+                {{ formatProposalVotes(prop.votesForDisplay, prop.votesFor) }}
+              </span>
+              <span>
+                {{ isZh ? '反对' : 'Against' }}:
+                {{ formatProposalVotes(prop.votesAgainstDisplay, prop.votesAgainst) }}
+              </span>
+            </div>
             <div
-              class="h-full rounded-l bg-emerald-500"
-              :style="{ width: `${votePct(prop).for}%` }"
-            />
+              class="flex h-2 w-full overflow-hidden rounded-full"
+              :class="theme.isLight ? 'bg-slate-200' : 'bg-red-950/40'"
+            >
+              <div
+                class="h-full rounded-l bg-emerald-500"
+                :style="{ width: `${votePct(prop).for}%` }"
+              />
+              <div
+                class="h-full rounded-r bg-red-400"
+                :style="{ width: `${votePct(prop).against}%` }"
+              />
+            </div>
+            <div class="flex justify-between text-[12px] text-slate-500">
+              <span>{{ isZh ? '赞同率' : 'Approval' }}: {{ votePct(prop).for.toFixed(1) }}%</span>
+              <span v-if="prop.endTime">
+                {{ isZh ? '截止 ' : 'Ends ' }}{{ formatEndTime(prop.endTime) }}
+              </span>
+              <span v-else-if="prop.createdAt">
+                {{ isZh ? '发起于 ' : 'Created ' }}{{ formatEndTime(prop.createdAt) }}
+              </span>
+            </div>
             <div
-              class="h-full rounded-r bg-red-400"
-              :style="{ width: `${votePct(prop).against}%` }"
-            />
+              v-if="prop.status === 'passed' && executableAtText(prop)"
+              class="text-[11px] text-slate-500"
+            >
+              {{ isZh ? '可执行参考时间 ' : 'Executable after ' }}{{ executableAtText(prop) }}
+            </div>
           </div>
-          <div class="flex justify-between text-[12px] text-slate-500">
-            <span>{{ isZh ? '赞同率' : 'Approval' }}: {{ votePct(prop).for.toFixed(1) }}%</span>
-            <span v-if="prop.endTime">
-              {{ isZh ? '截止 ' : 'Ends ' }}{{ formatEndTime(prop.endTime) }}
-            </span>
-            <span v-else-if="prop.createdAt">
-              {{ isZh ? '发起于 ' : 'Created ' }}{{ formatEndTime(prop.createdAt) }}
-            </span>
-          </div>
-          <div
-            v-if="prop.status === 'passed' && executableAtText(prop)"
-            class="text-[11px] text-slate-500"
-          >
-            {{ isZh ? '可执行参考时间 ' : 'Executable after ' }}{{ executableAtText(prop) }}
-          </div>
-        </div>
 
-        <div v-if="prop.status === 'active'">
-          <div
-            v-if="hasUserVoted(prop)"
-            class="rounded-xl border py-2 text-center text-xs font-bold"
-            :class="
-              prop.userVoteSupport
-                ? theme.isLight
-                  ? 'border-emerald-300 bg-emerald-500/10 text-emerald-700'
-                  : 'border-emerald-500/20 bg-emerald-500/10 text-emerald-400'
-                : theme.isLight
-                  ? 'border-red-300 bg-red-500/10 text-red-700'
-                  : 'border-red-500/20 bg-red-500/10 text-red-400'
-            "
-          >
-            {{
-              prop.userVoteSupport
-                ? isZh
-                  ? '已投票：支持'
-                  : 'Voted: For'
-                : isZh
-                  ? '已投票：反对'
-                  : 'Voted: Against'
-            }}
+          <div v-if="prop.status === 'active'">
+            <div
+              v-if="hasUserVoted(prop)"
+              class="rounded-xl border py-2 text-center text-xs font-bold"
+              :class="
+                prop.userVoteSupport
+                  ? theme.isLight
+                    ? 'border-emerald-300 bg-emerald-500/10 text-emerald-700'
+                    : 'border-emerald-500/20 bg-emerald-500/10 text-emerald-400'
+                  : theme.isLight
+                    ? 'border-red-300 bg-red-500/10 text-red-700'
+                    : 'border-red-500/20 bg-red-500/10 text-red-400'
+              "
+            >
+              {{
+                prop.userVoteSupport
+                  ? isZh
+                    ? '已投票：支持'
+                    : 'Voted: For'
+                  : isZh
+                    ? '已投票：反对'
+                    : 'Voted: Against'
+              }}
+            </div>
+            <div v-else class="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                class="cursor-pointer rounded-xl border bg-emerald-500/10 py-2 text-xs font-bold transition-all hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                :class="
+                  theme.isLight
+                    ? 'border-emerald-300 text-emerald-700'
+                    : 'border-emerald-500/20 text-emerald-400'
+                "
+                :disabled="actionLoading"
+                @click="handleVote(prop, true)"
+              >
+                {{ isZh ? '支持' : 'For' }}
+              </button>
+              <button
+                type="button"
+                class="cursor-pointer rounded-xl border bg-red-500/10 py-2 text-xs font-bold transition-all hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                :class="
+                  theme.isLight ? 'border-red-300 text-red-700' : 'border-red-500/20 text-red-400'
+                "
+                :disabled="actionLoading"
+                @click="handleVote(prop, false)"
+              >
+                {{ isZh ? '反对' : 'Against' }}
+              </button>
+            </div>
           </div>
-          <div v-else class="grid grid-cols-2 gap-2">
+
+          <div v-else-if="prop.status === 'pending_tally'">
             <button
               type="button"
-              class="cursor-pointer rounded-xl border bg-emerald-500/10 py-2 text-xs font-bold transition-all hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+              class="w-full cursor-pointer rounded-xl border bg-amber-500/10 py-2 text-xs font-bold transition-all hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-50"
               :class="
                 theme.isLight
-                  ? 'border-emerald-300 text-emerald-700'
-                  : 'border-emerald-500/20 text-emerald-400'
+                  ? 'border-amber-300 text-amber-700'
+                  : 'border-amber-500/20 text-amber-400'
               "
               :disabled="actionLoading"
-              @click="handleVote(prop, true)"
+              @click="handleTally(prop)"
             >
-              {{ isZh ? '支持' : 'For' }}
+              {{ isZh ? '计票' : 'Tally Votes' }}
             </button>
+          </div>
+
+          <div v-else-if="prop.status === 'passed'">
             <button
               type="button"
-              class="cursor-pointer rounded-xl border bg-red-500/10 py-2 text-xs font-bold transition-all hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+              class="w-full cursor-pointer rounded-xl border bg-sky-500/10 py-2 text-xs font-bold transition-all hover:bg-sky-500/20 disabled:cursor-not-allowed disabled:opacity-50"
               :class="
-                theme.isLight ? 'border-red-300 text-red-700' : 'border-red-500/20 text-red-400'
+                theme.isLight ? 'border-sky-300 text-sky-700' : 'border-sky-500/20 text-sky-400'
               "
               :disabled="actionLoading"
-              @click="handleVote(prop, false)"
+              @click="handleExecute(prop)"
             >
-              {{ isZh ? '反对' : 'Against' }}
+              {{ isZh ? '执行提案' : 'Execute' }}
             </button>
           </div>
         </div>
-
-        <div v-else-if="prop.status === 'pending_tally'">
-          <button
-            type="button"
-            class="w-full cursor-pointer rounded-xl border bg-amber-500/10 py-2 text-xs font-bold transition-all hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-50"
-            :class="
-              theme.isLight
-                ? 'border-amber-300 text-amber-700'
-                : 'border-amber-500/20 text-amber-400'
-            "
-            :disabled="actionLoading"
-            @click="handleTally(prop)"
-          >
-            {{ isZh ? '计票' : 'Tally Votes' }}
-          </button>
-        </div>
-
-        <div v-else-if="prop.status === 'passed'">
-          <button
-            type="button"
-            class="w-full cursor-pointer rounded-xl border bg-sky-500/10 py-2 text-xs font-bold transition-all hover:bg-sky-500/20 disabled:cursor-not-allowed disabled:opacity-50"
-            :class="
-              theme.isLight ? 'border-sky-300 text-sky-700' : 'border-sky-500/20 text-sky-400'
-            "
-            :disabled="actionLoading"
-            @click="handleExecute(prop)"
-          >
-            {{ isZh ? '执行提案' : 'Execute' }}
-          </button>
-        </div>
       </div>
-    </div>
     </template>
   </div>
 </template>
@@ -328,6 +330,7 @@ import {
   formatVotingPowerDisplay,
   getCurrentParamValue,
   getMaxAdjustmentDelta,
+  getMinChangeUnit,
   GOVERNANCE_PARAMS,
   parseGovernanceAmount,
   validateGovernanceProposalInput,
@@ -477,11 +480,12 @@ const paramAdjustmentHint = computed(() => {
   const maxDelta = getMaxAdjustmentDelta(form.paramId, current);
   const minValue = Math.max(0, current - maxDelta);
   const maxValue = current + maxDelta;
+  const minChange = getMinChangeUnit(form.paramId);
 
   if (isZh.value) {
-    return `当前值 ${currentLabel}；单次可调范围 ${minValue}–${maxValue}（±${maxDelta}，最多 20%）`;
+    return `当前值 ${currentLabel}；单次可调范围 ${minValue}–${maxValue}（±${maxDelta}，最多 20%）；最小改动 ${minChange}`;
   }
-  return `Current ${currentLabel}; allowed range ${minValue}–${maxValue} (±${maxDelta}, max 20%)`;
+  return `Current ${currentLabel}; allowed range ${minValue}–${maxValue} (±${maxDelta}, max 20%); min step ${minChange}`;
 });
 const currentGovernance = computed(() =>
   props.projectId ? store.getGovernanceByProject(props.projectId) : undefined,
@@ -769,7 +773,9 @@ async function handleCreateProposal() {
     message.success(isZh.value ? '提案已广播' : 'Proposal broadcasted');
   } catch (error) {
     message.error(
-      (error as Error)?.message || (isZh.value ? '提案创建失败' : 'Proposal creation failed'),
+      error?.response?.data?.message ||
+        (error as Error)?.message ||
+        (isZh.value ? '提案创建失败' : 'Proposal creation failed'),
     );
   } finally {
     creatingProposal.value = false;

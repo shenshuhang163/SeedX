@@ -94,7 +94,7 @@ const processedProjects = computed(() => {
       }
 
       if (activeTag.value === 'all') return true;
-      if (activeTag.value === 'hot') return (p.volume24h || 0) > 10000 || p.pledgeApy > 60;
+      if (activeTag.value === 'hot') return (p.volume24h || 0) > 10000 || (p.aboveFloor || 0) > 30;
       if (activeTag.value === 'new') {
         if (!p.updatedAt) return false;
         return Date.now() - new Date(p.updatedAt).getTime() < 7 * 24 * 60 * 60 * 1000;
@@ -853,12 +853,14 @@ function getGridStatusClass(status: Project['status']) {
                 </div>
               </div>
               <div>
-                <span class="text-slate-500">{{ t('launchpad.list.grid.apy') }}</span>
+                <span class="text-slate-500">{{
+                  locale.startsWith('zh') ? '相对地板' : 'Above floor'
+                }}</span>
                 <div
                   class="text-xs font-bold"
                   :class="theme.isLight ? 'font-extrabold text-indigo-600' : 'text-[#f7d794]'"
                 >
-                  {{ p.pledgeApy }}% APY
+                  {{ p.aboveFloor || 0 }}%
                 </div>
               </div>
             </template>

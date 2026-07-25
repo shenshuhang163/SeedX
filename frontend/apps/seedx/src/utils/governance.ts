@@ -7,6 +7,7 @@ export interface GovernanceParamOption {
   labelZh: string;
   labelEn: string;
   unit: 'ppm' | 'bps';
+  minChangeUnit: number;
   hintZh: string;
   hintEn: string;
   category: 'fee_rate' | 'fee_split';
@@ -43,8 +44,9 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
     labelZh: '买入手续费率',
     labelEn: 'Buy Fee Rate',
     unit: 'ppm',
-    hintZh: '单位 ppm，上限 50000（5%）',
-    hintEn: 'Unit ppm, max 50000 (5%)',
+    minChangeUnit: 100,
+    hintZh: '单位 ppm，上限 50000（5%），最小改动 100',
+    hintEn: 'Unit ppm, max 50000 (5%), min step 100',
     category: 'fee_rate',
   },
   {
@@ -53,8 +55,9 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
     labelZh: '卖出手续费率',
     labelEn: 'Sell Fee Rate',
     unit: 'ppm',
-    hintZh: '单位 ppm，上限 50000（5%）',
-    hintEn: 'Unit ppm, max 50000 (5%)',
+    minChangeUnit: 100,
+    hintZh: '单位 ppm，上限 50000（5%），最小改动 100',
+    hintEn: 'Unit ppm, max 50000 (5%), min step 100',
     category: 'fee_rate',
   },
   {
@@ -63,8 +66,9 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
     labelZh: '利润税率',
     labelEn: 'Profit Tax Rate',
     unit: 'ppm',
-    hintZh: '单位 ppm，上限 300000（30%）',
-    hintEn: 'Unit ppm, max 300000 (30%)',
+    minChangeUnit: 100,
+    hintZh: '单位 ppm，上限 300000（30%），最小改动 100',
+    hintEn: 'Unit ppm, max 300000 (30%), min step 100',
     category: 'fee_rate',
   },
   {
@@ -73,8 +77,9 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
     labelZh: '手续费地板分配 (bps)',
     labelEn: 'Fee Floor Bps',
     unit: 'bps',
-    hintZh: '万分比，5000–10000',
-    hintEn: 'Basis points, 5000–10000',
+    minChangeUnit: 1,
+    hintZh: '万分比，5000–10000，最小改动 1',
+    hintEn: 'Basis points, 5000–10000, min step 1',
     category: 'fee_split',
   },
   {
@@ -83,8 +88,9 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
     labelZh: '创作者手续费分配 (bps)',
     labelEn: 'Fee Issuer Bps',
     unit: 'bps',
-    hintZh: '万分比，上限 2500',
-    hintEn: 'Basis points, max 2500',
+    minChangeUnit: 1,
+    hintZh: '万分比，上限 2500，最小改动 1',
+    hintEn: 'Basis points, max 2500, min step 1',
     category: 'fee_split',
   },
   {
@@ -93,8 +99,9 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
     labelZh: '平台手续费分配 (bps)',
     labelEn: 'Fee Platform Bps',
     unit: 'bps',
-    hintZh: '万分比，上限 2500',
-    hintEn: 'Basis points, max 2500',
+    minChangeUnit: 1,
+    hintZh: '万分比，上限 2500，最小改动 1',
+    hintEn: 'Basis points, max 2500, min step 1',
     category: 'fee_split',
   },
   {
@@ -103,8 +110,9 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
     labelZh: '盈利税地板分配 (bps)',
     labelEn: 'Tax Floor Bps',
     unit: 'bps',
-    hintZh: '万分比，5000–10000',
-    hintEn: 'Basis points, 5000–10000',
+    minChangeUnit: 1,
+    hintZh: '万分比，5000–10000，最小改动 1',
+    hintEn: 'Basis points, 5000–10000, min step 1',
     category: 'fee_split',
   },
   {
@@ -113,8 +121,9 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
     labelZh: '创作者盈利税分配 (bps)',
     labelEn: 'Tax Issuer Bps',
     unit: 'bps',
-    hintZh: '万分比，上限 2500',
-    hintEn: 'Basis points, max 2500',
+    minChangeUnit: 1,
+    hintZh: '万分比，上限 2500，最小改动 1',
+    hintEn: 'Basis points, max 2500, min step 1',
     category: 'fee_split',
   },
   {
@@ -123,8 +132,9 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
     labelZh: '平台盈利税分配 (bps)',
     labelEn: 'Tax Platform Bps',
     unit: 'bps',
-    hintZh: '万分比，上限 2500',
-    hintEn: 'Basis points, max 2500',
+    minChangeUnit: 1,
+    hintZh: '万分比，上限 2500，最小改动 1',
+    hintEn: 'Basis points, max 2500, min step 1',
     category: 'fee_split',
   },
   {
@@ -133,8 +143,9 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
     labelZh: '毕业后 LP 创作者分配 (bps)',
     labelEn: 'Graduated LP Creator Bps',
     unit: 'bps',
-    hintZh: '万分比，创作者与平台合计不低于 1000',
-    hintEn: 'Basis points; creator + platform must be at least 1000',
+    minChangeUnit: 1,
+    hintZh: '万分比，创作者与平台合计不低于 1000，最小改动 1',
+    hintEn: 'Basis points; creator + platform must be at least 1000, min step 1',
     category: 'fee_split',
   },
   {
@@ -143,8 +154,9 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
     labelZh: '毕业后 LP 平台分配 (bps)',
     labelEn: 'Graduated LP Platform Bps',
     unit: 'bps',
-    hintZh: '万分比，创作者与平台合计不低于 1000',
-    hintEn: 'Basis points; creator + platform must be at least 1000',
+    minChangeUnit: 1,
+    hintZh: '万分比，创作者与平台合计不低于 1000，最小改动 1',
+    hintEn: 'Basis points; creator + platform must be at least 1000, min step 1',
     category: 'fee_split',
   },
 ];
@@ -235,6 +247,10 @@ export function getMaxAdjustmentDelta(paramId: number, current = 0): number {
   const hardCap = PARAM_HARD_CAPS[paramId];
   if (!hardCap) return 0;
   return current === 0 ? hardCap / 100 : Math.floor(current * 0.2);
+}
+
+export function getMinChangeUnit(paramId: number): number {
+  return getParamOption(paramId)?.minChangeUnit ?? 1;
 }
 
 export function validateGovernanceParamValue(

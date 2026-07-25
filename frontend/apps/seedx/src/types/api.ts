@@ -54,10 +54,12 @@ export interface PublicConfig {
   projectImplementation: string;
   projectRules?: string;
   graduationAdapter?: string;
-  infinityHook?: string;
-  infinityPositionManager?: string;
-  infinityPoolManager?: string;
-  infinityPermit2?: string;
+  graduationEnabled: boolean;
+  graduationDisabledReason?: string;
+  uniswapV4HookTestOnly?: string;
+  uniswapV4PositionManagerTestOnly?: string;
+  uniswapV4PoolManagerTestOnly?: string;
+  uniswapV4Permit2TestOnly?: string;
   creationFee: string;
   sourceBundleHash?: string;
   deploymentStartBlock: number;
@@ -308,6 +310,23 @@ export interface ExternalPoolPosition {
   blockTime?: string;
 }
 
+export interface LPFeeCollectPreview {
+  canCollect: boolean;
+  stableFees: string;
+  stableFeesWei: string;
+  tokenFees: string;
+  tokenFeesWei: string;
+  stableTokenAddress?: string;
+  stableTokenSymbol?: string;
+  stableTokenDecimals?: number;
+  projectTokenAddress?: string;
+  projectTokenSymbol?: string;
+  projectTokenDecimals?: number;
+  snapshotBlock?: number;
+  dataSource?: 'chain_state' | 'chain_eth_call' | 'unavailable' | string;
+  unavailableReason?: string;
+}
+
 export interface ProjectPoolResponse {
   projectAddress: string;
   graduatedPoolId?: string;
@@ -324,7 +343,11 @@ export interface ProjectPoolResponse {
   dataSource?: string;
   recentAnnouncements?: GraduationAnnouncement[];
   recentPoolEvents?: RuntimeEvent[];
+  /** Robinhood / Uniswap v4 外部池仓位 */
+  uniswapV4Position?: ExternalPoolPosition | null;
+  /** @deprecated 兼容旧字段名，优先读 uniswapV4Position */
   infinityPosition?: ExternalPoolPosition | null;
+  collectPreview?: LPFeeCollectPreview | null;
 }
 
 export interface RuntimeEvent {
@@ -440,10 +463,42 @@ export interface ProjectPreviewPayload {
   description?: string;
 }
 
+export interface AltTokenConfigSnapshot {
+  enabled: boolean;
+  address: string;
+  symbol: string;
+  decimals: number;
+  amountPerNode: string;
+  amountPerNodeWei: string;
+}
+
+export interface NormalizedProjectConfig {
+  tokenName: string;
+  tokenSymbol: string;
+  scaleTier: string;
+  nodeCount: number;
+  nodePrice: string;
+  buyFeeRatePpm: number;
+  sellFeeRatePpm: number;
+  profitTaxRatePpm: number;
+  minSingleBuy: string;
+  maxSingleBuy: string;
+  feeFloorBps: number;
+  feeNodeBps: number;
+  feeIssuerBps: number;
+  feePlatformBps: number;
+  taxFloorBps: number;
+  taxNodeBps: number;
+  taxIssuerBps: number;
+  taxPlatformBps: number;
+  altToken: AltTokenConfigSnapshot;
+}
+
 export interface ProjectPreviewResult {
   valid: boolean;
   symbolAvailable: boolean;
   warnings: string[];
+  normalizedConfig?: NormalizedProjectConfig;
   scaleTierSnapshot: ScaleTierSnapshot;
   creationFee?: string;
   projection: {
@@ -472,18 +527,26 @@ export interface TxApproval {
 
 export interface ApiTxApproval {
   tokenAddress: string;
+  /** Must equal the same tx-params response target; compared locally before approve. */
   spender: string;
   amount: string;
   amountWei: string;
   reason?: string;
   required?: boolean;
+  approvalRequired?: boolean;
 }
 
 export interface TxPreflight {
   readyToSubmit?: boolean;
   approvalsComplete?: boolean;
   simulationStatus?: string;
+  reasonCode?: string;
+  reason?: string;
+  nextAction?: string;
   estimatedGas?: string;
+  nativeBalanceWei?: string;
+  estimatedGasCostWei?: string;
+  nativeBalanceSufficient?: boolean;
 }
 
 export interface TxParamsPayload {
@@ -519,6 +582,8 @@ export interface CreateProjectTxParams extends TxParamsPayload {
   expectedTierVersion?: number;
   /** Unix 秒；后端为快照时间 +30 分钟 */
   deadline?: number;
+  /** 后端归一化后的最终建项配置；确认页必须以此为准 */
+  normalizedConfig?: NormalizedProjectConfig;
   nativeFee?: {
     required: boolean;
     tokenSymbol: string;
@@ -582,6 +647,68 @@ export interface QuotePledgeResult {
   selfPayPct: string;
   postPledgeRatioPct: string;
   snapshotBlock?: number;
+}
+
+export type PledgeReasonCode =
+  | 'PROJECT_STATE_TRADING'
+  | 'PROJECT_NOT_TRADING'
+  | 'PROJECT_TOKEN_BALANCE'
+  | 'PLEDGE_NOT_GREATER_THAN_BUY'
+  | 'PLEDGE_EXCEEDS_BUY'
+  | 'MIN_SINGLE_BUY'
+  | 'MAX_SINGLE_BUY'
+  | 'SELF_PAY_MIN_20_PCT'
+  | 'POST_PLEDGE_RATIO_LIMIT'
+  | 'SINGLE_TRADE_LIMIT'
+  | 'STABLE_BALANCE'
+  | 'INVALID_PLEDGE_TOKEN'
+  | 'INVALID_BUY_TOKEN'
+  | string;
+
+export type PledgeConstraintDirection =
+  | 'eligibility'
+  | 'min'
+  | 'max'
+  | 'affordability'
+  | 'input'
+  | string;
+
+export interface PledgeQuoteErrorData {
+  reasonCode: PledgeReasonCode;
+  direction?: PledgeConstraintDirection;
+  boundBuyToken?: string;
+  suggestedAction?: string;
+  snapshotBlock?: number;
+}
+
+export interface PledgeBuyConstraint {
+  reasonCode: PledgeReasonCode;
+  direction: PledgeConstraintDirection;
+  boundBuyToken?: string;
+  boundStable?: string;
+  currentValue?: string;
+  satisfied?: boolean;
+}
+
+export interface PledgeBuyRangeResult {
+  projectAddress: string;
+  userAddress: string;
+  pledgeToken: string;
+  rangeAvailable: boolean;
+  protocolRangeAvailable?: boolean;
+  collateralSufficient?: boolean;
+  minBuyToken: string;
+  maxBuyToken: string;
+  maxAffordableBuyToken: string;
+  effectiveMaxBuyToken: string;
+  recommendedBuyToken: string;
+  projectTokenBalance?: string;
+  stableBalance?: string;
+  stableTokenAddress?: string;
+  stableTokenSymbol?: string;
+  stableTokenDecimals?: number;
+  snapshotBlock?: number;
+  constraints?: PledgeBuyConstraint[];
 }
 
 export interface QuoteUnpledgeResult {
@@ -672,6 +799,7 @@ export interface UserPortfolio {
   totalVotingPower: string;
   totalPledged: string;
   totalDebtStable: string;
+  totalPledgeCostBasisStable?: string;
   totalClaimableStable: string;
   totalClaimableFeesStable: string;
   totalClaimableTaxesStable: string;
@@ -689,6 +817,7 @@ export interface UserPosition {
   nodeCount?: number;
   pledgedAmount?: string;
   pledgeDebtStable?: string;
+  pledgeCostBasisStable?: string;
   claimableFeeStable?: string;
   claimableTaxStable?: string;
   claimableUnlockedToken?: string;
@@ -734,6 +863,8 @@ export interface PledgeHistoryItem {
   blockTime: string;
   address: string;
   tokenAmount: string;
+  boughtToken?: string;
+  floorPrice?: string;
   borrowedStable: string;
   userPayStable: string;
   unlockCostStable: string;

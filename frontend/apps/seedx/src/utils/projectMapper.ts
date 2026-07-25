@@ -423,7 +423,8 @@ export function mapProjectDetail(
     nodePrice,
     totalNodes,
     soldNodes,
-    pledgeApy: buyFeeRate > 0 ? buyFeeRate * 100 : 0,
+    // 合约普通质押仓位不计年息；勿再用 buyFeeRate 伪装 APY
+    pledgeApy: 0,
     buyFeeRate,
     minSingleBuyStable: toNumber(detail.minSingleBuyStable),
     maxSingleBuyStable: toNumber(detail.maxSingleBuyStable),
@@ -624,34 +625,120 @@ export function resolveBuyTokenRange(
   return { min, max };
 }
 
-export function resolvePledgePreviewError(
-  error: { code?: number; message?: string },
+const PLEDGE_REASON_MESSAGES: Record<
+  string,
+  { zh: string; en: string }
+> = {
+  PROJECT_STATE_TRADING: {
+    zh: '项目须处于交易中状态，节点售罄后才可质押买入。',
+    en: 'Project must be in trading state before pledge buy.',
+  },
+  PROJECT_NOT_TRADING: {
+    zh: '项目须处于交易中状态，节点售罄后才可质押买入。',
+    en: 'Project must be in trading state before pledge buy.',
+  },
+  PROJECT_TOKEN_BALANCE: {
+    zh: '质押 Token 不足，请减少质押数量或先买入 Token。',
+    en: 'Insufficient project token balance for the pledge amount.',
+  },
+  PLEDGE_NOT_GREATER_THAN_BUY: {
+    zh: '本次新增买入数量至少须等于质押数量。',
+    en: 'Buy amount must be greater than or equal to pledge amount.',
+  },
+  PLEDGE_EXCEEDS_BUY: {
+    zh: '本次新增买入数量至少须等于质押数量。',
+    en: 'Buy amount must be greater than or equal to pledge amount.',
+  },
+  MIN_SINGLE_BUY: {
+    zh: '买入金额低于项目单笔最小限额，请增大本次新增买入数量。',
+    en: 'Below project min single-buy; increase the buy amount.',
+  },
+  MAX_SINGLE_BUY: {
+    zh: '买入金额超过项目单笔最大限额，请减小本次新增买入数量。',
+    en: 'Above project max single-buy; decrease the buy amount.',
+  },
+  SELF_PAY_MIN_20_PCT: {
+    zh: '自付至少须为曲线成本的 20%，请增大买入数量或减少质押信用。',
+    en: 'Self-pay must be at least 20% of curve cost; increase buy or reduce pledge.',
+  },
+  POST_PLEDGE_RATIO_LIMIT: {
+    zh: '交易后全局质押率将超过 70%，请增大买入数量或减少质押数量。',
+    en: 'Post-trade pledge ratio would exceed 70%; increase buy or reduce pledge.',
+  },
+  SINGLE_TRADE_LIMIT: {
+    zh: '买入不得超过当前总供应量的 1%，请减小本次新增买入数量。',
+    en: 'Buy amount cannot exceed 1% of current supply; decrease the buy amount.',
+  },
+  STABLE_BALANCE: {
+    zh: 'Stable 余额不足，请减少买入数量或补充稳定币。',
+    en: 'Insufficient Stable balance; decrease buy amount or top up Stable.',
+  },
+  INVALID_PLEDGE_TOKEN: {
+    zh: '质押数量无效，请重新输入。',
+    en: 'Invalid pledge amount. Please re-enter.',
+  },
+  INVALID_BUY_TOKEN: {
+    zh: '买入数量无效，请重新输入。',
+    en: 'Invalid buy amount. Please re-enter.',
+  },
+};
+
+export function mapPledgeReasonCode(
+  reasonCode: string | undefined,
   lang: 'zh' | 'en',
-): string {
-  const message = String(error.message || '').toLowerCase();
-  // @ts-expect-error - axios error shape
-  const responseMessage = String(error?.response?.data?.message || '').toLowerCase();
-  const combined = `${message} ${responseMessage}`;
+  boundBuyToken?: string,
+): string | null {
+  if (!reasonCode) return null;
+  const mapped = PLEDGE_REASON_MESSAGES[reasonCode];
+  if (!mapped) return null;
+  const base = mapped[lang];
+  if (boundBuyToken && boundBuyToken !== '0') {
+    return lang === 'zh' ? `${base}（边界约 ${boundBuyToken}）` : `${base} (bound ≈ ${boundBuyToken})`;
+  }
+  return base;
+}
 
-  if (combined.includes('requires project state trading')) {
+function extractPledgeErrorData(error: unknown): {
+  code?: number;
+  message?: string;
+  reasonCode?: string;
+  direction?: string;
+  boundBuyToken?: string;
+} {
+  if (!error || typeof error !== 'object') return {};
+  const err = error as Record<string, unknown>;
+  const responseData = (err.response as { data?: Record<string, unknown> } | undefined)?.data;
+  const nested = (err.data as Record<string, unknown> | null | undefined) || responseData?.data;
+  const dataObj =
+    nested && typeof nested === 'object' && !Array.isArray(nested)
+      ? (nested as Record<string, unknown>)
+      : undefined;
+
+  return {
+    code: typeof err.code === 'number' ? err.code : typeof responseData?.code === 'number' ? responseData.code : undefined,
+    message: String(err.message || responseData?.message || ''),
+    reasonCode: dataObj?.reasonCode != null ? String(dataObj.reasonCode) : undefined,
+    direction: dataObj?.direction != null ? String(dataObj.direction) : undefined,
+    boundBuyToken: dataObj?.boundBuyToken != null ? String(dataObj.boundBuyToken) : undefined,
+  };
+}
+
+export function resolvePledgePreviewError(error: unknown, lang: 'zh' | 'en'): string {
+  const extracted = extractPledgeErrorData(error);
+  const byReason = mapPledgeReasonCode(extracted.reasonCode, lang, extracted.boundBuyToken);
+  if (byReason) return byReason;
+
+  // 30008 / 20013 在无 reasonCode 时不应再一律提示“买入过小”
+  if (extracted.code === 30008 || extracted.code === 20013) {
     return lang === 'zh'
-      ? '当前项目尚未进入曲线交易阶段，节点售罄后才可质押买入。'
-      : 'Pledge buy is only available after the project enters trading. Complete node sale first.';
+      ? '当前质押/买入参数不满足合约约束，请先查看可输入范围后调整。'
+      : 'Pledge/buy parameters violate contract constraints. Adjust using the valid range.';
   }
 
-  if (
-    combined.includes('single-buy') ||
-    combined.includes('single buy') ||
-    combined.includes('min_single_buy') ||
-    combined.includes('max_single_buy')
-  ) {
-    return lang === 'zh'
-      ? '目标买入量过小：曲线成本 + 手续费需落在项目单笔买入限额内，请提高 buyToken。'
-      : 'Target buy amount is too small: curve cost + fee must stay within the project single-buy limits. Increase buyToken.';
-  }
-
-  // @ts-expect-error - error is an unknown type
-  return error?.response?.data?.message || error.message || (lang === 'zh' ? '质押报价失败' : 'Pledge quote failed');
+  return (
+    extracted.message ||
+    (lang === 'zh' ? '质押报价失败' : 'Pledge quote failed')
+  );
 }
 
 function buildEventMessage(event: RuntimeEvent) {
@@ -668,6 +755,10 @@ function buildEventMessage(event: RuntimeEvent) {
     const actor = event.actorAddress ? formatAddress(event.actorAddress) : 'User';
     const verb = event.eventType === 'Buy' ? 'bought' : 'sold';
     return `${actor} ${verb} ${event.amountToken} tokens for ${event.amountStable} stable.`;
+  }
+
+  if (event.eventType === 'PledgeCreated' || event.eventType === 'Unpledged') {
+    return event.summary;
   }
 
   return event.summary;

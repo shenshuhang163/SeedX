@@ -12,13 +12,17 @@
 
 <script setup lang="ts">
 import { ModalManager } from '@packages/components';
-import { theme } from 'ant-design-vue';
+import { message, theme } from 'ant-design-vue';
 import { provide, reactive, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import { getAntdLocale } from './locales';
 import { useThemeStore } from './stores';
 import { eventBus } from './utils';
+
+message.config({
+  maxCount: 1,
+});
 
 eventBus.on('refresh', () => {
   state.key++;

@@ -322,7 +322,12 @@ async function loadPledgeHistory() {
     const rows = await store.fetchPledgeHistoryForWallet();
     pledgeHistoryItems.value = rows
       .map(({ item, tokenSymbol }) =>
-        mapPledgeHistoryItem(item, tokenSymbol, isZh.value ? 'zh' : 'en'),
+        mapPledgeHistoryItem(
+          item,
+          tokenSymbol,
+          isZh.value ? 'zh' : 'en',
+          store.stableTokenSymbol,
+        ),
       )
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   } finally {
@@ -362,15 +367,26 @@ const tradeTxs = computed(() => {
   const lang = isZh.value ? 'zh' : 'en';
   return userTransactions.value
     .filter((tx) => isTradeTxType(tx.txType))
-    .map((tx) => mapUserTransactionItem(tx, store.walletAddress, lang))
+    .map((tx) =>
+      mapUserTransactionItem(tx, store.walletAddress, lang, store.stableTokenSymbol),
+    )
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 });
 
 const pledgeTxs = computed(() => {
   const lang = isZh.value ? 'zh' : 'en';
+  const pledgeHistoryTxHashes = new Set(
+    pledgeHistoryItems.value
+      .map((tx) => tx.txHash?.toLowerCase())
+      .filter((hash): hash is string => Boolean(hash)),
+  );
+
   const fromTransactions = userTransactions.value
     .filter((tx) => isPledgeTxType(tx.txType))
-    .map((tx) => mapUserTransactionItem(tx, store.walletAddress, lang));
+    .filter((tx) => !pledgeHistoryTxHashes.has(tx.txHash?.toLowerCase() || ''))
+    .map((tx) =>
+      mapUserTransactionItem(tx, store.walletAddress, lang, store.stableTokenSymbol),
+    );
 
   const merged = [...pledgeHistoryItems.value, ...fromTransactions];
   const seen = new Set<string>();
@@ -388,7 +404,11 @@ function handleRefill() {
   void store
     .refillFaucet()
     .then(() => {
-      message.success(t('launchpad.portfolio.refillSuccess'));
+      message.success(
+        isZh.value
+          ? '已打开 Robinhood 测试网 Faucet，领取后请返回刷新余额'
+          : 'Opened Robinhood testnet faucet. Refresh balance after claiming.',
+      );
     })
     .catch((error: any) => {
       message.error(error?.message || (isZh.value ? '领取失败' : 'Faucet failed'));

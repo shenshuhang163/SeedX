@@ -14,7 +14,6 @@ export default {
   },
   profile: {
     title: "My Profile",
-    changePassword: "Change Password",
   },
   dashboard: {
     title: "Dashboard",
@@ -106,7 +105,7 @@ export default {
       desc: "Design parameters, secure backing reserve ratios, and unlock curves. Let the automated AVM floor protection guarantee seed confidence.",
       section1: "Define Token Identity",
       section2: "Upload Brand Visual Image",
-      section2Desc: "Upload a custom emblem or vector image for your protocol. This logo anchors roadshow presentations.",
+      section2Desc: "Upload a custom emblem or brand image for your protocol. This logo anchors roadshow presentations.",
       section3: "Staking & Node Parameters",
       section4: "Determine Raising Scale",
       brandLoaded: "Brand Image loaded successfully",

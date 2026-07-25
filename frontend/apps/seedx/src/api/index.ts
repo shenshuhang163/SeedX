@@ -1,4 +1,5 @@
 export * from './auth';
+export * from './bridge';
 export * from './config';
 export * from './members';
 export * from './mock';

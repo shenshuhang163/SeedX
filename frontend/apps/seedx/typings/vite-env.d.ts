@@ -2,6 +2,7 @@
 
 interface ImportMetaEnv {
   readonly ENV_WEBSITE: string;
+  readonly ENV_API_URL?: string;
 }
 
 interface ImportMeta {
