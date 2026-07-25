@@ -1,8 +1,16 @@
+import Decimal from 'decimal.js';
 import Web3 from 'web3';
 
 import { SeedXPlatformAbi, SeedXProjectAbi } from './abi';
 import { approveToken, getAllowance, getErc20Balance, getProjectContract } from './contract';
-import { config, walletAddress, web3 } from './core';
+import {
+  config,
+  ensureCorrectChain,
+  ensureWalletProvider,
+  getChainId,
+  walletAddress,
+  web3,
+} from './core';
 import { movePointLeft, movePointRight } from './utils';
 
 function encodeErrorSignature(signature: string): string {
@@ -33,6 +41,7 @@ interface ApiTxApproval {
   amountWei?: string;
   tokenSymbol?: string;
   required?: boolean;
+  approvalRequired?: boolean;
 }
 
 export interface TxParamsPayload {
@@ -54,6 +63,12 @@ export interface TxParamsPayload {
     amount: string;
     reason?: string;
   }>;
+  preflight?: {
+    readyToSubmit?: boolean;
+    reasonCode?: string;
+    reason?: string;
+    nextAction?: string;
+  };
 }
 
 const REVERT_MESSAGES: Record<string, string> = {
@@ -145,7 +160,7 @@ function normalizeApprovals(payload: TxParamsPayload): TxApproval[] {
     spender: approval.spender,
     amount: resolveApprovalAmountWei(approval),
     tokenSymbol: approval.tokenSymbol,
-    required: approval.required,
+    required: approval.required ?? approval.approvalRequired,
   }));
 }
 
@@ -247,7 +262,7 @@ function formatContractError(error: unknown): string {
   }
 
   if (/internal json-rpc error/i.test(raw)) {
-    return '链上交易模拟失败：请确认已连接 BSC 测试网，且提案参数在允许范围内（单次调整不超过当前值 20%），且您为完整节点持有人';
+    return `链上交易模拟失败：请确认已连接 ${config.chainName}，且提案参数在允许范围内（单次调整不超过当前值 20%），且您为完整节点持有人`;
   }
 
   return raw;
@@ -321,13 +336,23 @@ async function validateBalanceChecks(payload: TxParamsPayload) {
     const isStable = check.tokenAddress.toLowerCase() === stableAddress;
     const tokenLabel = isStable ? 'Stable' : 'Token';
 
-    if (Number(balance) < Number(check.amount)) {
+    // 资金路径禁止 Number 比较，避免超过 2^53 或高精度小数舍入
+    if (new Decimal(balance || 0).lt(new Decimal(check.amount || 0))) {
       throw new Error(
         check.reason
           ? `${check.reason}：需要 ${check.amount} ${tokenLabel}，当前 ${balance}`
           : `${tokenLabel} 余额不足：需要 ${check.amount}，当前 ${balance}`,
       );
     }
+  }
+}
+
+async function assertWalletMatchesSession(expectedAddress?: string) {
+  await ensureWalletProvider(expectedAddress);
+  await ensureCorrectChain();
+  const chainId = await getChainId();
+  if (chainId.toLowerCase() !== config.chainIdHex.toLowerCase()) {
+    throw new Error(`当前钱包网络与协议配置不一致，请切换到 ${config.chainName}`);
   }
 }
 
@@ -377,6 +402,71 @@ function resolveTxParams(payload: TxParamsPayload): ContractTxParams {
   throw new Error('Invalid transaction params from API');
 }
 
+function normalizeAddress(address: string) {
+  return address.trim().toLowerCase();
+}
+
+/** Reject approve if any required spender differs from the tx target (FE1). */
+export function assertApprovalsMatchTarget(approvals: TxApproval[], target: string) {
+  const normalizedTarget = normalizeAddress(target);
+  if (!normalizedTarget) {
+    throw new Error('Invalid transaction target from API');
+  }
+
+  for (const approval of approvals) {
+    if (approval.required === false) continue;
+
+    const spender = normalizeAddress(approval.spender || '');
+    if (!spender) {
+      throw new Error('Invalid approval spender from API');
+    }
+    if (spender !== normalizedTarget) {
+      throw new Error(
+        `Approval spender mismatch: spender ${approval.spender} does not equal target ${target}`,
+      );
+    }
+  }
+}
+
+export function isApprovalRequiredPreflight(payload: TxParamsPayload): boolean {
+  const preflight = payload.preflight;
+  if (!preflight || preflight.readyToSubmit !== false) {
+    return false;
+  }
+
+  const reasonCode = preflight.reasonCode;
+  const nextAction = preflight.nextAction;
+  return reasonCode === 'approval_required' || nextAction === 'submit_required_approval';
+}
+
+export function assertPreflightReadyOrThrow(payload: TxParamsPayload) {
+  const preflight = payload.preflight;
+  if (!preflight || preflight.readyToSubmit !== false) {
+    return;
+  }
+
+  const { reasonCode, nextAction, reason } = preflight;
+
+  if (reasonCode === 'insufficient_native_balance' || nextAction === 'top_up_native_balance') {
+    throw new Error(`${config.nativeCurrency.symbol} 不足，请先补充 Gas 后重试`);
+  }
+
+  throw new Error(reason || '预检未通过，请检查余额、授权或 Gas 后重试');
+}
+
+export async function submitRequiredApprovals(
+  payload: TxParamsPayload,
+  options?: { expectedAddress?: string },
+) {
+  await assertWalletMatchesSession(options?.expectedAddress);
+  const enrichedPayload = await enrichSubscribeNodeAmounts(payload);
+  const txParams = resolveTxParams(enrichedPayload);
+  const approvals = normalizeApprovals(enrichedPayload);
+  assertApprovalsMatchTarget(approvals, txParams.target);
+  await validateBalanceChecks(enrichedPayload);
+  await executeApprovals(approvals);
+}
+
 export async function executeApprovals(approvals: TxApproval[] = []) {
   if (!web3 || !walletAddress) {
     throw new Error('Wallet is not connected');
@@ -407,20 +497,29 @@ export async function sendContractTransaction(txParams: ContractTxParams) {
       to: txParams.target,
       data: txParams.data,
       value: txParams.value || '0',
-      ...(txParams.gas ? { gas: txParams.gas } : {}),
+      // ...(txParams.gas ? { gas: txParams.gas } : {}),
     });
 
     return receipt;
   } catch (error) {
-    console.error('Failed to send contract transaction', error);
+    console.error('Failed to send contract transaction', error, JSON.stringify(error, null, 2));
     throw new Error(formatContractError(error));
   }
 }
 
-export async function executeTxFlow(payload: TxParamsPayload) {
+export async function executeTxFlow(
+  payload: TxParamsPayload,
+  options?: { expectedAddress?: string },
+) {
+  await assertWalletMatchesSession(options?.expectedAddress);
   const enrichedPayload = await enrichSubscribeNodeAmounts(payload);
   const txParams = resolveTxParams(enrichedPayload);
+  if (txParams.chainId != null && Number(txParams.chainId) !== config.chainId) {
+    throw new Error(`交易 chainId 与配置不一致：${txParams.chainId} ≠ ${config.chainId}`);
+  }
+  const approvals = normalizeApprovals(enrichedPayload);
+  assertApprovalsMatchTarget(approvals, txParams.target);
   await validateBalanceChecks(enrichedPayload);
-  await executeApprovals(normalizeApprovals(enrichedPayload));
+  await executeApprovals(approvals);
   return sendContractTransaction(txParams);
 }

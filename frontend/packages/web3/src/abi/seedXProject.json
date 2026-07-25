@@ -1,7 +1,7 @@
 {
   "_format": "hh-sol-artifact-1",
   "contractName": "SeedXProject",
-  "sourceName": "contracts/SeedXProject.sol",
+  "sourceName": "contracts/project/SeedXProject.sol",
   "abi": [
     {
       "inputs": [],
@@ -2923,6 +2923,25 @@
       "name": "vote",
       "outputs": [],
       "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "name": "zeroCostBalance",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
       "type": "function"
     }
   ],

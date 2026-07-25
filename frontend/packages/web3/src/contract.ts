@@ -1,5 +1,6 @@
 import { SeedXProjectAbi } from './abi';
-import { config, walletAddress, web3 } from './core';
+import { TOKEN_DECIMALS } from './config';
+import { config, ensureWalletProvider, walletAddress, web3 } from './core';
 import { movePointLeft, movePointRight } from './utils';
 
 function assertWeb3Ready() {
@@ -53,7 +54,8 @@ export async function getTokenBalance(projectAddress: string, address?: string) 
   const projectContract = new web3.eth.Contract(SeedXProjectAbi, projectAddress);
   const balance = (await projectContract.methods.balanceOf(target).call()) as unknown as string;
 
-  return movePointLeft(balance as string, config.UsdtDecimals);
+  // 项目 Token 固定 18 位；稳定币精度由 config.UsdtDecimals 单独处理
+  return movePointLeft(balance as string, TOKEN_DECIMALS);
 }
 
 export async function getAllowance(tokenAddress: string, spender: string, owner?: string) {
@@ -86,7 +88,8 @@ export async function transferUsdt(to: string, amount: string) {
   return usdtContract.methods.transfer(to, rawAmount).send({ from: walletAddress });
 }
 
-export async function mintTestUsdt(amount = '10000') {
+export async function mintTestUsdt(amount = '10000', expectedAddress?: string) {
+  await ensureWalletProvider(expectedAddress);
   const usdtContract = getUsdtContract();
   const rawAmount = movePointRight(amount, config.UsdtDecimals);
 

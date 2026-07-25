@@ -1,7 +1,7 @@
 {
   "_format": "hh-sol-artifact-1",
   "contractName": "SeedXPlatform",
-  "sourceName": "contracts/SeedXPlatform.sol",
+  "sourceName": "contracts/platform/SeedXPlatform.sol",
   "abi": [
     {
       "inputs": [
@@ -34,6 +34,46 @@
           "internalType": "uint256",
           "name": "creationFee_",
           "type": "uint256"
+        },
+        {
+          "internalType": "address",
+          "name": "curveRegistry_",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "positionManager_",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "poolManager_",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "permit2_",
+          "type": "address"
+        },
+        {
+          "internalType": "uint24",
+          "name": "poolFee_",
+          "type": "uint24"
+        },
+        {
+          "internalType": "int24",
+          "name": "tickSpacing_",
+          "type": "int24"
+        },
+        {
+          "internalType": "uint8",
+          "name": "graduationVenue_",
+          "type": "uint8"
+        },
+        {
+          "internalType": "bytes32",
+          "name": "uniswapHookSalt_",
+          "type": "bytes32"
         }
       ],
       "stateMutability": "nonpayable",
@@ -377,6 +417,32 @@
       "type": "event"
     },
     {
+      "inputs": [],
+      "name": "GRADUATION_VENUE_PANCAKE_INFINITY",
+      "outputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "GRADUATION_VENUE_UNISWAP_V4",
+      "outputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
       "inputs": [
         {
           "internalType": "uint256",
@@ -552,6 +618,51 @@
           "internalType": "address",
           "name": "",
           "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "name": "curveCodeHashByTier",
+      "outputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "curveRegistry",
+      "outputs": [
+        {
+          "internalType": "contract CurveTableRegistry",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "graduationVenue",
+      "outputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
         }
       ],
       "stateMutability": "view",
@@ -866,12 +977,64 @@
     },
     {
       "inputs": [],
+      "name": "stableDecimals",
+      "outputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
       "name": "stableToken",
       "outputs": [
         {
           "internalType": "contract IERC20",
           "name": "",
           "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "stableUnit",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "trustedGraduationAdapter",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "trustedGraduationAdapterCodeHash",
+      "outputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
         }
       ],
       "stateMutability": "view",
