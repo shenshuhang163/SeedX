@@ -531,7 +531,9 @@ func (s *QuoteService) previewSellByCashOnChain(req models.SellByCashQuoteReques
 		return nil, err
 	}
 	defer cancel()
-	targetCashOut, err := parseDecimalToUnits(req.CashOut, q.stableDecimals)
+	// cashOut is a minimum net receipt. Floor values beyond token precision so
+	// a UI slippage calculation remains a valid, conservative on-chain bound.
+	targetCashOut, err := parseDecimalToUnitsWithRounding(req.CashOut, q.stableDecimals, true, false)
 	if err != nil || targetCashOut.Sign() <= 0 {
 		return nil, errors.New("invalid cashOut")
 	}

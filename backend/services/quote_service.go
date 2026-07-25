@@ -100,6 +100,13 @@ func parseDecimalToWAD(input string) (*big.Int, error) {
 // parseDecimalToUnits converts a user-facing decimal amount using the token's
 // actual on-chain decimals. Project tokens are always 18 decimals; USDGTest is 6.
 func parseDecimalToUnits(input string, decimals int) (*big.Int, error) {
+	return parseDecimalToUnitsWithRounding(input, decimals, false, false)
+}
+
+// parseDecimalToUnitsWithRounding converts a displayed decimal to token units.
+// Strict mode accepts extra fractional digits only when they are trailing zeroes.
+// Floor and ceil mode are used only for slippage bounds where the direction is safe.
+func parseDecimalToUnitsWithRounding(input string, decimals int, roundDown bool, roundUp bool) (*big.Int, error) {
 	input = strings.TrimSpace(input)
 	if input == "" || strings.HasPrefix(input, "-") {
 		return nil, errors.New("invalid decimal amount")
@@ -118,16 +125,26 @@ func parseDecimalToUnits(input string, decimals int) (*big.Int, error) {
 	unit := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(decimals)), nil)
 	value := new(big.Int).Mul(whole, unit)
 	if len(parts) == 2 {
-		if len(parts[1]) > decimals {
-			return nil, fmt.Errorf("amount has more than %d decimals", decimals)
+		fractionInput := parts[1]
+		discardedNonZero := false
+		if len(fractionInput) > decimals {
+			discarded := fractionInput[decimals:]
+			discardedNonZero = strings.Trim(discarded, "0") != ""
+			if discardedNonZero && !roundDown && !roundUp {
+				return nil, fmt.Errorf("amount has more than %d decimals", decimals)
+			}
+			fractionInput = fractionInput[:decimals]
 		}
-		fractionText := parts[1] + strings.Repeat("0", decimals-len(parts[1]))
+		fractionText := fractionInput + strings.Repeat("0", decimals-len(fractionInput))
 		fraction := new(big.Int)
 		if fractionText != "" {
 			if _, ok := fraction.SetString(fractionText, 10); !ok {
 				return nil, errors.New("invalid decimal amount")
 			}
 			value.Add(value, fraction)
+		}
+		if discardedNonZero && roundUp {
+			value.Add(value, big.NewInt(1))
 		}
 	}
 	return value, nil

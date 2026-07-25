@@ -563,6 +563,9 @@ func (s *ProjectService) BuildProjectActionTxParamsForUser(projectAddress string
 	if graduationDisabledOnCurrentNetwork() && isGraduationAction(req.Action) {
 		return nil, errors.New("graduation actions are disabled on Robinhood Testnet because only test-only Uniswap v4 dependencies are deployed")
 	}
+	if err := normalizeProjectActionStableAmounts(&req); err != nil {
+		return nil, err
+	}
 
 	method, data, args, err := buildProjectActionCalldata(req)
 	if err != nil {
@@ -887,7 +890,7 @@ func (s *ProjectService) projectActionPreflight(projectAddress string, userAddre
 		if err != nil {
 			return nil, nil, nil, errors.New("load project node subscription config failed: " + err.Error())
 		}
-		amount, err := multiplyDecimalByInt(project.NodePriceStable, req.NodeAmount)
+		amount, err := multiplyDecimalByInt(projectNodePriceForSubscription(project), req.NodeAmount)
 		if err != nil {
 			return nil, nil, nil, errors.New("invalid project node price")
 		}
@@ -1241,6 +1244,15 @@ func multiplyDecimalByInt(value string, multiplier int64) (string, error) {
 	return formatDecimalUnits(amount, protocolStableDecimals()), nil
 }
 
+// projectNodePriceForSubscription favors the current chain snapshot. Older
+// database rows may retain a display value from a prior stable-token precision.
+func projectNodePriceForSubscription(project *models.ProjectDetail) string {
+	if project == nil {
+		return ""
+	}
+	return firstNonEmptyProject(project.OnChainState.NodePriceStable, project.NodePriceStable)
+}
+
 func proportionalRepayment(debt string, pledged string, requested string) (string, error) {
 	debtStable, debtErr := parseDecimalToStable(debt)
 	pledgedToken, pledgedErr := parseDecimalToWei(pledged)
@@ -1290,6 +1302,9 @@ func (s *ProjectService) GetProject(projectAddress string) (*models.ProjectDetai
 		if err == nil {
 			if state, stateErr := s.GetOnChainState(projectAddress); stateErr == nil && state != nil {
 				project.OnChainState = *state
+				if strings.TrimSpace(state.NodePriceStable) != "" {
+					project.NodePriceStable = state.NodePriceStable
+				}
 				project.MaxNodePurchaseBps = uint16(state.MaxNodePurchaseBps)
 			}
 			project.ScaleTierSnapshot = s.getScaleTierSnapshot(project.ScaleTier)
@@ -2091,6 +2106,37 @@ func parseDecimalToWei(input string) (*big.Int, error) {
 // Stable values use the deployed ERC-20 precision; project-token values are WAD.
 func parseDecimalToStable(input string) (*big.Int, error) {
 	return parseDecimalToUnits(input, protocolStableDecimals())
+}
+
+func parseDecimalToStableFloor(input string) (*big.Int, error) {
+	return parseDecimalToUnitsWithRounding(input, protocolStableDecimals(), true, false)
+}
+
+func parseDecimalToStableCeil(input string) (*big.Int, error) {
+	return parseDecimalToUnitsWithRounding(input, protocolStableDecimals(), false, true)
+}
+
+// normalizeProjectActionStableAmounts keeps slippage bounds representable by
+// the deployed stable token while preserving their safety direction.
+func normalizeProjectActionStableAmounts(req *models.ProjectActionTxParamsRequest) error {
+	switch strings.ToLower(strings.TrimSpace(req.Action)) {
+	case "sell":
+		if strings.TrimSpace(req.MinCashOut) == "" {
+			return nil
+		}
+		amount, err := parseDecimalToStableFloor(req.MinCashOut)
+		if err != nil || amount.Sign() < 0 {
+			return errors.New("invalid minCashOut")
+		}
+		req.MinCashOut = formatDecimalUnits(amount, protocolStableDecimals())
+	case "pledge_buy":
+		amount, err := parseDecimalToStableCeil(req.MaxUserPay)
+		if err != nil || amount.Sign() <= 0 {
+			return errors.New("maxUserPay must be positive")
+		}
+		req.MaxUserPay = formatDecimalUnits(amount, protocolStableDecimals())
+	}
+	return nil
 }
 
 func stableUnit() *big.Int {

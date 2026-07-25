@@ -35,6 +35,24 @@ func TestQuoteBigIntNormalizesABIIntegerTypes(t *testing.T) {
 	}
 }
 
+func TestStableDecimalPrecisionAcceptsTrailingZerosAndRoundsSlippageBounds(t *testing.T) {
+	strict, err := parseDecimalToUnits("1.250000000000000000", 6)
+	if err != nil || strict.String() != "1250000" {
+		t.Fatalf("strict trailing-zero precision = %v, %v; want 1250000, nil", strict, err)
+	}
+	if _, err := parseDecimalToUnits("1.25000001", 6); err == nil {
+		t.Fatal("strict precision unexpectedly accepted non-zero digits beyond six decimals")
+	}
+	floor, err := parseDecimalToUnitsWithRounding("0.12222144", 6, true, false)
+	if err != nil || floor.String() != "122221" {
+		t.Fatalf("floor = %v, %v; want 122221, nil", floor, err)
+	}
+	ceil, err := parseDecimalToUnitsWithRounding("0.12222144", 6, false, true)
+	if err != nil || ceil.String() != "122222" {
+		t.Fatalf("ceil = %v, %v; want 122222, nil", ceil, err)
+	}
+}
+
 func TestQuoteSnapshotMethodsMatchCanonicalProjectABI(t *testing.T) {
 	projectABI, err := chainabi.Project()
 	if err != nil {

@@ -167,6 +167,39 @@ func TestPledgeBuyEncodesMaxUserPay(t *testing.T) {
 	}
 }
 
+func TestProjectActionStableSlippageAmountsAreNormalizedSafely(t *testing.T) {
+	sell := models.ProjectActionTxParamsRequest{Action: "sell", TokenIn: "1", MinCashOut: "0.12222144"}
+	if err := normalizeProjectActionStableAmounts(&sell); err != nil {
+		t.Fatalf("normalize sell minCashOut: %v", err)
+	}
+	if sell.MinCashOut != "0.122221" {
+		t.Fatalf("sell minCashOut = %s, want 0.122221", sell.MinCashOut)
+	}
+	_, sellData, _, err := buildProjectActionCalldata(sell)
+	if err != nil {
+		t.Fatalf("build sell calldata: %v", err)
+	}
+	projectABI, err := chainabi.Project()
+	if err != nil {
+		t.Fatal(err)
+	}
+	decodedSell, err := projectABI.Methods["sell"].Inputs.Unpack(mustDecodeHex(t, sellData[10:]))
+	if err != nil {
+		t.Fatalf("decode sell calldata: %v", err)
+	}
+	if got := decodedSell[1].(*big.Int).String(); got != "122221" {
+		t.Fatalf("encoded minCashOut = %s, want 122221", got)
+	}
+
+	pledge := models.ProjectActionTxParamsRequest{Action: "pledge_buy", MaxUserPay: "0.12222144"}
+	if err := normalizeProjectActionStableAmounts(&pledge); err != nil {
+		t.Fatalf("normalize pledge maxUserPay: %v", err)
+	}
+	if pledge.MaxUserPay != "0.122222" {
+		t.Fatalf("pledge maxUserPay = %s, want 0.122222", pledge.MaxUserPay)
+	}
+}
+
 func TestGovernanceProposalValueMatchesContractLimits(t *testing.T) {
 	state := models.OnChainProjectState{
 		BuyFeeRate: "0.020000", SellFeeRate: "0.020000", ProfitTaxRate: "0.100000",
