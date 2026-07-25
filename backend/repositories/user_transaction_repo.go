@@ -157,23 +157,23 @@ func summarizeUserTransaction(txType, amountStable, amountToken, tokenSymbol str
 	stableAmount := displayDecimal(defaultZero(amountStable))
 	switch txType {
 	case "buy":
-		return "买入 " + displayDecimal(amountToken) + " " + symbol + "，花费 " + stableAmount + " USDT"
+		return "买入 " + displayDecimal(amountToken) + " " + symbol + "，花费 " + stableAmount + " " + stableTokenSymbol()
 	case "sell":
-		return "卖出 " + displayDecimal(amountToken) + " " + symbol + "，获得 " + stableAmount + " USDT"
+		return "卖出 " + displayDecimal(amountToken) + " " + symbol + "，获得 " + stableAmount + " " + stableTokenSymbol()
 	case "pledge_buy":
-		return "质押加仓获得 " + displayDecimal(amountToken) + " " + symbol + "，自付 " + stableAmount + " USDT"
+		return "质押加仓获得 " + displayDecimal(amountToken) + " " + symbol + "，自付 " + stableAmount + " " + stableTokenSymbol()
 	case "unpledge":
-		return "解除质押 " + displayDecimal(amountToken) + " " + symbol + "，还款 " + stableAmount + " USDT"
+		return "解除质押 " + displayDecimal(amountToken) + " " + symbol + "，还款 " + stableAmount + " " + stableTokenSymbol()
 	case "subscribe_node":
-		return "认购节点，支付 " + stableAmount + " USDT"
+		return "认购节点，支付 " + stableAmount + " " + stableTokenSymbol()
 	case "lock_node":
 		return "主动锁定节点 " + displayDecimal(amountToken) + " " + symbol
 	case "claim_unlocked":
 		return "领取释放节点 Token " + displayDecimal(amountToken) + " " + symbol
 	case "claim_fees":
-		return "领取手续费分润 " + stableAmount + " USDT"
+		return "领取手续费分润 " + stableAmount + " " + stableTokenSymbol()
 	case "claim_taxes":
-		return "领取盈利税分润 " + stableAmount + " USDT"
+		return "领取盈利税分润 " + stableAmount + " " + stableTokenSymbol()
 	case "transfer_in":
 		return "收到转账 " + displayDecimal(amountToken) + " " + symbol
 	case "transfer_out":
@@ -240,7 +240,7 @@ func historicalTransactionPrice(txType string, rawJSON string, amountStable stri
 	default:
 		return "", ""
 	}
-	rawPrice := decimalFromWeiString(stringFromPayload(rawJSON, "currentPrice"))
+	rawPrice := decimalFromStableString(stringFromPayload(rawJSON, "currentPrice"))
 	if normalizeDecimal(rawPrice) != "0" {
 		return rawPrice, "event.currentPrice"
 	}

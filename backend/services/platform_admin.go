@@ -23,7 +23,7 @@ func (s *AdminService) BuildScaleTierTxParams(userAddress string, req models.Sca
 		return nil, err
 	}
 	userAddress = strings.ToLower(strings.TrimSpace(userAddress))
-	expectedCaller := strings.ToLower(deployment.Deployer.PlatformAdmin)
+	expectedCaller := strings.ToLower(deployment.Roles.PlatformAdmin)
 	if !strings.EqualFold(userAddress, expectedCaller) {
 		return nil, errors.New("authenticated wallet is not platformAdmin")
 	}
@@ -46,7 +46,7 @@ func (s *AdminService) BuildScaleTierTxParams(userAddress string, req models.Sca
 		}
 		return parsed, nil
 	}
-	fOpen, err := parseDecimalToWei(req.FOpen)
+	fOpen, err := parseDecimalToUnits(req.FOpen, protocolStableDecimals())
 	if err != nil || fOpen.Sign() < 0 {
 		return nil, errors.New("invalid fOpen")
 	}
@@ -62,15 +62,15 @@ func (s *AdminService) BuildScaleTierTxParams(userAddress string, req models.Sca
 	if err != nil {
 		return nil, err
 	}
-	minPrice, err := parseDecimalToWei(req.MinNodePrice)
+	minPrice, err := parseDecimalToUnits(req.MinNodePrice, protocolStableDecimals())
 	if err != nil {
 		return nil, errors.New("invalid minNodePrice")
 	}
-	defaultPrice, err := parseDecimalToWei(req.DefaultNodePrice)
+	defaultPrice, err := parseDecimalToUnits(req.DefaultNodePrice, protocolStableDecimals())
 	if err != nil {
 		return nil, errors.New("invalid defaultNodePrice")
 	}
-	maxPrice, err := parseDecimalToWei(req.MaxNodePrice)
+	maxPrice, err := parseDecimalToUnits(req.MaxNodePrice, protocolStableDecimals())
 	if err != nil {
 		return nil, errors.New("invalid maxNodePrice")
 	}
@@ -87,7 +87,7 @@ func (s *AdminService) BuildScaleTierTxParams(userAddress string, req models.Sca
 	if req.Enabled {
 		if common.HexToAddress(req.CurveTableAddress) == (common.Address{}) || common.HexToAddress(req.GraduationAdapter) == (common.Address{}) ||
 			fOpen.Sign() <= 0 || minCount.Cmp(big.NewInt(100)) < 0 || defaultCount.Cmp(minCount) < 0 || defaultCount.Cmp(maxCount) > 0 ||
-			minPrice.Cmp(new(big.Int).Mul(big.NewInt(100), quoteWAD)) < 0 || defaultPrice.Cmp(minPrice) < 0 || defaultPrice.Cmp(maxPrice) > 0 ||
+			minPrice.Cmp(new(big.Int).Mul(big.NewInt(100), new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(protocolStableDecimals())), nil))) < 0 || defaultPrice.Cmp(minPrice) < 0 || defaultPrice.Cmp(maxPrice) > 0 ||
 			req.MaxNodePurchaseBps == 0 || req.MaxNodePurchaseBps > 10_000 || new(big.Int).Div(new(big.Int).Mul(minCount, new(big.Int).SetUint64(uint64(req.MaxNodePurchaseBps))), big.NewInt(10_000)).Sign() == 0 ||
 			req.NodeSaleDuration == 0 || req.GovernanceVotingPeriod == 0 || req.GovernanceTimelock == 0 || req.GraduationMinTradingDuration == 0 || req.GraduationNotice == 0 || req.GraduationVolumeWindow == 0 ||
 			curveHash == ([32]byte{}) || curvePointsHash == ([32]byte{}) {
@@ -123,7 +123,7 @@ func (s *AdminService) BuildCreationFeeTxParams(userAddress string, req models.C
 	if err != nil {
 		return nil, err
 	}
-	newFee, err := parseDecimalToWei(req.NewCreationFee)
+	newFee, err := parseDecimalToUnits(req.NewCreationFee, protocolStableDecimals())
 	if err != nil || newFee.Sign() < 0 {
 		return nil, errors.New("invalid newCreationFee")
 	}

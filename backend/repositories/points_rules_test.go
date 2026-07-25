@@ -20,7 +20,7 @@ func TestDecimalFloorMulUsesRequirementReferralRule(t *testing.T) {
 
 func TestPledgePointBaseExcludesBorrowedCashAndFee(t *testing.T) {
 	// curveCost=100, fee=1, borrowed=80 and userPay=21: only net self-pay 20 earns points.
-	got, err := pledgePointBaseFromRate("80000000000000000000", "21000000000000000000", "0.01")
+	got, err := pledgePointBaseFromRate("80000000", "21000000", "0.01")
 	if err != nil || got != "20" {
 		t.Fatalf("pledge point base = %s, err=%v, want 20", got, err)
 	}

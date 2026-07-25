@@ -114,10 +114,10 @@ func checkChainConfig() []models.RuntimeConfigCheck {
 	}
 
 	id := chainID()
-	if id != 56 && id != 97 {
-		checks = append(checks, warnCheck("chain.id", "chain_id is not BSC mainnet or BSC testnet"))
+	if id != 46630 {
+		checks = append(checks, errorCheck("chain.id", "chain_id must be Robinhood Testnet (46630) for this handoff"))
 	} else {
-		checks = append(checks, okCheck("chain.id", "chain id configured"))
+		checks = append(checks, okCheck("chain.id", "Robinhood Testnet chain id configured"))
 	}
 
 	if !common.IsHexAddress(chainPlatformContract()) {
@@ -140,7 +140,7 @@ func checkChainConfig() []models.RuntimeConfigCheck {
 	if !common.IsHexAddress(adapter) || isZeroAddress(adapter) {
 		checks = append(checks, errorCheck("chain.graduation_adapter", "chain_graduation_adapter_contract is invalid"))
 	} else {
-		checks = append(checks, okCheck("chain.graduation_adapter", "Infinity graduation adapter configured"))
+		checks = append(checks, okCheck("chain.graduation_adapter", "test-only Uniswap v4 graduation adapter configured; graduation API actions are intentionally disabled"))
 	}
 
 	for _, address := range splitCSV(web.AppConfig.DefaultString("chain_project_addresses", "")) {
@@ -157,13 +157,13 @@ func checkChainConfig() []models.RuntimeConfigCheck {
 	protocolVersion := strings.TrimSpace(web.AppConfig.DefaultString("protocol_version", ""))
 	multisig := strings.TrimSpace(web.AppConfig.DefaultString("platform_multisig_contract", ""))
 	if !strings.EqualFold(chainPlatformContract(), deployment.Contracts.SeedXPlatform) ||
-		!strings.EqualFold(stableToken, deployment.Contracts.USDTTest) ||
-		!strings.EqualFold(adapter, deployment.Contracts.PancakeInfinityCLGraduationAdapter) ||
+		!strings.EqualFold(stableToken, deployment.Contracts.USDGTest) ||
+		!strings.EqualFold(adapter, deployment.Contracts.UniswapV4GraduationAdapter) ||
 		!strings.EqualFold(multisig, deployment.Contracts.PlatformMultisig) || startErr != nil || startBlock != int64(deployment.DeploymentStartBlock) ||
 		protocolVersion != deployment.ProtocolVersion {
-		checks = append(checks, errorCheck("chain.canonical_deployment", "runtime chain addresses, start block or protocol version do not match deployments/bsc-testnet.json"))
+		checks = append(checks, errorCheck("chain.canonical_deployment", "runtime chain addresses, start block or protocol version do not match deployments/robinhood-testnet.json"))
 	} else {
-		checks = append(checks, okCheck("chain.canonical_deployment", "runtime configuration matches the SeedX 20260715 canonical deployment"))
+		checks = append(checks, okCheck("chain.canonical_deployment", "runtime configuration matches the SeedX Robinhood 20260725 canonical deployment"))
 	}
 	return checks
 }

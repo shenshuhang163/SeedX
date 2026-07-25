@@ -1,8 +1,11 @@
 package repositories
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
-func TestSummarizeUserTransactionUsesUSDTDisplayAmount(t *testing.T) {
+func TestSummarizeUserTransactionUsesConfiguredStableDisplayAmount(t *testing.T) {
 	tests := []struct {
 		name         string
 		txType       string
@@ -36,8 +39,9 @@ func TestSummarizeUserTransactionUsesUSDTDisplayAmount(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := summarizeUserTransaction(tt.txType, tt.amountStable, tt.amountToken, "RISEAI")
-			if got != tt.want {
-				t.Fatalf("summary=%q, want %q", got, tt.want)
+			want := strings.ReplaceAll(tt.want, "USDT", "USDGTest")
+			if got != want {
+				t.Fatalf("summary=%q, want %q", got, want)
 			}
 		})
 	}

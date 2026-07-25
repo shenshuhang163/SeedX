@@ -1,100 +1,80 @@
 package models
 
+// SeedXDeployment mirrors the Robinhood handoff deployment record. It intentionally
+// excludes test-account private keys: backend integration only needs public protocol data.
 type SeedXDeployment struct {
 	Network struct {
 		Name     string `json:"name"`
 		ChainID  int64  `json:"chainId"`
 		RPC      string `json:"rpc"`
 		Explorer string `json:"explorer"`
+		Faucet   string `json:"faucet"`
+		GasToken string `json:"gasToken"`
 	} `json:"network"`
-	Compiler struct {
-		Solc          string `json:"solc"`
-		Optimizer     bool   `json:"optimizer"`
-		OptimizerRuns int    `json:"optimizerRuns"`
-		ViaIR         bool   `json:"viaIR"`
-		EVMVersion    string `json:"evmVersion"`
-	} `json:"compiler"`
 	Build struct {
 		SourceBundleHash string `json:"sourceBundleHash"`
 	} `json:"build"`
-	ExternalCodeHashes struct {
-		PancakeInfinityCLPositionManager string `json:"pancakeInfinityCLPositionManager"`
-		PancakeInfinityCLPoolManager     string `json:"pancakeInfinityCLPoolManager"`
-		PancakeInfinityPermit2           string `json:"pancakeInfinityPermit2"`
-	} `json:"externalCodeHashes"`
-	DependencyIntegrity struct {
-		Platform struct {
-			CurveRegistry                    string `json:"curveRegistry"`
-			TrustedGraduationAdapter         string `json:"trustedGraduationAdapter"`
-			TrustedGraduationAdapterCodeHash string `json:"trustedGraduationAdapterCodeHash"`
-		} `json:"platform"`
-		Adapter struct {
-			PositionManagerCodeHash string `json:"positionManagerCodeHash"`
-			PoolManagerCodeHash     string `json:"poolManagerCodeHash"`
-			Permit2CodeHash         string `json:"permit2CodeHash"`
-		} `json:"adapter"`
-		Curves struct {
-			StandardDebug struct {
-				FactoryCreated  bool   `json:"factoryCreated"`
-				ParamsHash      string `json:"paramsHash"`
-				PointsHash      string `json:"pointsHash"`
-				CodeHash        string `json:"codeHash"`
-				ProductionTable bool   `json:"productionTable"`
-			} `json:"standardDebug"`
-			StandardProdSim struct {
-				FactoryCreated  bool   `json:"factoryCreated"`
-				ParamsHash      string `json:"paramsHash"`
-				PointsHash      string `json:"pointsHash"`
-				CodeHash        string `json:"codeHash"`
-				ProductionTable bool   `json:"productionTable"`
-			} `json:"standardProdSim"`
-		} `json:"curves"`
-	} `json:"dependencyIntegrity"`
-	Deployer struct {
-		Owner            string `json:"owner"`
-		PlatformPayout   string `json:"platformPayout"`
-		PlatformAdmin    string `json:"platformAdmin"`
-		CreationFeeAdmin string `json:"creationFeeAdmin"`
-	} `json:"deployer"`
+	Status struct {
+		StableTokenMode                           string `json:"stableTokenMode"`
+		GraduationFrontendMustBeDisabledOnChainID bool   `json:"graduationFrontendMustBeDisabledOnChainId46630"`
+	} `json:"status"`
+	Roles struct {
+		PlatformPayout    string   `json:"platformPayout"`
+		PlatformAdmin     string   `json:"platformAdmin"`
+		CreationFeeAdmin  string   `json:"creationFeeAdmin"`
+		MultisigSigners   []string `json:"multisigSigners"`
+		MultisigThreshold uint64   `json:"multisigThreshold"`
+	} `json:"roles"`
 	Contracts struct {
-		USDTTest                           string `json:"usdtTest"`
-		CurveTableRegistry                 string `json:"curveTableRegistry"`
-		StandardDebugCurveTable            string `json:"standardDebugCurveTable"`
-		StandardProdSimCurveTable          string `json:"standardProdSimCurveTable"`
-		PancakeInfinityCLGraduationAdapter string `json:"pancakeInfinityCLGraduationAdapter"`
-		SeedXInfinityHook                  string `json:"seedXInfinityHook"`
-		PancakeInfinityCLPositionManager   string `json:"pancakeInfinityCLPositionManager"`
-		PancakeInfinityCLPoolManager       string `json:"pancakeInfinityCLPoolManager"`
-		PancakeInfinityPermit2             string `json:"pancakeInfinityPermit2"`
-		SeedXProjectRules                  string `json:"seedXProjectRules"`
-		SeedXProjectImplementation         string `json:"seedXProjectImplementation"`
-		PlatformMultisig                   string `json:"platformMultisig"`
-		SeedXPlatform                      string `json:"seedXPlatform"`
-		DemoProjectSDXT                    string `json:"demoProjectSDXT"`
+		USDGTest                   string `json:"usdGTest"`
+		CurveTableRegistry         string `json:"curveTableRegistry"`
+		CurveTable                 string `json:"curveTable"`
+		SeedXProjectRules          string `json:"seedXProjectRules"`
+		SeedXProjectImplementation string `json:"seedXProjectImplementation"`
+		PlatformMultisig           string `json:"platformMultisig"`
+		SeedXPlatform              string `json:"seedXPlatform"`
+		UniswapV4GraduationAdapter string `json:"uniswapV4GraduationAdapterTestOnly"`
+		SeedXUniswapV4Hook         string `json:"seedXUniswapV4HookTestOnly"`
+		UniswapV4Permit2           string `json:"mockPermit2TestOnly"`
+		UniswapV4PoolManager       string `json:"mockUniswapV4PoolManagerTestOnly"`
+		UniswapV4PositionManager   string `json:"mockUniswapV4PositionManagerTestOnly"`
+		DemoNodeSaleProjectSXRN    string `json:"demoNodeSaleProjectSXRN"`
+		DemoTradingProjectSXRT     string `json:"demoTradingProjectSXRT"`
 	} `json:"contracts"`
 	Params struct {
-		CreationFee         string `json:"creationFee"`
-		ScaleTier           string `json:"scaleTier"`
-		ScaleTierName       string `json:"scaleTierName"`
-		CurveParamsHash     string `json:"curveParamsHash"`
-		CurvePointsHash     string `json:"curvePointsHash"`
-		InfinityPoolFee     uint32 `json:"infinityPoolFee"`
-		InfinityTickSpacing int32  `json:"infinityTickSpacing"`
+		StableDecimals  uint8  `json:"stableDecimals"`
+		StableUnit      string `json:"stableUnit"`
+		CreationFee     string `json:"creationFee"`
+		ScaleTierName   string `json:"scaleTierName"`
+		ScaleTier       string `json:"scaleTier"`
+		CurveParamsHash string `json:"curveParamsHash"`
+		CurvePointsHash string `json:"curvePointsHash"`
+		FOpen           string `json:"fOpen"`
+		NodeCount       uint64 `json:"nodeCount"`
+		NodePrice       string `json:"nodePrice"`
+		GraduationVenue uint8  `json:"graduationVenue"`
+		PoolFee         uint32 `json:"poolFee"`
+		TickSpacing     int32  `json:"tickSpacing"`
+		TimeConfig      struct {
+			NodeSaleDuration             uint64 `json:"nodeSaleDuration"`
+			GovernanceVotingPeriod       uint64 `json:"governanceVotingPeriod"`
+			GovernanceTimelock           uint64 `json:"governanceTimelock"`
+			GraduationMinTradingDuration uint64 `json:"graduationMinTradingDuration"`
+			GraduationNotice             uint64 `json:"graduationNotice"`
+			GraduationVolumeWindow       uint64 `json:"graduationVolumeWindow"`
+		} `json:"timeConfig"`
 	} `json:"params"`
-	ScaleTiers []struct {
-		Name string `json:"name"`
-		ID   string `json:"id"`
-	} `json:"scaleTiers"`
-	Transactions struct {
-		Deployments struct {
-			SeedXPlatform string `json:"seedXPlatform"`
-		} `json:"deployments"`
-		CreateDemoProject string `json:"createDemoProject"`
-	} `json:"transactions"`
+	DependencyIntegrity struct {
+		TrustedGraduationAdapterCodeHash string `json:"trustedGraduationAdapterCodeHash"`
+		PositionManagerCodeHash          string `json:"positionManagerCodeHash"`
+		PoolManagerCodeHash              string `json:"poolManagerCodeHash"`
+		Permit2CodeHash                  string `json:"permit2CodeHash"`
+	} `json:"dependencyIntegrity"`
+	// Derived by the backend from the immutable handoff baseline; it is not a
+	// field in the public deployment JSON.
+	ProtocolVersion      string `json:"-"`
+	LatestProject        string `json:"-"`
+	LatestProjectSymbol  string `json:"-"`
 	DeploymentStartBlock uint64 `json:"deploymentStartBlock"`
-	ProtocolVersion      string `json:"protocolVersion"`
-	LatestProject        string `json:"latestProject"`
-	LatestProjectSymbol  string `json:"latestProjectSymbol"`
 	GeneratedAt          string `json:"generatedAt"`
-	DeployedAt           string `json:"deployedAt"`
 }

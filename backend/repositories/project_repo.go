@@ -205,19 +205,19 @@ func (r *ProjectRepository) ListProjectsPage(keyword string, status string, limi
 			return nil, err
 		}
 
-		item.CurrentPrice = nullString(currentPrice)
-		item.FloorPrice = nullString(floorPrice)
-		item.CurrentSupply = nullString(currentSupply)
-		item.NodeFundraiseStable = nullString(nodeFundraise)
-		item.CirculatingMarketCap = nullString(circulatingMarketCap)
-		item.FDV = nullString(fdv)
+		item.CurrentPrice = displayStoredDecimal(currentPrice)
+		item.FloorPrice = displayStoredDecimal(floorPrice)
+		item.CurrentSupply = displayStoredDecimal(currentSupply)
+		item.NodeFundraiseStable = displayStoredDecimal(nodeFundraise)
+		item.CirculatingMarketCap = displayStoredDecimal(circulatingMarketCap)
+		item.FDV = displayStoredDecimal(fdv)
 		if nodeSold.Valid {
 			item.NodeSold = nodeSold.Int64
 		}
 		if nodeCount.Valid {
 			item.NodeCount = nodeCount.Int64
 		}
-		item.NodeProgressPct = nullString(nodeProgressPct)
+		item.NodeProgressPct = displayStoredDecimal(nodeProgressPct)
 		if createdAt.Valid {
 			item.CreatedAt = createdAt.Time.Format(timeLayout)
 		}
@@ -455,10 +455,10 @@ func (r *ProjectRepository) GetOnChainState(projectAddress string) (models.OnCha
 	if err != nil {
 		return state, err
 	}
-	if chainID, err := strconv.ParseInt(strings.TrimSpace(web.AppConfig.DefaultString("chain_id", "56")), 10, 64); err == nil && chainID > 0 {
+	if chainID, err := strconv.ParseInt(strings.TrimSpace(web.AppConfig.DefaultString("chain_id", "46630")), 10, 64); err == nil && chainID > 0 {
 		state.ChainID = chainID
 	} else {
-		state.ChainID = 56
+		state.ChainID = 46630
 	}
 	state.CurveSupply = state.SupplyTotal
 	state.DataSource = "mysql-snapshot"
@@ -1001,14 +1001,14 @@ func (r *ProjectRepository) GetUserPledgeHistory(projectAddress string, address 
 		case "PledgeCreated":
 			item.TokenAmount = decimalFromWeiString(stringFromPayload(rawJSON, "pledgedToken"))
 			item.BoughtToken = decimalFromWeiString(stringFromPayload(rawJSON, "boughtToken"))
-			item.BorrowedStable = decimalFromWeiString(stringFromPayload(rawJSON, "borrowed"))
-			item.UserPayStable = decimalFromWeiString(stringFromPayload(rawJSON, "userPay"))
-			item.FloorPrice = decimalFromWeiString(stringFromPayload(rawJSON, "floorPrice"))
+			item.BorrowedStable = decimalFromStableString(stringFromPayload(rawJSON, "borrowed"))
+			item.UserPayStable = decimalFromStableString(stringFromPayload(rawJSON, "userPay"))
+			item.FloorPrice = decimalFromStableString(stringFromPayload(rawJSON, "floorPrice"))
 			item.Summary = "已发起质押买入：质押代币已转入项目合约，并同步记录本次稳定币债务。"
 		case "Unpledged":
 			item.TokenAmount = decimalFromWeiString(stringFromPayload(rawJSON, "tokenAmount"))
-			item.UnlockCostStable = decimalFromWeiString(stringFromPayload(rawJSON, "unlockCost"))
-			item.FloorPrice = decimalFromWeiString(stringFromPayload(rawJSON, "floorPrice"))
+			item.UnlockCostStable = decimalFromStableString(stringFromPayload(rawJSON, "unlockCost"))
+			item.FloorPrice = decimalFromStableString(stringFromPayload(rawJSON, "floorPrice"))
 			item.Summary = "已解除部分质押：按比例偿还稳定币债务后，对应质押代币已解锁。"
 		default:
 			item.Summary = item.EventType
@@ -1525,6 +1525,13 @@ func nullString(value sql.NullString) string {
 	return ""
 }
 
+func displayStoredDecimal(value sql.NullString) string {
+	if !value.Valid {
+		return ""
+	}
+	return trimDecimal(value.String)
+}
+
 func applyNodeReleaseView(position *models.UserPosition, nodeTokenUnit string) {
 	if position == nil {
 		return
@@ -1663,19 +1670,19 @@ func summarizeProjectHistoryEvent(eventName string, rawJSON string) string {
 func projectHistoryAmounts(eventName string, rawJSON string) (string, string) {
 	switch eventName {
 	case "NodeSubscribed":
-		return decimalFromWeiString(stringFromPayload(rawJSON, "usdtAmount")), decimalFromWeiString(stringFromPayload(rawJSON, "tokenAmount"))
+		return decimalFromStableString(stringFromPayload(rawJSON, "usdtAmount")), decimalFromWeiString(stringFromPayload(rawJSON, "tokenAmount"))
 	case "Buy":
-		return decimalFromWeiString(stringFromPayload(rawJSON, "cashIn")), decimalFromWeiString(stringFromPayload(rawJSON, "tokenOut"))
+		return decimalFromStableString(stringFromPayload(rawJSON, "cashIn")), decimalFromWeiString(stringFromPayload(rawJSON, "tokenOut"))
 	case "Sell":
-		return decimalFromWeiString(stringFromPayload(rawJSON, "cashOut")), decimalFromWeiString(stringFromPayload(rawJSON, "tokenIn"))
+		return decimalFromStableString(stringFromPayload(rawJSON, "cashOut")), decimalFromWeiString(stringFromPayload(rawJSON, "tokenIn"))
 	case "PledgeCreated":
-		return decimalFromWeiString(stringFromPayload(rawJSON, "borrowed")), decimalFromWeiString(stringFromPayload(rawJSON, "pledgedToken"))
+		return decimalFromStableString(stringFromPayload(rawJSON, "borrowed")), decimalFromWeiString(stringFromPayload(rawJSON, "pledgedToken"))
 	case "Unpledged":
-		return decimalFromWeiString(stringFromPayload(rawJSON, "unlockCost")), decimalFromWeiString(stringFromPayload(rawJSON, "tokenAmount"))
+		return decimalFromStableString(stringFromPayload(rawJSON, "unlockCost")), decimalFromWeiString(stringFromPayload(rawJSON, "tokenAmount"))
 	case "NodeLocked", "UnlockedClaimed", "Transfer":
 		return "", decimalFromWeiString(firstNonEmptyPayload(rawJSON, "tokenAmount", "amount", "value"))
 	case "FeesClaimed", "TaxesClaimed":
-		return decimalFromWeiString(stringFromPayload(rawJSON, "amount")), ""
+		return decimalFromStableString(stringFromPayload(rawJSON, "amount")), ""
 	default:
 		return "", ""
 	}
@@ -1687,7 +1694,7 @@ func historicalTradePrice(eventName string, rawJSON string, amountStable string,
 	default:
 		return "", ""
 	}
-	rawPrice := decimalFromWeiString(stringFromPayload(rawJSON, "currentPrice"))
+	rawPrice := decimalFromStableString(stringFromPayload(rawJSON, "currentPrice"))
 	if normalizeDecimal(rawPrice) != "0" {
 		return rawPrice, "event.currentPrice"
 	}

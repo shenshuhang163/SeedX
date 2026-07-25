@@ -22,32 +22,33 @@ import (
 )
 
 type onChainQuoteContext struct {
-	client        *ethclient.Client
-	projectABI    abi.ABI
-	curveABI      abi.ABI
-	project       common.Address
-	curve         common.Address
-	stableToken   common.Address
-	supply        *big.Int
-	floor         *big.Int
-	currentPrice  *big.Int
-	buyFee        *big.Int
-	sellFee       *big.Int
-	profitTax     *big.Int
-	minSingleBuy  *big.Int
-	maxSingleBuy  *big.Int
-	reserveCash   *big.Int
-	floorPool     *big.Int
-	supplyNode    *big.Int
-	supplyPledged *big.Int
-	feeFloorBps   *big.Int
-	feeNodeBps    *big.Int
-	feeIssuerBps  *big.Int
-	taxFloorBps   *big.Int
-	taxNodeBps    *big.Int
-	taxIssuerBps  *big.Int
-	projectState  uint8
-	snapshotBlock uint64
+	client         *ethclient.Client
+	projectABI     abi.ABI
+	curveABI       abi.ABI
+	project        common.Address
+	curve          common.Address
+	stableToken    common.Address
+	stableDecimals int
+	supply         *big.Int
+	floor          *big.Int
+	currentPrice   *big.Int
+	buyFee         *big.Int
+	sellFee        *big.Int
+	profitTax      *big.Int
+	minSingleBuy   *big.Int
+	maxSingleBuy   *big.Int
+	reserveCash    *big.Int
+	floorPool      *big.Int
+	supplyNode     *big.Int
+	supplyPledged  *big.Int
+	feeFloorBps    *big.Int
+	feeNodeBps     *big.Int
+	feeIssuerBps   *big.Int
+	taxFloorBps    *big.Int
+	taxNodeBps     *big.Int
+	taxIssuerBps   *big.Int
+	projectState   uint8
+	snapshotBlock  uint64
 }
 
 var quoteProjectSnapshotMethods = []string{
@@ -191,6 +192,11 @@ func loadOnChainQuoteContextAtBlock(ctx context.Context, address string, client 
 	if q.stableToken == (common.Address{}) {
 		return nil, errors.New("project stableToken is not configured")
 	}
+	stableMetadata, err := readERC20Metadata(q.stableToken.Hex())
+	if err != nil {
+		return nil, fmt.Errorf("read project stable token metadata: %w", err)
+	}
+	q.stableDecimals = int(stableMetadata.Decimals)
 	return q, nil
 }
 
@@ -382,7 +388,7 @@ func (s *QuoteService) previewBuyOnChain(req models.BuyQuoteRequest) (*models.Bu
 		return nil, err
 	}
 	defer cancel()
-	cash, err := parseDecimalToWAD(req.CashIn)
+	cash, err := parseDecimalToUnits(req.CashIn, q.stableDecimals)
 	if err != nil || cash.Sign() <= 0 {
 		return nil, errors.New("invalid cashIn")
 	}
@@ -419,7 +425,7 @@ func (s *QuoteService) previewBuyByTokenOnChain(req models.BuyByTokenQuoteReques
 		return nil, err
 	}
 	return &models.BuyByTokenQuoteResponse{
-		RequestedTokenOut: formatWAD(tokenOut, 18), CashIn: formatWAD(cashIn, 18), TokenOut: quote.TokenOut,
+		RequestedTokenOut: formatWAD(tokenOut, 18), CashIn: formatDecimalUnits(cashIn, q.stableDecimals), TokenOut: quote.TokenOut,
 		FeeStable: quote.FeeStable, NetCash: quote.NetCash, CurrentPrice: quote.CurrentPrice, NewPrice: quote.NewPrice,
 		AveragePrice: quote.AveragePrice, PriceImpactPct: quote.PriceImpactPct, SnapshotBlock: quote.SnapshotBlock,
 	}, nil
@@ -470,9 +476,9 @@ func previewBuyWithContext(q *onChainQuoteContext, ctx context.Context, cash *bi
 		return nil, err
 	}
 	return &models.BuyQuoteResponse{
-		TokenOut: formatWAD(tokenOut, 12), FeeStable: formatWAD(fee, 12), NetCash: formatWAD(net, 12),
-		CurrentPrice: formatWAD(q.currentPrice, 12), NewPrice: formatWAD(newPrice, 12),
-		AveragePrice: formatWAD(averagePriceFixed(cash, tokenOut), 12), PriceImpactPct: formatWAD(priceImpactPctFixed(q.currentPrice, newPrice), 6),
+		TokenOut: formatWAD(tokenOut, 12), FeeStable: formatDecimalUnits(fee, q.stableDecimals), NetCash: formatDecimalUnits(net, q.stableDecimals),
+		CurrentPrice: formatDecimalUnits(q.currentPrice, q.stableDecimals), NewPrice: formatDecimalUnits(newPrice, q.stableDecimals),
+		AveragePrice: formatDecimalUnits(averagePriceFixed(cash, tokenOut), q.stableDecimals), PriceImpactPct: formatWAD(priceImpactPctFixed(q.currentPrice, newPrice), 6),
 		SnapshotBlock: q.snapshotBlock,
 	}, nil
 }
@@ -525,7 +531,7 @@ func (s *QuoteService) previewSellByCashOnChain(req models.SellByCashQuoteReques
 		return nil, err
 	}
 	defer cancel()
-	targetCashOut, err := parseDecimalToWAD(req.CashOut)
+	targetCashOut, err := parseDecimalToUnits(req.CashOut, q.stableDecimals)
 	if err != nil || targetCashOut.Sign() <= 0 {
 		return nil, errors.New("invalid cashOut")
 	}
@@ -571,7 +577,7 @@ func (s *QuoteService) previewSellByCashOnChain(req models.SellByCashQuoteReques
 		return nil, err
 	}
 	return &models.SellByCashQuoteResponse{
-		RequestedCashOut: formatWAD(targetCashOut, 18), TokenIn: formatWAD(tokenIn, 18), GrossStable: quote.GrossStable,
+		RequestedCashOut: formatDecimalUnits(targetCashOut, q.stableDecimals), TokenIn: formatWAD(tokenIn, 18), GrossStable: quote.GrossStable,
 		FeeStable: quote.FeeStable, ProfitStable: quote.ProfitStable, ProfitTaxStable: quote.ProfitTaxStable, CashOut: quote.CashOut,
 		CurrentPrice: quote.CurrentPrice, NewPrice: quote.NewPrice, AveragePrice: quote.AveragePrice,
 		PriceImpactPct: quote.PriceImpactPct, SnapshotBlock: quote.SnapshotBlock,
@@ -616,8 +622,8 @@ func previewSellWithContext(q *onChainQuoteContext, ctx context.Context, user se
 		return nil, err
 	}
 	return &models.SellQuoteResponse{
-		GrossStable: formatWAD(gross, 12), FeeStable: formatWAD(fee, 12), ProfitStable: formatWAD(profit, 12), ProfitTaxStable: formatWAD(tax, 12), CashOut: formatWAD(cashOut, 12),
-		CurrentPrice: formatWAD(q.currentPrice, 12), NewPrice: formatWAD(newPrice, 12), AveragePrice: formatWAD(averagePriceFixed(cashOut, tokenIn), 12),
+		GrossStable: formatDecimalUnits(gross, q.stableDecimals), FeeStable: formatDecimalUnits(fee, q.stableDecimals), ProfitStable: formatDecimalUnits(profit, q.stableDecimals), ProfitTaxStable: formatDecimalUnits(tax, q.stableDecimals), CashOut: formatDecimalUnits(cashOut, q.stableDecimals),
+		CurrentPrice: formatDecimalUnits(q.currentPrice, q.stableDecimals), NewPrice: formatDecimalUnits(newPrice, q.stableDecimals), AveragePrice: formatDecimalUnits(averagePriceFixed(cashOut, tokenIn), q.stableDecimals),
 		PriceImpactPct: formatWAD(priceImpactPctFixed(q.currentPrice, newPrice), 6), SnapshotBlock: q.snapshotBlock,
 	}, nil
 }
@@ -694,7 +700,7 @@ func (s *QuoteService) previewPledgeOnChain(req models.PledgeQuoteRequest) (*mod
 		return nil, newPledgeConstraintError("pledgeBuy would exceed the 70% pledged-supply limit", "POST_PLEDGE_RATIO_LIMIT", "min", formatWAD(minBuy, 18), "INCREASE_BUY_TOKEN", q.snapshotBlock)
 	}
 	return &models.PledgeQuoteResponse{
-		CurveCostStable: formatWAD(cost, 12), BorrowedStable: formatWAD(borrowed, 12), FeeStable: formatWAD(fee, 12), UserPayStable: formatWAD(userPay, 12),
+		CurveCostStable: formatDecimalUnits(cost, q.stableDecimals), BorrowedStable: formatDecimalUnits(borrowed, q.stableDecimals), FeeStable: formatDecimalUnits(fee, q.stableDecimals), UserPayStable: formatDecimalUnits(userPay, q.stableDecimals),
 		SelfPayPct: formatWAD(selfPay, 6), PostPledgeRatioPct: formatWAD(percentWAD(postPledged, postTotal), 6), SnapshotBlock: q.snapshotBlock,
 	}, nil
 }
@@ -797,10 +803,10 @@ func (s *QuoteService) pledgeBuyRangeOnChain(req models.PledgeBuyRangeRequest) (
 		{ReasonCode: "PROJECT_STATE_TRADING", Direction: "eligibility", CurrentValue: fmt.Sprintf("%d", q.projectState), Satisfied: stateTrading},
 		{ReasonCode: "PROJECT_TOKEN_BALANCE", Direction: "eligibility", BoundBuyToken: formatWAD(pledge, 18), CurrentValue: formatWAD(projectBalance, 18), Satisfied: collateralSufficient},
 		{ReasonCode: "PLEDGE_NOT_GREATER_THAN_BUY", Direction: "min", BoundBuyToken: formatWAD(pledge, 18), Satisfied: pledge.Cmp(maxBuyToken) <= 0},
-		{ReasonCode: "MIN_SINGLE_BUY", Direction: "min", BoundBuyToken: formatWAD(minTradeToken, 18), BoundStable: formatWAD(q.minSingleBuy, 18), Satisfied: minTradeToken.Cmp(maxBuyToken) <= 0},
+		{ReasonCode: "MIN_SINGLE_BUY", Direction: "min", BoundBuyToken: formatWAD(minTradeToken, 18), BoundStable: formatDecimalUnits(q.minSingleBuy, q.stableDecimals), Satisfied: minTradeToken.Cmp(maxBuyToken) <= 0},
 		{ReasonCode: "SELF_PAY_MIN_20_PCT", Direction: "min", BoundBuyToken: formatWAD(selfPayMinToken, 18), Satisfied: selfPayPossible && selfPayMinToken.Cmp(maxBuyToken) <= 0},
 		{ReasonCode: "POST_PLEDGE_RATIO_LIMIT", Direction: "min", BoundBuyToken: formatWAD(postRatioMinToken, 18), Satisfied: postRatioMinToken.Cmp(maxBuyToken) <= 0},
-		{ReasonCode: "MAX_SINGLE_BUY", Direction: "max", BoundBuyToken: formatWAD(maxTradeToken, 18), BoundStable: formatWAD(q.maxSingleBuy, 18), Satisfied: minBuyToken.Cmp(maxTradeToken) <= 0},
+		{ReasonCode: "MAX_SINGLE_BUY", Direction: "max", BoundBuyToken: formatWAD(maxTradeToken, 18), BoundStable: formatDecimalUnits(q.maxSingleBuy, q.stableDecimals), Satisfied: minBuyToken.Cmp(maxTradeToken) <= 0},
 		{ReasonCode: "SINGLE_TRADE_LIMIT", Direction: "max", BoundBuyToken: formatWAD(onePercentLimit, 18), Satisfied: minBuyToken.Cmp(onePercentLimit) <= 0},
 		{ReasonCode: "STABLE_BALANCE", Direction: "affordability", BoundBuyToken: formatWAD(maxAffordableToken, 18), CurrentValue: formatDecimalUnits(stableBalance, int(stableMetadata.Decimals)), Satisfied: minBuyToken.Cmp(maxAffordableToken) <= 0},
 	}
@@ -1097,7 +1103,7 @@ func (s *QuoteService) previewUnpledgeOnChain(req models.UnpledgeQuoteRequest) (
 	}
 	unlock := new(big.Int).Div(new(big.Int).Add(new(big.Int).Mul(debt, amount), new(big.Int).Sub(pledged, big.NewInt(1))), pledged)
 	return &models.UnpledgeQuoteResponse{
-		PledgedAmount: formatWAD(pledged, 12), PledgeDebtStable: formatWAD(debt, 12), UnlockCostStable: formatWAD(unlock, 12), SnapshotBlock: q.snapshotBlock,
+		PledgedAmount: formatWAD(pledged, 12), PledgeDebtStable: formatDecimalUnits(debt, q.stableDecimals), UnlockCostStable: formatDecimalUnits(unlock, q.stableDecimals), SnapshotBlock: q.snapshotBlock,
 	}, nil
 }
 
@@ -1117,7 +1123,7 @@ func (s *QuoteService) ProjectCurve(projectAddress string) (*models.ProjectCurve
 		if effective.Cmp(q.floor) < 0 {
 			effective.Set(q.floor)
 		}
-		points = append(points, models.CurvePoint{Index: uint64(i), Supply: formatWAD(rawPoint.supply, 18), RawPrice: formatWAD(rawPoint.rawPrice, 18), EffectivePrice: formatWAD(effective, 18)})
+		points = append(points, models.CurvePoint{Index: uint64(i), Supply: formatWAD(rawPoint.supply, 18), RawPrice: formatDecimalUnits(rawPoint.rawPrice, q.stableDecimals), EffectivePrice: formatDecimalUnits(effective, q.stableDecimals)})
 	}
 	hashValues, err := q.projectCall(ctx, "curveParamsHash")
 	if err != nil || len(hashValues) != 1 {
@@ -1138,7 +1144,7 @@ func (s *QuoteService) ProjectCurve(projectAddress string) (*models.ProjectCurve
 	return &models.ProjectCurveResponse{
 		ProjectAddress: strings.ToLower(projectAddress), CurveTableAddress: strings.ToLower(q.curve.Hex()), CurveParamsHash: common.BytesToHash(curveHash[:]).Hex(),
 		CurvePointsHash: common.BytesToHash(pointsHash[:]).Hex(),
-		CurrentSupply:   formatWAD(q.supply, 18), FloorPrice: formatWAD(q.floor, 18), CurrentPrice: formatWAD(q.currentPrice, 18), Points: points, SnapshotBlock: q.snapshotBlock,
+		CurrentSupply:   formatWAD(q.supply, 18), FloorPrice: formatDecimalUnits(q.floor, q.stableDecimals), CurrentPrice: formatDecimalUnits(q.currentPrice, q.stableDecimals), Points: points, SnapshotBlock: q.snapshotBlock,
 	}, nil
 }
 

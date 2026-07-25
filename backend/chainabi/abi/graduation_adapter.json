@@ -25,6 +25,11 @@
         "internalType": "int24",
         "name": "tickSpacing_",
         "type": "int24"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "hookSalt_",
+        "type": "bytes32"
       }
     ],
     "stateMutability": "nonpayable",
@@ -145,7 +150,7 @@
         "type": "int24"
       }
     ],
-    "name": "InfinityGraduated",
+    "name": "UniswapV4Graduated",
     "type": "event"
   },
   {
@@ -170,6 +175,19 @@
       }
     ],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "collecting",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -244,7 +262,7 @@
     "name": "hook",
     "outputs": [
       {
-        "internalType": "contract SeedXInfinityHook",
+        "internalType": "contract SeedXUniswapV4Hook",
         "name": "",
         "type": "address"
       }
@@ -253,8 +271,19 @@
     "type": "function"
   },
   {
-    "inputs": [],
-    "name": "minting",
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "poolId",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "salt",
+        "type": "bytes32"
+      }
+    ],
+    "name": "isLockedPosition",
     "outputs": [
       {
         "internalType": "bool",
@@ -270,7 +299,7 @@
     "name": "permit2",
     "outputs": [
       {
-        "internalType": "contract IPancakePermit2",
+        "internalType": "contract IUniswapPermit2",
         "name": "",
         "type": "address"
       }
@@ -296,7 +325,7 @@
     "name": "poolManager",
     "outputs": [
       {
-        "internalType": "contract IPancakeInfinityCLPoolManager",
+        "internalType": "contract IUniswapV4PoolManager",
         "name": "",
         "type": "address"
       }
@@ -309,7 +338,7 @@
     "name": "positionManager",
     "outputs": [
       {
-        "internalType": "contract IPancakeInfinityCLPositionManager",
+        "internalType": "contract IUniswapV4PositionManager",
         "name": "",
         "type": "address"
       }

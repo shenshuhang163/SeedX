@@ -67,6 +67,9 @@ func TestProjectActionCalldataUsesCurrentSelectorsAndBuyMinOutput(t *testing.T) 
 	if got := decoded[1].(*big.Int).String(); got != "1250000000000000000" {
 		t.Fatalf("encoded minTokenOut = %s", got)
 	}
+	if got := decoded[0].(*big.Int).String(); got != "10000000" {
+		t.Fatalf("encoded cashIn = %s, want USDGTest 6-decimal units", got)
+	}
 
 	_, graduationData, _, err := buildProjectActionCalldata(models.ProjectActionTxParamsRequest{Action: "execute_graduation"})
 	if err != nil {
@@ -154,7 +157,7 @@ func TestPledgeBuyEncodesMaxUserPay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decode pledgeBuy calldata: %v", err)
 	}
-	if len(decoded) != 3 || decoded[2].(*big.Int).String() != "3500000000000000000" {
+	if len(decoded) != 3 || decoded[2].(*big.Int).String() != "3500000" {
 		t.Fatalf("pledgeBuy maxUserPay mismatch: %#v", decoded)
 	}
 	for _, maxUserPay := range []string{"", "0", "-1"} {

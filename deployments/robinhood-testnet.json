@@ -1,0 +1,366 @@
+{
+    "network":  {
+                    "name":  "Robinhood Chain Testnet",
+                    "chainId":  46630,
+                    "rpc":  "https://rpc.testnet.chain.robinhood.com",
+                    "explorer":  "https://explorer.testnet.chain.robinhood.com",
+                    "faucet":  "https://faucet.testnet.chain.robinhood.com",
+                    "gasToken":  "ETH"
+                },
+    "compiler":  {
+                     "solc":  "0.8.24",
+                     "optimizer":  true,
+                     "optimizerRuns":  0,
+                     "viaIR":  true,
+                     "evmVersion":  "paris"
+                 },
+    "build":  {
+                  "sourceBundleHash":  "0x1c2c23a71f8473748d4e4b6515b8d6b24735de792846a810c0540ea90d4651e5",
+                  "nodeVersion":  "v20.20.2"
+              },
+    "status":  {
+                   "platformProjectTestnetReady":  true,
+                   "officialUsdGOnTestnet":  false,
+                   "stableTokenMode":  "Mock USDG, symbol USDGTest, 6 decimals",
+                   "officialUniswapV4OnTestnet":  false,
+                   "graduationTestedOnRobinhoodTestnet":  false,
+                   "graduationFrontendMustBeDisabledOnChainId46630":  true,
+                   "note":  "Mock Uniswap dependencies only satisfy Platform constructor wiring. Do not treat them as an official Uniswap deployment and do not test graduation on this testnet."
+               },
+    "roles":  {
+                  "platformPayout":  "0x71e3d6BD7ce3D721AfcFb3E137b6E019765c59A6",
+                  "platformAdmin":  "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+                  "creationFeeAdmin":  "0x71e3d6BD7ce3D721AfcFb3E137b6E019765c59A6",
+                  "multisigSigners":  [
+                                          "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+                                          "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
+                                          "0x64321Ee59D40DC177d16481637a987539ed9B39D"
+                                      ],
+                  "multisigThreshold":  2
+              },
+    "contracts":  {
+                      "usdGTest":  "0x4a9Aa559819F0614265C7D860952a370318C50fD",
+                      "curveTableRegistry":  "0xda33C6909419e0010E381526D8dA802951b76cFa",
+                      "curveTable":  "0x0a725A72e7210cFe04B4b24BC101F72Ab5Fa8ccE",
+                      "seedXProjectRules":  "0x870235185e6FaF8dEBa62cc821e9A792d77C4558",
+                      "seedXProjectImplementation":  "0x6fc68689f98Dd019fd126A01F714f10D093be4e3",
+                      "platformMultisig":  "0x71e3d6BD7ce3D721AfcFb3E137b6E019765c59A6",
+                      "seedXPlatform":  "0xcBfC14A8e46ABe8e21dC584E357c1b4C08eD0F32",
+                      "uniswapV4GraduationAdapterTestOnly":  "0x23734abb1bc54E3C0aeF4e5D3169E188CBcb54Eb",
+                      "seedXUniswapV4HookTestOnly":  "0xCBB323D062246Cc63e43dA40F21Bd08e02CCe200",
+                      "mockPermit2TestOnly":  "0x4b908c863C56CBD57c60Ed3ceCC34A1F4d6a5240",
+                      "mockUniswapV4PoolManagerTestOnly":  "0xc3A9Ceec9a468cA2bC3833C53e79B54C3ADE4932",
+                      "mockUniswapV4PositionManagerTestOnly":  "0x03C77316D7f6Ce6f746Eedca4f8323fcDA2646f3",
+                      "demoNodeSaleProjectSXRN":  "0x1914c9b016355f210A747552B9DB0A5C8f2FCBA6",
+                      "demoTradingProjectSXRT":  "0xBb358FBD58c40566692154187a1480ecF8e19996"
+                  },
+    "params":  {
+                   "stableDecimals":  6,
+                   "stableUnit":  "1000000",
+                   "creationFee":  "100000000",
+                   "scaleTierName":  "robinhood-testnet-debug",
+                   "scaleTier":  "0x5f29312cab093eb64e4389e74702bf966d293cc5adcf2539d4ad56ec101ee7ff",
+                   "curveParamsHash":  "0x19d4a505d480e6cd2007871766b95a559c654e7289c408e095b987677d3dc889",
+                   "curvePointsHash":  "0xce360909aec4d8a8504c17f4585ce636eb32736454b770e11f9591fcf41bc8ae",
+                   "fOpen":  "1000",
+                   "nodeCount":  100,
+                   "nodePrice":  "100000000",
+                   "timeConfig":  {
+                                      "nodeSaleDuration":  604800,
+                                      "governanceVotingPeriod":  300,
+                                      "governanceTimelock":  60,
+                                      "graduationMinTradingDuration":  315360000,
+                                      "graduationNotice":  604800,
+                                      "graduationVolumeWindow":  2592000
+                                  },
+                   "graduationVenue":  1,
+                   "poolFee":  3000,
+                   "tickSpacing":  60,
+                   "hookSalt":  "0x00000000000000000000000000000000000000000000000000000000000007de",
+                   "hookFlags":  "0x2200"
+               },
+    "dependencyIntegrity":  {
+                                "trustedGraduationAdapterCodeHash":  "0xb735e8046373b5d9e276e9163ea1e26ef158289731f8f2913d7414b9082be534",
+                                "positionManagerCodeHash":  "0x42cb2bb38cd93e376f2398f40f321081b56a970e6191426c210c9c54219a1bd2",
+                                "poolManagerCodeHash":  "0x0ad363cc5ed17ef94c87cd8e71fd435fec918eb180c89e56aa51d32fb4557185",
+                                "permit2CodeHash":  "0xb932753ef2da780e278ed1c6452b40928371e0805031600f13aaa4f3cf9f87e9"
+                            },
+    "verification":  {
+                         "nodeSaleProjectState":  0,
+                         "tradingProjectState":  2,
+                         "profitTaxTransferSell":  {
+                                                       "buyCashIn":  "10000000",
+                                                       "boughtToken":  "9800000000000000000000",
+                                                       "transferredToken":  "4900000000000000000000",
+                                                       "userCZeroCostBeforeSell":  "4900000000000000000000",
+                                                       "gross":  "4900000",
+                                                       "costBasisPortion":  "0",
+                                                       "profit":  "4900000",
+                                                       "tax":  "490000"
+                                                   }
+                     },
+    "transactions":  {
+                         "faucet":  "0x39ea9dbdb24fdaf2b96082122880694601939b0d9bba8957ac9913a66880c46c",
+                         "nativeFunding":  [
+                                               {
+                                                   "label":  "UserA",
+                                                   "address":  "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
+                                                   "amount":  "250000000000000",
+                                                   "txHash":  "0xe17bfcd876880efe3c9d0695a82c89c893d6da32e31eaf77587b71bb91722cf9",
+                                                   "blockNumber":  93176601,
+                                                   "gasUsed":  "25546"
+                                               },
+                                               {
+                                                   "label":  "UserB",
+                                                   "address":  "0x64321Ee59D40DC177d16481637a987539ed9B39D",
+                                                   "amount":  "250000000000000",
+                                                   "txHash":  "0x41a61b1105a8eef68b49318579611db91a8ac6d43bac24f2ec55287f21dc1462",
+                                                   "blockNumber":  93176618,
+                                                   "gasUsed":  "25546"
+                                               },
+                                               {
+                                                   "label":  "UserC",
+                                                   "address":  "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+                                                   "amount":  "250000000000000",
+                                                   "txHash":  "0x22e9ab77ec04f8fcb562a7ce5d4a2839b526ec8f5d5159fe337eff2428d592ed",
+                                                   "blockNumber":  93176629,
+                                                   "gasUsed":  "25546"
+                                               },
+                                               {
+                                                   "label":  "UserD",
+                                                   "address":  "0x010d050AFacc1C175Be3B28dA436BaD2AEF317c2",
+                                                   "amount":  "250000000000000",
+                                                   "txHash":  "0xabdb55a0b3ad8deb379ab8267fdaa5681a31c1e122abab870d8c3a82cbfb4e49",
+                                                   "blockNumber":  93176642,
+                                                   "gasUsed":  "25546"
+                                               }
+                                           ],
+                         "deployments":  {
+                                             "usdGTest":  {
+                                                              "address":  "0x4a9Aa559819F0614265C7D860952a370318C50fD",
+                                                              "txHash":  "0xe1d498ba8ec75c64d5e7a16c8af9c923c71509028739d76d37471a71e8a69a97",
+                                                              "blockNumber":  93176653,
+                                                              "gasUsed":  "576449"
+                                                          },
+                                             "mockPermit2TestOnly":  {
+                                                                         "address":  "0x4b908c863C56CBD57c60Ed3ceCC34A1F4d6a5240",
+                                                                         "txHash":  "0x9ebcda5d68ab28425f008525a21bacab285b352203d5a8f530f623db230d7156",
+                                                                         "blockNumber":  93176675,
+                                                                         "gasUsed":  "287094"
+                                                                     },
+                                             "mockUniswapV4PoolManagerTestOnly":  {
+                                                                                      "address":  "0xc3A9Ceec9a468cA2bC3833C53e79B54C3ADE4932",
+                                                                                      "txHash":  "0xc3490aa2e951049fd69fae64127dc932813d055f4ba04bb4f532620021715083",
+                                                                                      "blockNumber":  93176692,
+                                                                                      "gasUsed":  "370070"
+                                                                                  },
+                                             "mockUniswapV4PositionManagerTestOnly":  {
+                                                                                          "address":  "0x03C77316D7f6Ce6f746Eedca4f8323fcDA2646f3",
+                                                                                          "txHash":  "0xcb2f0b400326384eb381c240789fab1396bca05cd30557a01c3edbb1f401b0a6",
+                                                                                          "blockNumber":  93176708,
+                                                                                          "gasUsed":  "1582776"
+                                                                                      },
+                                             "curveTableRegistry":  {
+                                                                        "address":  "0xda33C6909419e0010E381526D8dA802951b76cFa",
+                                                                        "txHash":  "0xd4c7181b642026edb9a38bbd85688a7a30b429f5071513f208b24b2509225619",
+                                                                        "blockNumber":  93176730,
+                                                                        "gasUsed":  "2911300"
+                                                                    },
+                                             "seedXProjectRules":  {
+                                                                       "address":  "0x870235185e6FaF8dEBa62cc821e9A792d77C4558",
+                                                                       "txHash":  "0x5debe17eaa37f46ee90d571e8d62aab5813d57bc1ff21ac6855d80fd55a403f1",
+                                                                       "blockNumber":  93176753,
+                                                                       "gasUsed":  "2107741"
+                                                                   },
+                                             "seedXProjectImplementation":  {
+                                                                                "address":  "0x6fc68689f98Dd019fd126A01F714f10D093be4e3",
+                                                                                "txHash":  "0xd8c8d7ccc0ab9b04a5393fed92671d318f5d94b8110d2e1126191cfdc43f6d24",
+                                                                                "blockNumber":  93176781,
+                                                                                "gasUsed":  "5774157"
+                                                                            },
+                                             "platformMultisig":  {
+                                                                      "address":  "0x71e3d6BD7ce3D721AfcFb3E137b6E019765c59A6",
+                                                                      "txHash":  "0x95642b587d1a1bb666ade54e4a564fd5cd2f5379897bde623dc2341306377a4a",
+                                                                      "blockNumber":  93176804,
+                                                                      "gasUsed":  "1295935"
+                                                                  },
+                                             "seedXPlatform":  {
+                                                                   "address":  "0xcBfC14A8e46ABe8e21dC584E357c1b4C08eD0F32",
+                                                                   "txHash":  "0xf1f0be4cdb67ec3077ac9f99b844e736d967daef6d2ad4530a559f369fcc270c",
+                                                                   "blockNumber":  93176831,
+                                                                   "gasUsed":  "5941616"
+                                                               }
+                                         },
+                         "registerCurve":  {
+                                               "txHash":  "0x614fc3b2dac287fd37ee7239dee710f4045baec32a6f4b37688682194add1a44",
+                                               "blockNumber":  93176848,
+                                               "gasUsed":  "1053389"
+                                           },
+                         "configureTier":  {
+                                               "txHash":  "0x42bcb831192e497fa77d4ff7cbc5d66e30b27921c77d474085657830f9e6d0cc",
+                                               "blockNumber":  93176872,
+                                               "gasUsed":  "589756"
+                                           },
+                         "mintUsdGTest":  [
+                                              {
+                                                  "label":  "鍚堢害閮ㄧ讲Owner",
+                                                  "address":  "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+                                                  "txHash":  "0x8c2c0d5a77884849ca0a304ed7078bf3e49acd61bf434838014bbb01c7b5acaa",
+                                                  "blockNumber":  93176893,
+                                                  "gasUsed":  "73534"
+                                              },
+                                              {
+                                                  "label":  "UserA",
+                                                  "address":  "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
+                                                  "txHash":  "0xb922da132f54683b465e6a539d602fb813b200f07a4f4b0f95ae5d130d48113a",
+                                                  "blockNumber":  93176915,
+                                                  "gasUsed":  "56392"
+                                              },
+                                              {
+                                                  "label":  "UserB",
+                                                  "address":  "0x64321Ee59D40DC177d16481637a987539ed9B39D",
+                                                  "txHash":  "0x11d84b67d2fc899b7d6c277a12bb08398a16bdd2de6d205ea377ee63b0d13084",
+                                                  "blockNumber":  93176937,
+                                                  "gasUsed":  "56404"
+                                              },
+                                              {
+                                                  "label":  "UserC",
+                                                  "address":  "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+                                                  "txHash":  "0x3197e7872ce6085011842fadbdc8c9e8053ce9ecdbb745d75fcf199bf368a64d",
+                                                  "blockNumber":  93176959,
+                                                  "gasUsed":  "56404"
+                                              },
+                                              {
+                                                  "label":  "UserD",
+                                                  "address":  "0x010d050AFacc1C175Be3B28dA436BaD2AEF317c2",
+                                                  "txHash":  "0x9d2aed998250a25adf4a6f135570b681ac4da26d78481dca9c952b8ce9b5e657",
+                                                  "blockNumber":  93176984,
+                                                  "gasUsed":  "56404"
+                                              }
+                                          ],
+                         "createNodeSaleProject":  {
+                                                       "address":  "0x1914c9b016355f210A747552B9DB0A5C8f2FCBA6",
+                                                       "params":  {
+                                                                      "tokenName":  "SeedX Robinhood Node",
+                                                                      "tokenSymbol":  "SXRN",
+                                                                      "scaleTier":  "0x5f29312cab093eb64e4389e74702bf966d293cc5adcf2539d4ad56ec101ee7ff",
+                                                                      "nodeCount":  0,
+                                                                      "nodePrice":  0,
+                                                                      "altToken":  "0x0000000000000000000000000000000000000000",
+                                                                      "altTokenPerNode":  0,
+                                                                      "buyFeeRate":  20000,
+                                                                      "sellFeeRate":  20000,
+                                                                      "profitTaxRate":  100000,
+                                                                      "minSingleBuy":  "1000000",
+                                                                      "maxSingleBuy":  "100000000000",
+                                                                      "feeFloorBps":  7000,
+                                                                      "feeNodeBps":  1500,
+                                                                      "feeIssuerBps":  750,
+                                                                      "feePlatformBps":  750,
+                                                                      "taxFloorBps":  7000,
+                                                                      "taxNodeBps":  1500,
+                                                                      "taxIssuerBps":  750,
+                                                                      "taxPlatformBps":  750,
+                                                                      "maxCreationFee":  "100000000",
+                                                                      "expectedTierVersion":  1,
+                                                                      "deadline":  1784947627
+                                                                  },
+                                                       "approval":  {
+                                                                        "txHash":  "0xadd5186b995eb17e98e3a58fb35c1443e3940164b2d4f2247c2f16fb85e970c2",
+                                                                        "blockNumber":  93177013,
+                                                                        "gasUsed":  "51304"
+                                                                    },
+                                                       "creation":  {
+                                                                        "txHash":  "0x92d435709f73e29dd602dfc963e4a21eb415308dec8c0cc7d7793a27a7a86c28",
+                                                                        "blockNumber":  93177033,
+                                                                        "gasUsed":  "946299"
+                                                                    }
+                                                   },
+                         "createTradingProject":  {
+                                                      "address":  "0xBb358FBD58c40566692154187a1480ecF8e19996",
+                                                      "params":  {
+                                                                     "tokenName":  "SeedX Robinhood Trade",
+                                                                     "tokenSymbol":  "SXRT",
+                                                                     "scaleTier":  "0x5f29312cab093eb64e4389e74702bf966d293cc5adcf2539d4ad56ec101ee7ff",
+                                                                     "nodeCount":  0,
+                                                                     "nodePrice":  0,
+                                                                     "altToken":  "0x0000000000000000000000000000000000000000",
+                                                                     "altTokenPerNode":  0,
+                                                                     "buyFeeRate":  20000,
+                                                                     "sellFeeRate":  20000,
+                                                                     "profitTaxRate":  100000,
+                                                                     "minSingleBuy":  "1000000",
+                                                                     "maxSingleBuy":  "100000000000",
+                                                                     "feeFloorBps":  7000,
+                                                                     "feeNodeBps":  1500,
+                                                                     "feeIssuerBps":  750,
+                                                                     "feePlatformBps":  750,
+                                                                     "taxFloorBps":  7000,
+                                                                     "taxNodeBps":  1500,
+                                                                     "taxIssuerBps":  750,
+                                                                     "taxPlatformBps":  750,
+                                                                     "maxCreationFee":  "100000000",
+                                                                     "expectedTierVersion":  1,
+                                                                     "deadline":  1784947639
+                                                                 },
+                                                      "approval":  {
+                                                                       "txHash":  "0x28127720ac70cb5984feea7ce46f2adaafb7a4957b851dd0e7427b41f71a9b2a",
+                                                                       "blockNumber":  93177057,
+                                                                       "gasUsed":  "51304"
+                                                                   },
+                                                      "creation":  {
+                                                                       "txHash":  "0x098aaea60314f69c42e12f7d5942543ee0aebf377103b3bf28ed1f14c87a7f25",
+                                                                       "blockNumber":  93177081,
+                                                                       "gasUsed":  "912200"
+                                                                   }
+                                                  },
+                         "approveNodes":  {
+                                              "txHash":  "0x32f116dcc102932ead0d2b44e781d9a3b96756c405e9a4a847f230d4e053d14e",
+                                              "blockNumber":  93177098,
+                                              "gasUsed":  "51316"
+                                          },
+                         "subscribeNodes":  {
+                                                "txHash":  "0x7f12f821eb89f9f6f39d41c6b803955528d65e8473aba11d3ca73e7b093f6bc2",
+                                                "blockNumber":  93177120,
+                                                "gasUsed":  "511239"
+                                            },
+                         "profitTaxPath":  {
+                                               "approveTrade":  {
+                                                                    "txHash":  "0xd7a108915493f3694fad93b37c005f5b3c3b5eda8b9b112cf877b0cb88a70cc7",
+                                                                    "blockNumber":  93177136,
+                                                                    "gasUsed":  "51652"
+                                                                },
+                                               "buy":  {
+                                                           "txHash":  "0x97a20b811cf93abf3f3a2f396ece8269d381b11231530037dda3cb6bb7b88397",
+                                                           "blockNumber":  93177151,
+                                                           "gasUsed":  "1292291"
+                                                       },
+                                               "transfer":  {
+                                                                "txHash":  "0x574f7dc361e8df6cfd68ec8cc0e33af94f2d5e946815ca28513ff6b44e13b572",
+                                                                "blockNumber":  93177170,
+                                                                "gasUsed":  "99941"
+                                                            },
+                                               "sell":  {
+                                                            "txHash":  "0xc4c6021888b74d892cd7aea489319169baa62dbdfdf891d24659a40596ce6a35",
+                                                            "blockNumber":  93177188,
+                                                            "gasUsed":  "331696"
+                                                        }
+                                           }
+                     },
+    "nativeBalance":  {
+                          "ownerBefore":  "10000000000000000",
+                          "ownerAfter":  "8745847330000000"
+                      },
+    "generatedAt":  "2026-07-25T02:18:15.567Z",
+    "protocolVersion":  "seedx_robinhood_20260725",
+    "deploymentStartBlock":  93176831,
+    "deployedAt":  "2026-07-25T02:18:15.567Z",
+    "latestProject":  "0xBb358FBD58c40566692154187a1480ecF8e19996",
+    "latestProjectSymbol":  "SXRT",
+    "scaleTiers":  [
+                       {
+                           "name":  "robinhood-testnet-debug",
+                           "id":  "0x5f29312cab093eb64e4389e74702bf966d293cc5adcf2539d4ad56ec101ee7ff"
+                       }
+                   ]
+}

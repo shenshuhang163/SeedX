@@ -169,13 +169,13 @@ func (r *KlineRepository) TradesFromChainEvents(projectAddress string, limit int
 			BlockNumber:    blockNumber,
 			BlockTime:      blockTime,
 			EventType:      strings.ToLower(eventName),
-			Price:          decimalFromWeiString(stringFromPayload(rawJSON, "currentPrice")),
+			Price:          decimalFromStableString(stringFromPayload(rawJSON, "currentPrice")),
 		}
 		if eventName == "Buy" {
-			trade.AmountStable = decimalFromWeiString(stringFromPayload(rawJSON, "cashIn"))
+			trade.AmountStable = decimalFromStableString(stringFromPayload(rawJSON, "cashIn"))
 			trade.AmountToken = decimalFromWeiString(stringFromPayload(rawJSON, "tokenOut"))
 		} else {
-			trade.AmountStable = decimalFromWeiString(stringFromPayload(rawJSON, "cashOut"))
+			trade.AmountStable = decimalFromStableString(stringFromPayload(rawJSON, "cashOut"))
 			trade.AmountToken = decimalFromWeiString(stringFromPayload(rawJSON, "tokenIn"))
 		}
 		if trade.Price != "0" {

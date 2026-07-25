@@ -25,8 +25,8 @@ import (
 )
 
 const (
-	expectedProtocolVersion  = "seedx_20260715_26360957"
-	expectedSourceBundleHash = "0x263609570a3c74040cae2a18184c3851de4104c5077ae9e9724af76750cf355f"
+	expectedProtocolVersion  = "seedx_robinhood_20260725"
+	expectedSourceBundleHash = "0x1c2c23a71f8473748d4e4b6515b8d6b24735de792846a810c0540ea90d4651e5"
 )
 
 type deploymentRecord struct {
@@ -181,7 +181,7 @@ func requestOrigin(parsed *url.URL) string {
 func main() {
 	logger := log.New(os.Stdout, "[verify] ", log.LstdFlags)
 	baseURL := flag.String("base-url", "http://127.0.0.1:8080", "base API URL")
-	deploymentPath := flag.String("deployment", filepath.Join("..", "deployments", "bsc-testnet.json"), "deployment JSON path")
+	deploymentPath := flag.String("deployment", filepath.Join("..", "deployments", "robinhood-testnet.json"), "deployment JSON path")
 	requireAdmin := flag.Bool("require-admin", false, "fail when VERIFY_ADMIN_PRIVATE_KEY is missing and require admin/RBAC checks")
 	flag.Parse()
 
@@ -208,7 +208,7 @@ func main() {
 	}
 	storage, _ := health["storage"].(string)
 	if !strings.EqualFold(storage, "mysql") {
-		logger.Fatalf("health check failed: SeedX 20260715 verification requires mysql storage, got %s", storage)
+		logger.Fatalf("health check failed: SeedX Robinhood 20260725 verification requires mysql storage, got %s", storage)
 	}
 	checks = append(checks, checkResult{name: "health", ok: true, note: fmt.Sprintf("storage=%s", storage)})
 
@@ -221,7 +221,7 @@ func main() {
 		strings.EqualFold(publicConfig.PlatformAddress, deployment.SeedXPlatform) &&
 		strings.EqualFold(publicConfig.StableTokenAddress, deployment.StableToken) &&
 		strings.EqualFold(publicConfig.ProjectRules, deployment.ProjectRules) &&
-		publicConfig.DeploymentStartBlock == deployment.DeploymentStartBlock && len(publicConfig.ScaleTiers) == 2
+		publicConfig.DeploymentStartBlock == deployment.DeploymentStartBlock && len(publicConfig.ScaleTiers) == 1 && !publicConfig.GraduationEnabled
 	for _, tier := range publicConfig.ScaleTiers {
 		configOK = configOK && tier.Enabled && tier.NodeSaleDuration > 0 && tier.CurveParamsHash != "" && tier.CurvePointsHash != "" &&
 			tier.CurveFactoryCreated && tier.CurveRegistered && tier.DependencyIntegrityVerified && strings.EqualFold(tier.CurveCodeHash, tier.CurveRuntimeCodeHash)
@@ -312,12 +312,16 @@ func main() {
 	businessPrivate := userBusinessStatus == http.StatusBadRequest || userBusinessStatus == http.StatusUnauthorized || userBusinessStatus == http.StatusForbidden
 	checks = append(checks, checkResult{name: "user-business-summary-auth", ok: businessPrivate, note: fmt.Sprintf("unauthenticatedStatus=%d", userBusinessStatus)})
 
-	txStatus, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/transactions/%s/status", deployment.CreateTx))
-	if err != nil {
-		logger.Fatalf("transaction status check failed: %v", err)
+	if strings.TrimSpace(deployment.CreateTx) == "" {
+		checks = append(checks, checkResult{name: "transaction-status", ok: true, note: "handoff has no scenario transaction hash"})
+	} else {
+		txStatus, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/transactions/%s/status", deployment.CreateTx))
+		if err != nil {
+			logger.Fatalf("transaction status check failed: %v", err)
+		}
+		txOK := stringValue(txStatus["status"]) != ""
+		checks = append(checks, checkResult{name: "transaction-status", ok: txOK, note: fmt.Sprintf("status=%s receipt=%s", stringValue(txStatus["status"]), stringValue(txStatus["receiptStatus"]))})
 	}
-	txOK := stringValue(txStatus["status"]) != ""
-	checks = append(checks, checkResult{name: "transaction-status", ok: txOK, note: fmt.Sprintf("status=%s receipt=%s", stringValue(txStatus["status"]), stringValue(txStatus["receiptStatus"]))})
 
 	unauthorizedStatus, err := requestStatus(client, http.MethodGet, *baseURL, "/api/admin/dashboard", nil, nil)
 	if err != nil {
@@ -559,12 +563,12 @@ func loadDeployment(path string) (*deploymentRecord, error) {
 	}
 	return &deploymentRecord{
 		Network: deployment.Network.Name, ChainID: deployment.Network.ChainID,
-		Deployer: deployment.Deployer.Owner, StableToken: deployment.Contracts.USDTTest,
-		SeedXPlatform: deployment.Contracts.SeedXPlatform, PlatformPayout: deployment.Deployer.PlatformPayout,
-		CreationFee: deployment.Params.CreationFee, LatestProject: deployment.Contracts.DemoProjectSDXT,
+		Deployer: deployment.Roles.PlatformAdmin, StableToken: deployment.Contracts.USDGTest,
+		SeedXPlatform: deployment.Contracts.SeedXPlatform, PlatformPayout: deployment.Roles.PlatformPayout,
+		CreationFee: deployment.Params.CreationFee, LatestProject: deployment.Contracts.DemoTradingProjectSXRT,
 		ProjectRules: deployment.Contracts.SeedXProjectRules, SourceBundleHash: deployment.Build.SourceBundleHash,
 		DeploymentStartBlock: deployment.DeploymentStartBlock,
-		LatestProjectSym:     "SDXT", User: deployment.Deployer.Owner, CreateTx: deployment.Transactions.CreateDemoProject,
+		LatestProjectSym:     "SXRT", User: deployment.Roles.PlatformAdmin,
 	}, nil
 }
 

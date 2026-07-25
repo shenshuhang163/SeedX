@@ -66,7 +66,7 @@ var (
 )
 
 // BatchContractCalls executes independent read-only calls through Multicall3 on
-// supported BSC networks. It falls back to a JSON-RPC batch if Multicall3 is
+// configured EVM networks. It falls back to a JSON-RPC batch if Multicall3 is
 // temporarily unavailable, preserving availability without multiplying normal
 // provider method usage.
 func BatchContractCalls(ctx context.Context, client *ethclient.Client, chainID int64, blockNumber *big.Int, calls []ContractCall) ([]ContractCallResult, error) {

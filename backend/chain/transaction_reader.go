@@ -48,7 +48,7 @@ func (r *RPCTransactionReader) GetTransactionStatus(txHash string) (*models.Tran
 		TxHash:     txHash,
 		ChainID:    r.chainID,
 		Status:     "unknown",
-		DataSource: "bsc-rpc",
+		DataSource: "robinhood-rpc",
 	}
 
 	latestBlock, err := LatestBlockNumber(ctx, r.client)
@@ -177,7 +177,7 @@ func decodeSeedXCustomError(output []byte) string {
 		return ""
 	}
 	selector := output[:4]
-	parsers := []func() (abi.ABI, error){chainabi.Platform, chainabi.Project, chainabi.Curve, chainabi.Multisig, chainabi.Registry, chainabi.GraduationAdapter, chainabi.InfinityHook}
+	parsers := []func() (abi.ABI, error){chainabi.Platform, chainabi.Project, chainabi.Curve, chainabi.Multisig, chainabi.Registry, chainabi.GraduationAdapter, chainabi.UniswapV4Hook}
 	for _, parse := range parsers {
 		contractABI, err := parse()
 		if err != nil {

@@ -60,6 +60,16 @@
         "internalType": "int24",
         "name": "tickSpacing_",
         "type": "int24"
+      },
+      {
+        "internalType": "uint8",
+        "name": "graduationVenue_",
+        "type": "uint8"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "uniswapHookSalt_",
+        "type": "bytes32"
       }
     ],
     "stateMutability": "nonpayable",
@@ -403,6 +413,32 @@
     "type": "event"
   },
   {
+    "inputs": [],
+    "name": "GRADUATION_VENUE_PANCAKE_INFINITY",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "GRADUATION_VENUE_UNISWAP_V4",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [
       {
         "internalType": "uint256",
@@ -610,6 +646,19 @@
         "internalType": "contract CurveTableRegistry",
         "name": "",
         "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "graduationVenue",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
       }
     ],
     "stateMutability": "view",
@@ -924,12 +973,38 @@
   },
   {
     "inputs": [],
+    "name": "stableDecimals",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "stableToken",
     "outputs": [
       {
         "internalType": "contract IERC20",
         "name": "",
         "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "stableUnit",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
       }
     ],
     "stateMutability": "view",

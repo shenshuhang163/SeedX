@@ -1,4 +1,4 @@
--- Persist the SX-007 Registry, runtime-codehash and fixed-adapter verification result.
+-- Persist Robinhood 20260725 registry and dependency-integrity columns.
 -- Every DDL step is guarded because MySQL auto-commits DDL. The migrator pins this
 -- file to one connection so session variables and prepared statements are reliable.
 
@@ -97,9 +97,9 @@ SET @seedx_ddl = (
   SELECT IF(
     COUNT(*) = 1
       AND MAX(character_maximum_length) >= 64
-      AND COALESCE(MAX(column_default), '') = 'seedx_20260715_26360957',
+      AND COALESCE(MAX(column_default), '') = 'seedx_robinhood_20260725',
     'SELECT 1',
-    'ALTER TABLE projects MODIFY COLUMN protocol_version varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT ''seedx_20260715_26360957'''
+    'ALTER TABLE projects MODIFY COLUMN protocol_version varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT ''seedx_robinhood_20260725'''
   )
   FROM information_schema.columns
   WHERE table_schema = DATABASE() AND table_name = 'projects' AND column_name = 'protocol_version'
@@ -108,34 +108,6 @@ PREPARE seedx_stmt FROM @seedx_ddl;
 EXECUTE seedx_stmt;
 DEALLOCATE PREPARE seedx_stmt;
 
-UPDATE scale_tier_configs
-SET curve_table_address = '0x7B4d8BFc3c16A7c0C144b650A839bC66181D0094',
-    graduation_adapter = '0x91B788BB29d2FA4Aaa008352B08eDfb6165A578D',
-    curve_code_hash = '0x98ca28d674b29108968ad9530890965e1bf5c8c0a151d97e39ed9cf485d04e5e',
-    curve_runtime_code_hash = '0x98ca28d674b29108968ad9530890965e1bf5c8c0a151d97e39ed9cf485d04e5e',
-    curve_factory_created = 1,
-    curve_registered = 1,
-    curve_production_table = 0,
-    dependency_integrity_verified = 1,
-    integrity_snapshot_block = 119291861,
-    created_by = 'seedx-20260715-migration'
-WHERE tier_id = '0x8ba13e97c182dded16b38dca767cb7eec95abf53928bb8e0159c1d24ea7b18e4'
-  AND created_by <> 'chain-indexer';
-
-UPDATE scale_tier_configs
-SET curve_table_address = '0x465352E31032e54fe4203FBe59ab83B2ca34d299',
-    graduation_adapter = '0x91B788BB29d2FA4Aaa008352B08eDfb6165A578D',
-    curve_code_hash = '0xe6a815f2acff3db2e082d9884349542c7cde69adf779e2504740ee94f293e6fe',
-    curve_runtime_code_hash = '0xe6a815f2acff3db2e082d9884349542c7cde69adf779e2504740ee94f293e6fe',
-    curve_factory_created = 1,
-    curve_registered = 1,
-    curve_production_table = 1,
-    dependency_integrity_verified = 1,
-    integrity_snapshot_block = 119291861,
-    created_by = 'seedx-20260715-migration'
-WHERE tier_id = '0xcd2aa7726975e19f85c4a04a29ea2c90d911a003655ac0866882809559548f9c'
-  AND created_by <> 'chain-indexer';
-
 UPDATE admin_roles
-SET description = 'Full SeedX 20260715 administration permissions'
+SET description = 'Full SeedX Robinhood 20260725 administration permissions'
 WHERE role_key = 'super_admin';

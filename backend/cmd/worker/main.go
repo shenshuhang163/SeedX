@@ -24,7 +24,7 @@ import (
 
 func main() {
 	logger := log.New(os.Stdout, "[worker] ", log.LstdFlags)
-	services.ConfigureBSCObservability(logger)
+	services.ConfigureRPCObservability(logger)
 	store, err := repositories.InitStore()
 	if err != nil {
 		logger.Printf("mysql disabled due to init error: %v", err)
@@ -149,9 +149,9 @@ func latestProjectFromDeployment(logger *log.Logger) string {
 		return ""
 	}
 	candidates := []string{
-		filepath.Join(wd, "deployments", "bsc-testnet.json"),
-		filepath.Join(wd, "..", "deployments", "bsc-testnet.json"),
-		filepath.Join(wd, "..", "..", "deployments", "bsc-testnet.json"),
+		filepath.Join(wd, "deployments", "robinhood-testnet.json"),
+		filepath.Join(wd, "..", "deployments", "robinhood-testnet.json"),
+		filepath.Join(wd, "..", "..", "deployments", "robinhood-testnet.json"),
 	}
 	for _, path := range candidates {
 		raw, err := os.ReadFile(path)
@@ -165,7 +165,7 @@ func latestProjectFromDeployment(logger *log.Logger) string {
 			}
 			continue
 		}
-		latest := strings.ToLower(strings.TrimSpace(deployment.Contracts.DemoProjectSDXT))
+		latest := strings.ToLower(strings.TrimSpace(deployment.Contracts.DemoTradingProjectSXRT))
 		if common.IsHexAddress(latest) {
 			return latest
 		}

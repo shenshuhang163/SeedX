@@ -29,6 +29,19 @@ func TestRuntimeConfigStatusTransitions(t *testing.T) {
 	}
 }
 
+func TestRPCStatusNeedsWarning(t *testing.T) {
+	for _, status := range []string{"healthy", "not_sampled", ""} {
+		if rpcStatusNeedsWarning(status) {
+			t.Fatalf("rpcStatusNeedsWarning(%q) = true", status)
+		}
+	}
+	for _, status := range []string{"error", "unconfigured"} {
+		if !rpcStatusNeedsWarning(status) {
+			t.Fatalf("rpcStatusNeedsWarning(%q) = false", status)
+		}
+	}
+}
+
 func TestRuntimeConfigErrorMessagesCollectOnlyErrors(t *testing.T) {
 	checks := []models.RuntimeConfigCheck{
 		{Name: "mysql.enabled", Status: "warn", Severity: "warning", Message: "mysql required"},

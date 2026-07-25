@@ -265,7 +265,7 @@ func (j *EventIndexer) scanAndPersistEvents(ctx context.Context, projectAddresse
 	groups := map[uint64][]string{}
 	groupStarts := make([]uint64, 0)
 	for _, contractAddress := range contracts {
-		lastScanned, storedHash, err := j.repo.GetCheckpointState("bsc_event_indexer", j.chainID, contractAddress)
+		lastScanned, storedHash, err := j.repo.GetCheckpointState("seedx_event_indexer", j.chainID, contractAddress)
 		if err != nil {
 			return 0, totalEventsIndexed, err
 		}
@@ -325,7 +325,7 @@ func (j *EventIndexer) scanAndPersistEvents(ctx context.Context, projectAddresse
 						continue
 					}
 					if j.repo != nil && j.repo.IsAvailable() {
-						_ = j.repo.SaveScanProgressBatch("bsc_event_indexer", "event_indexer", j.chainID, contractBatch, latest, fromBlock-1, "", time.Now())
+						_ = j.repo.SaveScanProgressBatch("seedx_event_indexer", "event_indexer", j.chainID, contractBatch, latest, fromBlock-1, "", time.Now())
 					}
 					return 0, totalEventsIndexed, err
 				}
@@ -359,7 +359,7 @@ func (j *EventIndexer) scanAndPersistEvents(ctx context.Context, projectAddresse
 						if event.BlockNumber > 0 {
 							checkpoint = event.BlockNumber - 1
 						}
-						if err := j.repo.EnsureCheckpoint("bsc_event_indexer", j.chainID, event.ProjectAddress, checkpoint); err != nil {
+						if err := j.repo.EnsureCheckpoint("seedx_event_indexer", j.chainID, event.ProjectAddress, checkpoint); err != nil {
 							return 0, totalEventsIndexed, err
 						}
 						projectAddresses = appendUnique(projectAddresses, event.ProjectAddress)
@@ -372,7 +372,7 @@ func (j *EventIndexer) scanAndPersistEvents(ctx context.Context, projectAddresse
 				if err != nil {
 					return 0, totalEventsIndexed, fmt.Errorf("read scanned block hash %d: %w", toBlock, err)
 				}
-				if err := j.repo.SaveScanProgressBatch("bsc_event_indexer", "event_indexer", j.chainID, contractBatch, latest, toBlock, blockHash, time.Now()); err != nil {
+				if err := j.repo.SaveScanProgressBatch("seedx_event_indexer", "event_indexer", j.chainID, contractBatch, latest, toBlock, blockHash, time.Now()); err != nil {
 					return 0, totalEventsIndexed, err
 				}
 				if j.logger != nil {

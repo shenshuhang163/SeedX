@@ -2,7 +2,7 @@ package chainabi
 
 import "testing"
 
-func TestSeedX20260715ABIShape(t *testing.T) {
+func TestSeedXRobinhood20260725ABIShape(t *testing.T) {
 	platform, err := Platform()
 	if err != nil {
 		t.Fatal(err)
@@ -36,8 +36,13 @@ func TestSeedX20260715ABIShape(t *testing.T) {
 			t.Fatalf("platform dependency-integrity getter %s missing", name)
 		}
 	}
-	if len(platform.Constructor.Inputs) != 12 {
-		t.Fatalf("platform constructor inputs=%d want=12", len(platform.Constructor.Inputs))
+	if len(platform.Constructor.Inputs) != 14 {
+		t.Fatalf("platform constructor inputs=%d want=14", len(platform.Constructor.Inputs))
+	}
+	for _, name := range []string{"stableDecimals", "stableUnit", "graduationVenue"} {
+		if _, ok := platform.Methods[name]; !ok {
+			t.Fatalf("platform getter %s missing", name)
+		}
 	}
 	for _, name := range []string{"CreationFeeSlippage", "ScaleTierChanged", "TransactionExpired"} {
 		if _, ok := platform.Errors[name]; !ok {
@@ -86,6 +91,9 @@ func TestSeedX20260715ABIShape(t *testing.T) {
 	if _, ok := project.Methods["pledgeCostBasis"]; !ok {
 		t.Fatal("pledgeCostBasis missing")
 	}
+	if _, ok := project.Methods["zeroCostBalance"]; !ok {
+		t.Fatal("zeroCostBalance getter missing")
+	}
 	if _, ok := project.Methods["proposalSnapshotNodeEpoch"]; !ok {
 		t.Fatal("proposalSnapshotNodeEpoch missing")
 	}
@@ -112,8 +120,8 @@ func TestSeedX20260715ABIShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := adapter.Events["InfinityGraduated"]; !ok {
-		t.Fatal("InfinityGraduated event missing")
+	if _, ok := adapter.Events["UniswapV4Graduated"]; !ok {
+		t.Fatal("UniswapV4Graduated event missing")
 	}
 	if outputs := adapter.Methods["positions"].Outputs; len(outputs) != 8 || outputs[7].Name != "stableDust" {
 		t.Fatalf("adapter positions must expose stableDust")
@@ -137,8 +145,8 @@ func TestSeedX20260715ABIShape(t *testing.T) {
 	if _, ok := curve.Methods["pointsHash"]; !ok {
 		t.Fatal("curve pointsHash missing")
 	}
-	if _, err := InfinityHook(); err != nil {
-		t.Fatalf("Infinity Hook ABI invalid: %v", err)
+	if _, err := UniswapV4Hook(); err != nil {
+		t.Fatalf("Uniswap v4 hook ABI invalid: %v", err)
 	}
 }
 

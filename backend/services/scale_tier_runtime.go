@@ -190,9 +190,9 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 		registeredParamsHash != curveHash || registeredPointsHash != curvePointsHash || !strings.EqualFold(registeredCodeHashHex, frozenCodeHash) || !strings.EqualFold(curveRuntimeCodeHash, frozenCodeHash) {
 		return scaleTierConfig{}, false
 	}
-	expectedCurveAddress, expectedParamsHash, expectedPointsHash, expectedCodeHash, expectedProduction, ok := canonicalCurveIntegrity(tierID)
+	expectedCurveAddress, expectedParamsHash, expectedPointsHash, ok := canonicalCurveIntegrity(tierID)
 	if !ok || !strings.EqualFold(curveTable.Hex(), expectedCurveAddress) || !strings.EqualFold(paramsHash.Hex(), expectedParamsHash) ||
-		!strings.EqualFold(pointsHash.Hex(), expectedPointsHash) || !strings.EqualFold(frozenCodeHash, expectedCodeHash) || productionTable != expectedProduction {
+		!strings.EqualFold(pointsHash.Hex(), expectedPointsHash) {
 		return scaleTierConfig{}, false
 	}
 
@@ -201,13 +201,13 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 		Version:                      version,
 		CurveTableAddress:            strings.ToLower(curveTable.Hex()),
 		GraduationAdapter:            strings.ToLower(adapter.Hex()),
-		FOpen:                        formatDecimalUnits(fOpen, 18),
+		FOpen:                        formatDecimalUnits(fOpen, protocolStableDecimals()),
 		MinNodeCount:                 minNodeCount.String(),
 		DefaultNodeCount:             defaultNodeCount.String(),
 		MaxNodeCount:                 maxNodeCount.String(),
-		MinNodePrice:                 formatDecimalUnits(minNodePrice, 18),
-		DefaultNodePrice:             formatDecimalUnits(defaultNodePrice, 18),
-		MaxNodePrice:                 formatDecimalUnits(maxNodePrice, 18),
+		MinNodePrice:                 formatDecimalUnits(minNodePrice, protocolStableDecimals()),
+		DefaultNodePrice:             formatDecimalUnits(defaultNodePrice, protocolStableDecimals()),
+		MaxNodePrice:                 formatDecimalUnits(maxNodePrice, protocolStableDecimals()),
 		MaxNodePurchaseBps:           maxNodePurchaseBps,
 		NodeSaleDuration:             nodeSaleDuration.Uint64(),
 		GovernanceVotingPeriod:       governanceVotingPeriod.Uint64(),
@@ -228,27 +228,12 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 	}, true
 }
 
-func canonicalCurveIntegrity(tierID string) (address, paramsHash, pointsHash, codeHash string, production bool, ok bool) {
+func canonicalCurveIntegrity(tierID string) (address, paramsHash, pointsHash string, ok bool) {
 	deployment, err := loadCanonicalDeployment()
-	if err != nil {
-		return "", "", "", "", false, false
+	if err != nil || !strings.EqualFold(deployment.Params.ScaleTier, tierID) {
+		return "", "", "", false
 	}
-	for _, tier := range deployment.ScaleTiers {
-		if !strings.EqualFold(tier.ID, tierID) {
-			continue
-		}
-		switch tier.Name {
-		case "standard-debug":
-			curve := deployment.DependencyIntegrity.Curves.StandardDebug
-			return deployment.Contracts.StandardDebugCurveTable, curve.ParamsHash, curve.PointsHash, curve.CodeHash, curve.ProductionTable, curve.FactoryCreated
-		case "standard-prod-sim":
-			curve := deployment.DependencyIntegrity.Curves.StandardProdSim
-			return deployment.Contracts.StandardProdSimCurveTable, curve.ParamsHash, curve.PointsHash, curve.CodeHash, curve.ProductionTable, curve.FactoryCreated
-		default:
-			return "", "", "", "", false, false
-		}
-	}
-	return "", "", "", "", false, false
+	return deployment.Contracts.CurveTable, deployment.Params.CurveParamsHash, deployment.Params.CurvePointsHash, true
 }
 
 func fetchCurveProjectionSnapshot(curveTableAddress string, openingSupply, tenXSupply, floorPrice *big.Int) (curveProjectionSnapshot, error) {

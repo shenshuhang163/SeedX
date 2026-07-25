@@ -22,7 +22,7 @@ import (
 )
 
 func main() {
-	services.ConfigureBSCObservability(log.New(os.Stdout, "[server] ", log.LstdFlags))
+	services.ConfigureRPCObservability(log.New(os.Stdout, "[server] ", log.LstdFlags))
 	store, err := repositories.InitStore()
 	if err != nil {
 		log.Printf("mysql disabled due to init error: %v", err)

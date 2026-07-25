@@ -18,7 +18,7 @@ import (
 	"github.com/ethereum/go-ethereum/ethclient"
 )
 
-// RPCObserverConfig controls BSC JSON-RPC call logging and periodic analysis.
+// RPCObserverConfig controls EVM JSON-RPC call logging and periodic analysis.
 type RPCObserverConfig struct {
 	Enabled         bool
 	LogEachCall     bool
@@ -173,7 +173,7 @@ func ConfigureRPCObserver(config RPCObserverConfig) {
 	}
 	if config.Enabled {
 		go observer.run()
-		observer.config.Logger.Printf("[bsc-rpc-observer] enabled interval=%s log_each_call=%t slow_threshold=%s high_qps_warning=%.2f",
+		observer.config.Logger.Printf("[rpc-observer] enabled interval=%s log_each_call=%t slow_threshold=%s high_qps_warning=%.2f",
 			observer.config.SummaryInterval, observer.config.LogEachCall, observer.config.SlowThreshold, observer.config.HighQPSWarning)
 	}
 }
@@ -195,7 +195,7 @@ func GetRPCObserverSnapshot() RPCObserverSnapshot {
 	return observer.snapshotLocked(time.Now(), false)
 }
 
-// DialObservedEthClient creates an ethclient whose HTTP transport records every BSC JSON-RPC request.
+// DialObservedEthClient creates an ethclient whose HTTP transport records every JSON-RPC request.
 func DialObservedEthClient(ctx context.Context, rpcURL string) (*ethclient.Client, error) {
 	if !isHTTPRPCURL(rpcURL) {
 		return ethclient.DialContext(ctx, rpcURL)
@@ -317,7 +317,7 @@ func (o *rpcObserver) record(record rpcCallRecord) {
 		if record.transportErr != nil {
 			errText = compactLogValue(record.transportErr.Error())
 		}
-		o.config.Logger.Printf("[bsc-rpc-call] endpoint=%s caller=%s methods=%s batch_size=%d duration_ms=%d http_status=%d rpc_errors=%d success=%t request_bytes=%d response_bytes=%d rpc_error_details=%q error=%q",
+		o.config.Logger.Printf("[rpc-call] endpoint=%s caller=%s methods=%s batch_size=%d duration_ms=%d http_status=%d rpc_errors=%d success=%t request_bytes=%d response_bytes=%d rpc_error_details=%q error=%q",
 			record.endpoint, record.caller, formatCounts(record.methodCounts), logicalCalls, durationMS, record.httpStatus,
 			logicalErrors, !postFailed, record.requestBytes, record.responseBytes, strings.Join(record.rpcErrorDetails, ";"), errText)
 	}
@@ -332,7 +332,7 @@ func (o *rpcObserver) flush(now time.Time) {
 	if snapshot.HTTPPosts == 0 {
 		return
 	}
-	o.config.Logger.Printf("[bsc-rpc-summary] window_seconds=%.1f posts=%d methods=%d posts_per_second=%.3f methods_per_second=%.3f failed_posts=%d rpc_errors=%d error_rate_pct=%.2f avg_batch=%.2f latency_ms_avg=%.1f p50=%d p95=%d p99=%d max=%d request_bytes=%d response_bytes=%d",
+	o.config.Logger.Printf("[rpc-summary] window_seconds=%.1f posts=%d methods=%d posts_per_second=%.3f methods_per_second=%.3f failed_posts=%d rpc_errors=%d error_rate_pct=%.2f avg_batch=%.2f latency_ms_avg=%.1f p50=%d p95=%d p99=%d max=%d request_bytes=%d response_bytes=%d",
 		snapshot.WindowSeconds, snapshot.HTTPPosts, snapshot.JSONRPCMethods, snapshot.PostsPerSecond,
 		snapshot.MethodsPerSecond, snapshot.FailedPosts, snapshot.JSONRPCErrors, snapshot.ErrorRatePct,
 		snapshot.AvgBatchSize, snapshot.AvgLatencyMS, snapshot.P50LatencyMS, snapshot.P95LatencyMS,
@@ -341,13 +341,13 @@ func (o *rpcObserver) flush(now time.Time) {
 	logTopCallers(o.config.Logger, snapshot.Callers, 10)
 	logRPCEndpoints(o.config.Logger, snapshot.Endpoints)
 	if snapshot.Multicall.EligibleBatches > 0 {
-		o.config.Logger.Printf("[bsc-rpc-multicall] eligible_batches=%d aggregated_batches=%d aggregated_calls=%d estimated_methods_saved=%d fallback_batches=%d aggregate_errors=%d subcall_errors=%d",
+		o.config.Logger.Printf("[rpc-multicall] eligible_batches=%d aggregated_batches=%d aggregated_calls=%d estimated_methods_saved=%d fallback_batches=%d aggregate_errors=%d subcall_errors=%d",
 			snapshot.Multicall.EligibleBatches, snapshot.Multicall.AggregatedBatches, snapshot.Multicall.AggregatedCalls,
 			snapshot.Multicall.EstimatedMethodsSaved, snapshot.Multicall.FallbackBatches,
 			snapshot.Multicall.AggregateErrors, snapshot.Multicall.SubcallErrors)
 	}
 	for _, finding := range snapshot.Analysis {
-		o.config.Logger.Printf("[bsc-rpc-analysis] %s", finding)
+		o.config.Logger.Printf("[rpc-analysis] %s", finding)
 	}
 }
 
@@ -465,7 +465,7 @@ func logTopMethods(logger *log.Logger, methods map[string]RPCMethodSnapshot, lim
 		items = items[:limit]
 	}
 	for _, item := range items {
-		logger.Printf("[bsc-rpc-method] method=%s calls=%d errors=%d error_rate_pct=%.2f avg_latency_ms=%.1f p95_latency_ms=%d",
+		logger.Printf("[rpc-method] method=%s calls=%d errors=%d error_rate_pct=%.2f avg_latency_ms=%.1f p95_latency_ms=%d",
 			item.name, item.item.Calls, item.item.Errors, item.item.ErrorRatePct, item.item.AvgLatencyMS, item.item.P95LatencyMS)
 	}
 }
@@ -484,7 +484,7 @@ func logTopCallers(logger *log.Logger, callers map[string]RPCCallerSnapshot, lim
 		items = items[:limit]
 	}
 	for _, item := range items {
-		logger.Printf("[bsc-rpc-caller] caller=%s posts=%d methods=%d errors=%d error_rate_pct=%.2f",
+		logger.Printf("[rpc-caller] caller=%s posts=%d methods=%d errors=%d error_rate_pct=%.2f",
 			item.name, item.item.Posts, item.item.Methods, item.item.Errors, item.item.ErrorRatePct)
 	}
 }
@@ -497,7 +497,7 @@ func logRPCEndpoints(logger *log.Logger, endpoints map[string]RPCEndpointSnapsho
 	sort.Strings(keys)
 	for _, endpoint := range keys {
 		item := endpoints[endpoint]
-		logger.Printf("[bsc-rpc-endpoint] endpoint=%s posts=%d errors=%d error_rate_pct=%.2f", endpoint, item.Posts, item.Errors, item.ErrorRatePct)
+		logger.Printf("[rpc-endpoint] endpoint=%s posts=%d errors=%d error_rate_pct=%.2f", endpoint, item.Posts, item.Errors, item.ErrorRatePct)
 	}
 }
 

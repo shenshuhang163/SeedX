@@ -22,7 +22,12 @@
   },
   {
     "inputs": [],
-    "name": "InvalidPoolKey",
+    "name": "InvalidCaller",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "InvalidConfig",
     "type": "error"
   },
   {
@@ -32,27 +37,17 @@
   },
   {
     "inputs": [],
-    "name": "NotPoolManager",
-    "type": "error"
-  },
-  {
-    "inputs": [],
     "name": "UnauthorizedInitialization",
     "type": "error"
   },
   {
     "inputs": [],
-    "name": "UnauthorizedLiquidityAddition",
-    "type": "error"
-  },
-  {
-    "inputs": [],
-    "name": "HOOK_BITMAP",
+    "name": "HOOK_FLAGS",
     "outputs": [
       {
-        "internalType": "uint16",
+        "internalType": "uint160",
         "name": "",
-        "type": "uint16"
+        "type": "uint160"
       }
     ],
     "stateMutability": "view",
@@ -63,7 +58,7 @@
     "name": "adapter",
     "outputs": [
       {
-        "internalType": "address",
+        "internalType": "contract ISeedXUniswapV4AdapterState",
         "name": "",
         "type": "address"
       }
@@ -91,116 +86,23 @@
             "type": "address"
           },
           {
-            "internalType": "address",
-            "name": "hooks",
-            "type": "address"
-          },
-          {
-            "internalType": "address",
-            "name": "poolManager",
-            "type": "address"
-          },
-          {
             "internalType": "uint24",
             "name": "fee",
             "type": "uint24"
           },
           {
-            "internalType": "bytes32",
-            "name": "parameters",
-            "type": "bytes32"
-          }
-        ],
-        "internalType": "struct InfinityPoolKey",
-        "name": "key",
-        "type": "tuple"
-      },
-      {
-        "components": [
-          {
             "internalType": "int24",
-            "name": "tickLower",
+            "name": "tickSpacing",
             "type": "int24"
-          },
-          {
-            "internalType": "int24",
-            "name": "tickUpper",
-            "type": "int24"
-          },
-          {
-            "internalType": "int256",
-            "name": "liquidityDelta",
-            "type": "int256"
-          },
-          {
-            "internalType": "bytes32",
-            "name": "salt",
-            "type": "bytes32"
-          }
-        ],
-        "internalType": "struct InfinityModifyLiquidityParams",
-        "name": "params",
-        "type": "tuple"
-      },
-      {
-        "internalType": "bytes",
-        "name": "",
-        "type": "bytes"
-      }
-    ],
-    "name": "beforeAddLiquidity",
-    "outputs": [
-      {
-        "internalType": "bytes4",
-        "name": "",
-        "type": "bytes4"
-      }
-    ],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "sender",
-        "type": "address"
-      },
-      {
-        "components": [
-          {
-            "internalType": "address",
-            "name": "currency0",
-            "type": "address"
-          },
-          {
-            "internalType": "address",
-            "name": "currency1",
-            "type": "address"
           },
           {
             "internalType": "address",
             "name": "hooks",
             "type": "address"
-          },
-          {
-            "internalType": "address",
-            "name": "poolManager",
-            "type": "address"
-          },
-          {
-            "internalType": "uint24",
-            "name": "fee",
-            "type": "uint24"
-          },
-          {
-            "internalType": "bytes32",
-            "name": "parameters",
-            "type": "bytes32"
           }
         ],
-        "internalType": "struct InfinityPoolKey",
-        "name": "key",
+        "internalType": "struct UniswapV4PoolKey",
+        "name": "",
         "type": "tuple"
       },
       {
@@ -217,7 +119,7 @@
         "type": "bytes4"
       }
     ],
-    "stateMutability": "nonpayable",
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -240,27 +142,22 @@
             "type": "address"
           },
           {
-            "internalType": "address",
-            "name": "hooks",
-            "type": "address"
-          },
-          {
-            "internalType": "address",
-            "name": "poolManager",
-            "type": "address"
-          },
-          {
             "internalType": "uint24",
             "name": "fee",
             "type": "uint24"
           },
           {
-            "internalType": "bytes32",
-            "name": "parameters",
-            "type": "bytes32"
+            "internalType": "int24",
+            "name": "tickSpacing",
+            "type": "int24"
+          },
+          {
+            "internalType": "address",
+            "name": "hooks",
+            "type": "address"
           }
         ],
-        "internalType": "struct InfinityPoolKey",
+        "internalType": "struct UniswapV4PoolKey",
         "name": "key",
         "type": "tuple"
       },
@@ -287,7 +184,7 @@
             "type": "bytes32"
           }
         ],
-        "internalType": "struct InfinityModifyLiquidityParams",
+        "internalType": "struct UniswapV4ModifyLiquidityParams",
         "name": "params",
         "type": "tuple"
       },
@@ -305,20 +202,7 @@
         "type": "bytes4"
       }
     ],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "getHooksRegistrationBitmap",
-    "outputs": [
-      {
-        "internalType": "uint16",
-        "name": "",
-        "type": "uint16"
-      }
-    ],
-    "stateMutability": "pure",
+    "stateMutability": "view",
     "type": "function"
   },
   {

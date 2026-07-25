@@ -102,7 +102,7 @@ type ProjectPoolResponse struct {
 	DataSource             string                   `json:"dataSource"`
 	RecentAnnouncements    []GraduationAnnouncement `json:"recentAnnouncements"`
 	RecentPoolEvents       []ProjectHistoryItem     `json:"recentPoolEvents"`
-	InfinityPosition       *ExternalPoolPosition    `json:"infinityPosition"`
+	UniswapV4Position      *ExternalPoolPosition    `json:"uniswapV4Position"`
 	CollectPreview         *LPFeeCollectPreview     `json:"collectPreview"`
 }
 

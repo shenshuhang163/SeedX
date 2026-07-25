@@ -98,7 +98,7 @@ func (s *TestnetService) Overview() (*models.TestnetOverviewResponse, error) {
 	}
 
 	notes := []string{}
-	if rpc.Status != "healthy" {
+	if rpcStatusNeedsWarning(rpc.Status) {
 		notes = append(notes, "RPC is not healthy; testnet reads or writes may need retry.")
 	}
 	if indexing.Status != "healthy" && deployment.LatestProjectAddress != "" {
@@ -109,7 +109,7 @@ func (s *TestnetService) Overview() (*models.TestnetOverviewResponse, error) {
 	}
 
 	return &models.TestnetOverviewResponse{
-		Network:          "bscTestnet",
+		Network:          "robinhoodTestnet",
 		ChainID:          chainID(),
 		Deployment:       deployment,
 		Stats:            stats,
@@ -122,6 +122,15 @@ func (s *TestnetService) Overview() (*models.TestnetOverviewResponse, error) {
 		RecentEvents:     recentEvents,
 		OperationalNotes: notes,
 	}, nil
+}
+
+func rpcStatusNeedsWarning(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "error", "unconfigured":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *TestnetService) ProjectRuntime(projectAddress string, userAddress string) (*models.ProjectRuntimeResponse, error) {
@@ -191,13 +200,13 @@ func (s *TestnetService) ProjectPool(projectAddress string) (*models.ProjectPool
 		}
 	}
 	announcements := []models.GraduationAnnouncement{}
-	var infinityPosition *models.ExternalPoolPosition
+	var uniswapV4Position *models.ExternalPoolPosition
 	graylistRepo := repositories.NewGraylistRepository(app.Store())
 	if graylistRepo.IsAvailable() {
 		if items, annErr := graylistRepo.ListGraduationAnnouncements(projectAddress, 10); annErr == nil && items != nil {
 			announcements = items
 		}
-		infinityPosition, _ = graylistRepo.GetExternalPoolPosition(projectAddress)
+		uniswapV4Position, _ = graylistRepo.GetExternalPoolPosition(projectAddress)
 	}
 	events := []models.ProjectHistoryItem{}
 	if page, err := s.projectService.GetProjectHistory(projectAddress, 20, 0); err == nil && page != nil {
@@ -232,7 +241,7 @@ func (s *TestnetService) ProjectPool(projectAddress string) (*models.ProjectPool
 		DataSource:             state.DataSource,
 		RecentAnnouncements:    announcements,
 		RecentPoolEvents:       poolEvents,
-		InfinityPosition:       infinityPosition,
+		UniswapV4Position:      uniswapV4Position,
 		CollectPreview:         collectPreview,
 	}, nil
 }
@@ -620,9 +629,9 @@ func (s *TestnetService) sampleRPCHealth() models.RPCHealthSummary {
 
 func readDeploymentSummary() models.DeploymentSummary {
 	candidates := []string{
-		filepath.Join("..", "deployments", "bsc-testnet.json"),
-		filepath.Join("deployments", "bsc-testnet.json"),
-		filepath.Join("..", "..", "deployments", "bsc-testnet.json"),
+		filepath.Join("..", "deployments", "robinhood-testnet.json"),
+		filepath.Join("deployments", "robinhood-testnet.json"),
+		filepath.Join("..", "..", "deployments", "robinhood-testnet.json"),
 	}
 	var raw []byte
 	for _, candidate := range candidates {
@@ -636,12 +645,12 @@ func readDeploymentSummary() models.DeploymentSummary {
 	contracts, _ := payload["contracts"].(map[string]interface{})
 	return models.DeploymentSummary{
 		PlatformAddress:       stringFromAny(contracts["seedXPlatform"]),
-		StableTokenAddress:    stringFromAny(contracts["usdtTest"]),
+		StableTokenAddress:    stringFromAny(contracts["usdGTest"]),
 		PlatformMultisig:      stringFromAny(contracts["platformMultisig"]),
 		ProjectImplementation: stringFromAny(contracts["seedXProjectImplementation"]),
-		DeploymentProfile:     firstNonEmptyService(stringFromAny(payload["protocolVersion"]), "seedx_20260715_26360957"),
-		LatestProjectAddress:  stringFromAny(contracts["demoProjectSDXT"]),
-		LatestProjectSymbol:   "SDXT",
+		DeploymentProfile:     "seedx_robinhood_20260725",
+		LatestProjectAddress:  stringFromAny(contracts["demoTradingProjectSXRT"]),
+		LatestProjectSymbol:   "SXRT",
 		DeployedAt:            stringFromAny(payload["deployedAt"]),
 		ScenarioRanAt:         stringFromAny(payload["scenarioRanAt"]),
 	}

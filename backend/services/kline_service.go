@@ -84,7 +84,7 @@ func (s *KlineService) QueryKlines(req models.KlineQueryRequest) (*models.KlineQ
 	var lastScannedBlock uint64
 	indexerRepo := repositories.NewIndexerRepository(app.Store())
 	if indexerRepo.IsAvailable() {
-		lastScannedBlock, _ = indexerRepo.GetCheckpoint("bsc_event_indexer", chainID(), req.ProjectAddress)
+		lastScannedBlock, _ = indexerRepo.GetCheckpoint("seedx_event_indexer", chainID(), req.ProjectAddress)
 	}
 
 	if lastScannedBlock > 0 {
@@ -280,7 +280,7 @@ func (s *KlineService) fetchRealTimeUnindexedTrades(projectAddress string, lastS
 			BlockNumber:    int64(event.BlockNumber),
 			BlockTime:      time.Now(),
 			EventType:      strings.ToLower(event.EventName),
-			Price:          decimalFromWeiString(price),
+			Price:          decimalFromProtocolStableUnits(price),
 		}
 
 		if t, err := timeutil.ParseBeijing("2006-01-02 15:04:05.000", event.BlockTime); err == nil {
@@ -290,12 +290,12 @@ func (s *KlineService) fetchRealTimeUnindexedTrades(projectAddress string, lastS
 		if event.EventName == "Buy" {
 			stableAmt, _ := payload["cashIn"].(string)
 			tokenAmt, _ := payload["tokenOut"].(string)
-			trade.AmountStable = decimalFromWeiString(stableAmt)
+			trade.AmountStable = decimalFromProtocolStableUnits(stableAmt)
 			trade.AmountToken = decimalFromWeiString(tokenAmt)
 		} else {
 			stableAmt, _ := payload["cashOut"].(string)
 			tokenAmt, _ := payload["tokenIn"].(string)
-			trade.AmountStable = decimalFromWeiString(stableAmt)
+			trade.AmountStable = decimalFromProtocolStableUnits(stableAmt)
 			trade.AmountToken = decimalFromWeiString(tokenAmt)
 		}
 

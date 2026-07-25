@@ -235,7 +235,7 @@ func (r *IndexerRepository) SaveScanProgressBatch(indexerName, workerName string
 		return nil
 	}
 	if strings.TrimSpace(indexerName) == "" {
-		indexerName = "bsc_event_indexer"
+		indexerName = "seedx_event_indexer"
 	}
 	if strings.TrimSpace(workerName) == "" {
 		workerName = "event_indexer"
@@ -416,7 +416,7 @@ func (r *IndexerRepository) UpsertProjectFromCreatedEvent(event models.IndexedCh
 			tax_floor_bps, tax_node_bps, tax_issuer_bps, tax_platform_bps,
 			min_single_buy_stable, max_single_buy_stable, created_tx_hash, created_block, created_at
 		)
-		VALUES (?, 'seedx_20260715_26360957', ?, ?, ?, ?, 'node_sale', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, 'node_sale', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE
 			protocol_version = VALUES(protocol_version),
 			token_name = COALESCE(NULLIF(VALUES(token_name), ''), token_name),
@@ -432,14 +432,14 @@ func (r *IndexerRepository) UpsertProjectFromCreatedEvent(event models.IndexedCh
 			created_tx_hash = COALESCE(created_tx_hash, VALUES(created_tx_hash)),
 			created_block = COALESCE(created_block, VALUES(created_block)),
 			updated_at = CURRENT_TIMESTAMP(3)
-	`, strings.ToLower(payload.ProjectAddress), payload.TokenName, strings.ToUpper(payload.TokenSymbol),
+	`, strings.ToLower(payload.ProjectAddress), web.AppConfig.DefaultString("protocol_version", "seedx_robinhood_20260725"), payload.TokenName, strings.ToUpper(payload.TokenSymbol),
 		strings.ToLower(payload.Issuer), payload.ScaleTier, nullableAddress(payload.CreateParams.AltToken), defaultStringRepo(payload.CreateParams.AltTokenPerNode, "0"),
 		decimalMulDiv(defaultStringRepo(payload.CreateParams.BuyFeeRate, "0"), "1", "1000000"),
 		decimalMulDiv(defaultStringRepo(payload.CreateParams.SellFeeRate, "0"), "1", "1000000"),
 		decimalMulDiv(defaultStringRepo(payload.CreateParams.ProfitTaxRate, "0"), "1", "1000000"),
 		payload.CreateParams.FeeFloorBps, payload.CreateParams.FeeNodeBps, payload.CreateParams.FeeIssuerBps, payload.CreateParams.FeePlatformBps,
 		payload.CreateParams.TaxFloorBps, payload.CreateParams.TaxNodeBps, payload.CreateParams.TaxIssuerBps, payload.CreateParams.TaxPlatformBps,
-		decimalFromWeiString(payload.CreateParams.MinSingleBuy), decimalFromWeiString(payload.CreateParams.MaxSingleBuy),
+		decimalFromStableString(payload.CreateParams.MinSingleBuy), decimalFromStableString(payload.CreateParams.MaxSingleBuy),
 		event.TxHash, event.BlockNumber, event.BlockTime)
 	if err != nil {
 		return fmt.Errorf("upsert project from ProjectCreated: %w", err)
@@ -958,8 +958,8 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		return r.applyMultisigEvent(event)
 	case "SignerAdded", "SignerRemoved", "SignerReplaced", "ThresholdUpdated":
 		return r.applyMultisigConfigEvent(event)
-	case "InfinityGraduated":
-		return r.upsertInfinityPosition(event)
+	case "UniswapV4Graduated":
+		return r.upsertUniswapV4Position(event)
 	case "ProjectCreated":
 		if err := r.updateUserPositionForAddress(event, event.UserAddress, "0", "0", 0, "0", "0", "0", "0", "0"); err != nil {
 			return err
@@ -988,14 +988,14 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		if err := r.applyAltTokenLocked(event, altAmount); err != nil {
 			return err
 		}
-		r.insertUserTransaction(event, event.UserAddress, "subscribe_node", decimalFromWeiString(stringFromPayload(event.RawJSON, "usdtAmount")), nodeTokenAmount)
+		r.insertUserTransaction(event, event.UserAddress, "subscribe_node", decimalFromStableString(stringFromPayload(event.RawJSON, "usdtAmount")), nodeTokenAmount)
 		return r.insertMessage(event, "node_subscribed", "已认购节点", "节点认购已记录到后台。")
 	case "TradingStarted":
 		return r.insertMessage(event, "trading_started", "交易已开启", "节点认购结束，SeedX 曲线交易已开启。")
 	case "Buy":
 		tokenOut := decimalFromWeiString(stringFromPayload(event.RawJSON, "tokenOut"))
-		cashIn := decimalFromWeiString(stringFromPayload(event.RawJSON, "cashIn"))
-		netStable := decimalSub(cashIn, decimalFromWeiString(stringFromPayload(event.RawJSON, "fee")))
+		cashIn := decimalFromStableString(stringFromPayload(event.RawJSON, "cashIn"))
+		netStable := decimalSub(cashIn, decimalFromStableString(stringFromPayload(event.RawJSON, "fee")))
 		if err := r.updateUserPosition(event, tokenOut, "0", 0, "0", "0", "0", "0", "0"); err != nil {
 			return err
 		}
@@ -1005,7 +1005,7 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		if err := r.recordTradeForKline(event, "buy", cashIn, tokenOut); err != nil {
 			return err
 		}
-		if err := r.insertTradeFeeIncomeLedger(event, "buy_fee", decimalFromWeiString(stringFromPayload(event.RawJSON, "fee"))); err != nil {
+		if err := r.insertTradeFeeIncomeLedger(event, "buy_fee", decimalFromStableString(stringFromPayload(event.RawJSON, "fee"))); err != nil {
 			return err
 		}
 		r.insertUserTransaction(event, event.UserAddress, "buy", cashIn, tokenOut)
@@ -1015,11 +1015,11 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		if err := r.updateUserPosition(event, "-"+tokenIn, "0", 0, "0", "0", "0", "0", "0"); err != nil {
 			return err
 		}
-		cashOut := decimalFromWeiString(stringFromPayload(event.RawJSON, "cashOut"))
+		cashOut := decimalFromStableString(stringFromPayload(event.RawJSON, "cashOut"))
 		if err := r.recordTradeForKline(event, "sell", cashOut, tokenIn); err != nil {
 			return err
 		}
-		if err := r.insertTradeFeeIncomeLedger(event, "sell_fee", decimalFromWeiString(stringFromPayload(event.RawJSON, "fee"))); err != nil {
+		if err := r.insertTradeFeeIncomeLedger(event, "sell_fee", decimalFromStableString(stringFromPayload(event.RawJSON, "fee"))); err != nil {
 			return err
 		}
 		r.insertUserTransaction(event, event.UserAddress, "sell", cashOut, tokenIn)
@@ -1034,12 +1034,12 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		bought := decimalFromWeiString(stringFromPayload(event.RawJSON, "boughtToken"))
 		borrowedWei := stringFromPayload(event.RawJSON, "borrowed")
 		userPayWei := stringFromPayload(event.RawJSON, "userPay")
-		borrowed := decimalFromWeiString(borrowedWei)
+		borrowed := decimalFromStableString(borrowedWei)
 		tokenDelta := decimalSub(bought, pledged)
 		if err := r.updateUserPosition(event, tokenDelta, "0", 0, pledged, borrowed, "0", "0", "0"); err != nil {
 			return err
 		}
-		userPay := decimalFromWeiString(userPayWei)
+		userPay := decimalFromStableString(userPayWei)
 		pointBase, err := r.pledgePointBase(event.ProjectAddress, borrowedWei, userPayWei)
 		if err != nil {
 			return err
@@ -1053,7 +1053,7 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		return r.insertMessage(event, "pledge_created", "已发起质押买入", "质押代币已转入项目合约，并记录了对应稳定币债务。")
 	case "Unpledged":
 		unpledged := decimalFromWeiString(stringFromPayload(event.RawJSON, "tokenAmount"))
-		unlockCost := decimalFromWeiString(stringFromPayload(event.RawJSON, "unlockCost"))
+		unlockCost := decimalFromStableString(stringFromPayload(event.RawJSON, "unlockCost"))
 		pledgedDelta := "-" + unpledged
 		if err := r.updateUserPosition(event, unpledged, "0", 0, pledgedDelta, "-"+unlockCost, "0", "0", "0"); err != nil {
 			return err
@@ -1091,13 +1091,13 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		r.insertUserTransaction(event, event.UserAddress, "claim_alt_token", "", amount)
 		return r.insertMessage(event, "alt_token_claimed", "已领取附带资产", "已领取当前已归属的附带资产。")
 	case "CostBasisUpdated":
-		costBasis := decimalFromWeiString(stringFromPayload(event.RawJSON, "costBasis"))
+		costBasis := decimalFromStableString(stringFromPayload(event.RawJSON, "costBasis"))
 		if err := r.setCostBasis(event, event.UserAddress, costBasis); err != nil {
 			return err
 		}
 		return nil
 	case "FeesClaimed":
-		amount := decimalFromWeiString(stringFromPayload(event.RawJSON, "amount"))
+		amount := decimalFromStableString(stringFromPayload(event.RawJSON, "amount"))
 		if err := r.updateUserPosition(event, "0", "0", 0, "0", "0", "0", "0", "0"); err != nil {
 			return err
 		}
@@ -1107,7 +1107,7 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		r.insertUserTransaction(event, event.UserAddress, "claim_fees", amount, "")
 		return r.insertMessage(event, "fees_claimed", "已领取手续费", "可领取的项目手续费已提取。")
 	case "TaxesClaimed":
-		amount := decimalFromWeiString(stringFromPayload(event.RawJSON, "amount"))
+		amount := decimalFromStableString(stringFromPayload(event.RawJSON, "amount"))
 		if err := r.updateUserPosition(event, "0", "0", 0, "0", "0", "0", "0", "0"); err != nil {
 			return err
 		}
@@ -1123,7 +1123,7 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 	case "LaunchFailed":
 		return r.insertMessage(event, "launch_failed", "发射失败", "节点认购结束时未达到全部名额。")
 	case "RefundClaimed":
-		amount := decimalFromWeiString(stringFromPayload(event.RawJSON, "usdtAmount"))
+		amount := decimalFromStableString(stringFromPayload(event.RawJSON, "usdtAmount"))
 		if err := r.resetRefundedNodePosition(event); err != nil {
 			return err
 		}
@@ -1970,7 +1970,7 @@ func pledgePointBaseFromRate(borrowedWei, userPayWei, buyFeeRate string) (string
 	if base.Sign() <= 0 {
 		return "0", nil
 	}
-	return decimalFromWeiString(base.String()), nil
+	return decimalFromStableString(base.String()), nil
 }
 
 func ceilMulPPM(value *big.Int, ppm int64) *big.Int {
@@ -2017,7 +2017,7 @@ func (r *IndexerRepository) recordTradeForKline(event models.IndexedChainEvent, 
 	}
 
 	// 閻犱緤绱曢悾缁樼闁垮澹? amountStable / amountToken
-	price := decimalFromWeiString(stringFromPayload(event.RawJSON, "currentPrice"))
+	price := decimalFromStableString(stringFromPayload(event.RawJSON, "currentPrice"))
 	if price == "0" && amountToken != "0" {
 		stableFloat, _ := strconv.ParseFloat(amountStable, 64)
 		tokenFloat, _ := strconv.ParseFloat(amountToken, 64)
@@ -2432,9 +2432,9 @@ func (r *IndexerRepository) upsertScaleTierFromEvent(event models.IndexedChainEv
 			dependency_integrity_verified = VALUES(dependency_integrity_verified), integrity_snapshot_block = VALUES(integrity_snapshot_block), enabled = VALUES(enabled),
 			effective_block = VALUES(effective_block), tx_hash = VALUES(tx_hash), log_index = VALUES(log_index), effective_at = VALUES(effective_at), created_by = VALUES(created_by)
 	`, tierID, tierName, payloadAddress(event.RawJSON, "curveTable"), payloadAddress(event.RawJSON, "graduationAdapter"),
-		decimalFromWeiString(stringFromPayload(event.RawJSON, "fOpen")),
+		decimalFromStableString(stringFromPayload(event.RawJSON, "fOpen")),
 		stringFromPayload(event.RawJSON, "minNodeCount"), stringFromPayload(event.RawJSON, "defaultNodeCount"), stringFromPayload(event.RawJSON, "maxNodeCount"),
-		decimalFromWeiString(stringFromPayload(event.RawJSON, "minNodePrice")), decimalFromWeiString(stringFromPayload(event.RawJSON, "defaultNodePrice")), decimalFromWeiString(stringFromPayload(event.RawJSON, "maxNodePrice")),
+		decimalFromStableString(stringFromPayload(event.RawJSON, "minNodePrice")), decimalFromStableString(stringFromPayload(event.RawJSON, "defaultNodePrice")), decimalFromStableString(stringFromPayload(event.RawJSON, "maxNodePrice")),
 		stringFromPayload(event.RawJSON, "maxNodePurchaseBps"), stringFromPayload(event.RawJSON, "nodeSaleDuration"),
 		stringFromPayload(event.RawJSON, "governanceVotingPeriod"), stringFromPayload(event.RawJSON, "governanceTimelock"), stringFromPayload(event.RawJSON, "graduationMinTradingDuration"),
 		stringFromPayload(event.RawJSON, "graduationNotice"), stringFromPayload(event.RawJSON, "graduationVolumeWindow"), strings.ToLower(stringFromPayload(event.RawJSON, "curveParamsHash")), strings.ToLower(stringFromPayload(event.RawJSON, "curvePointsHash")),
@@ -2534,7 +2534,7 @@ func (r *IndexerRepository) applyMultisigConfigEvent(event models.IndexedChainEv
 	return err
 }
 
-func (r *IndexerRepository) upsertInfinityPosition(event models.IndexedChainEvent) error {
+func (r *IndexerRepository) upsertUniswapV4Position(event models.IndexedChainEvent) error {
 	_, err := r.store.DB().Exec(`
 		INSERT INTO external_pool_positions (
 			project_address, adapter_address, pool_id, token_id, stable_amount, stable_used, stable_dust,
@@ -2543,7 +2543,7 @@ func (r *IndexerRepository) upsertInfinityPosition(event models.IndexedChainEven
 		ON DUPLICATE KEY UPDATE token_id = VALUES(token_id), stable_amount = VALUES(stable_amount), stable_used = VALUES(stable_used), stable_dust = VALUES(stable_dust),
 			sqrt_price_x96 = VALUES(sqrt_price_x96), tick_lower = VALUES(tick_lower), tick_upper = VALUES(tick_upper), raw_json = VALUES(raw_json)
 	`, strings.ToLower(event.ProjectAddress), strings.ToLower(event.ContractAddress), strings.ToLower(stringFromPayload(event.RawJSON, "poolId")),
-		stringFromPayload(event.RawJSON, "tokenId"), decimalFromWeiString(stringFromPayload(event.RawJSON, "stableAmount")), decimalFromWeiString(stringFromPayload(event.RawJSON, "stableUsed")), decimalSub(decimalFromWeiString(stringFromPayload(event.RawJSON, "stableAmount")), decimalFromWeiString(stringFromPayload(event.RawJSON, "stableUsed"))),
+		stringFromPayload(event.RawJSON, "tokenId"), decimalFromStableString(stringFromPayload(event.RawJSON, "stableAmount")), decimalFromStableString(stringFromPayload(event.RawJSON, "stableUsed")), decimalSub(decimalFromStableString(stringFromPayload(event.RawJSON, "stableAmount")), decimalFromStableString(stringFromPayload(event.RawJSON, "stableUsed"))),
 		stringFromPayload(event.RawJSON, "sqrtPriceX96"), stringFromPayload(event.RawJSON, "tickLower"), stringFromPayload(event.RawJSON, "tickUpper"),
 		strings.ToLower(event.TxHash), event.BlockNumber, event.BlockTime, event.RawJSON)
 	return err
@@ -2571,7 +2571,7 @@ func (r *IndexerRepository) applyGraduationExecuted(event models.IndexedChainEve
 		return errors.New("GraduationExecuted missing project address")
 	}
 	graduationPrice := stringFromPayload(event.RawJSON, "graduationPrice")
-	migratedCash := decimalFromWeiString(stringFromPayload(event.RawJSON, "migratedCash"))
+	migratedCash := decimalFromStableString(stringFromPayload(event.RawJSON, "migratedCash"))
 	poolID := strings.ToLower(stringFromPayload(event.RawJSON, "poolId"))
 	pledgedBurned := decimalFromWeiString(stringFromPayload(event.RawJSON, "pledgedBurned"))
 	result, err := r.store.DB().Exec(`
@@ -2679,7 +2679,7 @@ func (r *IndexerRepository) insertPlatformIncomeRecord(event models.IndexedChain
 	if token == "" {
 		token = strings.ToLower(strings.TrimSpace(web.AppConfig.DefaultString("chain_stable_token", "")))
 	}
-	amount := decimalFromWeiString(stringFromPayload(raw, "amount"))
+	amount := decimalFromStableString(stringFromPayload(raw, "amount"))
 	sourceCode := strings.TrimSpace(stringFromPayload(raw, "source"))
 	source := "project_creation_fee"
 	if sourceCode == "" {
@@ -2736,7 +2736,7 @@ func (r *IndexerRepository) insertLPFeeDistribution(event models.IndexedChainEve
 			raw_json = VALUES(raw_json)
 	`, strings.ToLower(event.ProjectAddress), strings.ToLower(event.TxHash), event.LogIndex,
 		decimalFromWeiString(stringFromPayload(raw, "burnedTokens")),
-		decimalFromWeiString(stringFromPayload(raw, "distributedUsdt")),
+		decimalFromStableString(stringFromPayload(raw, "distributedUsdt")),
 		0, event.BlockNumber, event.BlockTime, raw)
 	return err
 }
@@ -2819,7 +2819,7 @@ func (r *IndexerRepository) insertTradeFeeIncomeLedger(event models.IndexedChain
 
 func (r *IndexerRepository) insertProfitTaxIncomeLedger(event models.IndexedChainEvent) error {
 	raw := event.RawJSON
-	totalTax := decimalFromWeiString(stringFromPayload(raw, "tax"))
+	totalTax := decimalFromStableString(stringFromPayload(raw, "tax"))
 	if normalizeDecimal(totalTax) == "0" {
 		return nil
 	}
@@ -2827,9 +2827,9 @@ func (r *IndexerRepository) insertProfitTaxIncomeLedger(event models.IndexedChai
 	if err != nil {
 		return err
 	}
-	floorPart := decimalFromWeiString(stringFromPayload(raw, "floorPart"))
-	issuerPart := decimalFromWeiString(stringFromPayload(raw, "issuerPart"))
-	platformPart := decimalFromWeiString(stringFromPayload(raw, "platformPart"))
+	floorPart := decimalFromStableString(stringFromPayload(raw, "floorPart"))
+	issuerPart := decimalFromStableString(stringFromPayload(raw, "issuerPart"))
+	platformPart := decimalFromStableString(stringFromPayload(raw, "platformPart"))
 	nodePart := decimalSub(decimalSub(decimalSub(totalTax, floorPart), issuerPart), platformPart)
 	parts := []struct {
 		kind      string
@@ -2884,7 +2884,7 @@ func (r *IndexerRepository) insertPlatformIncomeLedger(event models.IndexedChain
 		IncomeType:       "project_creation_fee",
 		TokenAddress:     strings.ToLower(strings.TrimSpace(web.AppConfig.DefaultString("chain_stable_token", ""))),
 		TokenSymbol:      stableTokenSymbol(),
-		Amount:           decimalFromWeiString(stringFromPayload(event.RawJSON, "amount")),
+		Amount:           decimalFromStableString(stringFromPayload(event.RawJSON, "amount")),
 		Source:           "chain",
 		SourceTxHash:     event.TxHash,
 		SourceEvent:      event.EventName,
@@ -2896,7 +2896,7 @@ func (r *IndexerRepository) insertPlatformIncomeLedger(event models.IndexedChain
 }
 
 func (r *IndexerRepository) insertLPFeeIncomeLedger(event models.IndexedChainEvent) error {
-	distributed := decimalFromWeiString(stringFromPayload(event.RawJSON, "distributedUsdt"))
+	distributed := decimalFromStableString(stringFromPayload(event.RawJSON, "distributedUsdt"))
 	if normalizeDecimal(distributed) == "0" {
 		return nil
 	}
@@ -2909,9 +2909,9 @@ func (r *IndexerRepository) insertLPFeeIncomeLedger(event models.IndexedChainEve
 		recipient string
 		amount    string
 	}{
-		{"node", strings.ToLower(event.ProjectAddress), decimalFromWeiString(stringFromPayload(event.RawJSON, "nodePart"))},
-		{"creator", ctx.Issuer, decimalFromWeiString(stringFromPayload(event.RawJSON, "creatorPart"))},
-		{"platform", ctx.Platform, decimalFromWeiString(stringFromPayload(event.RawJSON, "platformPart"))},
+		{"node", strings.ToLower(event.ProjectAddress), decimalFromStableString(stringFromPayload(event.RawJSON, "nodePart"))},
+		{"creator", ctx.Issuer, decimalFromStableString(stringFromPayload(event.RawJSON, "creatorPart"))},
+		{"platform", ctx.Platform, decimalFromStableString(stringFromPayload(event.RawJSON, "platformPart"))},
 	}
 	for _, entry := range entries {
 		if entry.recipient == "" || normalizeDecimal(entry.amount) == "0" {
@@ -3018,17 +3018,17 @@ func operationActionFromEvent(eventName string) string {
 func operationAmountFromEvent(event models.IndexedChainEvent) string {
 	switch event.EventName {
 	case "Buy", "Sell":
-		return decimalFromWeiString(stringFromPayload(event.RawJSON, "fee"))
+		return decimalFromStableString(stringFromPayload(event.RawJSON, "fee"))
 	case "ProfitTaxCharged":
-		return decimalFromWeiString(stringFromPayload(event.RawJSON, "tax"))
+		return decimalFromStableString(stringFromPayload(event.RawJSON, "tax"))
 	case "NodeSubscribed":
-		return decimalFromWeiString(stringFromPayload(event.RawJSON, "usdtAmount"))
+		return decimalFromStableString(stringFromPayload(event.RawJSON, "usdtAmount"))
 	case "PledgeCreated":
-		return decimalFromWeiString(stringFromPayload(event.RawJSON, "userPay"))
+		return decimalFromStableString(stringFromPayload(event.RawJSON, "userPay"))
 	case "LPFeeDistributed":
-		return decimalFromWeiString(stringFromPayload(event.RawJSON, "distributedUsdt"))
+		return decimalFromStableString(stringFromPayload(event.RawJSON, "distributedUsdt"))
 	case "PlatformIncomeRecorded", "FeesClaimed", "TaxesClaimed":
-		return decimalFromWeiString(stringFromPayload(event.RawJSON, "amount"))
+		return decimalFromStableString(stringFromPayload(event.RawJSON, "amount"))
 	case "AltTokenClaimed":
 		decimals := uintFromPayload(event.RawJSON, "altTokenDecimals")
 		if decimals > 255 {
@@ -3052,7 +3052,7 @@ func operationTokenSymbol(eventName string) string {
 }
 
 func stableTokenSymbol() string {
-	return "USDT"
+	return web.AppConfig.DefaultString("chain_stable_token_symbol", "USDGTest")
 }
 
 func firstNonEmptyRepo(values ...string) string {
@@ -3161,6 +3161,16 @@ func jsonValueToString(value interface{}) string {
 
 func decimalFromWeiString(value string) string {
 	return decimalFromUnitsString(value, 18)
+}
+
+// USDGTest uses the 6-decimal unit specified by the Robinhood handoff. Keep
+// project-token conversion separate because project tokens remain 18 decimals.
+func decimalFromStableString(value string) string {
+	decimals, err := web.AppConfig.Int("chain_stable_token_decimals")
+	if err != nil || decimals <= 0 || decimals > 77 {
+		decimals = 6
+	}
+	return decimalFromUnitsString(value, uint8(decimals))
 }
 
 func decimalFromUnitsString(value string, decimals uint8) string {

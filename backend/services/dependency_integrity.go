@@ -95,11 +95,9 @@ func fetchDependencyIntegritySnapshot() (models.DependencyIntegritySnapshot, err
 	if err != nil {
 		return models.DependencyIntegritySnapshot{}, err
 	}
-	if !strings.EqualFold(registry.Hex(), deployment.DependencyIntegrity.Platform.CurveRegistry) ||
-		!strings.EqualFold(registry.Hex(), deployment.Contracts.CurveTableRegistry) ||
-		!strings.EqualFold(adapter.Hex(), deployment.DependencyIntegrity.Platform.TrustedGraduationAdapter) ||
-		!strings.EqualFold(adapter.Hex(), deployment.Contracts.PancakeInfinityCLGraduationAdapter) ||
-		!strings.EqualFold(adapterCodeHash.Hex(), deployment.DependencyIntegrity.Platform.TrustedGraduationAdapterCodeHash) {
+	if !strings.EqualFold(registry.Hex(), deployment.Contracts.CurveTableRegistry) ||
+		!strings.EqualFold(adapter.Hex(), deployment.Contracts.UniswapV4GraduationAdapter) ||
+		!strings.EqualFold(adapterCodeHash.Hex(), deployment.DependencyIntegrity.TrustedGraduationAdapterCodeHash) {
 		return models.DependencyIntegritySnapshot{}, errors.New("platform dependency integrity does not match the canonical deployment")
 	}
 
@@ -145,9 +143,9 @@ func fetchDependencyIntegritySnapshot() (models.DependencyIntegritySnapshot, err
 	if !ok1 || !ok2 || !ok3 {
 		return models.DependencyIntegritySnapshot{}, errors.New("invalid adapter dependency code hash types")
 	}
-	if !strings.EqualFold(positionManager.Hex(), deployment.Contracts.PancakeInfinityCLPositionManager) ||
-		!strings.EqualFold(poolManager.Hex(), deployment.Contracts.PancakeInfinityCLPoolManager) ||
-		!strings.EqualFold(permit2.Hex(), deployment.Contracts.PancakeInfinityPermit2) {
+	if !strings.EqualFold(positionManager.Hex(), deployment.Contracts.UniswapV4PositionManager) ||
+		!strings.EqualFold(poolManager.Hex(), deployment.Contracts.UniswapV4PoolManager) ||
+		!strings.EqualFold(permit2.Hex(), deployment.Contracts.UniswapV4Permit2) {
 		return models.DependencyIntegritySnapshot{}, errors.New("adapter dependency addresses do not match the canonical deployment")
 	}
 
@@ -174,9 +172,9 @@ func fetchDependencyIntegritySnapshot() (models.DependencyIntegritySnapshot, err
 		!strings.EqualFold(positionManagerExpected, positionManagerRuntimeHash) ||
 		!strings.EqualFold(poolManagerExpected, poolManagerRuntimeHash) ||
 		!strings.EqualFold(permit2Expected, permit2RuntimeHash) ||
-		!strings.EqualFold(positionManagerExpected, deployment.ExternalCodeHashes.PancakeInfinityCLPositionManager) ||
-		!strings.EqualFold(poolManagerExpected, deployment.ExternalCodeHashes.PancakeInfinityCLPoolManager) ||
-		!strings.EqualFold(permit2Expected, deployment.ExternalCodeHashes.PancakeInfinityPermit2) {
+		!strings.EqualFold(positionManagerExpected, deployment.DependencyIntegrity.PositionManagerCodeHash) ||
+		!strings.EqualFold(poolManagerExpected, deployment.DependencyIntegrity.PoolManagerCodeHash) ||
+		!strings.EqualFold(permit2Expected, deployment.DependencyIntegrity.Permit2CodeHash) {
 		return models.DependencyIntegritySnapshot{}, errors.New("adapter dependency runtime code hash mismatch")
 	}
 

@@ -371,6 +371,7 @@ type ProjectMetrics struct {
 type UserPosition struct {
 	Address                string `json:"address"`
 	TokenBalance           string `json:"tokenBalance"`
+	ZeroCostBalance        string `json:"zeroCostBalance"`
 	CostBasisStable        string `json:"costBasisStable"`
 	NodeTokenAmount        string `json:"nodeTokenAmount"`
 	NodeLockedTotal        string `json:"nodeLockedTotal"`
@@ -620,6 +621,7 @@ type OnChainProjectState struct {
 	Issuer                     string `json:"issuer"`
 	PlatformPayout             string `json:"platformPayout"`
 	StableToken                string `json:"stableToken"`
+	StableTokenDecimals        uint8  `json:"stableTokenDecimals"`
 	CurveTable                 string `json:"curveTable"`
 	CurveParamsHash            string `json:"curveParamsHash"`
 	AltToken                   string `json:"altToken"`

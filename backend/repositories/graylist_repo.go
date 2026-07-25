@@ -207,7 +207,7 @@ func (r *GraylistRepository) InsertGraduationAnnouncementFromEvent(event models.
 		) VALUES (?, ?, ?, ?, ?, ?, 'announced')
 		ON DUPLICATE KEY UPDATE executable_at = VALUES(executable_at), rolling_volume = VALUES(rolling_volume), turnover_rate_bps = VALUES(turnover_rate_bps)
 	`, strings.ToLower(event.ProjectAddress), strings.ToLower(event.TxHash), announceTime, executableAt,
-		decimalFromWeiString(stringFromPayload(event.RawJSON, "volume30d")), stringFromPayload(event.RawJSON, "turnoverRate"))
+		decimalFromStableString(stringFromPayload(event.RawJSON, "volume30d")), stringFromPayload(event.RawJSON, "turnoverRate"))
 	return err
 }
 
@@ -233,7 +233,7 @@ func (r *GraylistRepository) UpdateGraduationExecutionFromEvent(event models.Ind
 		WHERE project_address = ? AND status = 'announced'
 		ORDER BY id DESC LIMIT 1
 	`, strings.ToLower(event.TxHash), event.BlockTime, price,
-		decimalFromWeiString(stringFromPayload(event.RawJSON, "migratedCash")), strings.ToLower(stringFromPayload(event.RawJSON, "poolId")),
+		decimalFromStableString(stringFromPayload(event.RawJSON, "migratedCash")), strings.ToLower(stringFromPayload(event.RawJSON, "poolId")),
 		decimalFromWeiString(stringFromPayload(event.RawJSON, "pledgedBurned")), strings.ToLower(event.ProjectAddress))
 	return err
 }

@@ -103,19 +103,19 @@ func (r *TestnetRepository) ListRecentProjects(limit int) ([]models.ProjectListI
 		); err != nil {
 			return nil, err
 		}
-		item.CurrentPrice = nullString(currentPrice)
-		item.FloorPrice = nullString(floorPrice)
-		item.CurrentSupply = nullString(currentSupply)
-		item.NodeFundraiseStable = nullString(nodeFundraise)
-		item.CirculatingMarketCap = nullString(circulatingMarketCap)
-		item.FDV = nullString(fdv)
+		item.CurrentPrice = displayStoredDecimal(currentPrice)
+		item.FloorPrice = displayStoredDecimal(floorPrice)
+		item.CurrentSupply = displayStoredDecimal(currentSupply)
+		item.NodeFundraiseStable = displayStoredDecimal(nodeFundraise)
+		item.CirculatingMarketCap = displayStoredDecimal(circulatingMarketCap)
+		item.FDV = displayStoredDecimal(fdv)
 		if nodeSold.Valid {
 			item.NodeSold = nodeSold.Int64
 		}
 		if nodeCount.Valid {
 			item.NodeCount = nodeCount.Int64
 		}
-		item.NodeProgressPct = nullString(nodeProgressPct)
+		item.NodeProgressPct = displayStoredDecimal(nodeProgressPct)
 		if createdAt.Valid {
 			item.CreatedAt = createdAt.Time.Format(timeLayout)
 		}

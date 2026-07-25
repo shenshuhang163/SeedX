@@ -86,6 +86,18 @@ func TestBuildCreateProjectCalldataAcceptsDisabledAltToken(t *testing.T) {
 			if !ok || altTokenPerNode.Sign() != 0 {
 				t.Fatalf("altTokenPerNode = %v, want 0", altTokenPerNode)
 			}
+			nodePrice, ok := params.FieldByName("NodePrice").Interface().(*big.Int)
+			if !ok || nodePrice.String() != "100000000" {
+				t.Fatalf("nodePrice = %v, want USDGTest 6-decimal units", nodePrice)
+			}
+			minSingleBuy, ok := params.FieldByName("MinSingleBuy").Interface().(*big.Int)
+			if !ok || minSingleBuy.String() != "1000000" {
+				t.Fatalf("minSingleBuy = %v, want USDGTest 6-decimal units", minSingleBuy)
+			}
+			maxSingleBuy, ok := params.FieldByName("MaxSingleBuy").Interface().(*big.Int)
+			if !ok || maxSingleBuy.String() != "100000000000" {
+				t.Fatalf("maxSingleBuy = %v, want USDGTest 6-decimal units", maxSingleBuy)
+			}
 			maxCreationFee, ok := params.FieldByName("MaxCreationFee").Interface().(*big.Int)
 			if !ok || maxCreationFee.String() != "100000000000000000" {
 				t.Fatalf("maxCreationFee = %v", maxCreationFee)

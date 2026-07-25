@@ -65,7 +65,7 @@ func TestObservedRPCTransportRecordsBatchAndRPCError(t *testing.T) {
 	}
 
 	currentRPCObserver().flush(time.Now().Add(time.Minute))
-	for _, marker := range []string{"[bsc-rpc-summary]", "[bsc-rpc-method]", "[bsc-rpc-caller]", "[bsc-rpc-endpoint]", "[bsc-rpc-analysis]"} {
+	for _, marker := range []string{"[rpc-summary]", "[rpc-method]", "[rpc-caller]", "[rpc-endpoint]", "[rpc-analysis]"} {
 		if !strings.Contains(logs.String(), marker) {
 			t.Fatalf("periodic output missing %s: %s", marker, logs.String())
 		}

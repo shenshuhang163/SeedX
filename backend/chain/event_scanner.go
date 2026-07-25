@@ -187,6 +187,20 @@ func (s *EventScanner) enrichScaleTierDependencyIntegrity(ctx context.Context, e
 		return errors.New("ScaleTierUpdated missing block number")
 	}
 	block := new(big.Int).SetUint64(event.BlockNumber)
+	integritySnapshotBlock := event.BlockNumber
+	// Robinhood Testnet's public RPC is not an archive node. The integrity
+	// getters verify currently deployed immutable dependencies, while the event
+	// payload and receipt retain the historical tier/version facts. Read the
+	// integrity snapshot at head so a clean replay cannot stall on a pruned
+	// state trie.
+	if s.chainID == 46630 {
+		latest, err := LatestBlockNumber(ctx, s.client)
+		if err != nil {
+			return fmt.Errorf("read latest block for Robinhood integrity snapshot: %w", err)
+		}
+		block = new(big.Int).SetUint64(latest)
+		integritySnapshotBlock = latest
+	}
 	platform := common.HexToAddress(event.ContractAddress)
 	platformCalls := []struct {
 		method string
@@ -209,7 +223,7 @@ func (s *EventScanner) enrichScaleTierDependencyIntegrity(ctx context.Context, e
 		return errors.New("invalid platform dependency-integrity getters")
 	}
 	payload["curveCodeHash"] = common.BytesToHash(frozenCurveHash[:]).Hex()
-	payload["integritySnapshotBlock"] = strconv.FormatUint(event.BlockNumber, 10)
+	payload["integritySnapshotBlock"] = strconv.FormatUint(integritySnapshotBlock, 10)
 	enabled, _ := payload["enabled"].(bool)
 	if !enabled {
 		payload["curveRuntimeCodeHash"] = common.Hash{}.Hex()

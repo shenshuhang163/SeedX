@@ -224,28 +224,30 @@ func (r *RPCProjectChainReader) readProjectStateAtBlock(projectAddress string, b
 	feeIssuerBps := bigValue("feeIssuerBps").Uint64()
 	feePlatformBps := bigValue("feePlatformBps").Uint64()
 	altToken := addressValue("altToken")
+	stableToken := addressValue("stableToken")
+	stableTokenDecimals := r.readTokenDecimals(ctx, stableToken, new(big.Int).SetUint64(blockNumber))
 	altTokenDecimals := r.readTokenDecimals(ctx, altToken, new(big.Int).SetUint64(blockNumber))
 	altTokenPerNode := bigValue("altTokenPerNode")
 	return &models.OnChainProjectState{
 		ProjectAddress: projectAddress, ChainID: r.chainID, BlockNumber: blockNumber,
 		Issuer: strings.ToLower(addressValue("issuer").Hex()), PlatformPayout: strings.ToLower(addressValue("platformPayout").Hex()),
-		StableToken: strings.ToLower(addressValue("stableToken").Hex()), CurveTable: strings.ToLower(addressValue("curveTable").Hex()), CurveParamsHash: common.BytesToHash(curveParamsHash[:]).Hex(),
+		StableToken: strings.ToLower(stableToken.Hex()), StableTokenDecimals: stableTokenDecimals, CurveTable: strings.ToLower(addressValue("curveTable").Hex()), CurveParamsHash: common.BytesToHash(curveParamsHash[:]).Hex(),
 		AltToken: strings.ToLower(altToken.Hex()), AltTokenDecimals: altTokenDecimals,
 		AltTokenPerNode: formatWeiDecimal(altTokenPerNode, int(altTokenDecimals), int(altTokenDecimals)), AltTokenPerNodeWei: altTokenPerNode.String(),
-		ProjectState: projectStateName(state), CurrentPrice: formatWeiDecimal(currentPrice, 18, 8),
-		FloorPrice: formatWeiDecimal(floorPrice, 18, 8), SupplyTotal: formatWeiDecimal(totalSupply, 18, 18),
+		ProjectState: projectStateName(state), CurrentPrice: formatWeiDecimal(currentPrice, int(stableTokenDecimals), 8),
+		FloorPrice: formatWeiDecimal(floorPrice, int(stableTokenDecimals), 8), SupplyTotal: formatWeiDecimal(totalSupply, 18, 18),
 		SupplyUserTotal: formatWeiDecimal(bigValue("supplyUserTotal"), 18, 18),
 		SupplyNode:      formatWeiDecimal(bigValue("supplyNode"), 18, 18),
 		SupplyPledged:   formatWeiDecimal(bigValue("supplyPledged"), 18, 18),
-		CurveSupply:     formatWeiDecimal(totalSupply, 18, 18), FloorPool: formatWeiDecimal(floorPool, 18, 6),
-		MarketPool: formatWeiDecimal(marketPool, 18, 6), ReserveCash: formatWeiDecimal(reserveCash, 18, 6),
+		CurveSupply:     formatWeiDecimal(totalSupply, 18, 18), FloorPool: formatWeiDecimal(floorPool, int(stableTokenDecimals), int(stableTokenDecimals)),
+		MarketPool: formatWeiDecimal(marketPool, int(stableTokenDecimals), int(stableTokenDecimals)), ReserveCash: formatWeiDecimal(reserveCash, int(stableTokenDecimals), int(stableTokenDecimals)),
 		RatchetThreshold: "20.000000", BuyFeeRate: formatRatePPM(bigValue("buyFeeRate")),
 		SellFeeRate: formatRatePPM(bigValue("sellFeeRate")), ProfitTaxRate: formatRatePPM(bigValue("profitTaxRate")),
-		MinSingleBuyStable: formatWeiDecimal(bigValue("minSingleBuy"), 18, 18), MaxSingleBuyStable: formatWeiDecimal(bigValue("maxSingleBuy"), 18, 18),
-		NodeSold: nodeSold.Uint64(), NodeCount: nodeCount.Uint64(), NodePriceStable: formatWeiDecimal(bigValue("nodePrice"), 18, 18),
-		NodeTargetStable: formatWeiDecimal(bigValue("nodeTarget"), 18, 18), NodeTokenUnit: formatWeiDecimal(nodeTokenUnit, 18, 18), NodeSaleDeadline: bigValue("nodeSaleDeadline").Uint64(),
+		MinSingleBuyStable: formatWeiDecimal(bigValue("minSingleBuy"), int(stableTokenDecimals), int(stableTokenDecimals)), MaxSingleBuyStable: formatWeiDecimal(bigValue("maxSingleBuy"), int(stableTokenDecimals), int(stableTokenDecimals)),
+		NodeSold: nodeSold.Uint64(), NodeCount: nodeCount.Uint64(), NodePriceStable: formatWeiDecimal(bigValue("nodePrice"), int(stableTokenDecimals), int(stableTokenDecimals)),
+		NodeTargetStable: formatWeiDecimal(bigValue("nodeTarget"), int(stableTokenDecimals), int(stableTokenDecimals)), NodeTokenUnit: formatWeiDecimal(nodeTokenUnit, 18, 18), NodeSaleDeadline: bigValue("nodeSaleDeadline").Uint64(),
 		NodeProgressPct:  formatPercentRatio(nodeSold, nodeCount, 6),
-		TradingStartedAt: bigValue("tradingStartedAt").Uint64(), GraduationWindowVolume: formatWeiDecimal(bigValue("volume30d"), 18, 6), MaxNodePurchaseBps: bigValue("maxNodePurchaseBps").Uint64(),
+		TradingStartedAt: bigValue("tradingStartedAt").Uint64(), GraduationWindowVolume: formatWeiDecimal(bigValue("volume30d"), int(stableTokenDecimals), int(stableTokenDecimals)), MaxNodePurchaseBps: bigValue("maxNodePurchaseBps").Uint64(),
 		GraduationAnnounceTime: bigValue("graduationAnnounceTime").Uint64(), GraduatedAt: 0,
 		GraduatedPoolID:           "0x" + common.Bytes2Hex(poolID[:]),
 		GraduationAdapter:         strings.ToLower(addressValue("graduationAdapter").Hex()),
@@ -258,7 +260,7 @@ func (r *RPCProjectChainReader) readProjectStateAtBlock(projectAddress string, b
 		FeeIssuerBps: strconv.FormatUint(feeIssuerBps, 10), FeePlatformBps: strconv.FormatUint(feePlatformBps, 10),
 		LPFeeNodeBps: "", LPFeeCreatorBps: "", LPFeePlatformBps: "", NextProposalID: bigValue("nextProposalId").Uint64(), NodeVotingEpoch: bigValue("nodeVotingEpoch").Uint64(),
 		TotalVotingPower: normalizeVotingPowerWithUnit(bigValue("supplyNode"), nodeTokenUnit), LastSyncedAt: time.Now().Format(time.RFC3339),
-		DataSource: "bsc-rpc",
+		DataSource: "robinhood-rpc",
 	}, nil
 }
 
@@ -317,7 +319,7 @@ func (r *RPCProjectChainReader) readUserPositionAtBlock(projectAddress string, u
 		"balanceOf", "nodes", "claimableUnlocked", "nodeSoldBy", "claimableFees", "claimableNodeFees",
 		"nodeFeeDebt", "claimableTaxes", "claimableNodeTaxes", "nodeTaxDebt", "pledgedAmount", "pledgeDebt",
 		"pledgeCostBasis", "costBasis", "claimableAltToken", "altTokenLocked", "altTokenClaimed",
-		"nodeCostBasisTotal", "nodeCostBasisClaimed",
+		"nodeCostBasisTotal", "nodeCostBasisClaimed", "zeroCostBalance",
 	}
 	calls := make([]projectViewCall, 0, len(userMethods)+4)
 	for _, method := range userMethods {
@@ -331,6 +333,9 @@ func (r *RPCProjectChainReader) readUserPositionAtBlock(projectAddress string, u
 	if !staticCached || len(staticViews["altToken"]) == 0 {
 		calls = append(calls, projectViewCall{method: "altToken"})
 	}
+	if !staticCached || len(staticViews["stableToken"]) == 0 {
+		calls = append(calls, projectViewCall{method: "stableToken"})
+	}
 	views, err := r.batchProjectCalls(ctx, projectAddress, blockNumber, calls)
 	if err != nil {
 		return nil, err
@@ -338,6 +343,7 @@ func (r *RPCProjectChainReader) readUserPositionAtBlock(projectAddress string, u
 	if staticCached {
 		views["nodeTokenUnit"] = staticViews["nodeTokenUnit"]
 		views["altToken"] = staticViews["altToken"]
+		views["stableToken"] = staticViews["stableToken"]
 	}
 	read := func(method string) (*big.Int, error) {
 		values := views[method]
@@ -372,24 +378,28 @@ func (r *RPCProjectChainReader) readUserPositionAtBlock(projectAddress string, u
 	if values := views["altToken"]; len(values) > 0 {
 		altTokenDecimals = r.readTokenDecimals(ctx, valueAsAddress(values[0]), new(big.Int).SetUint64(blockNumber))
 	}
+	stableTokenDecimals := uint8(18)
+	if values := views["stableToken"]; len(values) > 0 {
+		stableTokenDecimals = r.readTokenDecimals(ctx, valueAsAddress(values[0]), new(big.Int).SetUint64(blockNumber))
+	}
 	progress := "0.000000"
 	if totalLocked.Sign() > 0 {
 		progress = formatPercentRatio(claimed, totalLocked, 6)
 	}
 	return &models.UserPosition{
-		Address: userAddress, TokenBalance: formatWeiDecimal(mustRead("balanceOf"), 18, 18),
-		CostBasisStable: formatWeiDecimal(mustRead("costBasis"), 18, 6), NodeTokenAmount: formatWeiDecimal(unreleased, 18, 18),
+		Address: userAddress, TokenBalance: formatWeiDecimal(mustRead("balanceOf"), 18, 18), ZeroCostBalance: formatWeiDecimal(mustRead("zeroCostBalance"), 18, 18),
+		CostBasisStable: formatWeiDecimal(mustRead("costBasis"), int(stableTokenDecimals), int(stableTokenDecimals)), NodeTokenAmount: formatWeiDecimal(unreleased, 18, 18),
 		NodeLockedTotal: formatWeiDecimal(totalLocked, 18, 18), UnreleasedNodeToken: formatWeiDecimal(unreleased, 18, 18),
 		NodeReleaseProgressPct: progress, NodeStartedAt: timeutil.FormatBeijing(time.Unix(lockStart.Int64(), 0), time.RFC3339),
 		VotingPower: normalizeVotingPowerWithUnit(unreleased, nodeUnit), IsFullNode: nodeUnit.Sign() > 0 && unreleased.Cmp(nodeUnit) >= 0,
 		NodeCount: nodeSoldBy.Int64(), PledgedAmount: formatWeiDecimal(mustRead("pledgedAmount"), 18, 18),
-		PledgeDebtStable: formatWeiDecimal(mustRead("pledgeDebt"), 18, 6), PledgeCostBasisStable: formatWeiDecimal(mustRead("pledgeCostBasis"), 18, 6), ClaimableFeeStable: formatWeiDecimal(claimableFee, 18, 6),
-		ClaimableTaxStable: formatWeiDecimal(claimableTax, 18, 6), ClaimableUnlockedToken: formatWeiDecimal(claimableUnlocked, 18, 18),
+		PledgeDebtStable: formatWeiDecimal(mustRead("pledgeDebt"), int(stableTokenDecimals), int(stableTokenDecimals)), PledgeCostBasisStable: formatWeiDecimal(mustRead("pledgeCostBasis"), int(stableTokenDecimals), int(stableTokenDecimals)), ClaimableFeeStable: formatWeiDecimal(claimableFee, int(stableTokenDecimals), int(stableTokenDecimals)),
+		ClaimableTaxStable: formatWeiDecimal(claimableTax, int(stableTokenDecimals), int(stableTokenDecimals)), ClaimableUnlockedToken: formatWeiDecimal(claimableUnlocked, 18, 18),
 		ClaimableAltToken:    formatWeiDecimal(mustRead("claimableAltToken"), int(altTokenDecimals), int(altTokenDecimals)),
 		AltTokenLocked:       formatWeiDecimal(mustRead("altTokenLocked"), int(altTokenDecimals), int(altTokenDecimals)),
 		AltTokenClaimed:      formatWeiDecimal(mustRead("altTokenClaimed"), int(altTokenDecimals), int(altTokenDecimals)),
-		NodeCostBasisTotal:   formatWeiDecimal(mustRead("nodeCostBasisTotal"), 18, 6),
-		NodeCostBasisClaimed: formatWeiDecimal(mustRead("nodeCostBasisClaimed"), 18, 6),
+		NodeCostBasisTotal:   formatWeiDecimal(mustRead("nodeCostBasisTotal"), int(stableTokenDecimals), int(stableTokenDecimals)),
+		NodeCostBasisClaimed: formatWeiDecimal(mustRead("nodeCostBasisClaimed"), int(stableTokenDecimals), int(stableTokenDecimals)),
 		Points:               "0",
 	}, nil
 }
@@ -445,6 +455,7 @@ func (r *RPCProjectChainReader) GetUserClaimables(projectAddress string, userAdd
 	}
 	if staticCached {
 		views["altToken"] = staticViews["altToken"]
+		views["stableToken"] = staticViews["stableToken"]
 	}
 	requiredBig := func(method string) (*big.Int, error) {
 		values := views[method]
@@ -513,11 +524,15 @@ func (r *RPCProjectChainReader) GetUserClaimables(projectAddress string, userAdd
 	if values := views["altToken"]; len(values) > 0 {
 		altTokenDecimals = r.readTokenDecimals(ctx, valueAsAddress(values[0]), new(big.Int).SetUint64(blockNumber))
 	}
-	return formatWeiDecimal(fees, 18, 6),
-		formatWeiDecimal(taxes, 18, 6),
+	stableTokenDecimals := uint8(18)
+	if values := views["stableToken"]; len(values) > 0 {
+		stableTokenDecimals = r.readTokenDecimals(ctx, valueAsAddress(values[0]), new(big.Int).SetUint64(blockNumber))
+	}
+	return formatWeiDecimal(fees, int(stableTokenDecimals), int(stableTokenDecimals)),
+		formatWeiDecimal(taxes, int(stableTokenDecimals), int(stableTokenDecimals)),
 		formatWeiDecimal(claimableUnlocked, 18, 18),
 		formatWeiDecimal(claimableAltToken, int(altTokenDecimals), int(altTokenDecimals)),
-		formatWeiDecimal(pledgeCostBasis, 18, 6),
+		formatWeiDecimal(pledgeCostBasis, int(stableTokenDecimals), int(stableTokenDecimals)),
 		nil
 }
 

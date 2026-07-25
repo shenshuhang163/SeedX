@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"fmt"
 	"math/big"
 	"strings"
 
@@ -93,9 +94,18 @@ func (s *QuoteService) PreviewUnpledge(req models.UnpledgeQuoteRequest) (*models
 }
 
 func parseDecimalToWAD(input string) (*big.Int, error) {
+	return parseDecimalToUnits(input, 18)
+}
+
+// parseDecimalToUnits converts a user-facing decimal amount using the token's
+// actual on-chain decimals. Project tokens are always 18 decimals; USDGTest is 6.
+func parseDecimalToUnits(input string, decimals int) (*big.Int, error) {
 	input = strings.TrimSpace(input)
 	if input == "" || strings.HasPrefix(input, "-") {
 		return nil, errors.New("invalid decimal amount")
+	}
+	if decimals < 0 || decimals > 77 {
+		return nil, errors.New("invalid token decimals")
 	}
 	parts := strings.Split(input, ".")
 	if len(parts) > 2 || parts[0] == "" {
@@ -105,12 +115,13 @@ func parseDecimalToWAD(input string) (*big.Int, error) {
 	if _, ok := whole.SetString(parts[0], 10); !ok {
 		return nil, errors.New("invalid decimal amount")
 	}
-	value := new(big.Int).Mul(whole, quoteWAD)
+	unit := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(decimals)), nil)
+	value := new(big.Int).Mul(whole, unit)
 	if len(parts) == 2 {
-		if len(parts[1]) > 18 {
-			return nil, errors.New("amount has more than 18 decimals")
+		if len(parts[1]) > decimals {
+			return nil, fmt.Errorf("amount has more than %d decimals", decimals)
 		}
-		fractionText := parts[1] + strings.Repeat("0", 18-len(parts[1]))
+		fractionText := parts[1] + strings.Repeat("0", decimals-len(parts[1]))
 		fraction := new(big.Int)
 		if fractionText != "" {
 			if _, ok := fraction.SetString(fractionText, 10); !ok {
@@ -123,18 +134,44 @@ func parseDecimalToWAD(input string) (*big.Int, error) {
 }
 
 func formatWAD(value *big.Int, precision int) string {
+	return formatDecimalUnitsWithPrecision(value, 18, precision)
+}
+
+func formatStable(value *big.Int, precision int) string {
+	return formatDecimalUnitsWithPrecision(value, protocolStableDecimals(), precision)
+}
+
+// decimalFromProtocolStableUnits keeps persisted event values aligned with the
+// deployment's stable-token decimals instead of assuming project-token WAD.
+func decimalFromProtocolStableUnits(value string) string {
+	amount, ok := new(big.Int).SetString(strings.TrimSpace(value), 10)
+	if !ok {
+		return "0"
+	}
+	return formatDecimalUnitsWithPrecision(amount, protocolStableDecimals(), protocolStableDecimals())
+}
+
+func formatDecimalUnitsWithPrecision(value *big.Int, decimals, precision int) string {
 	if value == nil {
 		return "0"
 	}
 	negative := value.Sign() < 0
 	abs := new(big.Int).Abs(new(big.Int).Set(value))
 	whole, fraction := new(big.Int), new(big.Int)
-	whole.QuoRem(abs, quoteWAD, fraction)
-	if precision < 0 || precision > 18 {
-		precision = 18
+	unit := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(decimals)), nil)
+	whole.QuoRem(abs, unit, fraction)
+	if precision < 0 || precision > decimals {
+		precision = decimals
+	}
+	if precision == 0 {
+		result := whole.Text(10)
+		if negative && result != "0" {
+			return "-" + result
+		}
+		return result
 	}
 	frac := fraction.Text(10)
-	frac = strings.Repeat("0", 18-len(frac)) + frac
+	frac = strings.Repeat("0", decimals-len(frac)) + frac
 	frac = strings.TrimRight(frac[:precision], "0")
 	result := whole.Text(10)
 	if frac != "" {

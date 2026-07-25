@@ -17,7 +17,7 @@ func (c *MetricsController) GetMetrics() {
 		return
 	}
 	metrics := services.GlobalMetrics.GetMetrics()
-	metrics["bsc_rpc"] = chain.GetRPCObserverSnapshot()
+	metrics["rpc"] = chain.GetRPCObserverSnapshot()
 	c.JSONOK(metrics)
 }
 
@@ -28,7 +28,7 @@ func (c *MetricsController) GetHealth() {
 		return
 	}
 	metrics := services.GlobalMetrics.GetMetrics()
-	metrics["bsc_rpc"] = chain.GetRPCObserverSnapshot()
+	metrics["rpc"] = chain.GetRPCObserverSnapshot()
 	cacheSize := services.GlobalCache.Size()
 
 	health := map[string]interface{}{
