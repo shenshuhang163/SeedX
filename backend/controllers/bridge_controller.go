@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"errors"
 	"net/http"
 
 	"seedx-launchpad/backend/models"
@@ -16,6 +17,15 @@ func (c *BridgeController) Prepare() {
 	c.service = services.NewBridgeService()
 }
 
+func (c *BridgeController) Config() {
+	resp, err := c.service.Config()
+	if err != nil {
+		c.JSONError(86000, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
 func (c *BridgeController) Quote() {
 	address, ok := c.RequireSession()
 	if !ok {
@@ -28,7 +38,7 @@ func (c *BridgeController) Quote() {
 	}
 	resp, err := c.service.Quote(c.Ctx.Request.Context(), address, req)
 	if err != nil {
-		c.JSONError(86002, err.Error())
+		c.bridgeError(86002, err)
 		return
 	}
 	c.JSONOK(resp)
@@ -41,10 +51,22 @@ func (c *BridgeController) Status() {
 	}
 	resp, err := c.service.Status(c.Ctx.Request.Context(), c.Ctx.Input.Param(":requestId"), address)
 	if err != nil {
-		c.JSONError(86003, err.Error())
+		c.bridgeError(86003, err)
 		return
 	}
 	c.JSONOK(resp)
+}
+
+func (c *BridgeController) bridgeError(code int, err error) {
+	var relayErr *services.RelayAPIError
+	if errors.As(err, &relayErr) {
+		c.JSONErrorData(code, relayErr.Message, map[string]string{
+			"message":   relayErr.Message,
+			"errorCode": relayErr.ErrorCode,
+		})
+		return
+	}
+	c.JSONError(code, err.Error())
 }
 
 func (c *BridgeController) Orders() {

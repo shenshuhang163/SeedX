@@ -90,6 +90,7 @@ func Init() {
 	web.Router("/api/admin/public/graylist-rules", &controllers.AdminController{}, "get:PublicGraylistRules")
 	web.Router("/api/admin/public/multisig-members", &controllers.AdminController{}, "get:PublicMultisigMembers")
 	web.Router("/api/config/public", &controllers.ConfigController{}, "get:Public")
+	web.Router("/api/bridge/config", &controllers.BridgeController{}, "get:Config")
 	web.Router("/api/bridge/quote", &controllers.BridgeController{}, "post:Quote")
 	web.Router("/api/bridge/status/:requestId", &controllers.BridgeController{}, "get:Status")
 	web.Router("/api/bridge/orders", &controllers.BridgeController{}, "get:Orders")

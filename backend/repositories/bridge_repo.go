@@ -75,6 +75,21 @@ func (r *BridgeRepository) RecordTransactions(orderID, sourceTxHash, destination
 	}
 	_, err := r.store.DB().Exec(`
 		UPDATE bridge_orders
+		SET source_tx_hash = COALESCE(NULLIF(source_tx_hash, ''), NULLIF(?, '')),
+		    destination_tx_hash = COALESCE(NULLIF(destination_tx_hash, ''), NULLIF(?, ''))
+		WHERE order_id = ?
+	`, strings.ToLower(strings.TrimSpace(sourceTxHash)), strings.ToLower(strings.TrimSpace(destinationTxHash)), strings.TrimSpace(orderID))
+	return err
+}
+
+// RecordRelayTransactions stores hashes returned by Relay's same-origin status
+// endpoint. Relay status is authoritative and may correct a client-reported hash.
+func (r *BridgeRepository) RecordRelayTransactions(orderID, sourceTxHash, destinationTxHash string) error {
+	if !r.IsAvailable() {
+		return errors.New("mysql store unavailable")
+	}
+	_, err := r.store.DB().Exec(`
+		UPDATE bridge_orders
 		SET source_tx_hash = COALESCE(NULLIF(?, ''), source_tx_hash),
 		    destination_tx_hash = COALESCE(NULLIF(?, ''), destination_tx_hash)
 		WHERE order_id = ?

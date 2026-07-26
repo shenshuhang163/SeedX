@@ -1,104 +1,193 @@
-import {
-  ROBINHOOD_BRIDGE_CHAIN_ID,
-  ROBINHOOD_USDG_ADDRESS,
-  type RelayQuote,
-} from '@packages/web3';
-import axios from 'axios';
+import type { RelayQuote } from '@packages/web3';
 
-export const RELAY_API_ORIGIN = 'https://api.relay.link';
+import { request } from '../utils';
 
-export const BRIDGE_SOURCE_TOKENS = {
-  42161: {
-    name: 'Arbitrum',
-    tokens: {
-      USDC: '0xaf88d065e77c8cc2239327c5edb3a432268e5831',
-      USDT: '0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9',
-    },
-  },
-  8453: {
-    name: 'Base',
-    tokens: {
-      USDC: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
-      USDT: '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2',
-    },
-  },
-  137: {
-    name: 'Polygon',
-    tokens: {
-      USDC: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359',
-      USDT: '0xc2132d05d31c914a87c6611c10748aeb04b58e8f',
-    },
-  },
-} as const;
+export interface BridgeRoute {
+  originChainId: number;
+  originChainName: string;
+  originCurrency: string;
+  originSymbol: string;
+  originDecimals: number;
+  destinationChainId: number;
+  destinationChainName: string;
+  destinationCurrency: string;
+  destinationSymbol: string;
+  destinationDecimals: number;
+}
 
-export type BridgeSourceChainId = keyof typeof BRIDGE_SOURCE_TOKENS;
-export type BridgeSourceSymbol = 'USDC' | 'USDT';
+export interface BridgeConfig {
+  mode: string;
+  slippageBps?: number;
+  routes: BridgeRoute[];
+}
 
 export interface BridgeQuoteRequest {
-  user: string;
   recipient: string;
-  originChainId: BridgeSourceChainId;
+  originChainId: number;
   originCurrency: string;
+  destinationChainId: number;
+  destinationCurrency: string;
   amount: string;
 }
 
-export async function fetchBridgeQuote(params: BridgeQuoteRequest) {
-  const allowed = Object.values(BRIDGE_SOURCE_TOKENS[params.originChainId].tokens).some(
-    (address) => address.toLowerCase() === params.originCurrency.toLowerCase(),
-  );
-  if (!allowed) throw new Error('不支持的来源链或稳定币');
-  if (params.user.toLowerCase() !== params.recipient.toLowerCase()) {
-    throw new Error('收款地址必须与当前钱包一致');
-  }
-
-  const { data } = await axios.post<RelayQuote>(
-    `${RELAY_API_ORIGIN}/quote/v2`,
-    {
-      ...params,
-      destinationChainId: ROBINHOOD_BRIDGE_CHAIN_ID,
-      destinationCurrency: ROBINHOOD_USDG_ADDRESS,
-      tradeType: 'EXACT_INPUT',
-    },
-    { timeout: 30000, withCredentials: false },
-  );
-  return data;
+export interface BridgeQuoteResponse extends BridgeQuoteRequest {
+  orderId: string;
+  relayRequestId?: string;
+  statusEndpointPresent?: boolean;
+  quote: RelayQuote;
+  createdAt?: string;
 }
 
-export async function fetchBridgeStatus(endpoint: string) {
-  const url = new URL(endpoint, RELAY_API_ORIGIN);
-  if (url.protocol !== 'https:' || url.origin !== RELAY_API_ORIGIN) {
-    throw new Error('Relay 状态查询地址不可信');
-  }
-  const { data } = await axios.get<Record<string, unknown>>(url.href, {
-    timeout: 30000,
-    withCredentials: false,
+export interface BridgeOrder {
+  orderId: string;
+  status: string;
+  sourceTxHash?: string;
+  destinationTxHash?: string;
+  originChainId?: number;
+  destinationChainId?: number;
+  originCurrency?: string;
+  destinationCurrency?: string;
+  amount?: string;
+  recipient?: string;
+  updatedAt?: string;
+  lastStatusAt?: string;
+}
+
+export interface BridgeStatusResponse {
+  order: BridgeOrder;
+  relay?: Record<string, unknown>;
+}
+
+export interface BridgeTransactionReport {
+  sourceTxHash?: string;
+  destinationTxHash?: string;
+}
+
+export type NormalizedBridgeStatus =
+  | 'waiting_for_approval'
+  | 'waiting_for_deposit'
+  | 'source_confirmed'
+  | 'processing'
+  | 'success'
+  | 'refunded'
+  | 'failed';
+
+export function bridgeRouteKey(route: BridgeRoute) {
+  return [
+    route.originChainId,
+    route.originCurrency.toLowerCase(),
+    route.destinationChainId,
+    route.destinationCurrency.toLowerCase(),
+  ].join(':');
+}
+
+export async function fetchBridgeConfig() {
+  const res = await request<BridgeConfig>({
+    url: '/api/bridge/config',
+    method: 'get',
   });
-  return data;
+  return res.data;
 }
 
-export function normalizeBridgeStatus(payload: Record<string, unknown>) {
-  const raw = String(payload.status || payload.state || 'processing').toLowerCase();
-  if (/success|complete|completed/.test(raw)) return 'success';
-  if (/refund|refunded/.test(raw)) return 'refunded';
-  if (/fail|failed|error/.test(raw)) return 'failed';
-  if (/deposit|source.*confirm/.test(raw)) return 'source_confirmed';
-  return 'processing';
+export async function fetchBridgeQuote(params: BridgeQuoteRequest) {
+  const res = await request<BridgeQuoteResponse>({
+    url: '/api/bridge/quote',
+    method: 'post',
+    data: params,
+  });
+  return res.data;
+}
+
+export async function fetchBridgeStatus(orderId: string, signal?: AbortSignal) {
+  const res = await request<BridgeStatusResponse>({
+    url: `/api/bridge/status/${encodeURIComponent(orderId)}`,
+    method: 'get',
+    showError: false,
+    signal,
+  });
+  return res.data;
+}
+
+export async function recordBridgeTransactions(orderId: string, report: BridgeTransactionReport) {
+  const res = await request<BridgeOrder>({
+    url: `/api/bridge/orders/${encodeURIComponent(orderId)}/transactions`,
+    method: 'post',
+    data: report,
+  });
+  return res.data;
+}
+
+export function normalizeBridgeStatus(payload: BridgeStatusResponse): NormalizedBridgeStatus {
+  const raw = String(
+    payload.order?.status || payload.relay?.status || payload.relay?.state || 'processing',
+  )
+    .trim()
+    .toLowerCase();
+  switch (raw) {
+    case 'success':
+    case 'complete':
+    case 'completed':
+      return 'success';
+    case 'refund':
+    case 'refunded':
+      return 'refunded';
+    case 'failure':
+    case 'failed':
+    case 'error':
+      return 'failed';
+    case 'waiting_for_approval':
+      return 'waiting_for_approval';
+    case 'waiting':
+    case 'waiting_for_deposit':
+      return 'waiting_for_deposit';
+    case 'depositing':
+    case 'received':
+    case 'source_confirmed':
+      return 'source_confirmed';
+    default:
+      return 'processing';
+  }
+}
+
+function wait(delayMs: number, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      window.clearTimeout(timeout);
+      reject(new DOMException('Bridge status polling aborted', 'AbortError'));
+    };
+    const timeout = window.setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, delayMs);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 export async function waitForBridgeStatus(
-  endpoint: string,
-  onStatus?: (status: string, payload: Record<string, unknown>) => void,
+  orderId: string,
+  onStatus?: (status: NormalizedBridgeStatus, payload: BridgeStatusResponse) => void,
   timeoutMs = 600000,
+  signal?: AbortSignal,
 ) {
   const startedAt = Date.now();
   while (Date.now() - startedAt < timeoutMs) {
-    const payload = await fetchBridgeStatus(endpoint);
+    if (signal?.aborted) throw new DOMException('Bridge status polling aborted', 'AbortError');
+    let payload: BridgeStatusResponse;
+    try {
+      payload = await fetchBridgeStatus(orderId, signal);
+    } catch (error) {
+      if (signal?.aborted) {
+        throw new DOMException('Bridge status polling aborted', 'AbortError');
+      }
+      throw error;
+    }
+    if (signal?.aborted) throw new DOMException('Bridge status polling aborted', 'AbortError');
     const status = normalizeBridgeStatus(payload);
     onStatus?.(status, payload);
     if (status === 'success' || status === 'refunded' || status === 'failed') {
       return { status, payload };
     }
-    await new Promise((resolve) => setTimeout(resolve, 5000));
+    await wait(5000, signal);
   }
-  throw new Error('Relay 状态查询超时，请稍后使用交易哈希继续查询');
+  throw new Error('Relay 状态查询超时，请稍后从最近订单继续查询');
 }

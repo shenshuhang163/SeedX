@@ -64,6 +64,11 @@ walletconnect_project_id =
 walletconnect_relay_url = wss://relay.walletconnect.com
 walletconnect_app_universal_link =
 
+# Relay bridge. This example enables the Relay testnet flow independently of chain_id=97.
+bridge_mode = testnet
+bridge_relay_api_url =
+bridge_slippage_bps = 100
+
 # HTTP security and runtime
 cors_allowed_origins = https://your-domain.example
 trusted_proxy_cidrs = 127.0.0.0/8,::1/128
