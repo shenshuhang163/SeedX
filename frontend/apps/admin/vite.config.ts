@@ -10,15 +10,6 @@ import { createSvgIconsPlugin } from 'vite-plugin-svg-icons';
 import viteZip from 'vite-plugin-zip-pack';
 
 const certDir = path.resolve(__dirname, '../../certs');
-const certKeyPath = path.join(certDir, 'localhost-key.pem');
-const certPath = path.join(certDir, 'localhost.pem');
-const devHttps =
-  fs.existsSync(certKeyPath) && fs.existsSync(certPath)
-    ? {
-        key: fs.readFileSync(certKeyPath),
-        cert: fs.readFileSync(certPath),
-      }
-    : undefined;
 
 // https://vite.dev/config/
 export default defineConfig(({ command }) => ({
@@ -50,7 +41,10 @@ export default defineConfig(({ command }) => ({
   server: {
     host: true,
     port: 6002,
-    https: devHttps,
+    https: {
+      key: fs.readFileSync(path.join(certDir, 'localhost-key.pem')),
+      cert: fs.readFileSync(path.join(certDir, 'localhost.pem')),
+    },
     proxy: {
       '/api': {
         target: 'https://47.236.43.234',

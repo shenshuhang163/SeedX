@@ -15,82 +15,99 @@
         }}
       </p>
 
+      <div v-if="configLoading" class="mt-6 text-sm text-slate-500">
+        {{ isZh ? '正在读取协议跨链配置…' : 'Loading protocol bridge configuration…' }}
+      </div>
+
       <div
-        v-if="bridgeConfig"
-        class="mt-4 rounded-xl border p-3 text-xs"
-        :class="
-          isMainnetMode
-            ? 'border-red-400/30 bg-red-400/10 text-red-700 dark:text-red-200'
-            : 'border-emerald-400/30 bg-emerald-400/10 text-emerald-700 dark:text-emerald-200'
-        "
+        v-else-if="!bridgeConfig?.enabled"
+        class="mt-6 rounded-xl border border-amber-400/20 bg-amber-400/10 p-4 text-sm text-amber-700 dark:text-amber-200"
       >
         {{
-          isMainnetMode
-            ? isZh
-              ? '主网模式：将使用真实资产和 Gas，交易不可撤销。请先小额验证。'
-              : 'Mainnet mode: this uses real assets and gas. Transactions are irreversible; verify with a small amount first.'
-            : isZh
-              ? 'Relay Testnet 模式：仅使用 Sepolia / Base Sepolia 测试币，测试币没有任何价值。请勿发送主网资产。'
-              : 'Relay Testnet mode: Sepolia / Base Sepolia test tokens have no value. Never send mainnet assets.'
+          disabledReason ||
+          (isZh
+            ? '当前协议网络未启用跨链功能。'
+            : 'Bridging is disabled on the current protocol network.')
         }}
       </div>
 
-      <div class="mt-6 grid gap-4">
-        <label class="space-y-2">
-          <span class="text-xs font-semibold text-slate-500">
-            {{ isZh ? '跨链方向 / 路线' : 'Direction / route' }}
-          </span>
-          <select
-            v-model="selectedRouteKey"
-            class="bridge-input"
-            :disabled="configLoading || executing"
-          >
-            <option
-              v-for="route in routes"
-              :key="bridgeRouteKey(route)"
-              :value="bridgeRouteKey(route)"
+      <template v-else>
+        <div
+          class="mt-4 rounded-xl border p-3 text-xs"
+          :class="
+            isMainnetMode
+              ? 'border-red-400/30 bg-red-400/10 text-red-700 dark:text-red-200'
+              : 'border-emerald-400/30 bg-emerald-400/10 text-emerald-700 dark:text-emerald-200'
+          "
+        >
+          {{
+            isMainnetMode
+              ? isZh
+                ? '主网模式：将使用真实资产和 Gas，交易不可撤销。请先小额验证。'
+                : 'Mainnet mode: this uses real assets and gas. Transactions are irreversible; verify with a small amount first.'
+              : isZh
+                ? 'Relay Testnet 模式：仅使用 Sepolia / Base Sepolia 测试币，测试币没有任何价值。请勿发送主网资产。'
+                : 'Relay Testnet mode: Sepolia / Base Sepolia test tokens have no value. Never send mainnet assets.'
+          }}
+        </div>
+
+        <div class="mt-6 grid gap-4">
+          <label class="space-y-2">
+            <span class="text-xs font-semibold text-slate-500">
+              {{ isZh ? '跨链方向 / 路线' : 'Direction / route' }}
+            </span>
+            <select
+              v-model="selectedRouteKey"
+              class="bridge-input"
+              :disabled="configLoading || executing"
             >
-              {{ routeLabel(route) }}
-            </option>
-          </select>
-        </label>
-        <label class="space-y-2">
-          <span class="text-xs font-semibold text-slate-500">
-            {{ isZh ? '来源数量' : 'Source amount' }}
-            <template v-if="selectedRoute">({{ selectedRoute.originSymbol }})</template>
-          </span>
-          <input
-            v-model.trim="amount"
-            class="bridge-input"
-            inputmode="decimal"
-            :disabled="executing || !selectedRoute"
-            :placeholder="selectedRoute?.originDecimals === 18 ? '0.001' : '100.00'"
-            @input="clearQuote"
-          />
-        </label>
-      </div>
+              <option
+                v-for="route in routes"
+                :key="bridgeRouteKey(route)"
+                :value="bridgeRouteKey(route)"
+              >
+                {{ routeLabel(route) }}
+              </option>
+            </select>
+          </label>
+          <label class="space-y-2">
+            <span class="text-xs font-semibold text-slate-500">
+              {{ isZh ? '来源数量' : 'Source amount' }}
+              <template v-if="selectedRoute">({{ selectedRoute.originSymbol }})</template>
+            </span>
+            <input
+              v-model.trim="amount"
+              class="bridge-input"
+              inputmode="decimal"
+              :disabled="executing || !selectedRoute"
+              :placeholder="selectedRoute?.originDecimals === 18 ? '0.001' : '100.00'"
+              @input="clearQuote"
+            />
+          </label>
+        </div>
 
-      <p v-if="configError" class="mt-3 text-sm text-red-500">{{ configError }}</p>
+        <p v-if="configError" class="mt-3 text-sm text-red-500">{{ configError }}</p>
 
-      <div class="mt-5 flex flex-wrap gap-3">
-        <button
-          v-if="!store.walletConnected"
-          class="bridge-primary"
-          :disabled="store.walletConnecting"
-          @click="store.connectWallet()"
-        >
-          {{ isZh ? '连接钱包' : 'Connect wallet' }}
-        </button>
-        <button
-          v-else
-          class="bridge-primary"
-          :disabled="quoteLoading || !amount || !selectedRoute || executing"
-          @click="loadQuote"
-        >
-          <Loader2 v-if="quoteLoading" class="h-4 w-4 animate-spin" />
-          {{ isZh ? '获取实时报价' : 'Get live quote' }}
-        </button>
-      </div>
+        <div class="mt-5 flex flex-wrap gap-3">
+          <button
+            v-if="!store.walletConnected"
+            class="bridge-primary"
+            :disabled="store.walletConnecting"
+            @click="store.connectWallet()"
+          >
+            {{ isZh ? '连接钱包' : 'Connect wallet' }}
+          </button>
+          <button
+            v-else
+            class="bridge-primary"
+            :disabled="quoteLoading || !amount || !selectedRoute || executing"
+            @click="loadQuote"
+          >
+            <Loader2 v-if="quoteLoading" class="h-4 w-4 animate-spin" />
+            {{ isZh ? '获取实时报价' : 'Get live quote' }}
+          </button>
+        </div>
+      </template>
     </section>
 
     <section
@@ -263,6 +280,12 @@ const isMainnetMode = computed(() => {
   return mode === 'mainnet' || mode === 'production' || mode === 'prod';
 });
 const activeRouteIsMainnet = computed(() => isRobinhoodMainnetRoute(activeRoute.value));
+const disabledReason = computed(
+  () =>
+    bridgeConfig.value?.disabledReason ||
+    store.publicConfig?.bridgeDisabledReason ||
+    '',
+);
 
 function isRobinhoodMainnetRoute(route: BridgeRoute | null) {
   return (
@@ -442,7 +465,7 @@ async function monitorOrder(orderId: string, route: BridgeRoute, wallet: string)
 
 async function loadQuote() {
   const route = selectedRoute.value;
-  if (!route) return;
+  if (!route || !bridgeConfig.value?.enabled) return;
   pollingController?.abort();
   const requestVersion = ++quoteRequestVersion;
   quoteLoading.value = true;
@@ -544,7 +567,7 @@ async function executeBridge() {
 
 async function tryRestoreRecentOrder() {
   const wallet = store.walletAddress;
-  if (!wallet || !bridgeConfig.value) return;
+  if (!wallet || !bridgeConfig.value?.enabled) return;
   const stored = readRecentOrder();
   if (
     !stored ||
@@ -590,11 +613,29 @@ async function loadBridgeConfig() {
   configError.value = '';
   try {
     const config = await fetchBridgeConfig();
-    if (!config.routes?.length) throw new Error('当前环境没有可用的跨链路线');
     bridgeConfig.value = config;
+    if (!config.enabled) {
+      selectedRouteKey.value = '';
+      return;
+    }
+    if (!config.routes?.length) {
+      throw new Error(
+        isZh.value ? '当前环境没有可用的跨链路线' : 'No bridge routes available in this environment',
+      );
+    }
     selectedRouteKey.value = bridgeRouteKey(config.routes[0]);
     void tryRestoreRecentOrder();
   } catch (error: any) {
+    bridgeConfig.value = {
+      enabled: false,
+      disabledReason:
+        store.publicConfig?.bridgeDisabledReason ||
+        error?.message ||
+        (isZh.value ? '无法读取跨链配置' : 'Unable to load bridge configuration'),
+      mode: '',
+      slippageBps: 0,
+      routes: [],
+    };
     configError.value =
       error?.message || (isZh.value ? '跨链配置加载失败' : 'Failed to load bridge configuration');
   } finally {

@@ -34,17 +34,24 @@ export function getProjectContract(projectAddress: string) {
 }
 
 export async function getUsdtBalance(address?: string) {
-  return getErc20Balance(config.UsdtAddress, address);
+  return getErc20Balance(config.UsdtAddress, address, config.UsdtDecimals);
 }
 
-export async function getErc20Balance(tokenAddress: string, owner?: string) {
+export async function getErc20BalanceRaw(tokenAddress: string, owner?: string) {
   const target = owner || walletAddress;
   if (!target || !web3) return '0';
 
   const tokenContract = new web3.eth.Contract(config.UsdtAbi, tokenAddress);
-  const balance = (await tokenContract.methods.balanceOf(target).call()) as unknown as string;
+  return (await tokenContract.methods.balanceOf(target).call()) as unknown as string;
+}
 
-  return movePointLeft(balance, config.UsdtDecimals);
+export async function getErc20Balance(
+  tokenAddress: string,
+  owner?: string,
+  decimals = config.UsdtDecimals,
+) {
+  const balance = await getErc20BalanceRaw(tokenAddress, owner);
+  return movePointLeft(balance, decimals);
 }
 
 export async function getTokenBalance(projectAddress: string, address?: string) {

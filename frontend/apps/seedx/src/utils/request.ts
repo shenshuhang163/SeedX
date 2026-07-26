@@ -2,7 +2,7 @@ import { message } from 'ant-design-vue';
 import axios, { type InternalAxiosRequestConfig } from 'axios';
 
 import { HttpCode } from '../enums';
-import { useLaunchpadStore, useUserStore } from '../stores';
+import { useLaunchpadStore } from '../stores';
 
 /** 与页面同源；开发环境走 Vite `/api` 代理，保证 Cookie SameSite=Strict 可携带 */
 const TRUSTED_API_BASE_URL =
@@ -62,14 +62,8 @@ function assertTrustedApiRequest(config: InternalAxiosRequestConfig) {
 request.interceptors.request.use(
   (config) => {
     assertTrustedApiRequest(config);
-
-    // Cookie 会话为主；兼容后端仍下发 Bearer 的过渡期，但不从登录响应强制依赖 token
-    const launchpadStore = useLaunchpadStore();
-    const userStore = useUserStore();
-    const token = launchpadStore.authToken || userStore.token;
-    if (token) {
-      config.headers['Authorization'] = `Bearer ${token}`;
-    }
+    // 浏览器端仅使用 HttpOnly Cookie 会话，禁止读取或附加持久化 Bearer token。
+    stripAuthHeaders(config);
 
     const method = (config.method || 'get').toLowerCase();
     if (['post', 'patch', 'put', 'delete'].includes(method)) {

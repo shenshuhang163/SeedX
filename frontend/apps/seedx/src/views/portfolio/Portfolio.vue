@@ -1,14 +1,25 @@
 <template>
   <div class="animate-fade-in space-y-8 py-2 text-left">
-    <div class="flex justify-end">
+    <div class="flex justify-end gap-2">
       <button
         type="button"
         class="flex cursor-pointer items-center gap-1 rounded-xl px-5 py-3 font-mono text-xs transition-all duration-300"
         :class="[theme.activeBtnBg, theme.activeBtnText]"
+        :disabled="refilling || !walletConnected"
         @click="handleRefill"
       >
         <Sparkles class="animate-spin-slow h-3.5 w-3.5" />
         <span>{{ t('launchpad.portfolio.refill') }}</span>
+      </button>
+      <button
+        type="button"
+        class="flex cursor-pointer items-center gap-1 rounded-xl px-5 py-3 font-mono text-xs transition-all duration-300"
+        :class="[theme.activeBtnBg, theme.activeBtnText]"
+        :disabled="!walletConnected"
+        @click="handleClaimGas"
+      >
+        <Fuel class="h-3.5 w-3.5" />
+        <span>{{ t('launchpad.portfolio.claimGas') }}</span>
       </button>
     </div>
 
@@ -154,12 +165,12 @@
                   {{ t('launchpad.portfolio.unclaimedFees') }}
                 </div>
                 <div class="text-lg font-bold text-amber-600">
-                  ${{ calcClaimable.toFixed(2) }} USDT
+                  {{ calcClaimable.toFixed(2) }} {{ store.stableTokenSymbol }}
                 </div>
               </div>
               <button
                 type="button"
-                :disabled="calcClaimable <= 0 || claiming || !walletConnected"
+                :disabled="!hasAnyClaimable || claiming || !walletConnected"
                 class="from-amber-550 to-yellow-550 flex cursor-pointer items-center gap-1 rounded-lg border-0 bg-gradient-to-r px-4 py-2 font-mono text-xs leading-tight font-bold text-white shadow-sm transition-all hover:opacity-90 active:scale-95 disabled:scale-100 disabled:cursor-not-allowed disabled:opacity-40"
                 @click="handleClaim"
               >
@@ -233,7 +244,7 @@
 
 <script setup lang="ts">
 import { message } from 'ant-design-vue';
-import { Key, RefreshCw, Sparkles } from 'lucide-vue-next';
+import { Fuel, Key, RefreshCw, Sparkles } from 'lucide-vue-next';
 import { storeToRefs } from 'pinia';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -272,6 +283,7 @@ const {
 
 const activeTab = ref<PortfolioTab>('overview');
 const claiming = ref(false);
+const refilling = ref(false);
 const pledgeHistoryLoading = ref(false);
 const pledgeHistoryItems = ref<TxHistory[]>([]);
 
@@ -345,6 +357,13 @@ const calcClaimable = computed(() => {
   return fees + taxes;
 });
 
+const hasAnyClaimable = computed(
+  () =>
+    calcClaimable.value > 0 ||
+    Number(portfolio.value?.totalClaimableUnlockedToken || 0) > 0 ||
+    Number(portfolio.value?.totalAltClaimable || 0) > 0,
+);
+
 const nodeCards = computed(() =>
   (portfolio.value?.positions || [])
     .filter((position) => Number(position.nodeCount || 0) > 0)
@@ -400,18 +419,36 @@ const pledgeTxs = computed(() => {
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 });
 
-function handleRefill() {
+async function handleRefill() {
+  if (!walletConnected.value || refilling.value) return;
+
+  refilling.value = true;
+  try {
+    await store.refillFaucet();
+    message.success(
+      t('launchpad.portfolio.refillSuccess', {
+        symbol: store.stableTokenSymbol,
+      }),
+    );
+  } catch (error: any) {
+    message.error(error?.message || (isZh.value ? '领取失败' : 'Faucet failed'));
+  } finally {
+    refilling.value = false;
+  }
+}
+
+function handleClaimGas() {
   void store
-    .refillFaucet()
+    .claimGasFaucet()
     .then(() => {
       message.success(
         isZh.value
-          ? '已打开 Robinhood 测试网 Faucet，领取后请返回刷新余额'
-          : 'Opened Robinhood testnet faucet. Refresh balance after claiming.',
+          ? '已打开 Ethereum Sepolia Faucet，领取 Gas 后请返回刷新余额'
+          : 'Opened the Ethereum Sepolia faucet. Refresh balance after claiming gas.',
       );
     })
     .catch((error: any) => {
-      message.error(error?.message || (isZh.value ? '领取失败' : 'Faucet failed'));
+      message.error(error?.message || (isZh.value ? '领取失败' : 'Gas faucet failed'));
     });
 }
 
@@ -425,7 +462,7 @@ async function handleConnect() {
 }
 
 async function handleClaim() {
-  if (calcClaimable.value <= 0 || !portfolio.value?.positions?.length) return;
+  if (!hasAnyClaimable.value || !portfolio.value?.positions?.length) return;
 
   claiming.value = true;
   try {

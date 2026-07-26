@@ -2,7 +2,12 @@ import Decimal from 'decimal.js';
 import Web3 from 'web3';
 
 import { SeedXPlatformAbi, SeedXProjectAbi } from './abi';
-import { approveToken, getAllowance, getErc20Balance, getProjectContract } from './contract';
+import {
+  approveToken,
+  getAllowance,
+  getErc20BalanceRaw,
+  getProjectContract,
+} from './contract';
 import {
   config,
   ensureCorrectChain,
@@ -45,13 +50,12 @@ interface ApiTxApproval {
 }
 
 export interface TxParamsPayload {
-  tx?: ContractTxParams & { calldata?: string };
+  tx?: Omit<ContractTxParams, 'gas'> & { calldata?: string };
   target?: string;
   targetContract?: string;
   data?: string;
   calldata?: string;
   value?: string;
-  gas?: string;
   chainId?: number;
   method?: string;
   args?: Record<string, string | number | boolean>;
@@ -59,8 +63,14 @@ export interface TxParamsPayload {
   requiredApprovals?: ApiTxApproval[];
   balanceChecks?: Array<{
     tokenAddress: string;
+    tokenSymbol?: string;
+    tokenDecimals?: number;
     owner: string;
     amount: string;
+    amountWei?: string;
+    currentBalanceWei?: string;
+    sufficient?: boolean;
+    shortfallWei?: string;
     reason?: string;
   }>;
   preflight?: {
@@ -68,8 +78,13 @@ export interface TxParamsPayload {
     reasonCode?: string;
     reason?: string;
     nextAction?: string;
+    estimatedGas?: string;
   };
 }
+
+const GAS_BUFFER_NUMERATOR = 120n;
+const GAS_BUFFER_DENOMINATOR = 100n;
+const MAX_TRANSACTION_GAS = 10_000_000n;
 
 const REVERT_MESSAGES: Record<string, string> = {
   PerAddressNodeLimit: '已超过每地址节点认购上限',
@@ -332,12 +347,18 @@ async function validateBalanceChecks(payload: TxParamsPayload) {
   const stableAddress = config.UsdtAddress.toLowerCase();
 
   for (const check of checks) {
-    const balance = await getErc20Balance(check.tokenAddress, check.owner);
     const isStable = check.tokenAddress.toLowerCase() === stableAddress;
-    const tokenLabel = isStable ? 'Stable' : 'Token';
+    const decimals = check.tokenDecimals ?? (isStable ? config.UsdtDecimals : 18);
+    const tokenLabel = check.tokenSymbol || (isStable ? 'Stable' : 'Token');
+    const rawBalance = await getErc20BalanceRaw(check.tokenAddress, check.owner);
+    const balance = movePointLeft(rawBalance, decimals);
+    const hasRawAmount = /^\d+$/.test(check.amountWei || '');
+    const insufficient = hasRawAmount
+      ? BigInt(rawBalance) < BigInt(check.amountWei!)
+      : new Decimal(balance || 0).lt(new Decimal(check.amount || 0));
 
     // 资金路径禁止 Number 比较，避免超过 2^53 或高精度小数舍入
-    if (new Decimal(balance || 0).lt(new Decimal(check.amount || 0))) {
+    if (insufficient) {
       throw new Error(
         check.reason
           ? `${check.reason}：需要 ${check.amount} ${tokenLabel}，当前 ${balance}`
@@ -375,14 +396,37 @@ function resolveCalldata(source?: { data?: string; calldata?: string }) {
   return source?.calldata || source?.data;
 }
 
+function resolvePreflightGas(preflight?: TxParamsPayload['preflight']): string | undefined {
+  const rawEstimatedGas = preflight?.estimatedGas?.trim();
+  if (!rawEstimatedGas || rawEstimatedGas === '0') {
+    return undefined;
+  }
+  if (!/^\d+$/.test(rawEstimatedGas)) {
+    throw new Error('预检返回的 estimatedGas 无效，请刷新后重试');
+  }
+
+  const estimatedGas = BigInt(rawEstimatedGas);
+  const bufferedGas =
+    (estimatedGas * GAS_BUFFER_NUMERATOR + GAS_BUFFER_DENOMINATOR - 1n) /
+    GAS_BUFFER_DENOMINATOR;
+  if (bufferedGas > MAX_TRANSACTION_GAS) {
+    throw new Error(
+      `预估 Gas ${bufferedGas.toString()} 超过安全上限 ${MAX_TRANSACTION_GAS.toString()}，已阻止发送`,
+    );
+  }
+
+  return bufferedGas.toString();
+}
+
 function resolveTxParams(payload: TxParamsPayload): ContractTxParams {
   const txCalldata = resolveCalldata(payload.tx);
+  const gas = resolvePreflightGas(payload.preflight);
   if (payload.tx?.target && txCalldata) {
     return {
       target: payload.tx.target,
       data: txCalldata,
       value: payload.tx.value,
-      gas: payload.tx.gas,
+      gas,
       chainId: payload.tx.chainId,
     };
   }
@@ -394,7 +438,7 @@ function resolveTxParams(payload: TxParamsPayload): ContractTxParams {
       target,
       data,
       value: payload.value,
-      gas: payload.gas,
+      gas,
       chainId: payload.chainId,
     };
   }
@@ -441,17 +485,22 @@ export function isApprovalRequiredPreflight(payload: TxParamsPayload): boolean {
 
 export function assertPreflightReadyOrThrow(payload: TxParamsPayload) {
   const preflight = payload.preflight;
-  if (!preflight || preflight.readyToSubmit !== false) {
+  if (preflight?.readyToSubmit === true) {
     return;
   }
 
-  const { reasonCode, nextAction, reason } = preflight;
+  const { reasonCode, nextAction, reason } = preflight || {};
 
   if (reasonCode === 'insufficient_native_balance' || nextAction === 'top_up_native_balance') {
     throw new Error(`${config.nativeCurrency.symbol} 不足，请先补充 Gas 后重试`);
   }
 
-  throw new Error(reason || '预检未通过，请检查余额、授权或 Gas 后重试');
+  throw new Error(
+    reason ||
+    (preflight
+      ? '预检尚未确认交易可发送，请刷新后重试'
+      : '交易缺少预检结果，已阻止发送'),
+  );
 }
 
 export async function submitRequiredApprovals(
@@ -497,7 +546,7 @@ export async function sendContractTransaction(txParams: ContractTxParams) {
       to: txParams.target,
       data: txParams.data,
       value: txParams.value || '0',
-      // ...(txParams.gas ? { gas: txParams.gas } : {}),
+      ...(txParams.gas ? { gas: txParams.gas } : {}),
     });
 
     return receipt;
@@ -512,6 +561,7 @@ export async function executeTxFlow(
   options?: { expectedAddress?: string },
 ) {
   await assertWalletMatchesSession(options?.expectedAddress);
+  assertPreflightReadyOrThrow(payload);
   const enrichedPayload = await enrichSubscribeNodeAmounts(payload);
   const txParams = resolveTxParams(enrichedPayload);
   if (txParams.chainId != null && Number(txParams.chainId) !== config.chainId) {

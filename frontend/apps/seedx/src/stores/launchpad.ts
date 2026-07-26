@@ -14,10 +14,11 @@ import {
   getUsdtBalance,
   isApprovalRequiredPreflight,
   isCreateProjectRefreshError,
-  ROBINHOOD_TESTNET_FAUCET_URL,
+  mintTestUsdt,
   onWalletChange,
   personalSign,
   submitRequiredApprovals,
+  TESTNET_FAUCET_URL,
 } from '@packages/web3';
 import { message } from 'ant-design-vue';
 import { defineStore } from 'pinia';
@@ -42,8 +43,10 @@ import {
   fetchUserTransactions,
   logoutAuth,
   previewBuy,
+  previewBuyByToken,
   previewProject,
   previewSell,
+  previewSellByCash,
   previewUnpledge,
   waitForTxIndexed,
   walletLogin,
@@ -58,7 +61,9 @@ import type {
   ProjectPoolResponse,
   ProjectPreviewPayload,
   PublicConfig,
+  QuoteBuyByTokenResult,
   QuoteBuyResult,
+  QuoteSellByCashResult,
   QuoteSellResult,
   QuoteUnpledgeResult,
   UserPointsSummary,
@@ -176,6 +181,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
     unreadMessageCount: (state) => state.messages.filter((m) => m.unread).length,
     stableTokenSymbol: (state) => state.publicConfig?.stableTokenSymbol || 'USDGTest',
     graduationEnabled: (state) => state.publicConfig?.graduationEnabled === true,
+    bridgeEnabled: (state) => state.publicConfig?.bridgeEnabled === true,
     filteredProjects: (state) => {
       return state.projects.filter((p) => {
         if (state.projectFilter === 'all') return true;
@@ -294,6 +300,13 @@ export const useLaunchpadStore = defineStore('launchpad', {
             `sourceBundleHash 不匹配：后端 ${config.sourceBundleHash}，前端期望 0x${EXPECTED_SOURCE_BUNDLE_HASH}`,
           );
         }
+      } else {
+        mismatches.push('公共配置缺少 sourceBundleHash');
+      }
+      if (!config.dependencyIntegrity) {
+        mismatches.push('公共配置缺少 dependencyIntegrity');
+      } else if (!config.dependencyIntegrity.verified) {
+        mismatches.push('合约依赖完整性校验未通过');
       }
       if (config.chainId === 46630 && config.graduationEnabled) {
         mismatches.push('Robinhood 测试网不得启用毕业功能');
@@ -712,17 +725,28 @@ export const useLaunchpadStore = defineStore('launchpad', {
       await this.clearLocalSession('logout');
     },
 
+    /** 领取测试稳定币（USDGTest mint） */
     async refillFaucet() {
       if (!this.walletConnected) {
         throw new Error('Wallet is not connected');
       }
 
-      // Robinhood 测试网使用官方 Faucet，不再假设稳定币合约有 mint()
+      await ensureCorrectChain();
+      await mintTestUsdt('10000', this.walletAddress);
+      await this.refreshWalletBalances();
+    },
+
+    /** 打开当前测试网 Faucet 领取 Gas（ETH） */
+    async claimGasFaucet() {
+      if (!this.walletConnected) {
+        throw new Error('Wallet is not connected');
+      }
+
       if (typeof window !== 'undefined') {
-        window.open(ROBINHOOD_TESTNET_FAUCET_URL, '_blank', 'noopener,noreferrer');
+        window.open(TESTNET_FAUCET_URL, '_blank', 'noopener,noreferrer');
       }
       await this.refreshWalletBalances();
-      return ROBINHOOD_TESTNET_FAUCET_URL;
+      return TESTNET_FAUCET_URL;
     },
 
     async previewProjectCreate(payload: ProjectPreviewPayload) {
@@ -747,7 +771,15 @@ export const useLaunchpadStore = defineStore('launchpad', {
 
       for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
         try {
-          const txParams = await fetchCreateProjectTxParams(payload);
+          let txParams = await fetchCreateProjectTxParams(payload);
+          if (isApprovalRequiredPreflight(txParams)) {
+            await submitRequiredApprovals(txParams, {
+              expectedAddress: this.walletAddress,
+            });
+            txParams = await fetchCreateProjectTxParams(payload);
+          }
+
+          assertPreflightReadyOrThrow(txParams);
           if (options?.confirm) {
             const confirmed = await options.confirm(txParams);
             if (!confirmed) {
@@ -796,12 +828,39 @@ export const useLaunchpadStore = defineStore('launchpad', {
       return previewBuy(projectAddress, cashIn);
     },
 
+    async quoteBuyByToken(
+      projectAddress: string,
+      tokenOut: string,
+    ): Promise<QuoteBuyByTokenResult> {
+      return previewBuyByToken(projectAddress, tokenOut);
+    },
+
     async quoteSell(
       projectAddress: string,
       tokenIn: string,
       userAddress?: string,
+      options?: { showError?: boolean },
     ): Promise<QuoteSellResult> {
-      return previewSell(projectAddress, userAddress || this.walletAddress, tokenIn);
+      return previewSell(
+        projectAddress,
+        userAddress || this.walletAddress,
+        tokenIn,
+        options,
+      );
+    },
+
+    async quoteSellByCash(
+      projectAddress: string,
+      cashOut: string,
+      userAddress?: string,
+      options?: { showError?: boolean },
+    ): Promise<QuoteSellByCashResult> {
+      return previewSellByCash(
+        projectAddress,
+        userAddress || this.walletAddress,
+        cashOut,
+        options,
+      );
     },
 
     async quoteUnpledge(

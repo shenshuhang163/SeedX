@@ -36,6 +36,26 @@ export interface PublicConfigScaleTier {
   enabled: boolean;
 }
 
+export interface AdapterDependencyIntegritySnapshot {
+  verified: boolean;
+  positionManagerCodeHash: string;
+  positionManagerRuntimeCodeHash: string;
+  poolManagerCodeHash: string;
+  poolManagerRuntimeCodeHash: string;
+  permit2CodeHash: string;
+  permit2RuntimeCodeHash: string;
+}
+
+export interface DependencyIntegritySnapshot {
+  verified: boolean;
+  snapshotBlock: number;
+  curveRegistry: string;
+  trustedGraduationAdapter: string;
+  trustedGraduationAdapterCodeHash: string;
+  trustedGraduationAdapterRuntimeCodeHash: string;
+  adapterDependencies: AdapterDependencyIntegritySnapshot;
+}
+
 export interface PublicConfig {
   protocolVersion: string;
   chainId: number;
@@ -56,14 +76,17 @@ export interface PublicConfig {
   graduationAdapter?: string;
   graduationEnabled: boolean;
   graduationDisabledReason?: string;
-  uniswapV4HookTestOnly?: string;
-  uniswapV4PositionManagerTestOnly?: string;
-  uniswapV4PoolManagerTestOnly?: string;
-  uniswapV4Permit2TestOnly?: string;
+  bridgeEnabled: boolean;
+  bridgeDisabledReason?: string;
+  uniswapV4Hook?: string;
+  uniswapV4PositionManager?: string;
+  uniswapV4PoolManager?: string;
+  uniswapV4Permit2?: string;
   creationFee: string;
   sourceBundleHash?: string;
   deploymentStartBlock: number;
   scaleTiers: PublicConfigScaleTier[];
+  dependencyIntegrity?: DependencyIntegritySnapshot;
   walletConnect?: {
     projectId: string;
     relayUrl: string;
@@ -527,10 +550,13 @@ export interface TxApproval {
 
 export interface ApiTxApproval {
   tokenAddress: string;
+  tokenSymbol?: string;
+  tokenDecimals?: number;
   /** Must equal the same tx-params response target; compared locally before approve. */
   spender: string;
   amount: string;
   amountWei: string;
+  currentAllowanceWei?: string;
   reason?: string;
   required?: boolean;
   approvalRequired?: boolean;
@@ -554,14 +580,19 @@ export interface TxParamsPayload {
   method?: string;
   calldata: string;
   value?: string;
-  gas?: string;
   chainId?: number;
   args?: Record<string, string>;
   requiredApprovals?: ApiTxApproval[];
   balanceChecks?: Array<{
     tokenAddress: string;
+    tokenSymbol?: string;
+    tokenDecimals?: number;
     owner: string;
     amount: string;
+    amountWei?: string;
+    currentBalanceWei?: string;
+    sufficient?: boolean;
+    shortfallWei?: string;
     reason?: string;
   }>;
   checks?: Record<string, unknown>;
@@ -626,6 +657,18 @@ export interface QuoteBuyResult {
   snapshotBlock?: number;
 }
 
+export interface QuoteBuyByTokenResult {
+  cashIn: string;
+  tokenOut?: string;
+  feeStable?: string;
+  netCash?: string;
+  currentPrice?: string;
+  newPrice?: string;
+  averagePrice?: string;
+  priceImpactPct?: string;
+  snapshotBlock?: number;
+}
+
 export interface QuoteSellResult {
   grossStable: string;
   feeStable: string;
@@ -637,6 +680,10 @@ export interface QuoteSellResult {
   averagePrice: string;
   priceImpactPct: string;
   snapshotBlock?: number;
+}
+
+export interface QuoteSellByCashResult {
+  tokenIn: string;
 }
 
 export interface QuotePledgeResult {

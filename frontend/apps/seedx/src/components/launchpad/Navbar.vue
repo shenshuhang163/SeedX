@@ -406,15 +406,25 @@ function handleToggleTheme() {
   toggleTheme();
 }
 
-const navItems = computed(() => [
-  { id: 'home', path: '/home', label: t('launchpad.nav.protocol') },
-  { id: 'projects', path: '/projects', label: t('launchpad.nav.projects') },
-  { id: 'create', path: '/create', label: t('launchpad.nav.launch') },
-  { id: 'governance', path: '/governance', label: t('launchpad.nav.governance') },
-  { id: 'bridge', path: '/bridge', label: isZh.value ? '跨链' : 'Bridge' },
-  { id: 'dashboard', path: '/portfolio', label: t('launchpad.nav.dashboard') },
-  // { id: 'admin', path: '/operations', label: t('launchpad.nav.operations') },
-]);
+const navItems = computed(() => {
+  const items = [
+    { id: 'home', path: '/home', label: t('launchpad.nav.protocol') },
+    { id: 'projects', path: '/projects', label: t('launchpad.nav.projects') },
+    { id: 'create', path: '/create', label: t('launchpad.nav.launch') },
+    { id: 'governance', path: '/governance', label: t('launchpad.nav.governance') },
+    { id: 'dashboard', path: '/portfolio', label: t('launchpad.nav.dashboard') },
+    // { id: 'admin', path: '/operations', label: t('launchpad.nav.operations') },
+  ];
+
+  if (store.publicConfig?.bridgeEnabled === true) {
+    items.splice(4, 0, {
+      id: 'bridge',
+      path: '/bridge',
+      label: isZh.value ? '跨链' : 'Bridge',
+    });
+  }
+  return items;
+});
 
 function isActive(item: { path: string; id: string }) {
   if (item.id === 'projects') {

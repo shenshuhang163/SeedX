@@ -30,7 +30,6 @@ import { useClipboard } from '@/hooks';
 import { useLaunchpadStore } from '@/stores/launchpad';
 import type { PledgeBuyRangeResult, QuotePledgeResult } from '@/types/api';
 import type { TxHistory } from '@/types/launchpad';
-import { getTxAmountSign } from '@/utils/txMapper';
 import {
   formatTradeUnitPrice,
   mapPledgeReasonCode,
@@ -38,8 +37,10 @@ import {
   resolvePledgePreviewError,
   resolveTradeUnitPrice,
 } from '@/utils/projectMapper';
+import { getTxAmountSign } from '@/utils/txMapper';
 
 type ActiveTab = 'swap' | 'node' | 'pledge' | 'capsule' | 'governance' | 'events';
+type SwapInputAsset = 'cash' | 'token';
 
 const route = useRoute();
 const router = useRouter();
@@ -52,13 +53,14 @@ const { copy } = useClipboard();
 const detailLoading = ref(false);
 const buyQuote = ref<{ tokenOut: string; cashIn: string } | null>(null);
 const sellQuote = ref<{ cashOut: string; tokenIn: string } | null>(null);
+const sellQuoteError = ref('');
 
 const activeTab = ref<ActiveTab>('swap');
 const tabInitialized = ref(false);
 const copiedId = ref<string | null>(null);
 const swapType = ref<'buy' | 'sell'>('buy');
+const swapInputAsset = ref<SwapInputAsset>('cash');
 const swapAmount = ref(100);
-const buyCashIn = ref(100);
 const nodeInput = ref(1);
 const swapLoading = ref(false);
 const swapStatus = ref('');
@@ -172,58 +174,135 @@ watch(
     [
       activeTab.value,
       swapType.value,
+      swapInputAsset.value,
       swapAmount.value,
-      buyCashIn.value,
       project.value?.id,
       project.value?.lifecycleState,
       store.walletAddress,
+      projectPosition.value?.tokenBalance,
+      store.walletBalance.avm,
     ] as const,
   () => {
     if (quoteTimer) clearTimeout(quoteTimer);
+    const requestId = ++quoteRequestId;
+    buyQuote.value = null;
+    sellQuote.value = null;
+    sellQuoteError.value = '';
     if (activeTab.value !== 'swap') return;
 
     quoteTimer = setTimeout(async () => {
       if (activeTab.value !== 'swap') return;
 
-      const requestId = ++quoteRequestId;
       const p = project.value;
       if (!p?.id) {
         buyQuote.value = null;
         sellQuote.value = null;
+        sellQuoteError.value = '';
         return;
       }
 
       if (!canCurveSwap.value) {
         buyQuote.value = null;
         sellQuote.value = null;
+        sellQuoteError.value = '';
         return;
       }
 
       try {
         if (swapType.value === 'buy') {
-          if (!canCurveBuy.value || buyCashIn.value <= 0) {
+          sellQuoteError.value = '';
+          if (!canCurveBuy.value || swapAmount.value <= 0) {
             buyQuote.value = null;
             return;
           }
-          const cashIn = String(buyCashIn.value);
-          const quote = await store.quoteBuy(p.id, cashIn);
+          const amount = String(swapAmount.value);
+          const inputAsset = swapInputAsset.value;
+          const quote =
+            inputAsset === 'cash'
+              ? await store.quoteBuy(p.id, amount)
+              : await store.quoteBuyByToken(p.id, amount);
           if (requestId !== quoteRequestId) return;
-          buyQuote.value = { tokenOut: quote.tokenOut, cashIn };
+          buyQuote.value =
+            inputAsset === 'cash'
+              ? { tokenOut: 'tokenOut' in quote ? quote.tokenOut : '', cashIn: amount }
+              : {
+                  tokenOut:
+                    'tokenOut' in quote && quote.tokenOut ? String(quote.tokenOut) : amount,
+                  cashIn: 'cashIn' in quote ? quote.cashIn : '',
+                };
         } else if (canCurveSell.value && store.walletAddress) {
-          if (swapAmount.value <= 0) {
+          const tokenBalance = freePledgeBalance.value;
+          if (tokenBalance <= 0) {
             sellQuote.value = null;
+            sellQuoteError.value =
+              lang.value === 'zh'
+                ? `当前没有可卖出的 ${p.symbol}。`
+                : `No ${p.symbol} available to sell.`;
             return;
           }
-          const quote = await store.quoteSell(p.id, String(swapAmount.value));
+
+          if (swapAmount.value <= 0) {
+            sellQuote.value = null;
+            sellQuoteError.value = '';
+            return;
+          }
+
+          const inputAsset = swapInputAsset.value;
+          if (inputAsset === 'token' && swapAmount.value > tokenBalance) {
+            sellQuote.value = null;
+            sellQuoteError.value =
+              lang.value === 'zh'
+                ? `卖出数量超过可用余额（${tokenBalance} ${p.symbol}）。`
+                : `Sell amount exceeds available balance (${tokenBalance} ${p.symbol}).`;
+            return;
+          }
+
+          const amount = String(swapAmount.value);
+          const quote =
+            inputAsset === 'token'
+              ? await store.quoteSell(p.id, amount, undefined, { showError: false })
+              : await store.quoteSellByCash(p.id, amount, undefined, { showError: false });
           if (requestId !== quoteRequestId) return;
-          sellQuote.value = { cashOut: quote.cashOut, tokenIn: String(swapAmount.value) };
+
+          if (inputAsset === 'cash') {
+            const tokenIn = Number('tokenIn' in quote ? quote.tokenIn : 0);
+            if (Number.isFinite(tokenIn) && tokenIn > tokenBalance) {
+              sellQuote.value = null;
+              sellQuoteError.value =
+                lang.value === 'zh'
+                  ? `目标稳定币金额所需 Token 超过可用余额（${tokenBalance} ${p.symbol}）。`
+                  : `Required tokens exceed available balance (${tokenBalance} ${p.symbol}).`;
+              return;
+            }
+          }
+
+          sellQuoteError.value = '';
+          sellQuote.value =
+            inputAsset === 'token'
+              ? { cashOut: 'cashOut' in quote ? quote.cashOut : '', tokenIn: amount }
+              : { cashOut: amount, tokenIn: 'tokenIn' in quote ? quote.tokenIn : '' };
         } else {
           sellQuote.value = null;
+          sellQuoteError.value = '';
         }
-      } catch {
+      } catch (error) {
         if (requestId !== quoteRequestId) return;
         buyQuote.value = null;
         sellQuote.value = null;
+        if (swapType.value === 'sell') {
+          const apiMessage =
+            error &&
+            typeof error === 'object' &&
+            'message' in error &&
+            typeof (error as { message: unknown }).message === 'string'
+              ? (error as { message: string }).message
+              : '';
+          sellQuoteError.value =
+            apiMessage ||
+            (lang.value === 'zh' ? '卖出报价失败。' : 'Sell quote failed.');
+        } else {
+          sellQuoteError.value = '';
+        }
       }
     }, 300);
   },
@@ -360,6 +439,92 @@ onUnmounted(() => {
   pledgeQuoteRequestId += 1;
   pledgeRangeRequestId += 1;
 });
+
+const DEFAULT_BUY_CASH = 100;
+
+/** 按默认 100U 买入报价，得到对应 Token 数量作为 Token 输入默认值 */
+async function resolveDefaultBuyTokenAmount(): Promise<number> {
+  const p = project.value;
+  const cashIn = String(DEFAULT_BUY_CASH);
+
+  if (p?.id) {
+    try {
+      const quote = await store.quoteBuy(p.id, cashIn);
+      const tokenOut = Number(quote.tokenOut);
+      if (Number.isFinite(tokenOut) && tokenOut > 0) return tokenOut;
+    } catch {
+      // fallback below
+    }
+  }
+
+  const price = Number(p?.currentPrice || p?.floorPrice || 0);
+  if (price > 0) return Math.ceil(DEFAULT_BUY_CASH / price - 1e-9) || 1;
+  return 1;
+}
+
+/** 稳定币默认 100；Token 默认按 100U 反算 */
+async function applyBuyInputDefault() {
+  if (swapType.value !== 'buy') return;
+  if (!project.value?.id) return;
+
+  if (swapInputAsset.value === 'cash') {
+    swapAmount.value = DEFAULT_BUY_CASH;
+    return;
+  }
+
+  swapAmount.value = await resolveDefaultBuyTokenAmount();
+}
+
+/** 切到卖出时优先按 Token 数量，并钳制到可用余额 */
+function applySellInputDefault() {
+  if (swapType.value !== 'sell') return;
+  swapInputAsset.value = 'token';
+  const bal = freePledgeBalance.value;
+  if (bal <= 0) {
+    swapAmount.value = 0;
+    return;
+  }
+  if (!(swapAmount.value > 0) || swapAmount.value > bal) {
+    swapAmount.value = bal;
+  }
+}
+
+async function setSwapInputAsset(asset: SwapInputAsset) {
+  if (swapInputAsset.value === asset) return;
+
+  // 买入切换输入币种时，先落到按 100U 对齐的默认值再切换
+  if (swapType.value === 'buy') {
+    if (asset === 'cash') {
+      swapAmount.value = DEFAULT_BUY_CASH;
+      swapInputAsset.value = 'cash';
+      return;
+    }
+    swapAmount.value = await resolveDefaultBuyTokenAmount();
+    swapInputAsset.value = 'token';
+    return;
+  }
+
+  swapInputAsset.value = asset;
+  if (asset === 'token') {
+    const bal = freePledgeBalance.value;
+    if (bal <= 0) {
+      swapAmount.value = 0;
+    } else if (swapAmount.value > bal) {
+      swapAmount.value = bal;
+    }
+  }
+}
+
+watch(
+  () => swapType.value,
+  (type) => {
+    if (type === 'buy') {
+      void applyBuyInputDefault();
+    } else {
+      applySellInputDefault();
+    }
+  },
+);
 
 const walletConnected = computed(() => store.walletConnected);
 const walletBalance = computed(() => store.walletBalance);
@@ -803,14 +968,7 @@ async function handleSwap() {
     return;
   }
 
-  if (swapType.value === 'buy' && buyCashIn.value <= 0) {
-    message.warning(
-      lang.value === 'zh' ? '请输入有效的支付金额。' : 'Please enter a valid cash-in amount.',
-    );
-    return;
-  }
-
-  if (swapType.value === 'sell' && swapAmount.value <= 0) {
+  if (swapAmount.value <= 0) {
     message.warning(
       lang.value === 'zh' ? '请输入有效的交易数量。' : 'Please enter a valid swap quantity.',
     );
@@ -835,22 +993,54 @@ async function handleSwap() {
     return;
   }
 
+  if (swapType.value === 'sell') {
+    const tokenBalance = freePledgeBalance.value;
+    if (tokenBalance <= 0) {
+      message.warning(
+        lang.value === 'zh'
+          ? `当前没有可卖出的 ${p.symbol}。`
+          : `No ${p.symbol} available to sell.`,
+      );
+      return;
+    }
+    if (swapInputAsset.value === 'token' && swapAmount.value > tokenBalance) {
+      message.warning(
+        lang.value === 'zh'
+          ? `卖出数量超过可用余额（${tokenBalance} ${p.symbol}）。`
+          : `Sell amount exceeds available balance (${tokenBalance} ${p.symbol}).`,
+      );
+      return;
+    }
+  }
+
   swapLoading.value = true;
   swapStatus.value = lang.value === 'zh' ? '正在准备交易...' : 'Preparing transaction...';
 
   try {
     if (swapType.value === 'buy') {
-      const cashIn = buyQuote.value?.cashIn || String(buyCashIn.value);
-      const quote = buyQuote.value
-        ? { tokenOut: buyQuote.value.tokenOut }
-        : await store.quoteBuy(p.id, cashIn);
+      const amount = String(swapAmount.value);
+      let quote = buyQuote.value;
+      if (!quote) {
+        if (swapInputAsset.value === 'cash') {
+          quote = {
+            cashIn: amount,
+            tokenOut: (await store.quoteBuy(p.id, amount)).tokenOut,
+          };
+        } else {
+          const byToken = await store.quoteBuyByToken(p.id, amount);
+          quote = {
+            cashIn: byToken.cashIn,
+            tokenOut: byToken.tokenOut || amount,
+          };
+        }
+      }
       const minTokenOut = applySlippage(quote.tokenOut, 100);
 
       swapStatus.value =
         lang.value === 'zh' ? '等待钱包签名交易...' : 'Awaiting wallet signature...';
 
       await store.executeProjectAction(p.id, 'buy', {
-        cashIn,
+        cashIn: quote.cashIn,
         minTokenOut,
       });
 
@@ -860,14 +1050,39 @@ async function handleSwap() {
           : `Buy submitted. Expected ${quote.tokenOut} ${p.symbol}.`,
       );
     } else {
-      const quote = sellQuote.value || (await store.quoteSell(p.id, String(swapAmount.value)));
+      const amount = String(swapAmount.value);
+      let quote = sellQuote.value;
+      if (!quote) {
+        quote =
+          swapInputAsset.value === 'token'
+            ? {
+                cashOut: (
+                  await store.quoteSell(p.id, amount, undefined, { showError: false })
+                ).cashOut,
+                tokenIn: amount,
+              }
+            : {
+                cashOut: amount,
+                tokenIn: (
+                  await store.quoteSellByCash(p.id, amount, undefined, { showError: false })
+                ).tokenIn,
+              };
+      }
+      if (Number(quote.tokenIn) > freePledgeBalance.value) {
+        message.warning(
+          lang.value === 'zh'
+            ? `卖出数量超过可用余额（${freePledgeBalance.value} ${p.symbol}）。`
+            : `Sell amount exceeds available balance (${freePledgeBalance.value} ${p.symbol}).`,
+        );
+        return;
+      }
       const minCashOut = applySlippage(quote.cashOut, 100);
 
       swapStatus.value =
         lang.value === 'zh' ? '等待钱包签名交易...' : 'Awaiting wallet signature...';
 
       await store.executeProjectAction(p.id, 'sell', {
-        tokenIn: String(swapAmount.value),
+        tokenIn: quote.tokenIn,
         minCashOut,
       });
 
@@ -914,8 +1129,8 @@ async function handleNodePurchase() {
   if (!hasAltToken.value && walletBalance.value.usdt < cost) {
     message.warning(
       lang.value === 'zh'
-        ? `USDT 余额不足，需要 ${cost}，当前 ${walletBalance.value.usdt}。`
-        : `Insufficient USDT balance. Need ${cost}, have ${walletBalance.value.usdt}.`,
+        ? `${store.stableTokenSymbol} 余额不足，需要 ${cost}，当前 ${walletBalance.value.usdt}。`
+        : `Insufficient ${store.stableTokenSymbol} balance. Need ${cost}, have ${walletBalance.value.usdt}.`,
     );
     return;
   }
@@ -1011,7 +1226,10 @@ async function handleNodeLifecycleAction(
     const successMap = {
       mark_launch_failed:
         lang.value === 'zh' ? '已标记预售失败。' : 'Launch marked as failed.',
-      claim_refund: lang.value === 'zh' ? 'USDT 退款领取已提交。' : 'USDT refund claim submitted.',
+      claim_refund:
+        lang.value === 'zh'
+          ? `${store.stableTokenSymbol} 退款领取已提交。`
+          : `${store.stableTokenSymbol} refund claim submitted.`,
       claim_alt_token:
         lang.value === 'zh' ? '附带资产领取已提交。' : 'Attached asset claim submitted.',
     };
@@ -1111,7 +1329,13 @@ async function handlePledgeLock() {
       return;
     }
 
-    const maxUserPay = applySlippageCeiling(preview.userPayStable, 100);
+    const maxUserPay = (
+      applySlippageCeiling as (value: string, bps: number, decimals: number) => string
+    )(
+      preview.userPayStable,
+      100,
+      store.publicConfig?.stableTokenDecimals ?? 6,
+    );
 
     await store.executeProjectAction(p.id, 'pledge_buy', {
       pledgeToken,
@@ -1513,7 +1737,7 @@ function eventTypeBadge(type: string) {
               </span>
               <span>
                 {{ lang === 'zh' ? '单节点价格:' : 'Price per Node:' }}
-                ${{ project.nodePrice.toLocaleString() }} USDT
+                {{ project.nodePrice.toLocaleString() }} {{ store.stableTokenSymbol }}
               </span>
             </template>
             <template v-else>
@@ -1712,12 +1936,20 @@ function eventTypeBadge(type: string) {
                     <span :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-400'">
                       {{
                         swapType === 'buy'
-                          ? lang === 'zh'
-                            ? '支付稳定币金额:'
-                            : 'Cash in (stable):'
-                          : lang === 'zh'
-                            ? '卖出通证数量:'
-                            : 'Token amount:'
+                          ? swapInputAsset === 'cash'
+                            ? lang === 'zh'
+                              ? '支付稳定币金额:'
+                              : 'Cash in (stable):'
+                            : lang === 'zh'
+                              ? '目标买入 Token 数量:'
+                              : 'Target token amount:'
+                          : swapInputAsset === 'token'
+                            ? lang === 'zh'
+                              ? '卖出 Token 数量:'
+                              : 'Token amount to sell:'
+                            : lang === 'zh'
+                              ? '目标收到稳定币金额:'
+                              : 'Target stable amount:'
                       }}
                     </span>
                     <span
@@ -1727,34 +1959,61 @@ function eventTypeBadge(type: string) {
                       {{ lang === 'zh' ? '可用余额: ' : 'Wallet: ' }}
                       {{
                         swapType === 'buy'
-                          ? `${walletBalance.usdt.toLocaleString(undefined, { maximumFractionDigits: 1 })} USDT`
-                          : `${walletBalance.avm.toFixed(1)} ${project.symbol}`
+                          ? `${walletBalance.usdt.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${store.stableTokenSymbol}`
+                          : `${freePledgeBalance.toLocaleString(undefined, { maximumFractionDigits: 4 })} ${project.symbol}`
                       }}
                     </span>
                   </div>
                   <div class="flex items-center gap-2 font-mono">
                     <input
-                      v-if="swapType === 'buy'"
-                      v-model.number="buyCashIn"
-                      type="number"
-                      min="0"
-                      class="flex-grow bg-transparent text-xl font-bold focus:outline-none"
-                      :class="theme.isLight ? 'text-slate-950' : 'text-white'"
-                    />
-                    <input
-                      v-else
                       v-model.number="swapAmount"
                       type="number"
                       min="0"
+                      step="any"
                       class="flex-grow bg-transparent text-xl font-bold focus:outline-none"
                       :class="theme.isLight ? 'text-slate-950' : 'text-white'"
                     />
-                    <span
-                      class="text-sm font-bold uppercase"
-                      :class="theme.isLight ? 'text-slate-700' : 'text-slate-300'"
+                    <div
+                      class="flex shrink-0 rounded-lg border p-0.5 text-[11px] font-bold"
+                      :class="
+                        theme.isLight
+                          ? 'border-slate-200 bg-slate-100'
+                          : 'border-white/10 bg-white/5'
+                      "
                     >
-                      {{ swapType === 'buy' ? store.stableTokenSymbol : project.symbol }}
-                    </span>
+                      <button
+                        type="button"
+                        class="cursor-pointer rounded-md px-2 py-1.5 transition-colors"
+                        :class="
+                          swapInputAsset === 'cash'
+                            ? theme.isLight
+                              ? 'bg-white text-indigo-700 shadow-xs'
+                              : 'bg-slate-700 text-white'
+                            : theme.isLight
+                              ? 'text-slate-500'
+                              : 'text-slate-400'
+                        "
+                        @click="setSwapInputAsset('cash')"
+                      >
+                        {{ store.stableTokenSymbol }}
+                      </button>
+                      <button
+                        type="button"
+                        class="cursor-pointer rounded-md px-2 py-1.5 transition-colors"
+                        :class="
+                          swapInputAsset === 'token'
+                            ? theme.isLight
+                              ? 'bg-white text-indigo-700 shadow-xs'
+                              : 'bg-slate-700 text-white'
+                            : theme.isLight
+                              ? 'text-slate-500'
+                              : 'text-slate-400'
+                        "
+                        @click="setSwapInputAsset('token')"
+                      >
+                        {{ project.symbol }}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -1782,21 +2041,31 @@ function eventTypeBadge(type: string) {
                       {{
                         swapType === 'buy'
                           ? lang === 'zh'
-                            ? '预计获得 Token'
-                            : 'Expected tokens'
+                            ? '买入报价'
+                            : 'Buy quote'
                           : lang === 'zh'
-                            ? '预计实收 Stable'
-                            : 'Expected stable out'
+                            ? '卖出报价'
+                            : 'Sell quote'
                       }}
                     </span>
                     <span
-                      :class="theme.isLight ? 'text-emerald-700' : 'text-emerald-400'"
+                      :class="
+                        sellQuoteError
+                          ? theme.isLight
+                            ? 'text-rose-600'
+                            : 'text-red-400'
+                          : theme.isLight
+                            ? 'text-emerald-700'
+                            : 'text-emerald-400'
+                      "
                       class="font-bold"
                     >
                       {{
                         swapType === 'buy'
-                          ? `${buyQuote?.tokenOut || '-'} ${project.symbol}`
-                          : `${sellQuote?.cashOut || '-'} ${store.stableTokenSymbol}`
+                          ? `${buyQuote?.cashIn || '-'} ${store.stableTokenSymbol} → ${buyQuote?.tokenOut || '-'} ${project.symbol}`
+                          : sellQuoteError
+                            ? sellQuoteError
+                            : `${sellQuote?.tokenIn || '-'} ${project.symbol} → ${sellQuote?.cashOut || '-'} ${store.stableTokenSymbol}`
                       }}
                     </span>
                   </div>
@@ -1920,7 +2189,7 @@ function eventTypeBadge(type: string) {
                     {{ lang === 'zh' ? '节点费用' : 'Node fee' }}: ${{
                       (nodeInput * project.nodePrice).toLocaleString()
                     }}
-                    USDT
+                    {{ store.stableTokenSymbol }}
                   </span>
                 </div>
                 <div
@@ -1943,8 +2212,8 @@ function eventTypeBadge(type: string) {
                   <div class="mt-1 opacity-80">
                     {{
                       lang === 'zh'
-                        ? '认购需同时授权 USDT 与附带资产，余额不足时交易将被拦截。'
-                        : 'Subscription requires USDT and attached asset approvals; insufficient balance will be blocked.'
+                        ? `认购需同时授权 ${store.stableTokenSymbol} 与附带资产，余额不足时交易将被拦截。`
+                        : `Subscription requires ${store.stableTokenSymbol} and attached asset approvals; insufficient balance will be blocked.`
                     }}
                   </div>
                 </div>
@@ -2024,8 +2293,8 @@ function eventTypeBadge(type: string) {
               <p v-if="hasAltToken" class="text-[11px] opacity-80">
                 {{
                   lang === 'zh'
-                    ? 'USDT 与附带锁仓资产需分别领取，互不影响。'
-                    : 'USDT and attached assets are claimed separately.'
+                    ? `${store.stableTokenSymbol} 与附带锁仓资产需分别领取，互不影响。`
+                    : `${store.stableTokenSymbol} and attached assets are claimed separately.`
                 }}
               </p>
               <button
@@ -2039,8 +2308,8 @@ function eventTypeBadge(type: string) {
                   nodeActionLoading
                     ? nodeActionStatus
                     : lang === 'zh'
-                      ? '领取 USDT 退款'
-                      : 'Claim USDT refund'
+                      ? `领取 ${store.stableTokenSymbol} 退款`
+                      : `Claim ${store.stableTokenSymbol} refund`
                 }}
               </button>
               <button
@@ -2590,8 +2859,8 @@ function eventTypeBadge(type: string) {
                 >
                   {{
                     lang === 'zh'
-                      ? 'Pancake Infinity 迁移仓位'
-                      : 'Pancake Infinity migrated position'
+                      ? 'Uniswap v4 迁移仓位'
+                      : 'Uniswap v4 migrated position'
                   }}
                 </div>
                 <div class="flex justify-between gap-3">
@@ -2675,8 +2944,8 @@ function eventTypeBadge(type: string) {
                       ? '正在查询外部池迁移结果...'
                       : 'Loading external pool migration details...'
                     : lang === 'zh'
-                      ? '暂未索引到 Infinity 仓位，可点击「查询池状态」刷新。'
-                      : 'Infinity position not indexed yet. Tap Refresh pool to retry.'
+                      ? '暂未索引到 Uniswap v4 仓位，可点击「查询池状态」刷新。'
+                      : 'Uniswap v4 position not indexed yet. Tap Refresh pool to retry.'
                 }}
               </div>
 
@@ -2757,8 +3026,8 @@ function eventTypeBadge(type: string) {
               >
                 {{
                   lang === 'zh'
-                    ? '执行毕业无需价格/tick 参数；合约将按当前价格与储备金迁移至 Pancake Infinity。'
-                    : 'executeGraduation has no price/tick params; the contract migrates reserveCash to Pancake Infinity.'
+                    ? '执行毕业无需价格/tick 参数；合约将按当前价格与储备金迁移至 Uniswap v4。'
+                    : 'executeGraduation has no price/tick params; the contract migrates reserveCash to Uniswap v4.'
                 }}
               </div>
 
@@ -2999,7 +3268,7 @@ function eventTypeBadge(type: string) {
               <span class="font-sans">
                 {{
                   lang === 'zh'
-                    ? '资产溢顶毕业入驻外部池后，系统每日对产生的交易摩擦手续费进行拆拨，持有节点二级许可证的 stakers 随时在仪表盘即可一键承兑分红 USDT 入钱包。'
+                    ? `资产溢顶毕业入驻外部池后，系统每日对产生的交易摩擦手续费进行拆拨，持有节点二级许可证的 stakers 随时在仪表盘即可一键承兑分红 ${store.stableTokenSymbol} 入钱包。`
                     : 'Dynamic volume on the graduated external pool generates consistent trading fees, automatically claimable by node keys holders relative to split ratios.'
                 }}
               </span>

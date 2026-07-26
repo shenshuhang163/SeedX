@@ -111,12 +111,12 @@ export async function fetchPledgeHistory(
   projectAddress: string,
   params: FetchPledgeHistoryParams = {},
 ) {
-  const res = await request<PledgeHistoryItem[]>({
+  const res = await request<PaginatedResponse<PledgeHistoryItem>>({
     url: `/api/projects/${projectAddress}/pledge-history`,
     method: 'get',
     params,
   });
-  return res.data;
+  return res.data.items || [];
 }
 
 export async function fetchProjectGovernanceSummary(

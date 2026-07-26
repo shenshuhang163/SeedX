@@ -16,8 +16,10 @@ export interface BridgeRoute {
 }
 
 export interface BridgeConfig {
+  enabled: boolean;
+  disabledReason: string;
   mode: string;
-  slippageBps?: number;
+  slippageBps: number;
   routes: BridgeRoute[];
 }
 

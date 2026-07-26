@@ -2,8 +2,10 @@ import { request } from '../utils';
 
 import type {
   PledgeBuyRangeResult,
+  QuoteBuyByTokenResult,
   QuoteBuyResult,
   QuotePledgeResult,
+  QuoteSellByCashResult,
   QuoteSellResult,
   QuoteUnpledgeResult,
 } from '@/types/api';
@@ -17,11 +19,41 @@ export async function previewBuy(projectAddress: string, cashIn: string) {
   return res.data;
 }
 
-export async function previewSell(projectAddress: string, userAddress: string, tokenIn: string) {
+export async function previewBuyByToken(projectAddress: string, tokenOut: string) {
+  const res = await request<QuoteBuyByTokenResult>({
+    url: '/api/quotes/preview-buy-by-token',
+    method: 'post',
+    data: { projectAddress, tokenOut },
+  });
+  return res.data;
+}
+
+export async function previewSell(
+  projectAddress: string,
+  userAddress: string,
+  tokenIn: string,
+  options?: { showError?: boolean },
+) {
   const res = await request<QuoteSellResult>({
     url: '/api/quotes/preview-sell',
     method: 'post',
     data: { projectAddress, userAddress, tokenIn },
+    showError: options?.showError,
+  });
+  return res.data;
+}
+
+export async function previewSellByCash(
+  projectAddress: string,
+  userAddress: string,
+  cashOut: string,
+  options?: { showError?: boolean },
+) {
+  const res = await request<QuoteSellByCashResult>({
+    url: '/api/quotes/preview-sell-by-cash',
+    method: 'post',
+    data: { projectAddress, userAddress, cashOut },
+    showError: options?.showError,
   });
   return res.data;
 }
