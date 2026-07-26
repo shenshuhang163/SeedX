@@ -148,10 +148,11 @@ func latestProjectFromDeployment(logger *log.Logger) string {
 	if err != nil {
 		return ""
 	}
+	deploymentFile := filepath.Base(strings.TrimSpace(web.AppConfig.DefaultString("chain_deployment_file", "sepolia.json")))
 	candidates := []string{
-		filepath.Join(wd, "deployments", "robinhood-testnet.json"),
-		filepath.Join(wd, "..", "deployments", "robinhood-testnet.json"),
-		filepath.Join(wd, "..", "..", "deployments", "robinhood-testnet.json"),
+		filepath.Join(wd, "deployments", deploymentFile),
+		filepath.Join(wd, "..", "deployments", deploymentFile),
+		filepath.Join(wd, "..", "..", "deployments", deploymentFile),
 	}
 	for _, path := range candidates {
 		raw, err := os.ReadFile(path)
@@ -165,7 +166,7 @@ func latestProjectFromDeployment(logger *log.Logger) string {
 			}
 			continue
 		}
-		latest := strings.ToLower(strings.TrimSpace(deployment.Contracts.DemoTradingProjectSXRT))
+		latest := strings.ToLower(strings.TrimSpace(deployment.LatestProject))
 		if common.IsHexAddress(latest) {
 			return latest
 		}

@@ -59,9 +59,13 @@ func (s *TestnetService) Overview() (*models.TestnetOverviewResponse, error) {
 	stats := models.TestnetStats{}
 	worker := models.WorkerRunSummary{Status: "unavailable"}
 	smoke := models.SmokeRunSummary{Status: "not_started"}
+	publicRPCURL := ""
+	if canonicalDeployment, err := loadCanonicalDeployment(); err == nil {
+		publicRPCURL = strings.TrimSpace(canonicalDeployment.Network.RPC)
+	}
 	rpc := models.RPCHealthSummary{
 		Status: "not_sampled",
-		RPCURL: strings.TrimSpace(web.AppConfig.DefaultString("chain_rpc_url", "")),
+		RPCURL: publicRPCURL,
 	}
 	if s.repo.IsAvailable() {
 		if value, err := s.repo.GetStats(); err == nil {
@@ -74,6 +78,7 @@ func (s *TestnetService) Overview() (*models.TestnetOverviewResponse, error) {
 			smoke = runs.Items[0]
 		}
 		if value, err := s.repo.LatestRPCHealth(); err == nil && value.Status != "not_sampled" {
+			value.RPCURL = publicRPCURL
 			rpc = value
 		}
 	}
@@ -109,7 +114,7 @@ func (s *TestnetService) Overview() (*models.TestnetOverviewResponse, error) {
 	}
 
 	return &models.TestnetOverviewResponse{
-		Network:          "robinhoodTestnet",
+		Network:          "ethereumSepolia",
 		ChainID:          chainID(),
 		Deployment:       deployment,
 		Stats:            stats,
@@ -628,10 +633,11 @@ func (s *TestnetService) sampleRPCHealth() models.RPCHealthSummary {
 }
 
 func readDeploymentSummary() models.DeploymentSummary {
+	deploymentFile := filepath.Base(strings.TrimSpace(web.AppConfig.DefaultString("chain_deployment_file", canonicalDeploymentFile)))
 	candidates := []string{
-		filepath.Join("..", "deployments", "robinhood-testnet.json"),
-		filepath.Join("deployments", "robinhood-testnet.json"),
-		filepath.Join("..", "..", "deployments", "robinhood-testnet.json"),
+		filepath.Join("..", "deployments", deploymentFile),
+		filepath.Join("deployments", deploymentFile),
+		filepath.Join("..", "..", "deployments", deploymentFile),
 	}
 	var raw []byte
 	for _, candidate := range candidates {
@@ -648,9 +654,9 @@ func readDeploymentSummary() models.DeploymentSummary {
 		StableTokenAddress:    stringFromAny(contracts["usdGTest"]),
 		PlatformMultisig:      stringFromAny(contracts["platformMultisig"]),
 		ProjectImplementation: stringFromAny(contracts["seedXProjectImplementation"]),
-		DeploymentProfile:     "seedx_robinhood_20260725",
-		LatestProjectAddress:  stringFromAny(contracts["demoTradingProjectSXRT"]),
-		LatestProjectSymbol:   "SXRT",
+		DeploymentProfile:     stringFromAny(payload["protocolVersion"]),
+		LatestProjectAddress:  stringFromAny(payload["latestProject"]),
+		LatestProjectSymbol:   stringFromAny(payload["latestProjectSymbol"]),
 		DeployedAt:            stringFromAny(payload["deployedAt"]),
 		ScenarioRanAt:         stringFromAny(payload["scenarioRanAt"]),
 	}

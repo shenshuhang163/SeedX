@@ -110,7 +110,7 @@ func adminEnumDefinitions() []models.AdminEnumDefinition {
 			option("launch_failed", "发射失败", "认购截止后未满足合约发射条件。", "停止认购和交易，只允许符合条件的退款操作。", true),
 			option("trading", "曲线交易中", "节点认购成功并进入联合曲线交易。", "允许买卖、质押及参数 1-11 的治理提案。", false),
 			option("graduating", "毕业公告中", "毕业条件已满足且公告等待期正在进行。", "停止新买入；等待公告期完成后执行毕业。", false),
-			option("graduated", "已毕业", "流动性已迁移至外部毕业场所。", "Robinhood Testnet 禁用毕业写操作；若读取到历史毕业状态，曲线交易已结束。", true),
+			option("graduated", "已毕业", "流动性已迁移至 Uniswap v4。", "曲线交易已结束，后续交易和 LP 管理由 Uniswap v4 承接。", true),
 		}},
 		{Key: "supportStatus", LabelZh: "工单状态", Strict: true, Description: "写入接口会校验状态和值之间的流转关系。", Options: []models.AdminEnumOption{
 			option("open", "待处理", "工单已打开，等待或正在处理。", "进入待办统计；允许分配、回复和转为其他状态。", false),

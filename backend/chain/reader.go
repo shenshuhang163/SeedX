@@ -260,7 +260,7 @@ func (r *RPCProjectChainReader) readProjectStateAtBlock(projectAddress string, b
 		FeeIssuerBps: strconv.FormatUint(feeIssuerBps, 10), FeePlatformBps: strconv.FormatUint(feePlatformBps, 10),
 		LPFeeNodeBps: "", LPFeeCreatorBps: "", LPFeePlatformBps: "", NextProposalID: bigValue("nextProposalId").Uint64(), NodeVotingEpoch: bigValue("nodeVotingEpoch").Uint64(),
 		TotalVotingPower: normalizeVotingPowerWithUnit(bigValue("supplyNode"), nodeTokenUnit), LastSyncedAt: time.Now().Format(time.RFC3339),
-		DataSource: "robinhood-rpc",
+		DataSource: "chain-rpc",
 	}, nil
 }
 

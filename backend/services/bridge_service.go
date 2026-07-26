@@ -93,6 +93,8 @@ var testnetBridgeRoutes = []models.BridgeRouteConfig{
 	},
 }
 
+var errBridgeDisabled = errors.New("cross-chain bridge is disabled for the active network profile")
+
 type relayHTTPClient interface {
 	Do(*http.Request) (*http.Response, error)
 }
@@ -152,13 +154,19 @@ func (s *BridgeService) runtimeConfig() (bridgeRuntimeConfig, error) {
 func (s *BridgeService) Config() (*models.BridgeConfigResponse, error) {
 	config, err := s.runtimeConfig()
 	if err != nil {
+		if errors.Is(err, errBridgeDisabled) {
+			return &models.BridgeConfigResponse{
+				Enabled:        false,
+				DisabledReason: err.Error(),
+				SlippageBPS:    bridgeDefaultSlippageBPS,
+				Routes:         []models.BridgeRouteConfig{},
+			}, nil
+		}
 		return nil, err
 	}
 	routes := append([]models.BridgeRouteConfig(nil), config.Routes...)
 	return &models.BridgeConfigResponse{
-		Mode:        config.Mode,
-		SlippageBPS: config.SlippageBPS,
-		Routes:      routes,
+		Enabled: true, Mode: config.Mode, SlippageBPS: config.SlippageBPS, Routes: routes,
 	}, nil
 }
 
@@ -424,6 +432,10 @@ func doRelayRequest(client relayHTTPClient, req *http.Request) (json.RawMessage,
 }
 
 func loadBridgeRuntimeConfig() (bridgeRuntimeConfig, error) {
+	enabled, err := web.AppConfig.Bool("chain_bridge_enabled")
+	if err != nil || !enabled {
+		return bridgeRuntimeConfig{}, errBridgeDisabled
+	}
 	configuredMode := web.AppConfig.DefaultString("bridge_mode", "")
 	chainID, chainIDErr := web.AppConfig.Int64("chain_id")
 	mode, err := resolveBridgeMode(configuredMode, chainID, chainIDErr == nil)

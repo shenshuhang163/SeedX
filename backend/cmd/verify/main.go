@@ -25,8 +25,8 @@ import (
 )
 
 const (
-	expectedProtocolVersion  = "seedx_robinhood_20260725"
-	expectedSourceBundleHash = "0x1c2c23a71f8473748d4e4b6515b8d6b24735de792846a810c0540ea90d4651e5"
+	expectedProtocolVersion  = "seedx_sepolia_20260726_1a7f3ee7"
+	expectedSourceBundleHash = "0x1a7f3ee7fe7c7a2a37df3856636f1a48acb6243862044ab0a51f999f45993e6d"
 )
 
 type deploymentRecord struct {
@@ -181,7 +181,7 @@ func requestOrigin(parsed *url.URL) string {
 func main() {
 	logger := log.New(os.Stdout, "[verify] ", log.LstdFlags)
 	baseURL := flag.String("base-url", "http://127.0.0.1:8080", "base API URL")
-	deploymentPath := flag.String("deployment", filepath.Join("..", "deployments", "robinhood-testnet.json"), "deployment JSON path")
+	deploymentPath := flag.String("deployment", filepath.Join("..", "deployments", "sepolia.json"), "deployment JSON path")
 	requireAdmin := flag.Bool("require-admin", false, "fail when VERIFY_ADMIN_PRIVATE_KEY is missing and require admin/RBAC checks")
 	flag.Parse()
 
@@ -208,7 +208,7 @@ func main() {
 	}
 	storage, _ := health["storage"].(string)
 	if !strings.EqualFold(storage, "mysql") {
-		logger.Fatalf("health check failed: SeedX Robinhood 20260725 verification requires mysql storage, got %s", storage)
+		logger.Fatalf("health check failed: SeedX Sepolia 20260726 verification requires mysql storage, got %s", storage)
 	}
 	checks = append(checks, checkResult{name: "health", ok: true, note: fmt.Sprintf("storage=%s", storage)})
 
@@ -221,13 +221,26 @@ func main() {
 		strings.EqualFold(publicConfig.PlatformAddress, deployment.SeedXPlatform) &&
 		strings.EqualFold(publicConfig.StableTokenAddress, deployment.StableToken) &&
 		strings.EqualFold(publicConfig.ProjectRules, deployment.ProjectRules) &&
-		publicConfig.DeploymentStartBlock == deployment.DeploymentStartBlock && len(publicConfig.ScaleTiers) == 1 && !publicConfig.GraduationEnabled
+		publicConfig.DeploymentStartBlock == deployment.DeploymentStartBlock && len(publicConfig.ScaleTiers) == 1 &&
+		publicConfig.GraduationEnabled && publicConfig.BridgeEnabled
 	for _, tier := range publicConfig.ScaleTiers {
 		configOK = configOK && tier.Enabled && tier.NodeSaleDuration > 0 && tier.CurveParamsHash != "" && tier.CurvePointsHash != "" &&
 			tier.CurveFactoryCreated && tier.CurveRegistered && tier.DependencyIntegrityVerified && strings.EqualFold(tier.CurveCodeHash, tier.CurveRuntimeCodeHash)
 	}
 	configOK = configOK && publicConfig.DependencyIntegrity.Verified && publicConfig.DependencyIntegrity.AdapterDependencies.Verified
 	checks = append(checks, checkResult{name: "public-config", ok: configOK, note: fmt.Sprintf("protocol=%s tiers=%d start=%d", publicConfig.ProtocolVersion, len(publicConfig.ScaleTiers), publicConfig.DeploymentStartBlock)})
+
+	bridgeConfig, err := getJSON[models.BridgeConfigResponse](client, *baseURL, "/api/bridge/config")
+	if err != nil {
+		logger.Fatalf("bridge config check failed: %v", err)
+	}
+	bridgeConfigOK := bridgeConfig.Enabled && bridgeConfig.Mode == "testnet" &&
+		bridgeConfig.SlippageBPS == 100 && len(bridgeConfig.Routes) == 2
+	checks = append(checks, checkResult{
+		name: "bridge-config",
+		ok:   bridgeConfigOK,
+		note: fmt.Sprintf("enabled=%t mode=%s routes=%d slippageBps=%d", bridgeConfig.Enabled, bridgeConfig.Mode, len(bridgeConfig.Routes), bridgeConfig.SlippageBPS),
+	})
 
 	overview, err := getJSON[map[string]any](client, *baseURL, "/api/testnet/overview")
 	if err != nil {
@@ -358,7 +371,7 @@ func main() {
 		if err != nil {
 			logger.Fatalf("admin platform check failed: %v", err)
 		}
-		checks = append(checks, checkResult{name: "admin-platform", ok: platformConfig.ProtocolVersion == expectedProtocolVersion && strings.EqualFold(platformConfig.SourceBundleHash, expectedSourceBundleHash) && len(platformConfig.ScaleTiers) == 2, note: fmt.Sprintf("protocol=%s tiers=%d", platformConfig.ProtocolVersion, len(platformConfig.ScaleTiers))})
+		checks = append(checks, checkResult{name: "admin-platform", ok: platformConfig.ProtocolVersion == expectedProtocolVersion && strings.EqualFold(platformConfig.SourceBundleHash, expectedSourceBundleHash) && len(platformConfig.ScaleTiers) == 1, note: fmt.Sprintf("protocol=%s tiers=%d", platformConfig.ProtocolVersion, len(platformConfig.ScaleTiers))})
 
 		diagnostics, err := getJSON[models.AdminDiagnosticsResponse](client, *baseURL, "/api/admin/diagnostics", authHeaders)
 		if err != nil {
@@ -565,10 +578,10 @@ func loadDeployment(path string) (*deploymentRecord, error) {
 		Network: deployment.Network.Name, ChainID: deployment.Network.ChainID,
 		Deployer: deployment.Roles.PlatformAdmin, StableToken: deployment.Contracts.USDGTest,
 		SeedXPlatform: deployment.Contracts.SeedXPlatform, PlatformPayout: deployment.Roles.PlatformPayout,
-		CreationFee: deployment.Params.CreationFee, LatestProject: deployment.Contracts.DemoTradingProjectSXRT,
+		CreationFee: deployment.Params.CreationFee, LatestProject: deployment.LatestProject,
 		ProjectRules: deployment.Contracts.SeedXProjectRules, SourceBundleHash: deployment.Build.SourceBundleHash,
 		DeploymentStartBlock: deployment.DeploymentStartBlock,
-		LatestProjectSym:     "SXRT", User: deployment.Roles.PlatformAdmin,
+		LatestProjectSym:     deployment.LatestProjectSymbol, User: deployment.Roles.PlatformAdmin,
 	}, nil
 }
 

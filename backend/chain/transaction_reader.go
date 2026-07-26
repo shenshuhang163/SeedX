@@ -48,7 +48,7 @@ func (r *RPCTransactionReader) GetTransactionStatus(txHash string) (*models.Tran
 		TxHash:     txHash,
 		ChainID:    r.chainID,
 		Status:     "unknown",
-		DataSource: "robinhood-rpc",
+		DataSource: "chain-rpc",
 	}
 
 	latestBlock, err := LatestBlockNumber(ctx, r.client)

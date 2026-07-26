@@ -561,7 +561,7 @@ func (s *ProjectService) BuildProjectActionTxParamsForUser(projectAddress string
 		return nil, errors.New("invalid authenticated wallet address")
 	}
 	if graduationDisabledOnCurrentNetwork() && isGraduationAction(req.Action) {
-		return nil, errors.New("graduation actions are disabled on Robinhood Testnet because only test-only Uniswap v4 dependencies are deployed")
+		return nil, errors.New("graduation actions are disabled for the active network profile")
 	}
 	if err := normalizeProjectActionStableAmounts(&req); err != nil {
 		return nil, err
@@ -628,14 +628,14 @@ func currentRPCBlock() uint64 {
 // The short cache is only for display endpoints; transaction generation always bypasses it.
 func (s *ProjectService) PreviewLPFeeCollection(projectAddress string) (*models.LPFeeCollectPreview, error) {
 	if graduationDisabledOnCurrentNetwork() {
-		return &models.LPFeeCollectPreview{UnavailableReason: "LP fee collection is unavailable while graduation is disabled on Robinhood Testnet"}, nil
+		return &models.LPFeeCollectPreview{UnavailableReason: "LP fee collection is unavailable while graduation is disabled for the active network profile"}, nil
 	}
 	return s.previewLPFeeCollection(projectAddress, true)
 }
 
 func graduationDisabledOnCurrentNetwork() bool {
-	deployment, err := loadCanonicalDeployment()
-	return err == nil && chainID() == deployment.Network.ChainID && deployment.Status.GraduationFrontendMustBeDisabledOnChainID
+	enabled, err := web.AppConfig.Bool("chain_graduation_enabled")
+	return err != nil || !enabled
 }
 
 func isGraduationAction(action string) bool {
@@ -1716,7 +1716,7 @@ func chainID() int64 {
 	id, err := web.AppConfig.Int64("chain_id")
 	if err != nil || id == 0 {
 		// Never choose a network default when generating a wallet transaction.
-		panic("chain_id is required; configure Robinhood Testnet as 46630 for this handoff")
+		panic("chain_id is required; configure the active deployment network explicitly")
 	}
 	return id
 }

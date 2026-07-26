@@ -17,7 +17,10 @@ import (
 	"github.com/ethereum/go-ethereum/rpc"
 )
 
-const multicall3Address = "0xcA11bde05977b3631167028862bE2a173976CA11"
+const (
+	multicall3Address  = "0xcA11bde05977b3631167028862bE2a173976CA11"
+	rpcBatchMaxEntries = 3
+)
 
 const multicall3ABIJSON = `[{"inputs":[{"components":[{"internalType":"address","name":"target","type":"address"},{"internalType":"bool","name":"allowFailure","type":"bool"},{"internalType":"bytes","name":"callData","type":"bytes"}],"internalType":"struct Multicall3.Call3[]","name":"calls","type":"tuple[]"}],"name":"aggregate3","outputs":[{"components":[{"internalType":"bool","name":"success","type":"bool"},{"internalType":"bytes","name":"returnData","type":"bytes"}],"internalType":"struct Multicall3.Result[]","name":"returnData","type":"tuple[]"}],"stateMutability":"payable","type":"function"}]`
 
@@ -130,7 +133,7 @@ func (c *rpcMulticallCounters) recordFallback(aggregateFailed bool) {
 }
 
 func supportsMulticall3(chainID int64) bool {
-	return chainID == 56 || chainID == 97
+	return chainID == 56 || chainID == 97 || chainID == 11155111
 }
 
 func aggregateContractCalls(ctx context.Context, client *ethclient.Client, blockNumber *big.Int, calls []ContractCall) ([]ContractCallResult, error) {
@@ -192,8 +195,14 @@ func rpcBatchContractCalls(ctx context.Context, client *ethclient.Client, blockN
 			map[string]interface{}{"to": call.Target, "data": hexutil.Bytes(call.Data)}, blockTag,
 		}, Result: &outputs[index]}
 	}
-	if err := client.Client().BatchCallContext(ctx, batch); err != nil {
-		return nil, err
+	for start := 0; start < len(batch); start += rpcBatchMaxEntries {
+		end := start + rpcBatchMaxEntries
+		if end > len(batch) {
+			end = len(batch)
+		}
+		if err := client.Client().BatchCallContext(ctx, batch[start:end]); err != nil {
+			return nil, err
+		}
 	}
 	results := make([]ContractCallResult, len(calls))
 	for index := range calls {

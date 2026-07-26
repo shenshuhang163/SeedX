@@ -432,7 +432,7 @@ func (r *IndexerRepository) UpsertProjectFromCreatedEvent(event models.IndexedCh
 			created_tx_hash = COALESCE(created_tx_hash, VALUES(created_tx_hash)),
 			created_block = COALESCE(created_block, VALUES(created_block)),
 			updated_at = CURRENT_TIMESTAMP(3)
-	`, strings.ToLower(payload.ProjectAddress), web.AppConfig.DefaultString("protocol_version", "seedx_robinhood_20260725"), payload.TokenName, strings.ToUpper(payload.TokenSymbol),
+	`, strings.ToLower(payload.ProjectAddress), web.AppConfig.DefaultString("protocol_version", "seedx_sepolia_20260726_1a7f3ee7"), payload.TokenName, strings.ToUpper(payload.TokenSymbol),
 		strings.ToLower(payload.Issuer), payload.ScaleTier, nullableAddress(payload.CreateParams.AltToken), defaultStringRepo(payload.CreateParams.AltTokenPerNode, "0"),
 		decimalMulDiv(defaultStringRepo(payload.CreateParams.BuyFeeRate, "0"), "1", "1000000"),
 		decimalMulDiv(defaultStringRepo(payload.CreateParams.SellFeeRate, "0"), "1", "1000000"),
@@ -3163,7 +3163,7 @@ func decimalFromWeiString(value string) string {
 	return decimalFromUnitsString(value, 18)
 }
 
-// USDGTest uses the 6-decimal unit specified by the Robinhood handoff. Keep
+// USDGTest uses the 6-decimal unit specified by the active handoff. Keep
 // project-token conversion separate because project tokens remain 18 decimals.
 func decimalFromStableString(value string) string {
 	decimals, err := web.AppConfig.Int("chain_stable_token_decimals")

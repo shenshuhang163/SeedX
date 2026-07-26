@@ -97,9 +97,9 @@ SET @seedx_ddl = (
   SELECT IF(
     COUNT(*) = 1
       AND MAX(character_maximum_length) >= 64
-      AND COALESCE(MAX(column_default), '') = 'seedx_robinhood_20260725',
+      AND COALESCE(MAX(column_default), '') = 'seedx_sepolia_20260726_1a7f3ee7',
     'SELECT 1',
-    'ALTER TABLE projects MODIFY COLUMN protocol_version varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT ''seedx_robinhood_20260725'''
+    'ALTER TABLE projects MODIFY COLUMN protocol_version varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT ''seedx_sepolia_20260726_1a7f3ee7'''
   )
   FROM information_schema.columns
   WHERE table_schema = DATABASE() AND table_name = 'projects' AND column_name = 'protocol_version'

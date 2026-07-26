@@ -1,6 +1,6 @@
 package models
 
-// SeedXDeployment mirrors the Robinhood handoff deployment record. It intentionally
+// SeedXDeployment mirrors the active handoff deployment record. It intentionally
 // excludes test-account private keys: backend integration only needs public protocol data.
 type SeedXDeployment struct {
 	Network struct {
@@ -15,8 +15,9 @@ type SeedXDeployment struct {
 		SourceBundleHash string `json:"sourceBundleHash"`
 	} `json:"build"`
 	Status struct {
-		StableTokenMode                           string `json:"stableTokenMode"`
-		GraduationFrontendMustBeDisabledOnChainID bool   `json:"graduationFrontendMustBeDisabledOnChainId46630"`
+		StableTokenMode            string `json:"stableTokenMode"`
+		OfficialUniswapV4OnTestnet bool   `json:"officialUniswapV4OnTestnet"`
+		GraduationVerified         bool   `json:"graduationVerified"`
 	} `json:"status"`
 	Roles struct {
 		PlatformPayout    string   `json:"platformPayout"`
@@ -33,14 +34,22 @@ type SeedXDeployment struct {
 		SeedXProjectImplementation string `json:"seedXProjectImplementation"`
 		PlatformMultisig           string `json:"platformMultisig"`
 		SeedXPlatform              string `json:"seedXPlatform"`
-		UniswapV4GraduationAdapter string `json:"uniswapV4GraduationAdapterTestOnly"`
-		SeedXUniswapV4Hook         string `json:"seedXUniswapV4HookTestOnly"`
-		UniswapV4Permit2           string `json:"mockPermit2TestOnly"`
-		UniswapV4PoolManager       string `json:"mockUniswapV4PoolManagerTestOnly"`
-		UniswapV4PositionManager   string `json:"mockUniswapV4PositionManagerTestOnly"`
-		DemoNodeSaleProjectSXRN    string `json:"demoNodeSaleProjectSXRN"`
-		DemoTradingProjectSXRT     string `json:"demoTradingProjectSXRT"`
+		UniswapV4GraduationAdapter string `json:"uniswapV4GraduationAdapter"`
+		SeedXUniswapV4Hook         string `json:"seedXUniswapV4Hook"`
+		UniswapV4Permit2           string `json:"-"`
+		UniswapV4PoolManager       string `json:"-"`
+		UniswapV4PositionManager   string `json:"-"`
+		DemoNodeSaleProjectSXSN    string `json:"demoNodeSaleProjectSXSN"`
+		DemoGraduationProjectSXSG  string `json:"demoGraduationProjectSXSG"`
 	} `json:"contracts"`
+	OfficialUniswapV4 struct {
+		PoolManager     string `json:"poolManager"`
+		PositionManager string `json:"positionManager"`
+		Permit2         string `json:"permit2"`
+		UniversalRouter string `json:"universalRouter"`
+		StateView       string `json:"stateView"`
+		Quoter          string `json:"quoter"`
+	} `json:"officialUniswapV4"`
 	Params struct {
 		StableDecimals  uint8  `json:"stableDecimals"`
 		StableUnit      string `json:"stableUnit"`
@@ -70,11 +79,9 @@ type SeedXDeployment struct {
 		PoolManagerCodeHash              string `json:"poolManagerCodeHash"`
 		Permit2CodeHash                  string `json:"permit2CodeHash"`
 	} `json:"dependencyIntegrity"`
-	// Derived by the backend from the immutable handoff baseline; it is not a
-	// field in the public deployment JSON.
-	ProtocolVersion      string `json:"-"`
-	LatestProject        string `json:"-"`
-	LatestProjectSymbol  string `json:"-"`
+	ProtocolVersion      string `json:"protocolVersion"`
+	LatestProject        string `json:"latestProject"`
+	LatestProjectSymbol  string `json:"latestProjectSymbol"`
 	DeploymentStartBlock uint64 `json:"deploymentStartBlock"`
 	GeneratedAt          string `json:"generatedAt"`
 }

@@ -455,10 +455,10 @@ func (r *ProjectRepository) GetOnChainState(projectAddress string) (models.OnCha
 	if err != nil {
 		return state, err
 	}
-	if chainID, err := strconv.ParseInt(strings.TrimSpace(web.AppConfig.DefaultString("chain_id", "46630")), 10, 64); err == nil && chainID > 0 {
+	if chainID, err := strconv.ParseInt(strings.TrimSpace(web.AppConfig.DefaultString("chain_id", "11155111")), 10, 64); err == nil && chainID > 0 {
 		state.ChainID = chainID
 	} else {
-		state.ChainID = 46630
+		state.ChainID = 11155111
 	}
 	state.CurveSupply = state.SupplyTotal
 	state.DataSource = "mysql-snapshot"

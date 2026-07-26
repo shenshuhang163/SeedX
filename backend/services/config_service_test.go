@@ -2,13 +2,13 @@ package services
 
 import "testing"
 
-func TestCanonicalDeploymentMatchesRobinhood20260725Handoff(t *testing.T) {
+func TestCanonicalDeploymentMatchesSepolia20260726Handoff(t *testing.T) {
 	deployment, err := loadCanonicalDeployment()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !matchesCanonicalRobinhoodDeployment(deployment) {
-		t.Fatal("canonical deployment does not match the Robinhood 20260725 handoff")
+	if !matchesCanonicalSepoliaDeployment(deployment) {
+		t.Fatal("canonical deployment does not match the Sepolia 20260726 handoff")
 	}
 }
 
@@ -20,13 +20,13 @@ func TestCanonicalDeploymentRejectsTamperedAddressOrHash(t *testing.T) {
 
 	tamperedAddress := *deployment
 	tamperedAddress.Contracts.SeedXPlatform = deployment.Contracts.USDGTest
-	if matchesCanonicalRobinhoodDeployment(&tamperedAddress) {
+	if matchesCanonicalSepoliaDeployment(&tamperedAddress) {
 		t.Fatal("tampered platform address was accepted")
 	}
 
 	tamperedHash := *deployment
 	tamperedHash.DependencyIntegrity.Permit2CodeHash = deployment.DependencyIntegrity.PoolManagerCodeHash
-	if matchesCanonicalRobinhoodDeployment(&tamperedHash) {
+	if matchesCanonicalSepoliaDeployment(&tamperedHash) {
 		t.Fatal("tampered Permit2 code hash was accepted")
 	}
 }

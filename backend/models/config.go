@@ -20,10 +20,12 @@ type PublicConfigResponse struct {
 	GraduationAdapter        string                      `json:"graduationAdapter"`
 	GraduationEnabled        bool                        `json:"graduationEnabled"`
 	GraduationDisabledReason string                      `json:"graduationDisabledReason,omitempty"`
-	UniswapV4Hook            string                      `json:"uniswapV4HookTestOnly"`
-	UniswapV4PositionManager string                      `json:"uniswapV4PositionManagerTestOnly"`
-	UniswapV4PoolManager     string                      `json:"uniswapV4PoolManagerTestOnly"`
-	UniswapV4Permit2         string                      `json:"uniswapV4Permit2TestOnly"`
+	BridgeEnabled            bool                        `json:"bridgeEnabled"`
+	BridgeDisabledReason     string                      `json:"bridgeDisabledReason,omitempty"`
+	UniswapV4Hook            string                      `json:"uniswapV4Hook"`
+	UniswapV4PositionManager string                      `json:"uniswapV4PositionManager"`
+	UniswapV4PoolManager     string                      `json:"uniswapV4PoolManager"`
+	UniswapV4Permit2         string                      `json:"uniswapV4Permit2"`
 	CreationFee              string                      `json:"creationFee"`
 	SourceBundleHash         string                      `json:"sourceBundleHash"`
 	DeploymentStartBlock     uint64                      `json:"deploymentStartBlock"`

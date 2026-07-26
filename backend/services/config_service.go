@@ -16,9 +16,10 @@ import (
 type ConfigService struct{}
 
 const (
-	canonicalProtocolVersion             = "seedx_robinhood_20260725"
-	canonicalSourceBundleHash            = "0x1c2c23a71f8473748d4e4b6515b8d6b24735de792846a810c0540ea90d4651e5"
-	canonicalDeploymentStartBlock uint64 = 93176831
+	canonicalProtocolVersion             = "seedx_sepolia_20260726_1a7f3ee7"
+	canonicalSourceBundleHash            = "0x1a7f3ee7fe7c7a2a37df3856636f1a48acb6243862044ab0a51f999f45993e6d"
+	canonicalDeploymentStartBlock uint64 = 11354113
+	canonicalDeploymentFile              = "sepolia.json"
 )
 
 func NewConfigService() *ConfigService { return &ConfigService{} }
@@ -30,7 +31,7 @@ func (s *ConfigService) GetPublicConfig() (*models.PublicConfigResponse, error) 
 	}
 	tier, ok := loadScaleTierConfig(deployment.Params.ScaleTier)
 	if !ok {
-		return nil, errors.New("configured Robinhood scale tier is unavailable on chain")
+		return nil, errors.New("configured Sepolia scale tier is unavailable on chain")
 	}
 	tier.TierName = deployment.Params.ScaleTierName
 	creationFee, err := currentPlatformCreationFee()
@@ -42,16 +43,26 @@ func (s *ConfigService) GetPublicConfig() (*models.PublicConfigResponse, error) 
 		return nil, err
 	}
 	walletConnectProjectID := strings.TrimSpace(web.AppConfig.DefaultString("walletconnect_project_id", ""))
+	graduationEnabled, _ := web.AppConfig.Bool("chain_graduation_enabled")
+	bridgeEnabled, _ := web.AppConfig.Bool("chain_bridge_enabled")
+	graduationDisabledReason := ""
+	if !graduationEnabled {
+		graduationDisabledReason = "Graduation is disabled by the active network profile."
+	}
+	bridgeDisabledReason := ""
+	if !bridgeEnabled {
+		bridgeDisabledReason = "Cross-chain bridge is not part of the SeedX Sepolia deployment profile."
+	}
 	return &models.PublicConfigResponse{
 		ProtocolVersion: deployment.ProtocolVersion, ChainID: deployment.Network.ChainID, ChainName: deployment.Network.Name,
-		RPCURL: chainRPCURL(), ExplorerURL: deployment.Network.Explorer,
+		RPCURL: strings.TrimSpace(deployment.Network.RPC), ExplorerURL: deployment.Network.Explorer,
 		StableTokenAddress: strings.ToLower(deployment.Contracts.USDGTest), StableTokenSymbol: "USDGTest", StableTokenDecimals: deployment.Params.StableDecimals,
 		PlatformAddress: strings.ToLower(deployment.Contracts.SeedXPlatform), PlatformMultisig: strings.ToLower(deployment.Contracts.PlatformMultisig),
 		PlatformPayout: strings.ToLower(deployment.Roles.PlatformPayout), PlatformAdmin: strings.ToLower(deployment.Roles.PlatformAdmin), CreationFeeAdmin: strings.ToLower(deployment.Roles.CreationFeeAdmin),
 		CurveTableRegistry: strings.ToLower(deployment.Contracts.CurveTableRegistry), ProjectImplementation: strings.ToLower(deployment.Contracts.SeedXProjectImplementation), ProjectRules: strings.ToLower(deployment.Contracts.SeedXProjectRules),
-		GraduationAdapter: strings.ToLower(deployment.Contracts.UniswapV4GraduationAdapter), GraduationEnabled: false,
-		GraduationDisabledReason: "Graduation is disabled on Robinhood Testnet because the handoff only includes test-only Uniswap v4 dependencies.",
-		UniswapV4Hook:            strings.ToLower(deployment.Contracts.SeedXUniswapV4Hook), UniswapV4PositionManager: strings.ToLower(deployment.Contracts.UniswapV4PositionManager),
+		GraduationAdapter: strings.ToLower(deployment.Contracts.UniswapV4GraduationAdapter), GraduationEnabled: graduationEnabled,
+		GraduationDisabledReason: graduationDisabledReason, BridgeEnabled: bridgeEnabled, BridgeDisabledReason: bridgeDisabledReason,
+		UniswapV4Hook: strings.ToLower(deployment.Contracts.SeedXUniswapV4Hook), UniswapV4PositionManager: strings.ToLower(deployment.Contracts.UniswapV4PositionManager),
 		UniswapV4PoolManager: strings.ToLower(deployment.Contracts.UniswapV4PoolManager), UniswapV4Permit2: strings.ToLower(deployment.Contracts.UniswapV4Permit2),
 		CreationFee: formatDecimalUnits(creationFee, int(deployment.Params.StableDecimals)), SourceBundleHash: strings.ToLower(deployment.Build.SourceBundleHash), DeploymentStartBlock: deployment.DeploymentStartBlock,
 		ScaleTiers: []models.ScaleTierSnapshot{scaleTierSnapshot(tier)}, DependencyIntegrity: dependencyIntegrity,
@@ -69,7 +80,11 @@ func loadCanonicalDeployment() (*models.SeedXDeployment, error) {
 	}
 	var raw []byte
 	for directory, depth := root, 0; depth < 4; depth++ {
-		path := filepath.Join(directory, "deployments", "robinhood-testnet.json")
+		deploymentFile := filepath.Base(strings.TrimSpace(web.AppConfig.DefaultString("chain_deployment_file", canonicalDeploymentFile)))
+		if deploymentFile == "." || deploymentFile == "" {
+			deploymentFile = canonicalDeploymentFile
+		}
+		path := filepath.Join(directory, "deployments", deploymentFile)
 		if data, readErr := os.ReadFile(path); readErr == nil {
 			raw = data
 			break
@@ -81,39 +96,43 @@ func loadCanonicalDeployment() (*models.SeedXDeployment, error) {
 		directory = parent
 	}
 	if len(raw) == 0 {
-		return nil, errors.New("canonical deployments/robinhood-testnet.json is required")
+		return nil, errors.New("canonical deployments/" + canonicalDeploymentFile + " is required")
 	}
 	var deployment models.SeedXDeployment
 	if err := json.Unmarshal(raw, &deployment); err != nil {
 		return nil, errors.New("invalid canonical deployment: " + err.Error())
 	}
-	deployment.ProtocolVersion = canonicalProtocolVersion
-	deployment.DeploymentStartBlock = canonicalDeploymentStartBlock
-	deployment.LatestProject = deployment.Contracts.DemoTradingProjectSXRT
-	deployment.LatestProjectSymbol = "SXRT"
-	if !matchesCanonicalRobinhoodDeployment(&deployment) {
-		return nil, errors.New("canonical deployment does not exactly match the SeedX Robinhood 20260725 handoff")
+	deployment.Contracts.UniswapV4PositionManager = deployment.OfficialUniswapV4.PositionManager
+	deployment.Contracts.UniswapV4PoolManager = deployment.OfficialUniswapV4.PoolManager
+	deployment.Contracts.UniswapV4Permit2 = deployment.OfficialUniswapV4.Permit2
+	if !matchesCanonicalSepoliaDeployment(&deployment) {
+		return nil, errors.New("canonical deployment does not exactly match the SeedX Sepolia 20260726 handoff")
 	}
 	return &deployment, nil
 }
 
-func matchesCanonicalRobinhoodDeployment(deployment *models.SeedXDeployment) bool {
-	if deployment == nil || deployment.Network.ChainID != 46630 || deployment.Params.StableDecimals != 6 ||
-		deployment.Params.StableUnit != "1000000" || !sameHash(deployment.Build.SourceBundleHash, canonicalSourceBundleHash) {
+func matchesCanonicalSepoliaDeployment(deployment *models.SeedXDeployment) bool {
+	if deployment == nil || deployment.Network.ChainID != 11155111 || deployment.Params.StableDecimals != 6 ||
+		deployment.Params.StableUnit != "1000000" || deployment.ProtocolVersion != canonicalProtocolVersion ||
+		deployment.DeploymentStartBlock != canonicalDeploymentStartBlock ||
+		!sameHash(deployment.Build.SourceBundleHash, canonicalSourceBundleHash) {
 		return false
 	}
 	addresses := [][2]string{
 		{deployment.Contracts.USDGTest, "0x4a9Aa559819F0614265C7D860952a370318C50fD"},
-		{deployment.Contracts.CurveTableRegistry, "0xda33C6909419e0010E381526D8dA802951b76cFa"},
-		{deployment.Contracts.CurveTable, "0x0a725A72e7210cFe04B4b24BC101F72Ab5Fa8ccE"},
-		{deployment.Contracts.SeedXProjectRules, "0x870235185e6FaF8dEBa62cc821e9A792d77C4558"},
-		{deployment.Contracts.SeedXProjectImplementation, "0x6fc68689f98Dd019fd126A01F714f10D093be4e3"},
-		{deployment.Contracts.PlatformMultisig, "0x71e3d6BD7ce3D721AfcFb3E137b6E019765c59A6"},
-		{deployment.Contracts.SeedXPlatform, "0xcBfC14A8e46ABe8e21dC584E357c1b4C08eD0F32"},
-		{deployment.Contracts.UniswapV4GraduationAdapter, "0x23734abb1bc54E3C0aeF4e5D3169E188CBcb54Eb"},
-		{deployment.Contracts.SeedXUniswapV4Hook, "0xCBB323D062246Cc63e43dA40F21Bd08e02CCe200"},
-		{deployment.Contracts.DemoNodeSaleProjectSXRN, "0x1914c9b016355f210A747552B9DB0A5C8f2FCBA6"},
-		{deployment.Contracts.DemoTradingProjectSXRT, "0xBb358FBD58c40566692154187a1480ecF8e19996"},
+		{deployment.Contracts.CurveTableRegistry, "0x4b908c863C56CBD57c60Ed3ceCC34A1F4d6a5240"},
+		{deployment.Contracts.CurveTable, "0xe1FbA9411Fd12f59bb6440C8B299b1Ced876F48A"},
+		{deployment.Contracts.SeedXProjectRules, "0xc3A9Ceec9a468cA2bC3833C53e79B54C3ADE4932"},
+		{deployment.Contracts.SeedXProjectImplementation, "0x03C77316D7f6Ce6f746Eedca4f8323fcDA2646f3"},
+		{deployment.Contracts.PlatformMultisig, "0xda33C6909419e0010E381526D8dA802951b76cFa"},
+		{deployment.Contracts.SeedXPlatform, "0x870235185e6FaF8dEBa62cc821e9A792d77C4558"},
+		{deployment.Contracts.UniswapV4GraduationAdapter, "0xAc3f9b45860a9B07996dc943e272C23aFAB384F6"},
+		{deployment.Contracts.SeedXUniswapV4Hook, "0x6f425EeBAf54e96Bf3ce266A6046adEaDe672200"},
+		{deployment.Contracts.DemoNodeSaleProjectSXSN, "0x06Aa99A3246aA09f05628641009e7E769f00716a"},
+		{deployment.Contracts.DemoGraduationProjectSXSG, "0x078B8A873A07f2B13D593Bc60a7aFa94d0e7BaaC"},
+		{deployment.OfficialUniswapV4.PoolManager, "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543"},
+		{deployment.OfficialUniswapV4.PositionManager, "0x429ba70129df741B2Ca2a85BC3A2a3328e5c09b4"},
+		{deployment.OfficialUniswapV4.Permit2, "0x000000000022D473030F116dDEE9F6B43aC78BA3"},
 		{deployment.Roles.PlatformPayout, deployment.Contracts.PlatformMultisig},
 		{deployment.Roles.CreationFeeAdmin, deployment.Contracts.PlatformMultisig},
 	}
@@ -122,12 +141,12 @@ func matchesCanonicalRobinhoodDeployment(deployment *models.SeedXDeployment) boo
 			return false
 		}
 	}
-	return deployment.Params.GraduationVenue == 1 && deployment.Status.GraduationFrontendMustBeDisabledOnChainID &&
-		sameHash(deployment.Params.ScaleTier, "0x5f29312cab093eb64e4389e74702bf966d293cc5adcf2539d4ad56ec101ee7ff") &&
-		sameHash(deployment.DependencyIntegrity.TrustedGraduationAdapterCodeHash, "0xb735e8046373b5d9e276e9163ea1e26ef158289731f8f2913d7414b9082be534") &&
-		sameHash(deployment.DependencyIntegrity.PositionManagerCodeHash, "0x42cb2bb38cd93e376f2398f40f321081b56a970e6191426c210c9c54219a1bd2") &&
-		sameHash(deployment.DependencyIntegrity.PoolManagerCodeHash, "0x0ad363cc5ed17ef94c87cd8e71fd435fec918eb180c89e56aa51d32fb4557185") &&
-		sameHash(deployment.DependencyIntegrity.Permit2CodeHash, "0xb932753ef2da780e278ed1c6452b40928371e0805031600f13aaa4f3cf9f87e9")
+	return deployment.Params.GraduationVenue == 1 && deployment.Status.OfficialUniswapV4OnTestnet && deployment.Status.GraduationVerified &&
+		sameHash(deployment.Params.ScaleTier, "0x86522805da929082b0e571cebd9f40404c0c87d96205c3ddb13fe05baacda0ac") &&
+		sameHash(deployment.DependencyIntegrity.TrustedGraduationAdapterCodeHash, "0xc76a5080a588de51683bf1fbc3cd40e84f245a505943be7ab5eca46dabb4cd41") &&
+		sameHash(deployment.DependencyIntegrity.PositionManagerCodeHash, "0xcffd746f78c2b50aafd19076bbe9c48f14446e5248fc5d76b9b4896610e51aab") &&
+		sameHash(deployment.DependencyIntegrity.PoolManagerCodeHash, "0x09930125a49f5b95caf8052991cc14d1240dca8b43f42b899115b86867e4bce1") &&
+		sameHash(deployment.DependencyIntegrity.Permit2CodeHash, "0x96d9f5c3f0fb0423426b7f970186235b7347027f4e5c19c40c412b7d97fc3751")
 }
 
 func sameAddress(actual, expected string) bool {

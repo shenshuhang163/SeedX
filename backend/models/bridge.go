@@ -33,9 +33,11 @@ type BridgeRouteConfig struct {
 }
 
 type BridgeConfigResponse struct {
-	Mode        string              `json:"mode"`
-	SlippageBPS int                 `json:"slippageBps"`
-	Routes      []BridgeRouteConfig `json:"routes"`
+	Enabled        bool                `json:"enabled"`
+	DisabledReason string              `json:"disabledReason,omitempty"`
+	Mode           string              `json:"mode,omitempty"`
+	SlippageBPS    int                 `json:"slippageBps"`
+	Routes         []BridgeRouteConfig `json:"routes"`
 }
 
 type BridgeQuoteResponse struct {
