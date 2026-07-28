@@ -1,0 +1,57 @@
+{
+  "protocolVersion": "seedx_sepolia_20260726_1a7f3ee7",
+  "sourceBundleHash": "0x1a7f3ee7fe7c7a2a37df3856636f1a48acb6243862044ab0a51f999f45993e6d",
+  "deploymentStartBlock": 11354113,
+  "network": {
+    "chainId": 11155111,
+    "chainIdHex": "0xaa36a7",
+    "chainName": "Ethereum Sepolia",
+    "nativeCurrency": {
+      "name": "Sepolia Ether",
+      "symbol": "ETH",
+      "decimals": 18
+    },
+    "rpcUrl": "https://sepolia.drpc.org",
+    "explorerUrl": "https://sepolia.etherscan.io",
+    "faucetUrl": "https://cloud.google.com/application/web3/faucet/ethereum/sepolia"
+  },
+  "contracts": {
+    "stableTokenAddress": "0x4a9Aa559819F0614265C7D860952a370318C50fD",
+    "stableTokenSymbol": "USDGTest",
+    "stableTokenDecimals": 6,
+    "platformAddress": "0x870235185e6FaF8dEBa62cc821e9A792d77C4558",
+    "platformMultisig": "0xda33C6909419e0010E381526D8dA802951b76cFa",
+    "curveTableRegistry": "0x4b908c863C56CBD57c60Ed3ceCC34A1F4d6a5240",
+    "projectImplementation": "0x03C77316D7f6Ce6f746Eedca4f8323fcDA2646f3",
+    "projectRules": "0xc3A9Ceec9a468cA2bC3833C53e79B54C3ADE4932",
+    "graduationAdapter": "0xAc3f9b45860a9B07996dc943e272C23aFAB384F6",
+    "uniswapV4Hook": "0x6f425EeBAf54e96Bf3ce266A6046adEaDe672200"
+  },
+  "projects": {
+    "nodeSale": {
+      "symbol": "SXSN",
+      "address": "0x06Aa99A3246aA09f05628641009e7E769f00716a"
+    },
+    "graduation": {
+      "symbol": "SXSG",
+      "address": "0x078B8A873A07f2B13D593Bc60a7aFa94d0e7BaaC",
+      "poolId": "0x93714200f40351154f8fdee7e845c661e447cac4ddc8b51abae6817001d5f86b",
+      "lpNftTokenId": "37817"
+    }
+  },
+  "officialUniswapV4": {
+    "poolManager": "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543",
+    "positionManager": "0x429ba70129df741B2Ca2a85BC3A2a3328e5c09b4",
+    "permit2": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+    "universalRouter": "0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b",
+    "stateView": "0xe1dd9c3fa50edb962e442f60dfbc432e24537e4c",
+    "quoter": "0x61b3f2011a92d183c7dbadbda940a7555ccf9227"
+  },
+  "features": {
+    "graduationEnabled": true,
+    "lpFeeCollectionEnabled": true,
+    "bridgeEnabled": true,
+    "bridgeMode": "testnet",
+    "bridgeScope": "Relay testnet route: Sepolia native ETH <-> Base Sepolia native ETH. This is an application feature and does not deploy a SeedX bridge contract."
+  }
+}

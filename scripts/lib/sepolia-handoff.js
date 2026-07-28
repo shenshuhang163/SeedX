@@ -1,0 +1,436 @@
+const { Wallet, ZeroAddress, getAddress } = require("ethers");
+
+const SEPOLIA_CHAIN_ID = 11155111;
+const EXPECTED_HOOK_FLAGS = 0x2200n;
+const REQUIRED_CONTRACTS = Object.freeze([
+  "usdGTest",
+  "curveTableRegistry",
+  "curveTable",
+  "seedXProjectRules",
+  "seedXProjectImplementation",
+  "platformMultisig",
+  "seedXPlatform",
+  "uniswapV4GraduationAdapter",
+  "seedXUniswapV4Hook",
+  "demoNodeSaleProjectSXSN",
+  "demoGraduationProjectSXSG"
+]);
+const OFFICIAL_UNISWAP_V4 = Object.freeze({
+  poolManager: "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543",
+  positionManager: "0x429ba70129df741B2Ca2a85BC3A2a3328e5c09b4",
+  permit2: "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+  universalRouter: "0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b",
+  stateView: "0xe1dd9c3fa50edb962e442f60dfbc432e24537e4c",
+  quoter: "0x61b3f2011a92d183c7dbadbda940a7555ccf9227",
+  poolSwapTest: "0x9B6b46e2c869aa39918Db7f52f5557FE577B6eEe",
+  poolModifyLiquidityTest: "0x0C478023803a644c94c4CE1C1e7b9A087e411B0A"
+});
+
+function fail(message) {
+  throw new Error(message);
+}
+
+function asBigInt(value, label) {
+  try {
+    return BigInt(value);
+  } catch {
+    fail(`${label} must be an integer`);
+  }
+}
+
+function requirePositive(value, label) {
+  if (asBigInt(value, label) <= 0n) fail(`${label} must be positive`);
+}
+
+function requireZero(value, label) {
+  if (asBigInt(value, label) !== 0n) fail(`${label} must be zero`);
+}
+
+function requireHash(value, label) {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(value || "") || /^0x0{64}$/i.test(value)) {
+    fail(`${label} must be a non-zero bytes32 value`);
+  }
+}
+
+function normalizedAddress(value, label) {
+  try {
+    const address = getAddress(value);
+    if (address === ZeroAddress) fail(`${label} must not be the zero address`);
+    return address;
+  } catch {
+    fail(`${label} must be a valid non-zero address`);
+  }
+}
+
+function sameAddress(left, right) {
+  return getAddress(left) === getAddress(right);
+}
+
+function containsSecretField(value) {
+  if (Array.isArray(value)) return value.some(containsSecretField);
+  if (!value || typeof value !== "object") return false;
+  return Object.entries(value).some(
+    ([key, child]) =>
+      /^(privateKey|mnemonic|secret)$/i.test(key) || containsSecretField(child)
+  );
+}
+
+function withoutSecrets(value) {
+  if (Array.isArray(value)) return value.map(withoutSecrets);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key]) => !/^(privateKey|mnemonic|secret)$/i.test(key))
+      .map(([key, child]) => [key, withoutSecrets(child)])
+  );
+}
+
+function publicAccounts(accounts) {
+  return {
+    owner: {
+      label: accounts.owner.label,
+      address: normalizedAddress(accounts.owner.address, "accounts.owner.address")
+    },
+    users: accounts.users.map((account, index) => ({
+      label: account.label,
+      address: normalizedAddress(
+        account.address,
+        `accounts.users[${index}].address`
+      )
+    }))
+  };
+}
+
+function validateTestAccounts(accounts) {
+  if (
+    !accounts ||
+    !accounts.owner ||
+    !Array.isArray(accounts.users) ||
+    accounts.users.length !== 4
+  ) {
+    fail("Sepolia test accounts must contain one owner and four users");
+  }
+  const all = [accounts.owner, ...accounts.users];
+  const addresses = new Set();
+  const privateKeys = new Set();
+  for (const [index, account] of all.entries()) {
+    const label = index === 0 ? "owner" : `users[${index - 1}]`;
+    if (!account.label || typeof account.privateKey !== "string") {
+      fail(`${label} is missing label or privateKey`);
+    }
+    const declared = normalizedAddress(account.address, `${label}.address`);
+    let derived;
+    try {
+      derived = getAddress(new Wallet(account.privateKey).address);
+    } catch {
+      fail(`${label}.privateKey is invalid`);
+    }
+    if (declared !== derived) fail(`${label}.privateKey does not match its address`);
+    const key = account.privateKey.toLowerCase();
+    if (addresses.has(declared)) fail(`Duplicate Sepolia test address: ${declared}`);
+    if (privateKeys.has(key)) fail(`Duplicate Sepolia test private key at ${label}`);
+    addresses.add(declared);
+    privateKeys.add(key);
+  }
+  return { accounts: all, public: publicAccounts(accounts) };
+}
+
+function validatePublicAccounts(deploymentAccounts, testAccounts) {
+  if (!deploymentAccounts || containsSecretField(deploymentAccounts)) {
+    fail("deployments/sepolia.json must contain public account metadata only");
+  }
+  const expected = publicAccounts(testAccounts);
+  if (
+    !deploymentAccounts.owner ||
+    !Array.isArray(deploymentAccounts.users) ||
+    deploymentAccounts.users.length !== expected.users.length
+  ) {
+    fail("Deployment account metadata is incomplete");
+  }
+  if (
+    deploymentAccounts.owner.label !== expected.owner.label ||
+    !sameAddress(deploymentAccounts.owner.address, expected.owner.address)
+  ) {
+    fail("Deployment owner metadata does not match sepolia-test-accounts.json");
+  }
+  for (const [index, account] of expected.users.entries()) {
+    const actual = deploymentAccounts.users[index];
+    if (
+      actual.label !== account.label ||
+      !sameAddress(actual.address, account.address)
+    ) {
+      fail(
+        `Deployment user ${index} metadata does not match sepolia-test-accounts.json`
+      );
+    }
+  }
+}
+
+function validateDeploymentRecord(deployment, options = {}) {
+  const { sourceBundleHash, testAccounts } = options;
+  if (!deployment || typeof deployment !== "object") {
+    fail("Sepolia deployment record is not an object");
+  }
+  if (
+    deployment.network?.chainId !== SEPOLIA_CHAIN_ID ||
+    !/Ethereum Sepolia/i.test(deployment.network?.name || "") ||
+    (deployment.network?.forkOfChainId !== null &&
+      deployment.network?.forkOfChainId !== undefined)
+  ) {
+    fail("Handoff requires a live Ethereum Sepolia deployment record");
+  }
+  requireHash(deployment.build?.sourceBundleHash, "build.sourceBundleHash");
+  if (
+    sourceBundleHash &&
+    deployment.build.sourceBundleHash.toLowerCase() !== sourceBundleHash.toLowerCase()
+  ) {
+    fail("Current source bundle does not match deployments/sepolia.json");
+  }
+  const expectedProtocolVersion = `seedx_sepolia_20260726_${deployment.build.sourceBundleHash.slice(2, 10)}`;
+  if (
+    deployment.protocolVersion !== expectedProtocolVersion ||
+    asBigInt(deployment.deploymentStartBlock, "deploymentStartBlock") <= 0n ||
+    Number.isNaN(Date.parse(deployment.deployedAt || "")) ||
+    Number.isNaN(Date.parse(deployment.generatedAt || ""))
+  ) {
+    fail("Sepolia protocol version or deployment provenance is invalid");
+  }
+  if (
+    deployment.status?.platformProjectTestnetReady !== true ||
+    deployment.status?.officialUniswapV4OnTestnet !== true ||
+    deployment.status?.graduationVerified !== true ||
+    deployment.status?.graduationTestedAgainstOfficialUniswapV4 !== true
+  ) {
+    fail("Sepolia deployment is not fully integration and graduation verified");
+  }
+  if (deployment.graduationProgress?.completed !== true) {
+    fail("Sepolia graduation checkpoint is not complete");
+  }
+  if (containsSecretField(deployment)) {
+    fail("deployments/sepolia.json must not contain private keys or mnemonics");
+  }
+  if (testAccounts) validatePublicAccounts(deployment.accounts, testAccounts);
+
+  if (
+    Number(deployment.params?.stableDecimals) !== 6 ||
+    Number(deployment.params?.stableUnit) !== 1_000_000 ||
+    Number(deployment.params?.graduationVenue) !== 1 ||
+    Number(deployment.params?.poolFee) !== 3000 ||
+    Number(deployment.params?.tickSpacing) !== 60
+  ) {
+    fail("Sepolia stable-token or Uniswap v4 parameters are unexpected");
+  }
+  if (asBigInt(deployment.params?.hookFlags, "params.hookFlags") !== EXPECTED_HOOK_FLAGS) {
+    fail("params.hookFlags is not the required Uniswap v4 hook mask");
+  }
+
+  const seenContracts = new Set();
+  for (const key of REQUIRED_CONTRACTS) {
+    const address = normalizedAddress(deployment.contracts?.[key], `contracts.${key}`);
+    if (seenContracts.has(address)) fail(`Duplicate deployed contract address: ${address}`);
+    seenContracts.add(address);
+  }
+  for (const [key, expected] of Object.entries(OFFICIAL_UNISWAP_V4)) {
+    const actual = normalizedAddress(
+      deployment.officialUniswapV4?.[key],
+      `officialUniswapV4.${key}`
+    );
+    if (!sameAddress(actual, expected)) {
+      fail(`officialUniswapV4.${key} does not match the official Sepolia address`);
+    }
+  }
+
+  for (const key of [
+    "trustedGraduationAdapterCodeHash",
+    "positionManagerCodeHash",
+    "poolManagerCodeHash",
+    "permit2CodeHash"
+  ]) {
+    requireHash(deployment.dependencyIntegrity?.[key], `dependencyIntegrity.${key}`);
+  }
+
+  const graduation = deployment.graduationVerification;
+  if (!graduation || Number(graduation.projectState) !== 4) {
+    fail("Graduation verification must record project state 4");
+  }
+  requireHash(graduation.poolId, "graduationVerification.poolId");
+  if (
+    graduation.hookFlagCheck !== true ||
+    asBigInt(graduation.hookFlags, "graduationVerification.hookFlags") !==
+      EXPECTED_HOOK_FLAGS ||
+    !sameAddress(graduation.hook, deployment.contracts.seedXUniswapV4Hook)
+  ) {
+    fail("Graduation Hook evidence is invalid");
+  }
+
+  const poolKey = graduation.poolKey;
+  const currency0 = normalizedAddress(
+    poolKey?.currency0,
+    "graduationVerification.poolKey.currency0"
+  );
+  const currency1 = normalizedAddress(
+    poolKey?.currency1,
+    "graduationVerification.poolKey.currency1"
+  );
+  const expectedCurrencies = new Set([
+    getAddress(deployment.contracts.demoGraduationProjectSXSG),
+    getAddress(deployment.contracts.usdGTest)
+  ]);
+  if (
+    BigInt(currency0) >= BigInt(currency1) ||
+    !expectedCurrencies.has(currency0) ||
+    !expectedCurrencies.has(currency1) ||
+    Number(poolKey.fee) !== Number(deployment.params.poolFee) ||
+    Number(poolKey.tickSpacing) !== Number(deployment.params.tickSpacing) ||
+    !sameAddress(poolKey.hooks, deployment.contracts.seedXUniswapV4Hook)
+  ) {
+    fail("Graduation pool key does not match the deployed SeedX/Uniswap configuration");
+  }
+
+  requirePositive(graduation.migratedCash, "graduationVerification.migratedCash");
+  requirePositive(graduation.stableUsed, "graduationVerification.stableUsed");
+  if (asBigInt(graduation.migratedCash) !== asBigInt(graduation.stableUsed)) {
+    fail("Graduation migratedCash and stableUsed must match");
+  }
+  requireZero(
+    graduation.stableDustAtMigration,
+    "graduationVerification.stableDustAtMigration"
+  );
+  requirePositive(graduation.tokenId, "graduationVerification.tokenId");
+  requirePositive(graduation.nftLiquidity, "graduationVerification.nftLiquidity");
+  if (!sameAddress(graduation.nftOwner, deployment.contracts.uniswapV4GraduationAdapter)) {
+    fail("Graduation LP NFT is not owned by the locked adapter");
+  }
+  for (const [key, value] of Object.entries(
+    graduation.allowancesAfterGraduation || {}
+  )) {
+    requireZero(value, `graduationVerification.allowancesAfterGraduation.${key}`);
+  }
+  if (
+    Object.keys(graduation.allowancesAfterGraduation || {}).length !== 3
+  ) {
+    fail("Graduation evidence must include all three zero-allowance checks");
+  }
+
+  for (const direction of ["tokenToStable", "stableToToken"]) {
+    const swap = graduation.swaps?.[direction];
+    requirePositive(
+      swap?.actualInput,
+      `graduationVerification.swaps.${direction}.actualInput`
+    );
+    requirePositive(
+      swap?.actualOutput,
+      `graduationVerification.swaps.${direction}.actualOutput`
+    );
+    for (const [key, value] of Object.entries(swap?.allowanceAfter || {})) {
+      requireZero(
+        value,
+        `graduationVerification.swaps.${direction}.allowanceAfter.${key}`
+      );
+    }
+    if (Object.keys(swap?.allowanceAfter || {}).length !== 2) {
+      fail(`Graduation ${direction} swap is missing zero-allowance evidence`);
+    }
+  }
+
+  const fees = graduation.lpFeeDistribution;
+  requirePositive(fees?.burnedTokens, "graduationVerification.lpFeeDistribution.burnedTokens");
+  requirePositive(
+    fees?.distributedStable,
+    "graduationVerification.lpFeeDistribution.distributedStable"
+  );
+  const distributed =
+    asBigInt(fees.nodePart, "lpFeeDistribution.nodePart") +
+    asBigInt(fees.creatorPart, "lpFeeDistribution.creatorPart") +
+    asBigInt(fees.platformPart, "lpFeeDistribution.platformPart");
+  if (distributed !== asBigInt(fees.distributedStable)) {
+    fail("LP fee split does not sum to distributedStable");
+  }
+  if (
+    asBigInt(fees.totalSupplyBefore) - asBigInt(fees.totalSupplyAfter) !==
+    asBigInt(fees.burnedTokens)
+  ) {
+    fail("LP fee burn evidence does not match the total-supply delta");
+  }
+  if (
+    asBigInt(fees.projectStableAfter) - asBigInt(fees.projectStableBefore) !==
+    asBigInt(fees.distributedStable)
+  ) {
+    fail("LP fee stable distribution does not match the Project balance delta");
+  }
+
+  const accounting = graduation.accountingAfterGraduation;
+  for (const key of [
+    "reserveCash",
+    "floorPool",
+    "supplyPledged",
+    "totalPledgeDebt",
+    "projectToAdapterAllowance",
+    "adapterToPermit2Allowance",
+    "permit2ToPositionManagerAllowance"
+  ]) {
+    requireZero(accounting?.[key], `graduationVerification.accountingAfterGraduation.${key}`);
+  }
+  if (
+    asBigInt(graduation.expectedSqrtPriceX96) !==
+      asBigInt(graduation.slot0AfterGraduation?.sqrtPriceX96) ||
+    asBigInt(graduation.slot0AfterSwaps?.activeLiquidity) <= 0n
+  ) {
+    fail("Graduation pool price or active-liquidity evidence is invalid");
+  }
+
+  const protocolLock = graduation.protocolPositionLock;
+  if (
+    protocolLock?.selector !== "0x585bc29e" ||
+    !/^0x[0-9a-fA-F]{8,}$/.test(protocolLock?.revertData || "") ||
+    !/PositionManager\.modifyLiquidities/.test(protocolLock?.verifiedVia || "")
+  ) {
+    fail("Protocol LP position removal must be proven to revert through PositionManager");
+  }
+
+  const thirdPartyMint = graduation.thirdPartyLp?.mint;
+  const thirdPartyRemoval = graduation.thirdPartyLp?.removal;
+  requirePositive(thirdPartyMint?.tokenId, "graduationVerification.thirdPartyLp.mint.tokenId");
+  requirePositive(
+    thirdPartyMint?.liquidity,
+    "graduationVerification.thirdPartyLp.mint.liquidity"
+  );
+  requirePositive(
+    thirdPartyMint?.stableSpent,
+    "graduationVerification.thirdPartyLp.mint.stableSpent"
+  );
+  for (const [key, value] of Object.entries(
+    thirdPartyMint?.allowanceAfterMint || {}
+  )) {
+    requireZero(
+      value,
+      `graduationVerification.thirdPartyLp.mint.allowanceAfterMint.${key}`
+    );
+  }
+  if (Object.keys(thirdPartyMint?.allowanceAfterMint || {}).length !== 2) {
+    fail("Third-party LP mint is missing zero-allowance evidence");
+  }
+  if (
+    String(thirdPartyRemoval?.tokenId) !== String(thirdPartyMint?.tokenId) ||
+    asBigInt(thirdPartyRemoval?.liquidityRemoved) !==
+      asBigInt(thirdPartyMint?.liquidity) ||
+    asBigInt(thirdPartyRemoval?.liquidityAfter) !== 0n ||
+    !sameAddress(thirdPartyRemoval?.ownerAfter, thirdPartyMint?.owner) ||
+    asBigInt(thirdPartyRemoval?.stableReceived) <= 0n
+  ) {
+    fail("Third-party Uniswap v4 LP add/remove evidence is invalid");
+  }
+}
+
+module.exports = {
+  EXPECTED_HOOK_FLAGS,
+  OFFICIAL_UNISWAP_V4,
+  REQUIRED_CONTRACTS,
+  SEPOLIA_CHAIN_ID,
+  containsSecretField,
+  sameAddress,
+  validateDeploymentRecord,
+  validatePublicAccounts,
+  validateTestAccounts,
+  withoutSecrets
+};

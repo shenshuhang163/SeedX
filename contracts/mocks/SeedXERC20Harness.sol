@@ -21,6 +21,6 @@ contract SeedXERC20Harness is SeedXERC20 {
     }
 
     function increaseCostBasis(address user, uint256 amount) external {
-        _increaseCostBasis(user, amount);
+        _restoreCostAccounting(user, amount, 0);
     }
 }

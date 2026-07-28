@@ -1,0 +1,1477 @@
+const fs = require("fs");
+const path = require("path");
+const hre = require("hardhat");
+const { HOOK_FLAGS, ALL_HOOK_MASK } = require("./lib/uniswap-v4-hook");
+
+const { ethers } = hre;
+
+const ROOT = path.join(__dirname, "..");
+const ACCOUNT_PATH = path.join(ROOT, "deployments", "sepolia-test-accounts.json");
+const LOCAL_FORK = process.env.SEEDX_LOCAL_FORK === "1";
+const DEPLOYMENT_PATH = path.join(
+  ROOT,
+  "deployments",
+  LOCAL_FORK ? "sepolia-fork.json" : "sepolia.json"
+);
+const MIN_ACTOR_BALANCE = ethers.parseEther("0.003");
+const OWNER_FUNDING_GAS_BUFFER = ethers.parseEther("0.001");
+const MIN_SQRT_PRICE_PLUS_ONE = 4295128740n;
+const MAX_SQRT_PRICE_MINUS_ONE =
+  1461446703485210103287273052203988822378723970341n;
+const V4_SWAP_COMMAND = "0x10";
+const V4_ACTIONS = "0x060c0f";
+const MINT_POSITION = "02";
+const DECREASE_LIQUIDITY = "01";
+const CLOSE_CURRENCY = "12";
+const LIQUIDITY_REMOVAL_LOCKED_SELECTOR = ethers
+  .id("LiquidityRemovalLocked()")
+  .slice(0, 10);
+
+const PERMIT2_ABI = [
+  "function approve(address token,address spender,uint160 amount,uint48 expiration)",
+  "function allowance(address owner,address token,address spender) view returns (uint160 amount,uint48 expiration,uint48 nonce)"
+];
+const POSITION_MANAGER_ABI = [
+  "event Transfer(address indexed from,address indexed to,uint256 indexed tokenId)",
+  "function nextTokenId() view returns (uint256)",
+  "function ownerOf(uint256 tokenId) view returns (address)",
+  "function getPositionLiquidity(uint256 tokenId) view returns (uint128)",
+  "function modifyLiquidities(bytes unlockData,uint256 deadline) payable"
+];
+const STATE_VIEW_ABI = [
+  "function getSlot0(bytes32 poolId) view returns (uint160 sqrtPriceX96,int24 tick,uint24 protocolFee,uint24 lpFee)",
+  "function getLiquidity(bytes32 poolId) view returns (uint128 liquidity)"
+];
+const QUOTER_ABI = [
+  "function quoteExactInputSingle(((address currency0,address currency1,uint24 fee,int24 tickSpacing,address hooks) poolKey,bool zeroForOne,uint128 exactAmount,bytes hookData) params) returns (uint256 amountOut,uint256 gasEstimate)"
+];
+const UNIVERSAL_ROUTER_ABI = [
+  "function execute(bytes commands,bytes[] inputs,uint256 deadline) payable"
+];
+
+function normalizePrivateKey(privateKey) {
+  return privateKey.startsWith("0x") ? privateKey : `0x${privateKey}`;
+}
+
+function json(value) {
+  return JSON.stringify(
+    value,
+    (key, item) => (typeof item === "bigint" ? item.toString() : item),
+    2
+  );
+}
+
+function saveDeployment(deployment) {
+  deployment.generatedAt = new Date().toISOString();
+  fs.writeFileSync(DEPLOYMENT_PATH, `${json(deployment)}\n`);
+}
+
+function getNested(object, pathParts) {
+  let current = object;
+  for (const part of pathParts) {
+    if (current == null) return undefined;
+    current = current[part];
+  }
+  return current;
+}
+
+function setNested(object, pathParts, value) {
+  let current = object;
+  for (let i = 0; i < pathParts.length - 1; i++) {
+    const part = pathParts[i];
+    if (!current[part] || typeof current[part] !== "object") {
+      current[part] = {};
+    }
+    current = current[part];
+  }
+  current[pathParts[pathParts.length - 1]] = value;
+}
+
+function transactionRecord(receipt, extra = {}) {
+  return {
+    txHash: receipt.hash,
+    blockNumber: receipt.blockNumber,
+    gasUsed: receipt.gasUsed.toString(),
+    status: "confirmed",
+    ...extra
+  };
+}
+
+async function checkpointedTransaction(
+  deployment,
+  pathParts,
+  label,
+  transactionFactory
+) {
+  let record = getNested(deployment, pathParts);
+  let receipt = null;
+
+  if (record?.txHash) {
+    receipt = await ethers.provider.getTransactionReceipt(record.txHash);
+    if (!receipt) {
+      console.log(`${label}: waiting for submitted transaction ${record.txHash}`);
+      receipt = await ethers.provider.waitForTransaction(record.txHash, 1, 300_000);
+    }
+  } else {
+    const transaction = await transactionFactory();
+    record = {
+      txHash: transaction.hash,
+      status: "submitted",
+      submittedAt: new Date().toISOString()
+    };
+    setNested(deployment, pathParts, record);
+    saveDeployment(deployment);
+    console.log(`${label} submitted: ${transaction.hash}`);
+    receipt = await transaction.wait(1);
+  }
+
+  if (!receipt) throw new Error(`${label} transaction is still pending`);
+  if (receipt.status !== 1) {
+    setNested(deployment, pathParts, {
+      ...record,
+      ...transactionRecord(receipt, { status: "failed" })
+    });
+    saveDeployment(deployment);
+    throw new Error(`${label} failed: ${receipt.hash}`);
+  }
+
+  const confirmed = {
+    ...record,
+    ...transactionRecord(receipt)
+  };
+  setNested(deployment, pathParts, confirmed);
+  saveDeployment(deployment);
+  console.log(`${label}: ${receipt.hash}`);
+  return {
+    ...confirmed,
+    receipt
+  };
+}
+
+async function recordRecoveredReceipt(deployment, pathParts, event, label) {
+  const receipt = await ethers.provider.getTransactionReceipt(event.transactionHash);
+  if (!receipt || receipt.status !== 1) {
+    throw new Error(`Cannot recover successful ${label} receipt`);
+  }
+  const record = transactionRecord(receipt, { recoveredFromChain: true });
+  setNested(deployment, pathParts, record);
+  saveDeployment(deployment);
+  return { ...record, receipt };
+}
+
+async function advanceOrWaitUntil(timestamp) {
+  while (true) {
+    const latest = await ethers.provider.getBlock("latest");
+    if (latest.timestamp >= timestamp) return latest.timestamp;
+    if (LOCAL_FORK) {
+      await hre.network.provider.send("evm_setNextBlockTimestamp", [timestamp]);
+      await hre.network.provider.send("evm_mine");
+      continue;
+    }
+    const remaining = timestamp - latest.timestamp;
+    console.log(`Waiting ${remaining}s for Sepolia graduation timing`);
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.min(remaining, 10) * 1000)
+    );
+  }
+}
+
+function parseEvent(receipt, contract, eventName) {
+  for (const log of receipt.logs) {
+    if (log.address.toLowerCase() !== contract.target.toLowerCase()) continue;
+    try {
+      const parsed = contract.interface.parseLog(log);
+      if (parsed?.name === eventName) return parsed;
+    } catch {
+      // Ignore unrelated logs.
+    }
+  }
+  throw new Error(`${eventName} event missing from ${receipt.hash}`);
+}
+
+async function latestEvent(contract, filter, fromBlock, label) {
+  const events = await contract.queryFilter(filter, fromBlock, "latest");
+  if (events.length === 0) throw new Error(`${label} event not found on chain`);
+  return events[events.length - 1];
+}
+
+function poolKey(projectAddress, stableAddress, hookAddress, fee, tickSpacing) {
+  const [currency0, currency1] =
+    BigInt(projectAddress) < BigInt(stableAddress)
+      ? [projectAddress, stableAddress]
+      : [stableAddress, projectAddress];
+  return {
+    currency0,
+    currency1,
+    fee,
+    tickSpacing,
+    hooks: hookAddress
+  };
+}
+
+function integerSqrt(value) {
+  if (value < 0n) throw new Error("Cannot take square root of a negative value");
+  if (value < 2n) return value;
+  let x = 1n << BigInt(Math.ceil(value.toString(2).length / 2));
+  while (true) {
+    const next = (x + value / x) >> 1n;
+    if (next >= x) return x;
+    x = next;
+  }
+}
+
+function expectedSqrtPriceX96(graduationPrice, projectIsCurrency0) {
+  const q192 = 1n << 192n;
+  const ratioX192 = projectIsCurrency0
+    ? graduationPrice * q192 / 10n ** 18n
+    : 10n ** 18n * q192 / graduationPrice;
+  const sqrtPriceX96 = integerSqrt(ratioX192);
+  if (
+    sqrtPriceX96 < MIN_SQRT_PRICE_PLUS_ONE ||
+    sqrtPriceX96 > MAX_SQRT_PRICE_MINUS_ONE
+  ) {
+    throw new Error(`Expected sqrtPriceX96 is outside the v4 bounds: ${sqrtPriceX96}`);
+  }
+  return sqrtPriceX96;
+}
+
+function positionManagerPayload(actions, params) {
+  return ethers.AbiCoder.defaultAbiCoder().encode(
+    ["bytes", "bytes[]"],
+    [actions, params]
+  );
+}
+
+function mintPositionPayload({
+  key,
+  tickLower,
+  tickUpper,
+  liquidity,
+  amount0Max,
+  amount1Max,
+  recipient
+}) {
+  const coder = ethers.AbiCoder.defaultAbiCoder();
+  return positionManagerPayload(
+    `0x${MINT_POSITION}${CLOSE_CURRENCY}${CLOSE_CURRENCY}`,
+    [
+      coder.encode(
+        [
+          "tuple(address,address,uint24,int24,address)",
+          "int24",
+          "int24",
+          "uint256",
+          "uint128",
+          "uint128",
+          "address",
+          "bytes"
+        ],
+        [
+          [key.currency0, key.currency1, key.fee, key.tickSpacing, key.hooks],
+          tickLower,
+          tickUpper,
+          liquidity,
+          amount0Max,
+          amount1Max,
+          recipient,
+          "0x"
+        ]
+      ),
+      coder.encode(["address"], [key.currency0]),
+      coder.encode(["address"], [key.currency1])
+    ]
+  );
+}
+
+function decreasePositionPayload({
+  key,
+  tokenId,
+  liquidity,
+  amount0Min = 0n,
+  amount1Min = 0n
+}) {
+  const coder = ethers.AbiCoder.defaultAbiCoder();
+  return positionManagerPayload(
+    `0x${DECREASE_LIQUIDITY}${CLOSE_CURRENCY}${CLOSE_CURRENCY}`,
+    [
+      coder.encode(
+        ["uint256", "uint256", "uint128", "uint128", "bytes"],
+        [tokenId, liquidity, amount0Min, amount1Min, "0x"]
+      ),
+      coder.encode(["address"], [key.currency0]),
+      coder.encode(["address"], [key.currency1])
+    ]
+  );
+}
+
+function collectHexPayloads(value, output = [], seen = new Set()) {
+  if (typeof value === "string") {
+    if (/^0x[0-9a-fA-F]+$/.test(value)) output.push(value);
+    return output;
+  }
+  if (!value || typeof value !== "object" || seen.has(value)) return output;
+  seen.add(value);
+  for (const key of Object.getOwnPropertyNames(value)) {
+    try {
+      collectHexPayloads(value[key], output, seen);
+    } catch {
+      // Some Error properties are getters that may throw.
+    }
+  }
+  return output;
+}
+
+async function verifyProtocolPositionRemovalLock({
+  adapter,
+  positionManager,
+  key,
+  position
+}) {
+  const latest = await ethers.provider.getBlock("latest");
+  const unlockData = decreasePositionPayload({
+    key,
+    tokenId: position.tokenId,
+    liquidity: 1n
+  });
+  const data = positionManager.interface.encodeFunctionData(
+    "modifyLiquidities",
+    [unlockData, latest.timestamp + 20 * 60]
+  );
+
+  try {
+    await ethers.provider.call({
+      from: adapter.target,
+      to: positionManager.target,
+      data
+    });
+  } catch (error) {
+    const payloads = collectHexPayloads(error);
+    const selectorBody = LIQUIDITY_REMOVAL_LOCKED_SELECTOR.slice(2).toLowerCase();
+    const matchingPayload = payloads.find((payload) =>
+      payload.toLowerCase().includes(selectorBody)
+    );
+    if (!matchingPayload) {
+      throw new Error(
+        `Protocol removal reverted without LiquidityRemovalLocked selector; payloads=${json(payloads)}`
+      );
+    }
+    return {
+      verifiedVia: "PositionManager.modifyLiquidities eth_call from adapter owner",
+      selector: LIQUIDITY_REMOVAL_LOCKED_SELECTOR,
+      revertData: matchingPayload
+    };
+  }
+
+  throw new Error("Protocol PositionManager liquidity removal unexpectedly succeeded");
+}
+
+function readWallets(deployment) {
+  const accounts = JSON.parse(fs.readFileSync(ACCOUNT_PATH, "utf8"));
+  if (!accounts.owner || !Array.isArray(accounts.users) || accounts.users.length !== 4) {
+    throw new Error(`Invalid Sepolia test account file: ${ACCOUNT_PATH}`);
+  }
+  if (
+    ethers.getAddress(accounts.owner.address) !==
+      ethers.getAddress(deployment.accounts.owner.address) ||
+    accounts.users.some(
+      (account, index) =>
+        ethers.getAddress(account.address) !==
+        ethers.getAddress(deployment.accounts.users[index].address)
+    )
+  ) {
+    throw new Error("Local Sepolia account file does not match the deployment record");
+  }
+
+  return {
+    owner: new ethers.Wallet(
+      normalizePrivateKey(accounts.owner.privateKey),
+      ethers.provider
+    ),
+    users: accounts.users.map(
+      (account) =>
+        new ethers.Wallet(normalizePrivateKey(account.privateKey), ethers.provider)
+    )
+  };
+}
+
+async function ensureActorBalance(deployment, owner, actor, label, key) {
+  const balanceBefore = await ethers.provider.getBalance(actor.address);
+  const progressPath = ["graduationProgress", "actorFunding", key];
+  if (balanceBefore >= MIN_ACTOR_BALANCE) {
+    setNested(deployment, progressPath, {
+      label,
+      address: actor.address,
+      minimumWei: MIN_ACTOR_BALANCE.toString(),
+      balanceBefore: balanceBefore.toString(),
+      balanceAfter: balanceBefore.toString(),
+      skipped: true
+    });
+    saveDeployment(deployment);
+    return;
+  }
+
+  const amount = MIN_ACTOR_BALANCE - balanceBefore;
+  const ownerBalance = await ethers.provider.getBalance(owner.address);
+  if (ownerBalance < amount + OWNER_FUNDING_GAS_BUFFER) {
+    throw new Error(
+      `Owner cannot top up ${label}: balance=${ownerBalance}, required=${amount + OWNER_FUNDING_GAS_BUFFER}`
+    );
+  }
+  const existingAttempts =
+    getNested(deployment, [...progressPath, "attempts"]) || {};
+  const attemptKey = `attempt${Object.keys(existingAttempts).length + 1}`;
+  const funding = await checkpointedTransaction(
+    deployment,
+    ["transactions", "graduation", "actorFunding", key, attemptKey],
+    `Top up ${label} graduation gas`,
+    () => owner.sendTransaction({ to: actor.address, value: amount })
+  );
+  const balanceAfter = await ethers.provider.getBalance(actor.address);
+  if (balanceAfter < MIN_ACTOR_BALANCE) {
+    throw new Error(`${label} remains below the minimum graduation gas balance`);
+  }
+  setNested(deployment, progressPath, {
+    label,
+    address: actor.address,
+    minimumWei: MIN_ACTOR_BALANCE.toString(),
+    balanceBefore: balanceBefore.toString(),
+    amount: amount.toString(),
+    balanceAfter: balanceAfter.toString(),
+    attempts: {
+      ...existingAttempts,
+      [attemptKey]: {
+        txHash: funding.txHash,
+        blockNumber: funding.blockNumber,
+        gasUsed: funding.gasUsed
+      }
+    }
+  });
+  saveDeployment(deployment);
+}
+
+async function ensureTokenApproval({
+  deployment,
+  progressPath,
+  transactionPath,
+  label,
+  token,
+  signer,
+  spender,
+  amount
+}) {
+  const current = await token.allowance(signer.address, spender);
+  if (current >= amount) return;
+  const attempts = getNested(deployment, progressPath) || {};
+  const attemptKey = `attempt${Object.keys(attempts).length + 1}`;
+  const approval = await checkpointedTransaction(
+    deployment,
+    [...transactionPath, attemptKey],
+    label,
+    () => token.connect(signer).approve(spender, amount)
+  );
+  setNested(deployment, [...progressPath, attemptKey], {
+    txHash: approval.txHash,
+    blockNumber: approval.blockNumber,
+    gasUsed: approval.gasUsed
+  });
+  saveDeployment(deployment);
+}
+
+async function ensurePermit2Approval({
+  deployment,
+  progressPath,
+  transactionPath,
+  label,
+  permit2,
+  signer,
+  token,
+  spender,
+  amount,
+  expiration
+}) {
+  const current = await permit2.allowance(signer.address, token, spender);
+  if (current.amount >= amount && Number(current.expiration) >= expiration) return;
+  const attempts = getNested(deployment, progressPath) || {};
+  const attemptKey = `attempt${Object.keys(attempts).length + 1}`;
+  const approval = await checkpointedTransaction(
+    deployment,
+    [...transactionPath, attemptKey],
+    label,
+    () => permit2.connect(signer).approve(token, spender, amount, expiration)
+  );
+  setNested(deployment, [...progressPath, attemptKey], {
+    txHash: approval.txHash,
+    blockNumber: approval.blockNumber,
+    gasUsed: approval.gasUsed
+  });
+  saveDeployment(deployment);
+}
+
+async function executeExactInputSwap({
+  deployment,
+  keyName,
+  label,
+  signer,
+  tokenIn,
+  tokenOut,
+  key,
+  amountIn,
+  quoter,
+  permit2,
+  router
+}) {
+  const progressPath = ["graduationProgress", "swaps", keyName];
+  const storedResult = getNested(deployment, [...progressPath, "result"]);
+  if (storedResult) return storedResult;
+
+  let plan = getNested(deployment, [...progressPath, "plan"]);
+  const latest = await signer.provider.getBlock("latest");
+  const executionPath = [
+    "transactions",
+    "graduation",
+    "swaps",
+    keyName,
+    "execution"
+  ];
+  const existingExecution = getNested(deployment, executionPath);
+  if (!plan || (!existingExecution && latest.timestamp >= plan.deadline)) {
+    const zeroForOne =
+      tokenIn.target.toLowerCase() === key.currency0.toLowerCase();
+    const quote = await quoter.quoteExactInputSingle.staticCall({
+      poolKey: key,
+      zeroForOne,
+      exactAmount: amountIn,
+      hookData: "0x"
+    });
+    const quotedOut = quote.amountOut;
+    const minimumOut = quotedOut * 99n / 100n;
+    if (quotedOut === 0n || minimumOut === 0n) {
+      throw new Error(`${label} quote or minimum output is zero`);
+    }
+    plan = {
+      amountIn: amountIn.toString(),
+      quote: quotedOut.toString(),
+      minimumOut: minimumOut.toString(),
+      zeroForOne,
+      deadline: latest.timestamp + 20 * 60,
+      inputBefore: (await tokenIn.balanceOf(signer.address)).toString(),
+      outputBefore: (await tokenOut.balanceOf(signer.address)).toString()
+    };
+    setNested(deployment, [...progressPath, "plan"], plan);
+    saveDeployment(deployment);
+  }
+
+  const plannedAmount = BigInt(plan.amountIn);
+  const minimumOut = BigInt(plan.minimumOut);
+  await ensureTokenApproval({
+    deployment,
+    progressPath: [...progressPath, "tokenApprovalAttempts"],
+    transactionPath: [
+      "transactions",
+      "graduation",
+      "swaps",
+      keyName,
+      "tokenApprovalAttempts"
+    ],
+    label: `${label} approve Permit2`,
+    token: tokenIn,
+    signer,
+    spender: permit2.target,
+    amount: plannedAmount
+  });
+  await ensurePermit2Approval({
+    deployment,
+    progressPath: [...progressPath, "permitApprovalAttempts"],
+    transactionPath: [
+      "transactions",
+      "graduation",
+      "swaps",
+      keyName,
+      "permitApprovalAttempts"
+    ],
+    label: `${label} approve Universal Router in Permit2`,
+    permit2,
+    signer,
+    token: tokenIn.target,
+    spender: router.target,
+    amount: plannedAmount,
+    expiration: plan.deadline
+  });
+
+  const coder = ethers.AbiCoder.defaultAbiCoder();
+  const exactInput = coder.encode(
+    [
+      "tuple(tuple(address,address,uint24,int24,address),bool,uint128,uint128,bytes)"
+    ],
+    [
+      [
+        [key.currency0, key.currency1, key.fee, key.tickSpacing, key.hooks],
+        plan.zeroForOne,
+        plannedAmount,
+        minimumOut,
+        "0x"
+      ]
+    ]
+  );
+  const settleAll = coder.encode(
+    ["address", "uint256"],
+    [tokenIn.target, plannedAmount]
+  );
+  const takeAll = coder.encode(
+    ["address", "uint256"],
+    [tokenOut.target, minimumOut]
+  );
+  const v4SwapInput = coder.encode(
+    ["bytes", "bytes[]"],
+    [V4_ACTIONS, [exactInput, settleAll, takeAll]]
+  );
+
+  const execution = await checkpointedTransaction(
+    deployment,
+    executionPath,
+    label,
+    () =>
+      router
+        .connect(signer)
+        .execute(V4_SWAP_COMMAND, [v4SwapInput], plan.deadline)
+  );
+  const inputAfter = await tokenIn.balanceOf(signer.address);
+  const outputAfter = await tokenOut.balanceOf(signer.address);
+  const actualInput = BigInt(plan.inputBefore) - inputAfter;
+  const actualOutput = outputAfter - BigInt(plan.outputBefore);
+  if (actualInput !== plannedAmount || actualOutput < minimumOut) {
+    throw new Error(
+      `${label} balance mismatch: input ${actualInput}/${plannedAmount}, output ${actualOutput}/${minimumOut}`
+    );
+  }
+
+  const erc20Allowance = await tokenIn.allowance(
+    signer.address,
+    permit2.target
+  );
+  const permitAllowance = await permit2.allowance(
+    signer.address,
+    tokenIn.target,
+    router.target
+  );
+  if (erc20Allowance !== 0n || permitAllowance.amount !== 0n) {
+    throw new Error(`${label} left a non-zero routing allowance`);
+  }
+
+  const result = {
+    quote: plan.quote,
+    minimumOut: plan.minimumOut,
+    actualInput: actualInput.toString(),
+    actualOutput: actualOutput.toString(),
+    zeroForOne: plan.zeroForOne,
+    execution: {
+      txHash: execution.txHash,
+      blockNumber: execution.blockNumber,
+      gasUsed: execution.gasUsed
+    },
+    allowanceAfter: {
+      tokenToPermit2: erc20Allowance.toString(),
+      permit2ToUniversalRouter: permitAllowance.amount.toString()
+    }
+  };
+  setNested(deployment, [...progressPath, "result"], result);
+  saveDeployment(deployment);
+  return result;
+}
+
+async function ensureThirdPartyPosition({
+  deployment,
+  signer,
+  stable,
+  project,
+  adapterPosition,
+  positionManager,
+  permit2,
+  key
+}) {
+  const progressPath = ["graduationProgress", "thirdPartyLp"];
+  let result = getNested(deployment, [...progressPath, "mintResult"]);
+  if (result) return result;
+
+  let plan = getNested(deployment, [...progressPath, "mintPlan"]);
+  const mintPath = [
+    "transactions",
+    "graduation",
+    "thirdPartyLp",
+    "mint"
+  ];
+  const mintRecord = getNested(deployment, mintPath);
+  if (!plan) {
+    const protocolLiquidity = await positionManager.getPositionLiquidity(
+      adapterPosition.tokenId
+    );
+    const liquidity = protocolLiquidity / 20_000n;
+    if (liquidity === 0n) throw new Error("Protocol liquidity is too small");
+    const stableBudget = ethers.parseUnits(
+      "2",
+      deployment.params.stableDecimals
+    );
+    const latest = await ethers.provider.getBlock("latest");
+    plan = {
+      liquidity: liquidity.toString(),
+      stableBudget: stableBudget.toString(),
+      stableBefore: (await stable.balanceOf(signer.address)).toString(),
+      tokenBefore: (await project.balanceOf(signer.address)).toString(),
+      startedAtBlock: latest.number
+    };
+    setNested(deployment, [...progressPath, "mintPlan"], plan);
+    saveDeployment(deployment);
+  }
+
+  const stableBudget = BigInt(plan.stableBudget);
+  let deadline = (await ethers.provider.getBlock("latest")).timestamp + 20 * 60;
+  if (!mintRecord) {
+    await ensureTokenApproval({
+      deployment,
+      progressPath: [...progressPath, "tokenApprovalAttempts"],
+      transactionPath: [
+        "transactions",
+        "graduation",
+        "thirdPartyLp",
+        "tokenApprovalAttempts"
+      ],
+      label: "Third-party LP approve Permit2",
+      token: stable,
+      signer,
+      spender: permit2.target,
+      amount: stableBudget
+    });
+    await ensurePermit2Approval({
+      deployment,
+      progressPath: [...progressPath, "permitApprovalAttempts"],
+      transactionPath: [
+        "transactions",
+        "graduation",
+        "thirdPartyLp",
+        "permitApprovalAttempts"
+      ],
+      label: "Third-party LP approve PositionManager in Permit2",
+      permit2,
+      signer,
+      token: stable.target,
+      spender: positionManager.target,
+      amount: stableBudget,
+      expiration: deadline
+    });
+  }
+
+  const stableIsCurrency0 =
+    stable.target.toLowerCase() === key.currency0.toLowerCase();
+  const mintPayload = mintPositionPayload({
+    key,
+    tickLower: adapterPosition.tickLower,
+    tickUpper: adapterPosition.tickUpper,
+    liquidity: BigInt(plan.liquidity),
+    amount0Max: stableIsCurrency0 ? stableBudget : 0n,
+    amount1Max: stableIsCurrency0 ? 0n : stableBudget,
+    recipient: signer.address
+  });
+  const mint = await checkpointedTransaction(
+    deployment,
+    mintPath,
+    "Mint third-party Uniswap v4 position",
+    () =>
+      positionManager
+        .connect(signer)
+        .modifyLiquidities(mintPayload, deadline)
+  );
+  const transfer = parseEvent(mint.receipt, positionManager, "Transfer");
+  if (
+    transfer.args.from !== ethers.ZeroAddress ||
+    transfer.args.to.toLowerCase() !== signer.address.toLowerCase()
+  ) {
+    throw new Error("Third-party LP NFT transfer event mismatch");
+  }
+  const tokenId = transfer.args.tokenId;
+  const liquidity = await positionManager.getPositionLiquidity(tokenId);
+  const stableAfter = await stable.balanceOf(signer.address);
+  const tokenAfter = await project.balanceOf(signer.address);
+  const stableSpent = BigInt(plan.stableBefore) - stableAfter;
+  const tokenSpent = BigInt(plan.tokenBefore) - tokenAfter;
+  if (
+    await positionManager.ownerOf(tokenId) !== signer.address ||
+    liquidity !== BigInt(plan.liquidity) ||
+    stableSpent === 0n ||
+    stableSpent > stableBudget ||
+    tokenSpent !== 0n
+  ) {
+    throw new Error("Third-party single-sided LP mint verification failed");
+  }
+
+  const permitAllowanceBeforeRevoke = await permit2.allowance(
+    signer.address,
+    stable.target,
+    positionManager.target
+  );
+  if (permitAllowanceBeforeRevoke.amount !== 0n) {
+    await checkpointedTransaction(
+      deployment,
+      ["transactions", "graduation", "thirdPartyLp", "revokePermit2"],
+      "Revoke third-party LP Permit2 allowance",
+      () =>
+        permit2
+          .connect(signer)
+          .approve(stable.target, positionManager.target, 0, 0)
+    );
+  }
+  const erc20AllowanceBeforeRevoke = await stable.allowance(
+    signer.address,
+    permit2.target
+  );
+  if (erc20AllowanceBeforeRevoke !== 0n) {
+    await checkpointedTransaction(
+      deployment,
+      ["transactions", "graduation", "thirdPartyLp", "revokeToken"],
+      "Revoke third-party LP token allowance",
+      () => stable.connect(signer).approve(permit2.target, 0)
+    );
+  }
+  const permitAllowanceAfter = await permit2.allowance(
+    signer.address,
+    stable.target,
+    positionManager.target
+  );
+  const erc20AllowanceAfter = await stable.allowance(
+    signer.address,
+    permit2.target
+  );
+  if (permitAllowanceAfter.amount !== 0n || erc20AllowanceAfter !== 0n) {
+    throw new Error("Third-party LP mint left a non-zero allowance");
+  }
+
+  result = {
+    tokenId: tokenId.toString(),
+    liquidity: liquidity.toString(),
+    stableSpent: stableSpent.toString(),
+    tokenSpent: tokenSpent.toString(),
+    owner: signer.address,
+    mint: {
+      txHash: mint.txHash,
+      blockNumber: mint.blockNumber,
+      gasUsed: mint.gasUsed
+    },
+    allowanceAfterMint: {
+      tokenToPermit2: erc20AllowanceAfter.toString(),
+      permit2ToPositionManager: permitAllowanceAfter.amount.toString()
+    }
+  };
+  setNested(deployment, [...progressPath, "mintResult"], result);
+  saveDeployment(deployment);
+  return result;
+}
+
+async function removeThirdPartyPosition({
+  deployment,
+  signer,
+  stable,
+  project,
+  positionManager,
+  key,
+  mintResult
+}) {
+  const progressPath = ["graduationProgress", "thirdPartyLp"];
+  const storedResult = getNested(deployment, [...progressPath, "removeResult"]);
+  if (storedResult) return storedResult;
+
+  let plan = getNested(deployment, [...progressPath, "removePlan"]);
+  if (!plan) {
+    plan = {
+      stableBefore: (await stable.balanceOf(signer.address)).toString(),
+      tokenBefore: (await project.balanceOf(signer.address)).toString()
+    };
+    setNested(deployment, [...progressPath, "removePlan"], plan);
+    saveDeployment(deployment);
+  }
+  const tokenId = BigInt(mintResult.tokenId);
+  const liquidity = await positionManager.getPositionLiquidity(tokenId);
+  if (liquidity !== 0n) {
+    const latest = await ethers.provider.getBlock("latest");
+    const payload = decreasePositionPayload({ key, tokenId, liquidity });
+    await checkpointedTransaction(
+      deployment,
+      ["transactions", "graduation", "thirdPartyLp", "remove"],
+      "Remove third-party Uniswap v4 position",
+      () =>
+        positionManager
+          .connect(signer)
+          .modifyLiquidities(payload, latest.timestamp + 20 * 60)
+    );
+  }
+
+  const liquidityAfter = await positionManager.getPositionLiquidity(tokenId);
+  const stableAfter = await stable.balanceOf(signer.address);
+  const tokenAfter = await project.balanceOf(signer.address);
+  const stableReceived = stableAfter - BigInt(plan.stableBefore);
+  const tokenReceived = tokenAfter - BigInt(plan.tokenBefore);
+  if (
+    liquidityAfter !== 0n ||
+    (stableReceived === 0n && tokenReceived === 0n) ||
+    await positionManager.ownerOf(tokenId) !== signer.address
+  ) {
+    throw new Error("Third-party LP removal verification failed");
+  }
+
+  const result = {
+    tokenId: tokenId.toString(),
+    liquidityRemoved: mintResult.liquidity,
+    liquidityAfter: liquidityAfter.toString(),
+    stableReceived: stableReceived.toString(),
+    tokenReceived: tokenReceived.toString(),
+    ownerAfter: signer.address,
+    transaction: getNested(deployment, [
+      "transactions",
+      "graduation",
+      "thirdPartyLp",
+      "remove"
+    ])
+  };
+  setNested(deployment, [...progressPath, "removeResult"], result);
+  saveDeployment(deployment);
+  return result;
+}
+
+async function main() {
+  const deployment = JSON.parse(fs.readFileSync(DEPLOYMENT_PATH, "utf8"));
+  if (deployment.status.graduationVerified) {
+    console.log(`Graduation is already verified in ${DEPLOYMENT_PATH}`);
+    return;
+  }
+
+  const expectedChainId = LOCAL_FORK ? 31337n : 11155111n;
+  const network = await ethers.provider.getNetwork();
+  if (network.chainId !== expectedChainId) {
+    throw new Error(`Unexpected chain id ${network.chainId}; expected ${expectedChainId}`);
+  }
+
+  const wallets = readWallets(deployment);
+  const owner = wallets.owner;
+  const users = wallets.users;
+  const userB = users[1];
+  const userC = users[2];
+  await ensureActorBalance(deployment, owner, userB, "UserB", "userB");
+  await ensureActorBalance(deployment, owner, userC, "UserC", "userC");
+
+  const stable = await ethers.getContractAt(
+    "MockSixDecimalToken",
+    deployment.contracts.usdGTest,
+    owner
+  );
+  const project = await ethers.getContractAt(
+    "SeedXProject",
+    deployment.contracts.demoGraduationProjectSXSG,
+    owner
+  );
+  const adapter = await ethers.getContractAt(
+    "UniswapV4GraduationAdapter",
+    deployment.contracts.uniswapV4GraduationAdapter,
+    owner
+  );
+  const positionManager = new ethers.Contract(
+    deployment.officialUniswapV4.positionManager,
+    POSITION_MANAGER_ABI,
+    ethers.provider
+  );
+  const stateView = new ethers.Contract(
+    deployment.officialUniswapV4.stateView,
+    STATE_VIEW_ABI,
+    ethers.provider
+  );
+  const permit2 = new ethers.Contract(
+    deployment.officialUniswapV4.permit2,
+    PERMIT2_ABI,
+    ethers.provider
+  );
+  const quoter = new ethers.Contract(
+    deployment.officialUniswapV4.quoter,
+    QUOTER_ABI,
+    ethers.provider
+  );
+  const router = new ethers.Contract(
+    deployment.officialUniswapV4.universalRouter,
+    UNIVERSAL_ROUTER_ABI,
+    ethers.provider
+  );
+
+  const fromBlock =
+    deployment.transactions.createGraduationProject.creation.blockNumber;
+  let state = await project.projectState();
+  if (state === 2n) {
+    const tradingStartedAt = Number(await project.tradingStartedAt());
+    const buyBlock = await ethers.provider.getBlock(
+      deployment.transactions.preGraduationTrade.buy.blockNumber
+    );
+    const eligibleAt = Math.max(
+      tradingStartedAt + deployment.params.timeConfig.graduationMinTradingDuration,
+      buyBlock.timestamp + deployment.params.timeConfig.graduationVolumeWindow + 2
+    );
+    await advanceOrWaitUntil(eligibleAt);
+    await checkpointedTransaction(
+      deployment,
+      ["transactions", "graduation", "trigger"],
+      "Trigger SXSG graduation",
+      () => project.connect(userC).triggerGraduation()
+    );
+    state = await project.projectState();
+  }
+  if (state !== 3n && state !== 4n) {
+    throw new Error(`SXSG is not resumable from project state ${state}`);
+  }
+
+  const announcedEvent = await latestEvent(
+    project,
+    project.filters.GraduationAnnounced(),
+    fromBlock,
+    "GraduationAnnounced"
+  );
+  if (!getNested(deployment, ["transactions", "graduation", "trigger"])) {
+    await recordRecoveredReceipt(
+      deployment,
+      ["transactions", "graduation", "trigger"],
+      announcedEvent,
+      "graduation trigger"
+    );
+  }
+
+  if (state === 3n) {
+    const announceTime = Number(await project.graduationAnnounceTime());
+    await advanceOrWaitUntil(
+      announceTime + deployment.params.timeConfig.graduationNotice + 1
+    );
+    if (!deployment.graduationProgress?.preExecute) {
+      deployment.graduationProgress = deployment.graduationProgress || {};
+      deployment.graduationProgress.preExecute = {
+        reserveCash: (await project.reserveCash()).toString(),
+        floorPool: (await project.floorPool()).toString(),
+        supplyPledged: (await project.supplyPledged()).toString(),
+        totalPledgeDebt: (await project.totalPledgeDebt()).toString(),
+        totalSupply: (await project.totalSupply()).toString(),
+        currentPrice: (await project.currentPrice()).toString(),
+        stableBalance: (await stable.balanceOf(project.target)).toString()
+      };
+      saveDeployment(deployment);
+    }
+    await checkpointedTransaction(
+      deployment,
+      ["transactions", "graduation", "execute"],
+      "Execute SXSG graduation into official Uniswap v4",
+      () => project.connect(userC).executeGraduation()
+    );
+    state = await project.projectState();
+  }
+  if (state !== 4n) throw new Error("SXSG did not enter Graduated");
+
+  const graduationExecutedEvent = await latestEvent(
+    project,
+    project.filters.GraduationExecuted(),
+    fromBlock,
+    "GraduationExecuted"
+  );
+  if (!getNested(deployment, ["transactions", "graduation", "execute"])) {
+    await recordRecoveredReceipt(
+      deployment,
+      ["transactions", "graduation", "execute"],
+      graduationExecutedEvent,
+      "graduation execution"
+    );
+  }
+  const graduationExecuted = graduationExecutedEvent.args;
+  const poolId = await project.graduatedPoolId();
+  const graduatedEvents = await adapter.queryFilter(
+    adapter.filters.UniswapV4Graduated(poolId, project.target),
+    fromBlock,
+    "latest"
+  );
+  if (graduatedEvents.length === 0) {
+    throw new Error("UniswapV4Graduated event not found on chain");
+  }
+  const graduated = graduatedEvents[graduatedEvents.length - 1].args;
+  if (
+    poolId !== graduated.poolId ||
+    poolId !== graduationExecuted.poolId
+  ) {
+    throw new Error("SXSG graduation pool id mismatch");
+  }
+
+  const position = await adapter.positions(poolId);
+  const key = poolKey(
+    deployment.contracts.demoGraduationProjectSXSG,
+    deployment.contracts.usdGTest,
+    deployment.contracts.seedXUniswapV4Hook,
+    deployment.params.poolFee,
+    deployment.params.tickSpacing
+  );
+  const computedPoolId = ethers.keccak256(
+    ethers.AbiCoder.defaultAbiCoder().encode(
+      ["tuple(address,address,uint24,int24,address)"],
+      [[key.currency0, key.currency1, key.fee, key.tickSpacing, key.hooks]]
+    )
+  );
+  if (computedPoolId !== poolId) throw new Error("Computed Uniswap v4 pool id mismatch");
+
+  const preExecute = deployment.graduationProgress?.preExecute;
+  if (preExecute) {
+    if (
+      graduationExecuted.migratedCash !== BigInt(preExecute.reserveCash) ||
+      graduationExecuted.graduationPrice !== BigInt(preExecute.currentPrice) ||
+      graduationExecuted.pledgedBurned !== BigInt(preExecute.supplyPledged) ||
+      await project.totalSupply() !==
+        BigInt(preExecute.totalSupply) - BigInt(preExecute.supplyPledged) ||
+      await stable.balanceOf(project.target) !==
+        BigInt(preExecute.stableBalance) - BigInt(preExecute.reserveCash)
+    ) {
+      throw new Error("Graduation pre/post accounting mismatch");
+    }
+  }
+  if (
+    await project.reserveCash() !== 0n ||
+    await project.floorPool() !== 0n ||
+    await project.supplyPledged() !== 0n ||
+    await project.totalPledgeDebt() !== 0n
+  ) {
+    throw new Error("Graduation did not clear reserve/floor/pledge accounting");
+  }
+  for (const account of [deployment.accounts.owner, ...deployment.accounts.users]) {
+    if (
+      await project.pledgedAmount(account.address) !== 0n ||
+      await project.pledgeDebt(account.address) !== 0n
+    ) {
+      throw new Error(`Graduated pledge getter is not zero for ${account.address}`);
+    }
+  }
+
+  const expectedSqrt = expectedSqrtPriceX96(
+    graduationExecuted.graduationPrice,
+    project.target.toLowerCase() === key.currency0.toLowerCase()
+  );
+  if (graduated.sqrtPriceX96 !== expectedSqrt) {
+    throw new Error(
+      `Graduation sqrtPriceX96 mismatch: ${graduated.sqrtPriceX96}/${expectedSqrt}`
+    );
+  }
+  const nftOwner = await positionManager.ownerOf(position.tokenId);
+  const nftLiquidityBeforeFees = await positionManager.getPositionLiquidity(
+    position.tokenId
+  );
+  const slot0AfterGraduation = await stateView.getSlot0(poolId);
+  const swapsAlreadyStarted = Boolean(
+    getNested(deployment, [
+      "transactions",
+      "graduation",
+      "swaps",
+      "tokenToStable",
+      "execution"
+    ])
+  );
+  if (
+    nftOwner !== deployment.contracts.uniswapV4GraduationAdapter ||
+    nftLiquidityBeforeFees === 0n ||
+    (!swapsAlreadyStarted &&
+      slot0AfterGraduation.sqrtPriceX96 !== expectedSqrt) ||
+    position.project !== project.target ||
+    position.token !== project.target ||
+    position.stableToken !== stable.target
+  ) {
+    throw new Error("Official Uniswap v4 position verification failed");
+  }
+  if (
+    graduated.stableAmount !== graduationExecuted.migratedCash ||
+    graduated.stableUsed + position.stableDust !== graduationExecuted.migratedCash ||
+    await stable.balanceOf(adapter.target) !== position.stableDust
+  ) {
+    throw new Error("Migrated stable accounting mismatch");
+  }
+
+  const projectAdapterAllowance = await stable.allowance(
+    project.target,
+    adapter.target
+  );
+  const adapterPermit2Allowance = await stable.allowance(
+    adapter.target,
+    permit2.target
+  );
+  const permit2PositionAllowance = await permit2.allowance(
+    adapter.target,
+    stable.target,
+    deployment.officialUniswapV4.positionManager
+  );
+  if (
+    projectAdapterAllowance !== 0n ||
+    adapterPermit2Allowance !== 0n ||
+    permit2PositionAllowance.amount !== 0n
+  ) {
+    throw new Error("Graduation left a non-zero allowance");
+  }
+
+  let protocolPositionLock =
+    deployment.graduationProgress?.protocolPositionLock;
+  if (!protocolPositionLock) {
+    protocolPositionLock = await verifyProtocolPositionRemovalLock({
+      adapter,
+      positionManager,
+      key,
+      position
+    });
+    deployment.graduationProgress.protocolPositionLock =
+      protocolPositionLock;
+    saveDeployment(deployment);
+  }
+
+  const thirdPartyMint = await ensureThirdPartyPosition({
+    deployment,
+    signer: userB,
+    stable,
+    project,
+    adapterPosition: position,
+    positionManager,
+    permit2,
+    key
+  });
+
+  const userBTokenBalance = await project.balanceOf(userB.address);
+  const tokenInput =
+    userBTokenBalance / 2n < ethers.parseUnits("1000", 18)
+      ? userBTokenBalance / 2n
+      : ethers.parseUnits("1000", 18);
+  if (tokenInput === 0n) throw new Error("UserB has no SXSG for the v4 swap");
+  const tokenToStable = await executeExactInputSwap({
+    deployment,
+    keyName: "tokenToStable",
+    label: "Uniswap v4 SXSG -> USDGTest",
+    signer: userB,
+    tokenIn: project,
+    tokenOut: stable,
+    key,
+    amountIn: tokenInput,
+    quoter,
+    permit2,
+    router
+  });
+
+  const stableInput = BigInt(tokenToStable.actualOutput) / 2n;
+  if (stableInput === 0n) throw new Error("SXSG -> USDGTest returned too little");
+  const stableToToken = await executeExactInputSwap({
+    deployment,
+    keyName: "stableToToken",
+    label: "Uniswap v4 USDGTest -> SXSG",
+    signer: userB,
+    tokenIn: stable,
+    tokenOut: project,
+    key,
+    amountIn: stableInput,
+    quoter,
+    permit2,
+    router
+  });
+
+  const thirdPartyRemoval = await removeThirdPartyPosition({
+    deployment,
+    signer: userB,
+    stable,
+    project,
+    positionManager,
+    key,
+    mintResult: thirdPartyMint
+  });
+
+  let feeBefore = deployment.graduationProgress?.feeCollection?.before;
+  if (!feeBefore) {
+    feeBefore = {
+      issuerClaimable: (await project.claimableFees(owner.address)).toString(),
+      platformClaimable: (
+        await project.claimableFees(deployment.roles.platformPayout)
+      ).toString(),
+      projectStableBalance: (await stable.balanceOf(project.target)).toString(),
+      totalSupply: (await project.totalSupply()).toString(),
+      classifiedSupply: (
+        (await project.supplyUserTotal()) +
+        (await project.supplyNode()) +
+        (await project.supplyPledged())
+      ).toString(),
+      protocolNftLiquidity: (
+        await positionManager.getPositionLiquidity(position.tokenId)
+      ).toString()
+    };
+    deployment.graduationProgress.feeCollection = { before: feeBefore };
+    saveDeployment(deployment);
+  }
+  if (BigInt(feeBefore.totalSupply) !== BigInt(feeBefore.classifiedSupply)) {
+    throw new Error("Supply classification invariant failed before fee collection");
+  }
+
+  const collect = await checkpointedTransaction(
+    deployment,
+    ["transactions", "graduation", "collectAndDistribute"],
+    "Collect and distribute Uniswap v4 LP fees",
+    () => project.connect(userC).collectAndDistribute()
+  );
+  const distributed = parseEvent(
+    collect.receipt,
+    project,
+    "LPFeeDistributed"
+  );
+  const supplyAfterCollection = await project.totalSupply();
+  const classifiedAfterCollection =
+    (await project.supplyUserTotal()) +
+    (await project.supplyNode()) +
+    (await project.supplyPledged());
+  const issuerClaimableAfter = await project.claimableFees(owner.address);
+  const platformClaimableAfter = await project.claimableFees(
+    deployment.roles.platformPayout
+  );
+  const projectStableAfter = await stable.balanceOf(project.target);
+  const nftLiquidityAfterFees = await positionManager.getPositionLiquidity(
+    position.tokenId
+  );
+  const positionAfterFees = await adapter.positions(poolId);
+  const slot0AfterSwaps = await stateView.getSlot0(poolId);
+  const activeLiquidityAfterSwaps = await stateView.getLiquidity(poolId);
+  const burnedFromSupply =
+    BigInt(feeBefore.totalSupply) - supplyAfterCollection;
+  const stableBalanceIncrease =
+    projectStableAfter - BigInt(feeBefore.projectStableBalance);
+  const issuerClaimableIncrease =
+    issuerClaimableAfter - BigInt(feeBefore.issuerClaimable);
+  const platformClaimableIncrease =
+    platformClaimableAfter - BigInt(feeBefore.platformClaimable);
+  if (
+    distributed.args.burnedTokens === 0n ||
+    distributed.args.distributedUsdt === 0n ||
+    distributed.args.burnedTokens !== burnedFromSupply ||
+    distributed.args.distributedUsdt !== stableBalanceIncrease ||
+    distributed.args.nodePart +
+        distributed.args.creatorPart +
+        distributed.args.platformPart !==
+      distributed.args.distributedUsdt ||
+    issuerClaimableIncrease !==
+      distributed.args.nodePart + distributed.args.creatorPart ||
+    platformClaimableIncrease !== distributed.args.platformPart ||
+    supplyAfterCollection !== classifiedAfterCollection ||
+    nftLiquidityAfterFees !== BigInt(feeBefore.protocolNftLiquidity) ||
+    positionAfterFees.stableDust !== 0n
+  ) {
+    throw new Error("LP fee balance, distribution, or supply verification failed");
+  }
+
+  const accountBalances = [];
+  for (const account of [
+    deployment.accounts.owner,
+    ...deployment.accounts.users
+  ]) {
+    accountBalances.push({
+      label: account.label,
+      address: account.address,
+      nativeWei: (await ethers.provider.getBalance(account.address)).toString(),
+      usdGTest: (await stable.balanceOf(account.address)).toString(),
+      sxsg: (await project.balanceOf(account.address)).toString()
+    });
+  }
+
+  deployment.status.graduationVerified = true;
+  deployment.status.graduationTestedAgainstOfficialUniswapV4 = true;
+  deployment.status.note =
+    "Live/fork closure passed with resumable checkpoints: exact graduation accounting and price, official PositionManager LP lock selector, third-party LP add/remove, bidirectional Universal Router swaps, zero temporary allowances, and exact LP-fee balances were verified.";
+  deployment.accounts.balances = accountBalances;
+  deployment.graduationProgress.completed = true;
+  deployment.graduationVerification = {
+    projectState: Number(await project.projectState()),
+    poolId,
+    poolKey: key,
+    hook: await project.graduationHookOrLock(),
+    hookFlags: `0x${HOOK_FLAGS.toString(16)}`,
+    hookFlagCheck:
+      (BigInt(await project.graduationHookOrLock()) & ALL_HOOK_MASK) ===
+      HOOK_FLAGS,
+    migratedCash: graduationExecuted.migratedCash.toString(),
+    graduationPrice: graduationExecuted.graduationPrice.toString(),
+    pledgedBurned: graduationExecuted.pledgedBurned.toString(),
+    expectedSqrtPriceX96: expectedSqrt.toString(),
+    stableUsed: graduated.stableUsed.toString(),
+    stableDustAtMigration: position.stableDust.toString(),
+    tokenId: position.tokenId.toString(),
+    nftOwner,
+    nftLiquidity: nftLiquidityAfterFees.toString(),
+    tickLower: Number(position.tickLower),
+    tickUpper: Number(position.tickUpper),
+    accountingAfterGraduation: {
+      reserveCash: (await project.reserveCash()).toString(),
+      floorPool: (await project.floorPool()).toString(),
+      supplyPledged: (await project.supplyPledged()).toString(),
+      totalPledgeDebt: (await project.totalPledgeDebt()).toString(),
+      projectToAdapterAllowance: projectAdapterAllowance.toString(),
+      adapterToPermit2Allowance: adapterPermit2Allowance.toString(),
+      permit2ToPositionManagerAllowance:
+        permit2PositionAllowance.amount.toString()
+    },
+    slot0AfterGraduation: {
+      sqrtPriceX96: slot0AfterGraduation.sqrtPriceX96.toString(),
+      tick: Number(slot0AfterGraduation.tick),
+      protocolFee: Number(slot0AfterGraduation.protocolFee),
+      lpFee: Number(slot0AfterGraduation.lpFee)
+    },
+    slot0AfterSwaps: {
+      sqrtPriceX96: slot0AfterSwaps.sqrtPriceX96.toString(),
+      tick: Number(slot0AfterSwaps.tick),
+      protocolFee: Number(slot0AfterSwaps.protocolFee),
+      lpFee: Number(slot0AfterSwaps.lpFee),
+      activeLiquidity: activeLiquidityAfterSwaps.toString()
+    },
+    allowancesAfterGraduation: {
+      projectToAdapter: projectAdapterAllowance.toString(),
+      adapterToPermit2: adapterPermit2Allowance.toString(),
+      permit2ToPositionManager: permit2PositionAllowance.amount.toString()
+    },
+    protocolPositionLock,
+    thirdPartyLp: {
+      mint: thirdPartyMint,
+      removal: thirdPartyRemoval
+    },
+    swaps: {
+      tokenToStable,
+      stableToToken
+    },
+    lpFeeDistribution: {
+      burnedTokens: distributed.args.burnedTokens.toString(),
+      distributedStable: distributed.args.distributedUsdt.toString(),
+      nodePart: distributed.args.nodePart.toString(),
+      creatorPart: distributed.args.creatorPart.toString(),
+      platformPart: distributed.args.platformPart.toString(),
+      totalSupplyBefore: feeBefore.totalSupply,
+      totalSupplyAfter: supplyAfterCollection.toString(),
+      classifiedSupplyAfter: classifiedAfterCollection.toString(),
+      issuerClaimableBefore: feeBefore.issuerClaimable,
+      issuerClaimableAfter: issuerClaimableAfter.toString(),
+      platformClaimableBefore: feeBefore.platformClaimable,
+      platformClaimableAfter: platformClaimableAfter.toString(),
+      projectStableBefore: feeBefore.projectStableBalance,
+      projectStableAfter: projectStableAfter.toString()
+    }
+  };
+  saveDeployment(deployment);
+
+  console.log(
+    json({
+      verified: true,
+      poolId,
+      tokenId: position.tokenId,
+      protocolPositionLock,
+      thirdPartyLp: deployment.graduationVerification.thirdPartyLp,
+      swaps: deployment.graduationVerification.swaps,
+      lpFeeDistribution: deployment.graduationVerification.lpFeeDistribution,
+      deploymentRecord: DEPLOYMENT_PATH
+    })
+  );
+}
+
+module.exports = { main };
+
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

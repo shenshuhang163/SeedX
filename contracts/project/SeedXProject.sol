@@ -115,6 +115,7 @@ contract SeedXProject is SeedXERC20 {
     uint256 private totalAltTokenClaimed;
     mapping(address => uint256) public nodeCostBasisTotal;
     mapping(address => uint256) public nodeCostBasisClaimed;
+    mapping(address => uint256) private _nodeZeroCostTotal;
     mapping(address => uint256) public claimableFees;
     mapping(address => uint256) public claimableTaxes;
     mapping(address => uint256) public nodeFeeDebt;
@@ -124,6 +125,7 @@ contract SeedXProject is SeedXERC20 {
     mapping(address => uint256) private _pledgedAmount;
     mapping(address => uint256) private _pledgeDebt;
     mapping(address => uint256) private _pledgeCostBasis;
+    mapping(address => uint256) private _pledgeZeroCostBalance;
     mapping(address => uint256) private _voteLockedUntil;
     mapping(address => uint64) private _nodeEligibilityEpoch;
     uint256 public totalPledgeDebt;
@@ -305,6 +307,7 @@ contract SeedXProject is SeedXERC20 {
         info.isPresaleNode = false;
         nodeCostBasisTotal[msg.sender] = 0;
         nodeCostBasisClaimed[msg.sender] = 0;
+        _nodeZeroCostTotal[msg.sender] = 0;
 
         _pushStable(msg.sender, usdtAmount);
         emit RefundClaimed(msg.sender, usdtAmount, 0);
@@ -351,8 +354,8 @@ contract SeedXProject is SeedXERC20 {
         _assertCodeHash(curveTable, _curveCodeHash);
         uint256 gross = ICurveTable(curveTable).sellReturn(totalSupply(), tokenIn, fTx);
         uint256 fee = _ceilMul(gross, sellFeeRate);
-        uint256 costBasisPortion = _previewCostBasisPortion(msg.sender, tokenIn);
-        uint256 profit = gross > costBasisPortion ? gross - costBasisPortion : 0;
+        uint256 consumedCostBasis = _burnWithCostBasis(msg.sender, tokenIn);
+        uint256 profit = gross > consumedCostBasis ? gross - consumedCostBasis : 0;
         uint256 tax = _ceilMul(profit, profitTaxRate);
         if (gross < fee + tax) revert InvalidTradeAmount();
 
@@ -360,7 +363,6 @@ contract SeedXProject is SeedXERC20 {
         if (cashOut < minCashOut) revert SlippageExceeded();
         if (cashOut > reserveCash) revert InsufficientReserve();
 
-        uint256 consumedCostBasis = _burnWithCostBasis(msg.sender, tokenIn);
         supplyUserTotal -= tokenIn;
 
         (uint256 feeFloorPart, uint256 feeNodePart, uint256 feeIssuerPart, uint256 feePlatformPart) = _splitFeeAmount(fee);
@@ -411,13 +413,14 @@ contract SeedXProject is SeedXERC20 {
         if (buyToken > totalSupply() / 100) revert SingleTradeLimit();
 
         _pullStable(msg.sender, userPay);
-        uint256 pledgedCost = _consumeCostBasis(msg.sender, pledgeToken);
+        (uint256 pledgedCost, uint256 pledgedZeroCost) = _consumeCostAccounting(msg.sender, pledgeToken);
         _protocolTransferWithoutCostBasis(msg.sender, address(this), pledgeToken);
         _emitCostBasis(msg.sender);
 
         _pledgedAmount[msg.sender] += pledgeToken;
         _pledgeDebt[msg.sender] += borrowed;
         _pledgeCostBasis[msg.sender] += pledgedCost;
+        _pledgeZeroCostBalance[msg.sender] += pledgedZeroCost;
         totalPledgeDebt += borrowed;
         supplyUserTotal -= pledgeToken;
         supplyPledged += pledgeToken;
@@ -450,9 +453,15 @@ contract SeedXProject is SeedXERC20 {
 
         uint256 unlockCost = _pledgeDebt[msg.sender].mulDiv(tokenAmount, userPledged, Math.Rounding.Ceil);
         uint256 userPledgeCost = _pledgeCostBasis[msg.sender];
-        uint256 restoredCost = tokenAmount == userPledged
-            ? userPledgeCost
-            : userPledgeCost.mulDiv(tokenAmount, userPledged);
+        uint256 userPledgeZeroCost = _pledgeZeroCostBalance[msg.sender];
+        uint256 restoredZeroCost = tokenAmount < userPledgeZeroCost ? tokenAmount : userPledgeZeroCost;
+        uint256 restoredPaid = tokenAmount - restoredZeroCost;
+        uint256 userPledgePaid = userPledged - userPledgeZeroCost;
+        uint256 restoredCost = restoredPaid == 0
+            ? 0
+            : restoredPaid == userPledgePaid
+                ? userPledgeCost
+                : userPledgeCost.mulDiv(restoredPaid, userPledgePaid);
         uint256 fTx = floorPrice;
 
         _pullStable(msg.sender, unlockCost);
@@ -460,6 +469,7 @@ contract SeedXProject is SeedXERC20 {
         _pledgedAmount[msg.sender] = userPledged - tokenAmount;
         _pledgeDebt[msg.sender] -= unlockCost;
         _pledgeCostBasis[msg.sender] = userPledgeCost - restoredCost;
+        _pledgeZeroCostBalance[msg.sender] = userPledgeZeroCost - restoredZeroCost;
         totalPledgeDebt -= unlockCost;
         supplyPledged -= tokenAmount;
         supplyUserTotal += tokenAmount;
@@ -467,7 +477,7 @@ contract SeedXProject is SeedXERC20 {
         reserveCash += unlockCost;
 
         _protocolTransferWithoutCostBasis(address(this), msg.sender, tokenAmount);
-        _increaseCostBasis(msg.sender, restoredCost);
+        _restoreCostAccounting(msg.sender, restoredCost, restoredZeroCost);
 
         emit Unpledged(msg.sender, tokenAmount, unlockCost, fTx);
         _checkCoreInvariant();
@@ -518,7 +528,7 @@ contract SeedXProject is SeedXERC20 {
 
         _updateNodeRewards(msg.sender);
 
-        uint256 lockedCost = _consumeCostBasis(msg.sender, amount);
+        (uint256 lockedCost, uint256 lockedZeroCost) = _consumeCostAccounting(msg.sender, amount);
         _protocolTransferWithoutCostBasis(msg.sender, address(this), amount);
         _emitCostBasis(msg.sender);
         supplyUserTotal -= amount;
@@ -532,6 +542,7 @@ contract SeedXProject is SeedXERC20 {
         info.isPresaleNode = false;
         nodeCostBasisTotal[msg.sender] = lockedCost;
         nodeCostBasisClaimed[msg.sender] = 0;
+        _nodeZeroCostTotal[msg.sender] = lockedZeroCost;
         _syncNodeRewardDebt(msg.sender);
 
         emit NodeLocked(msg.sender, amount);
@@ -550,9 +561,9 @@ contract SeedXProject is SeedXERC20 {
         supplyNode -= claimable;
         supplyUserTotal += claimable;
 
-        uint256 releasedCostBasis = _claimNodeCostBasis(msg.sender, claimable);
+        (uint256 releasedCostBasis, uint256 releasedZeroCost) = _claimNodeCostAccounting(msg.sender, claimable);
         _protocolTransferWithoutCostBasis(address(this), msg.sender, claimable);
-        _increaseCostBasis(msg.sender, releasedCostBasis);
+        _restoreCostAccounting(msg.sender, releasedCostBasis, releasedZeroCost);
 
         _syncNodeRewardDebt(msg.sender);
 
@@ -733,6 +744,7 @@ contract SeedXProject is SeedXERC20 {
         if (stableFees == 0 && tokenFees == 0) return;
 
         if (tokenFees > 0) {
+            _consumeCostAccounting(address(this), tokenFees);
             _burn(address(this), tokenFees);
             supplyUserTotal -= tokenFees;
         }
@@ -801,12 +813,6 @@ contract SeedXProject is SeedXERC20 {
         return amount.mulDiv(rate, RATE_DENOMINATOR, Math.Rounding.Ceil);
     }
 
-    function _previewCostBasisPortion(address user, uint256 tokenAmount) internal view returns (uint256) {
-        uint256 balanceBefore = balanceOf(user);
-        if (balanceBefore == 0) return 0;
-        return costBasis[user] * tokenAmount / balanceBefore;
-    }
-
     function _distributeNodeFees(uint256 amount) internal returns (uint256 distributed) {
         if (amount == 0 || supplyNode == 0) return 0;
         uint256 increment = amount * WAD / supplyNode;
@@ -863,14 +869,24 @@ contract SeedXProject is SeedXERC20 {
         return info.totalLocked * (block.timestamp - start - 30 days) / 335 days;
     }
 
-    function _claimNodeCostBasis(address user, uint256 claimAmount) internal returns (uint256 costBasisPortion) {
+    function _claimNodeCostAccounting(address user, uint256 claimAmount)
+        internal
+        returns (uint256 costBasisPortion, uint256 zeroCostPortion)
+    {
         NodeInfo memory info = nodes[user];
+        uint256 totalZeroCost = _nodeZeroCostTotal[user];
+        uint256 claimedBefore = info.claimed - claimAmount;
+        uint256 zeroClaimedBefore = claimedBefore < totalZeroCost ? claimedBefore : totalZeroCost;
+        uint256 zeroClaimedAfter = info.claimed < totalZeroCost ? info.claimed : totalZeroCost;
+        zeroCostPortion = zeroClaimedAfter - zeroClaimedBefore;
+
         uint256 totalCost = nodeCostBasisTotal[user];
-        if (info.totalLocked == 0 || totalCost == 0 || claimAmount == 0) return 0;
-        uint256 cumulativeClaimed = nodes[user].claimed;
-        uint256 cumulativeCost = totalCost * cumulativeClaimed / info.totalLocked;
+        uint256 totalPaid = info.totalLocked - totalZeroCost;
+        if (totalPaid == 0 || totalCost == 0) return (0, zeroCostPortion);
+        uint256 cumulativePaidClaimed = info.claimed - zeroClaimedAfter;
+        uint256 cumulativeCost = totalCost * cumulativePaidClaimed / totalPaid;
         uint256 alreadyClaimed = nodeCostBasisClaimed[user];
-        if (cumulativeCost <= alreadyClaimed) return 0;
+        if (cumulativeCost <= alreadyClaimed) return (0, zeroCostPortion);
         costBasisPortion = cumulativeCost - alreadyClaimed;
         nodeCostBasisClaimed[user] = cumulativeCost;
     }

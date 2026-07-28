@@ -35,7 +35,7 @@
   "accounts": {
     "warning": "TESTNET KEYS ONLY. Private keys are stored separately in deployments/sepolia-test-accounts.json.",
     "owner": {
-      "label": "鍚堢害閮ㄧ讲Owner",
+      "label": "合约部署Owner",
       "address": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92"
     },
     "users": [
@@ -58,7 +58,7 @@
     ],
     "balances": [
       {
-        "label": "鍚堢害閮ㄧ讲Owner",
+        "label": "合约部署Owner",
         "address": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
         "nativeWei": "13685813025408797",
         "usdGTest": "989800000000",
@@ -289,7 +289,7 @@
     },
     "mintUsdGTest": [
       {
-        "label": "Mint USDGTest to 鍚堢害閮ㄧ讲Owner",
+        "label": "Mint USDGTest to 合约部署Owner",
         "address": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
         "status": "confirmed",
         "txHash": "0xc5e9b2f72133e30de8835e5ede52b8fb20cbca547bfb6170300f6fb2e2af5fe5",

@@ -1,0 +1,47 @@
+{
+  "name": "seedx-contracts",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=20.20.2 <21"
+  },
+  "scripts": {
+    "build": "hardhat compile",
+    "test": "hardhat test",
+    "test:coverage": "hardhat coverage",
+    "test:curve": "hardhat test test/curve/CurveTable.test.js",
+    "deploy:bsc-testnet": "hardhat run scripts/deploy-bsc-testnet.js",
+    "deploy:robinhood-testnet": "hardhat run scripts/deploy-robinhood-testnet.js --network robinhoodTestnet",
+    "deploy:sepolia": "hardhat run scripts/deploy-sepolia.js --network sepolia",
+    "verify:deployment": "hardhat run scripts/verify-deployment-bsc-testnet.js",
+    "verify:robinhood-testnet": "hardhat run scripts/verify-robinhood-testnet.js --network robinhoodTestnet",
+    "verify:sepolia": "hardhat run scripts/verify-sepolia.js --network sepolia",
+    "test:sepolia-graduation": "hardhat run scripts/test-sepolia-graduation.js --network sepolia",
+    "test:sepolia-fork": "SEPOLIA_FORK_RPC=${SEPOLIA_FORK_RPC:-https://sepolia.drpc.org} SEEDX_LOCAL_FORK=1 hardhat run scripts/test-sepolia-fork-e2e.js --network hardhat",
+    "test:infinity-swaps": "hardhat run scripts/test-infinity-swaps-bsc-testnet.js",
+    "test:post-fee-node-lock": "hardhat run scripts/test-post-fee-node-lock-bsc-testnet.js",
+    "verify:bsc-testnet": "hardhat run scripts/verify-bsc-testnet.js --network bscTestnet",
+    "check:robinhood-mainnet": "hardhat run scripts/check-robinhood-mainnet.js --network robinhood",
+    "handoff:robinhood-testnet": "node scripts/build-robinhood-testnet-handoff.js",
+    "handoff:sepolia": "node scripts/build-sepolia-handoff.js",
+    "audit:build": "npm audit --audit-level=high",
+    "check:release": "hardhat test && hardhat compile && npm run audit:build && node scripts/check-release.js",
+    "handoff:bsc-testnet": "node scripts/build-handoff.js",
+    "verify:handoff": "node scripts/verify-handoff.js"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "5.0.0",
+    "hardhat": "2.28.6"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts": "5.6.1"
+  },
+  "overrides": {
+    "lodash": "4.18.1",
+    "serialize-javascript": "7.0.7",
+    "tmp": "0.2.7",
+    "undici": "6.27.0",
+    "ws": "8.21.0"
+  },
+  "packageManager": "pnpm@11.13.0+sha512.88d94724d8f2e6c186744a5584c6e59ecac869ec7ba15e9cb4cd628e8dc7066820b2481d8ee3b51ea8da323a7378068aa58c556a3720d32b7c20a051d088363a"
+}

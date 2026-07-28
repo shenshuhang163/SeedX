@@ -1,0 +1,689 @@
+const { expect } = require("chai");
+const { ethers } = require("hardhat");
+const { deploySeedXProject } = require("../helpers/deploySeedXProject");
+const { mineHookSalt } = require("../../scripts/lib/uniswap-v4-hook");
+
+const DAY = 24 * 60 * 60;
+
+function units(value) {
+  return ethers.parseUnits(value, 18);
+}
+
+function usd6(value) {
+  return ethers.parseUnits(value, 6);
+}
+
+async function deployPlatformInfrastructure() {
+  const Registry = await ethers.getContractFactory("CurveTableRegistry");
+  const registry = await Registry.deploy();
+  const Permit2 = await ethers.getContractFactory("MockPermit2");
+  const permit2 = await Permit2.deploy();
+  const PoolManager = await ethers.getContractFactory("MockInfinityCLPoolManager");
+  const poolManager = await PoolManager.deploy();
+  const PositionManager = await ethers.getContractFactory("MockInfinityCLPositionManager");
+  const positionManager = await PositionManager.deploy(
+    await poolManager.getAddress(),
+    await permit2.getAddress()
+  );
+  return { registry, permit2, poolManager, positionManager };
+}
+
+async function deployUniswapInfrastructure() {
+  const Registry = await ethers.getContractFactory("CurveTableRegistry");
+  const registry = await Registry.deploy();
+  const Permit2 = await ethers.getContractFactory("MockPermit2");
+  const permit2 = await Permit2.deploy();
+  const PoolManager = await ethers.getContractFactory("MockUniswapV4PoolManager");
+  const poolManager = await PoolManager.deploy();
+  const PositionManager = await ethers.getContractFactory("MockUniswapV4PositionManager");
+  const positionManager = await PositionManager.deploy(
+    await poolManager.getAddress(),
+    await permit2.getAddress()
+  );
+  return { registry, permit2, poolManager, positionManager };
+}
+
+async function registerCurve(registry, paramsHash, supplies, prices) {
+  await registry.register(paramsHash, supplies, prices, false);
+  return ethers.getContractAt("CurveTable", await registry.tableByParamsHash(paramsHash));
+}
+
+async function deployPlatformFixture(overrides = {}) {
+  const [platformPayout, platformAdmin, creationFeeAdmin, issuer, other] = await ethers.getSigners();
+
+  const USDT = await ethers.getContractFactory("MockUSDT");
+  const usdt = overrides.stableTokenContract ?? await USDT.deploy();
+
+  const infrastructure = await deployPlatformInfrastructure();
+  const curveParamsHash = ethers.id("standard");
+  const curve = await registerCurve(
+    infrastructure.registry,
+    curveParamsHash,
+    [units("0"), units("30000000"), units("40000000"), units("100000000"), units("300000000")],
+    [units("0.001"), units("0.001"), units("0.002"), units("0.01"), units("0.01")]
+  );
+  const curvePointsHash = await curve.pointsHash();
+
+  const { project: deployedProjectImplementation } = await deploySeedXProject();
+  const projectImplementation = overrides.projectImplementation ?? deployedProjectImplementation;
+
+  const Platform = await ethers.getContractFactory("SeedXPlatform");
+  const platform = await Platform.deploy(
+    await usdt.getAddress(),
+    platformPayout.address,
+    platformAdmin.address,
+    creationFeeAdmin.address,
+    await projectImplementation.getAddress(),
+    overrides.creationFee ?? units("100"),
+    await infrastructure.registry.getAddress(),
+    await infrastructure.positionManager.getAddress(),
+    await infrastructure.poolManager.getAddress(),
+    await infrastructure.permit2.getAddress(),
+    2500,
+    50,
+    0,
+    ethers.ZeroHash
+  );
+  const adapter = await ethers.getContractAt(
+    "PancakeInfinityCLGraduationAdapter",
+    await platform.trustedGraduationAdapter()
+  );
+
+  const scaleTier = ethers.id("standard-tier");
+  await platform.connect(platformAdmin).setScaleTier(
+    scaleTier,
+    await curve.getAddress(),
+    await adapter.getAddress(),
+    units("0.001"),
+    100,
+    100,
+    200,
+    units("100"),
+    units("100"),
+    units("150"),
+    200,
+    7 * DAY,
+    7 * DAY,
+    DAY,
+    180 * DAY,
+    7 * DAY,
+    30 * DAY,
+    curveParamsHash,
+    curvePointsHash,
+    true
+  );
+
+  await usdt.mint(issuer.address, units("1000"));
+  await usdt.connect(issuer).approve(await platform.getAddress(), ethers.MaxUint256);
+
+  return {
+    platform,
+    usdt,
+    curve,
+    adapter,
+    platformPayout,
+    platformAdmin,
+    creationFeeAdmin,
+    issuer,
+    other,
+    scaleTier,
+    curveParamsHash,
+    curvePointsHash,
+    ...infrastructure
+  };
+}
+
+function projectParams(overrides = {}) {
+  return {
+    tokenName: "SeedX Demo",
+    tokenSymbol: "SDX",
+    scaleTier: ethers.id("standard-tier"),
+    nodeCount: 0,
+    nodePrice: 0,
+    altToken: ethers.ZeroAddress,
+    altTokenPerNode: 0,
+    buyFeeRate: 20_000,
+    sellFeeRate: 20_000,
+    profitTaxRate: 100_000,
+    minSingleBuy: units("1"),
+    maxSingleBuy: units("100000"),
+    feeFloorBps: 7000,
+    feeNodeBps: 1500,
+    feeIssuerBps: 750,
+    feePlatformBps: 750,
+    taxFloorBps: 7000,
+    taxNodeBps: 1500,
+    taxIssuerBps: 750,
+    taxPlatformBps: 750,
+    maxCreationFee: units("100"),
+    expectedTierVersion: 1,
+    deadline: ethers.MaxUint256,
+    ...overrides
+  };
+}
+
+describe("SeedXPlatform", function () {
+  it("creates the trusted Uniswap v4 adapter for the Robinhood venue", async function () {
+    const [platformPayout, platformAdmin, creationFeeAdmin] = await ethers.getSigners();
+    const Stable = await ethers.getContractFactory("MockSixDecimalToken");
+    const stable = await Stable.deploy();
+    const infrastructure = await deployUniswapInfrastructure();
+    const { project: implementation } = await deploySeedXProject();
+    const Platform = await ethers.getContractFactory("SeedXPlatform");
+    const Hook = await ethers.getContractFactory("SeedXUniswapV4Hook");
+    const platformAddress = ethers.getCreateAddress({
+      from: platformPayout.address,
+      nonce: await ethers.provider.getTransactionCount(platformPayout.address)
+    });
+    const adapterAddress = ethers.getCreateAddress({ from: platformAddress, nonce: 1 });
+    const hookDeployment = await Hook.getDeployTransaction(
+      await infrastructure.poolManager.getAddress(),
+      await infrastructure.positionManager.getAddress(),
+      adapterAddress
+    );
+    const { salt: hookSalt } = mineHookSalt(adapterAddress, hookDeployment.data);
+    const platform = await Platform.deploy(
+      await stable.getAddress(),
+      platformPayout.address,
+      platformAdmin.address,
+      creationFeeAdmin.address,
+      await implementation.getAddress(),
+      usd6("100"),
+      await infrastructure.registry.getAddress(),
+      await infrastructure.positionManager.getAddress(),
+      await infrastructure.poolManager.getAddress(),
+      await infrastructure.permit2.getAddress(),
+      3000,
+      60,
+      1,
+      hookSalt
+    );
+
+    expect(await platform.graduationVenue()).to.equal(1n);
+    const adapter = await ethers.getContractAt(
+      "UniswapV4GraduationAdapter",
+      await platform.trustedGraduationAdapter()
+    );
+    expect(await adapter.positionManager()).to.equal(await infrastructure.positionManager.getAddress());
+    expect(await adapter.poolManager()).to.equal(await infrastructure.poolManager.getAddress());
+    expect(await adapter.hook()).to.not.equal(ethers.ZeroAddress);
+  });
+
+  it("creates projects from enabled scale tiers and collects the creation fee", async function () {
+    const {
+      platform,
+      usdt,
+      platformPayout,
+      platformAdmin,
+      creationFeeAdmin,
+      issuer,
+      scaleTier,
+      curveParamsHash
+    } = await deployPlatformFixture();
+
+    const tx = await platform.connect(issuer).createProject(projectParams({ scaleTier }));
+    const receipt = await tx.wait();
+    const projectAddress = await platform.projectBySymbol(ethers.keccak256(ethers.toUtf8Bytes("SDX")));
+
+    await expect(tx)
+      .to.emit(platform, "PlatformIncomeRecorded")
+      .withArgs(0, projectAddress, issuer.address, units("100"), platformPayout.address)
+      .and.to.emit(platform, "ProjectCreated");
+
+    expect(await platform.projectCount()).to.equal(1);
+    expect(await usdt.balanceOf(platformPayout.address)).to.equal(units("100"));
+
+    expect(projectAddress).to.not.equal(ethers.ZeroAddress);
+
+    const project = await ethers.getContractAt("SeedXProject", projectAddress);
+    expect(await project.issuer()).to.equal(issuer.address);
+    expect(await project.platformPayout()).to.equal(platformPayout.address);
+    expect(await platform.platformAdmin()).to.equal(platformAdmin.address);
+    expect(await platform.creationFeeAdmin()).to.equal(creationFeeAdmin.address);
+    expect(await project.nodeCount()).to.equal(100);
+    expect(await project.nodePrice()).to.equal(units("100"));
+    expect(await project.maxNodePurchaseBps()).to.equal(200);
+    expect(await project.governanceVotingPeriod()).to.equal(7 * DAY);
+    expect(await project.governanceTimelock()).to.equal(DAY);
+    expect(await project.graduationMinTradingDuration()).to.equal(180 * DAY);
+    expect(await project.graduationNotice()).to.equal(7 * DAY);
+    expect(await project.graduationVolumeWindow()).to.equal(30 * DAY);
+    expect(await project.curveParamsHash()).to.equal(curveParamsHash);
+    const creationBlock = await ethers.provider.getBlock(receipt.blockNumber);
+    expect(await project.nodeSaleDeadline()).to.equal(BigInt(creationBlock.timestamp + 7 * DAY));
+  });
+
+  it("runs project creation and trading with six-decimal stable-token accounting", async function () {
+    const [platformPayout, platformAdmin, creationFeeAdmin, issuer] = await ethers.getSigners();
+    const SixDecimal = await ethers.getContractFactory("MockSixDecimalToken");
+    const stable = await SixDecimal.deploy();
+    const infrastructure = await deployPlatformInfrastructure();
+    const curveParamsHash = ethers.id("usd6-standard");
+    const curve = await registerCurve(
+      infrastructure.registry,
+      curveParamsHash,
+      [units("0"), units("30000000"), units("40000000"), units("100000000"), units("300000000")],
+      [usd6("0.001"), usd6("0.001"), usd6("0.002"), usd6("0.01"), usd6("0.01")]
+    );
+    const { project: implementation } = await deploySeedXProject();
+    const Platform = await ethers.getContractFactory("SeedXPlatform");
+    const platform = await Platform.deploy(
+      await stable.getAddress(),
+      platformPayout.address,
+      platformAdmin.address,
+      creationFeeAdmin.address,
+      await implementation.getAddress(),
+      usd6("100"),
+      await infrastructure.registry.getAddress(),
+      await infrastructure.positionManager.getAddress(),
+      await infrastructure.poolManager.getAddress(),
+      await infrastructure.permit2.getAddress(),
+      2500,
+      50,
+      0,
+      ethers.ZeroHash
+    );
+    const adapter = await ethers.getContractAt(
+      "PancakeInfinityCLGraduationAdapter",
+      await platform.trustedGraduationAdapter()
+    );
+    const scaleTier = ethers.id("usd6-standard-tier");
+    await platform.connect(platformAdmin).setScaleTier(
+      scaleTier,
+      await curve.getAddress(),
+      await adapter.getAddress(),
+      usd6("0.001"),
+      100,
+      100,
+      200,
+      usd6("100"),
+      usd6("100"),
+      usd6("150"),
+      10_000,
+      7 * DAY,
+      7 * DAY,
+      DAY,
+      180 * DAY,
+      7 * DAY,
+      30 * DAY,
+      curveParamsHash,
+      await curve.pointsHash(),
+      true
+    );
+    await stable.mint(issuer.address, usd6("20000"));
+    await stable.connect(issuer).approve(await platform.getAddress(), ethers.MaxUint256);
+
+    await platform.connect(issuer).createProject(projectParams({
+      scaleTier,
+      minSingleBuy: usd6("1"),
+      maxSingleBuy: usd6("100000"),
+      maxCreationFee: usd6("100")
+    }));
+
+    const projectAddress = await platform.projectBySymbol(
+      ethers.keccak256(ethers.toUtf8Bytes("SDX"))
+    );
+    const project = await ethers.getContractAt("SeedXProject", projectAddress);
+    expect(await platform.stableDecimals()).to.equal(6n);
+    expect(await platform.stableUnit()).to.equal(1_000_000n);
+    expect(await project.nodePrice()).to.equal(usd6("100"));
+    expect(await stable.balanceOf(platformPayout.address)).to.equal(usd6("100"));
+
+    await stable.connect(issuer).approve(projectAddress, ethers.MaxUint256);
+    await project.connect(issuer).subscribeNode(100);
+    await project.connect(issuer).buy(usd6("1"), 0);
+    expect(await project.costBasis(issuer.address)).to.equal(usd6("1"));
+    const bought = await project.balanceOf(issuer.address);
+    await expect(project.connect(issuer).sell(bought, 0))
+      .to.emit(project, "ProfitTaxCharged");
+    expect(await project.costBasis(issuer.address)).to.equal(0n);
+  });
+
+  it("rejects duplicate symbols", async function () {
+    const { platform, issuer, scaleTier } = await deployPlatformFixture();
+
+    await platform.connect(issuer).createProject(projectParams({ scaleTier }));
+    await expect(platform.connect(issuer).createProject(projectParams({ scaleTier })))
+      .to.be.revertedWithCustomError(platform, "SymbolAlreadyUsed");
+  });
+
+  it("rejects creation fees above the user's signed maximum", async function () {
+    const { platform, creationFeeAdmin, issuer, scaleTier } = await deployPlatformFixture();
+
+    await platform.connect(creationFeeAdmin).updateCreationFee(units("101"));
+    await expect(platform.connect(issuer).createProject(projectParams({ scaleTier })))
+      .to.be.revertedWithCustomError(platform, "CreationFeeSlippage");
+  });
+
+  it("rejects expired project creation transactions", async function () {
+    const { platform, issuer, scaleTier } = await deployPlatformFixture();
+    const latestBlock = await ethers.provider.getBlock("latest");
+
+    await expect(platform.connect(issuer).createProject(projectParams({
+      scaleTier,
+      deadline: latestBlock.timestamp - 1
+    }))).to.be.revertedWithCustomError(platform, "TransactionExpired");
+  });
+
+  it("rejects project creation signed for a stale scale tier version", async function () {
+    const { platform, platformAdmin, issuer, scaleTier } = await deployPlatformFixture();
+
+    expect(await platform.scaleTierVersion(scaleTier)).to.equal(1n);
+    await expect(platform.connect(platformAdmin).setScaleTier(
+      scaleTier,
+      ethers.ZeroAddress,
+      ethers.ZeroAddress,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      ethers.ZeroHash,
+      ethers.ZeroHash,
+      false
+    )).to.emit(platform, "ScaleTierVersionUpdated").withArgs(scaleTier, 2);
+    expect(await platform.scaleTierVersion(scaleTier)).to.equal(2n);
+    await expect(platform.connect(issuer).createProject(projectParams({
+      scaleTier
+    }))).to.be.revertedWithCustomError(platform, "ScaleTierChanged");
+  });
+
+  it("rejects fee splits that cannot derive a valid graduation LP split", async function () {
+    const { platform, issuer, scaleTier } = await deployPlatformFixture();
+    const invalidFeeSplits = [
+      { feeFloorBps: 10_000, feeNodeBps: 0, feeIssuerBps: 0, feePlatformBps: 0 },
+      { feeFloorBps: 5_000, feeNodeBps: 4_550, feeIssuerBps: 200, feePlatformBps: 250 }
+    ];
+
+    for (const feeSplit of invalidFeeSplits) {
+      await expect(platform.connect(issuer).createProject(projectParams({ scaleTier, ...feeSplit })))
+        .to.be.revertedWithCustomError(platform, "InvalidConfig");
+    }
+  });
+
+  it("rejects contract callers and non-contract alt tokens during project creation", async function () {
+    const { platform, usdt, issuer, other, scaleTier } = await deployPlatformFixture();
+
+    const Caller = await ethers.getContractFactory("ContractCaller");
+    const caller = await Caller.deploy();
+    await usdt.mint(await caller.getAddress(), units("1000"));
+    await caller.callTarget(
+      await usdt.getAddress(),
+      usdt.interface.encodeFunctionData("approve", [await platform.getAddress(), ethers.MaxUint256])
+    );
+
+    await expect(caller.callTarget(
+      await platform.getAddress(),
+      platform.interface.encodeFunctionData("createProject", [projectParams({ scaleTier })])
+    )).to.be.revertedWithCustomError(platform, "ContractCaller");
+
+    await expect(platform.connect(issuer).createProject(projectParams({
+      scaleTier,
+      altToken: other.address,
+      altTokenPerNode: units("1")
+    }))).to.be.revertedWithCustomError(platform, "InvalidConfig");
+  });
+
+  it("rejects project creation from a contract constructor", async function () {
+    const { platform, scaleTier } = await deployPlatformFixture();
+    const ConstructorCaller = await ethers.getContractFactory("ConstructorCaller");
+
+    await expect(ConstructorCaller.deploy(
+      await platform.getAddress(),
+      platform.interface.encodeFunctionData("createProject", [projectParams({ scaleTier })])
+    )).to.be.revertedWithCustomError(platform, "ContractCaller");
+  });
+
+  it("allows project node sizing within the selected tier range", async function () {
+    const { platform, issuer, scaleTier } = await deployPlatformFixture();
+
+    await platform.connect(issuer).createProject(projectParams({
+      scaleTier,
+      nodeCount: 150,
+      nodePrice: units("125")
+    }));
+
+    const projectAddress = await platform.projectBySymbol(ethers.keccak256(ethers.toUtf8Bytes("SDX")));
+    const project = await ethers.getContractAt("SeedXProject", projectAddress);
+    expect(await project.nodeCount()).to.equal(150);
+    expect(await project.nodePrice()).to.equal(units("125"));
+  });
+
+  it("rejects project node sizing outside the selected tier range", async function () {
+    const { platform, issuer, scaleTier } = await deployPlatformFixture();
+
+    await expect(platform.connect(issuer).createProject(projectParams({ scaleTier, nodeCount: 201 })))
+      .to.be.revertedWithCustomError(platform, "InvalidConfig");
+    await expect(platform.connect(issuer).createProject(projectParams({ scaleTier, nodePrice: units("151") })))
+      .to.be.revertedWithCustomError(platform, "InvalidConfig");
+  });
+
+  it("rejects non-normalized symbols", async function () {
+    const { platform, issuer, scaleTier } = await deployPlatformFixture();
+
+    await expect(platform.connect(issuer).createProject(projectParams({ scaleTier, tokenSymbol: "sdx" })))
+      .to.be.revertedWithCustomError(platform, "InvalidSymbol");
+    await expect(platform.connect(issuer).createProject(projectParams({ scaleTier, tokenSymbol: "SDX-US" })))
+      .to.be.revertedWithCustomError(platform, "InvalidSymbol");
+  });
+
+  it("limits scale tier administration to the platform admin address", async function () {
+    const { platform, platformPayout, other, curve, adapter, curveParamsHash, curvePointsHash } = await deployPlatformFixture();
+
+    await expect(platform.connect(other).setScaleTier(
+      ethers.id("other-tier"),
+      await curve.getAddress(),
+      await adapter.getAddress(),
+      units("0.001"),
+      100,
+      100,
+      200,
+      units("100"),
+      units("100"),
+      units("150"),
+      200,
+      7 * DAY,
+      7 * DAY,
+      DAY,
+      180 * DAY,
+      7 * DAY,
+      30 * DAY,
+      curveParamsHash,
+      curvePointsHash,
+      true
+    )).to.be.revertedWithCustomError(platform, "Unauthorized");
+
+    await expect(platform.connect(platformPayout).setScaleTier(
+      ethers.id("payout-tier"),
+      await curve.getAddress(),
+      await adapter.getAddress(),
+      units("0.001"),
+      100,
+      100,
+      200,
+      units("100"),
+      units("100"),
+      units("150"),
+      200,
+      7 * DAY,
+      7 * DAY,
+      DAY,
+      180 * DAY,
+      7 * DAY,
+      30 * DAY,
+      curveParamsHash,
+      curvePointsHash,
+      true
+    )).to.be.revertedWithCustomError(platform, "Unauthorized");
+  });
+
+  it("separates creation fee administration from scale tier administration", async function () {
+    const { platform, platformPayout, platformAdmin, creationFeeAdmin, other } = await deployPlatformFixture();
+
+    await expect(platform.connect(platformPayout).updateCreationFee(units("200")))
+      .to.be.revertedWithCustomError(platform, "Unauthorized");
+    await expect(platform.connect(other).updateCreationFee(units("200")))
+      .to.be.revertedWithCustomError(platform, "Unauthorized");
+    await expect(platform.connect(platformAdmin).updateCreationFee(units("200")))
+      .to.be.revertedWithCustomError(platform, "Unauthorized");
+
+    await expect(platform.connect(creationFeeAdmin).updateCreationFee(units("200")))
+      .to.emit(platform, "CreationFeeUpdated")
+      .withArgs(units("100"), units("200"));
+    expect(await platform.creationFee()).to.equal(units("200"));
+  });
+
+  it("rejects scale tiers whose configured node sale cannot satisfy launch invariants", async function () {
+    const { platform, platformAdmin, adapter, registry } = await deployPlatformFixture();
+
+    const curveParamsHash = ethers.id("infeasible");
+    const curve = await registerCurve(
+      registry,
+      curveParamsHash,
+      [units("0"), units("10000000"), units("100000000")],
+      [units("0.001"), units("0.01"), units("0.01")]
+    );
+    const curvePointsHash = await curve.pointsHash();
+
+    await expect(platform.connect(platformAdmin).setScaleTier(
+      ethers.id("infeasible-tier"),
+      await curve.getAddress(),
+      await adapter.getAddress(),
+      units("0.001"),
+      100,
+      100,
+      100,
+      units("100"),
+      units("100"),
+      units("100"),
+      200,
+      7 * DAY,
+      7 * DAY,
+      DAY,
+      180 * DAY,
+      7 * DAY,
+      30 * DAY,
+      curveParamsHash,
+      curvePointsHash,
+      true
+    )).to.be.revertedWithCustomError(platform, "LaunchNotFeasible");
+  });
+
+  it("rejects a scale tier whose curve point commitment does not match", async function () {
+    const { platform, platformAdmin, curve, adapter, curveParamsHash } = await deployPlatformFixture();
+
+    await expect(platform.connect(platformAdmin).setScaleTier(
+      ethers.id("mismatched-curve-tier"),
+      await curve.getAddress(),
+      await adapter.getAddress(),
+      units("0.001"),
+      100,
+      100,
+      200,
+      units("100"),
+      units("100"),
+      units("150"),
+      200,
+      7 * DAY,
+      7 * DAY,
+      DAY,
+      180 * DAY,
+      7 * DAY,
+      30 * DAY,
+      curveParamsHash,
+      ethers.id("wrong-points"),
+      true
+    )).to.be.revertedWithCustomError(platform, "InvalidConfig");
+  });
+
+  it("rejects disabled scale tiers", async function () {
+    const { platform, issuer } = await deployPlatformFixture();
+
+    await expect(platform.connect(issuer).createProject(projectParams({
+      scaleTier: ethers.id("missing"),
+      expectedTierVersion: 0
+    })))
+      .to.be.revertedWithCustomError(platform, "ScaleTierNotEnabled");
+  });
+
+  it("rejects an EOA project implementation and unsupported stable-token decimals", async function () {
+    const [platformPayout, platformAdmin, creationFeeAdmin, eoaImplementation] = await ethers.getSigners();
+    const USDT = await ethers.getContractFactory("MockUSDT");
+    const usdt = await USDT.deploy();
+    const infrastructure = await deployPlatformInfrastructure();
+    const Platform = await ethers.getContractFactory("SeedXPlatform");
+
+    await expect(Platform.deploy(
+      await usdt.getAddress(),
+      platformPayout.address,
+      platformAdmin.address,
+      creationFeeAdmin.address,
+      eoaImplementation.address,
+      units("100"),
+      await infrastructure.registry.getAddress(),
+      await infrastructure.positionManager.getAddress(),
+      await infrastructure.poolManager.getAddress(),
+      await infrastructure.permit2.getAddress(),
+      2500,
+      50,
+      0,
+      ethers.ZeroHash
+    )).to.be.revertedWithCustomError(Platform, "InvalidConfig");
+
+    const EightDecimal = await ethers.getContractFactory("MockEightDecimalToken");
+    const eightDecimal = await EightDecimal.deploy();
+    const { project: implementation } = await deploySeedXProject();
+    await expect(Platform.deploy(
+      await eightDecimal.getAddress(),
+      platformPayout.address,
+      platformAdmin.address,
+      creationFeeAdmin.address,
+      await implementation.getAddress(),
+      units("100"),
+      await infrastructure.registry.getAddress(),
+      await infrastructure.positionManager.getAddress(),
+      await infrastructure.poolManager.getAddress(),
+      await infrastructure.permit2.getAddress(),
+      2500,
+      50,
+      0,
+      ethers.ZeroHash
+    )).to.be.revertedWithCustomError(Platform, "InvalidConfig");
+  });
+
+  it("enforces project name, minimum buy, and fee granularity at the factory", async function () {
+    const { platform, issuer, scaleTier } = await deployPlatformFixture();
+    const invalidParams = [
+      { tokenName: "X".repeat(33) },
+      { minSingleBuy: units("0.5") },
+      { buyFeeRate: 0 },
+      { sellFeeRate: 101 },
+      { profitTaxRate: 100_001 }
+    ];
+
+    for (const overrides of invalidParams) {
+      await expect(platform.connect(issuer).createProject(projectParams({ scaleTier, ...overrides })))
+        .to.be.revertedWithCustomError(platform, "InvalidConfig");
+    }
+  });
+
+  it("does not register a project when either side of the creation fee transfer is taxed", async function () {
+    const TaxToken = await ethers.getContractFactory("MockTaxToken");
+    for (const senderPaysExtra of [false, true]) {
+      const stable = await TaxToken.deploy(1000, senderPaysExtra);
+      const { platform, issuer, scaleTier } = await deployPlatformFixture({ stableTokenContract: stable });
+      await expect(platform.connect(issuer).createProject(projectParams({ scaleTier })))
+        .to.be.revertedWithCustomError(platform, "StableTransferMismatch");
+      expect(await platform.projectCount()).to.equal(0n);
+    }
+  });
+});

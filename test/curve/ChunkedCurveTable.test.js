@@ -1,0 +1,274 @@
+const { expect } = require("chai");
+const { ethers } = require("hardhat");
+const { loadFixture } = require("@nomicfoundation/hardhat-network-helpers");
+const { densePiecewiseCurve } = require("../../scripts/lib/curve");
+
+const WAD = 10n ** 18n;
+const POINT_COUNT = 513;
+const CHUNK_SIZE = 64;
+
+function tokens(value) {
+  return ethers.parseUnits(value, 18);
+}
+
+function price(value) {
+  return ethers.parseUnits(value, 18);
+}
+
+async function appendInChunks(table, supplies, prices, signer) {
+  const connected = signer ? table.connect(signer) : table;
+  for (let start = 0; start < supplies.length; start += CHUNK_SIZE) {
+    await connected.appendPoints(
+      supplies.slice(start, start + CHUNK_SIZE),
+      prices.slice(start, start + CHUNK_SIZE)
+    );
+  }
+}
+
+async function deployChunkedTable(supplies, prices, options = {}) {
+  const [defaultOwner] = await ethers.getSigners();
+  const owner = options.owner ?? defaultOwner;
+  const paramsHash = options.paramsHash ?? ethers.id("chunked-curve-test");
+  const Chunked = await ethers.getContractFactory("ChunkedCurveTable");
+  const table = await Chunked.deploy(paramsHash, owner.address);
+  await appendInChunks(table, supplies, prices, owner);
+  if (options.finalize !== false) await table.connect(owner).finalize();
+  return { table, owner, paramsHash };
+}
+
+function parityCurve() {
+  const supplies = [0n, 256n * WAD, 512n * WAD];
+  const prices = [WAD, WAD, 257n * WAD];
+  for (let i = 3; i < POINT_COUNT; i++) {
+    const supply = BigInt(i - 1) * 512n * WAD;
+    supplies.push(supply);
+    prices.push((supply / WAD - 255n) * WAD);
+  }
+  return { supplies, prices };
+}
+
+function flatBoundaryCurve() {
+  return {
+    supplies: Array.from({ length: POINT_COUNT }, (_, index) => BigInt(index)),
+    prices: Array.from({ length: POINT_COUNT }, () => WAD)
+  };
+}
+
+function productionCurve() {
+  const controls = {
+    supplies: [
+      tokens("0"),
+      tokens("30000000"),
+      tokens("40000000"),
+      tokens("100000000"),
+      tokens("300000000")
+    ],
+    prices: [price("0.001"), price("0.001"), price("0.002"), price("0.01"), price("0.01")]
+  };
+  return densePiecewiseCurve(controls.supplies, controls.prices, [154, 51, 306, 1]);
+}
+
+async function deployParityFixture() {
+  const curve = parityCurve();
+  const { table } = await deployChunkedTable(curve.supplies, curve.prices, {
+    paramsHash: ethers.id("chunked-parity")
+  });
+  const CurveTable = await ethers.getContractFactory("CurveTable");
+  const reference = await CurveTable.deploy(
+    ethers.id("curve-table-parity"),
+    curve.supplies.slice(0, 3),
+    curve.prices.slice(0, 3),
+    false
+  );
+  return { table, reference, curve };
+}
+
+async function deployFlatBoundaryFixture() {
+  const curve = flatBoundaryCurve();
+  const { table } = await deployChunkedTable(curve.supplies, curve.prices, {
+    paramsHash: ethers.id("chunked-flat-boundary")
+  });
+  return { table };
+}
+
+async function deployProductionFixture() {
+  const curve = productionCurve();
+  const { table } = await deployChunkedTable(curve.supplies, curve.prices, {
+    paramsHash: ethers.id("standard-prod-sim-v2")
+  });
+  return { table, curve };
+}
+
+describe("ChunkedCurveTable", function () {
+  const stressIt = process.env.SOLIDITY_COVERAGE ? it.skip : it;
+  it("rejects zero parameter hashes and zero owners", async function () {
+    const [owner] = await ethers.getSigners();
+    const Chunked = await ethers.getContractFactory("ChunkedCurveTable");
+
+    await expect(Chunked.deploy(ethers.ZeroHash, owner.address))
+      .to.be.revertedWithCustomError(Chunked, "InvalidAmount");
+    await expect(Chunked.deploy(ethers.id("valid"), ethers.ZeroAddress))
+      .to.be.revertedWithCustomError(Chunked, "InvalidAmount");
+  });
+
+  it("enforces append ownership, chunk shape, and monotonicity across chunks", async function () {
+    const [owner, outsider] = await ethers.getSigners();
+    const Chunked = await ethers.getContractFactory("ChunkedCurveTable");
+    const table = await Chunked.deploy(ethers.id("append-validation"), owner.address);
+
+    await expect(table.connect(outsider).appendPoints([0], [WAD]))
+      .to.be.revertedWithCustomError(table, "Unauthorized");
+    await expect(table.appendPoints([], []))
+      .to.be.revertedWithCustomError(table, "InvalidPointCount");
+    await expect(table.appendPoints([0], []))
+      .to.be.revertedWithCustomError(table, "InvalidPointCount");
+    await expect(table.appendPoints([1, 2], [WAD, WAD]))
+      .to.be.revertedWithCustomError(table, "NonIncreasingSupply");
+    await expect(table.appendPoints([0, 2, 1], [WAD, WAD, WAD]))
+      .to.be.revertedWithCustomError(table, "NonIncreasingSupply");
+    await expect(table.appendPoints([0, 1, 2], [WAD, 2n * WAD, WAD]))
+      .to.be.revertedWithCustomError(table, "DecreasingPrice");
+
+    await table.appendPoints([0, 10], [WAD, 2n * WAD]);
+    await expect(table.appendPoints([10, 20], [2n * WAD, 3n * WAD]))
+      .to.be.revertedWithCustomError(table, "NonIncreasingSupply");
+    await expect(table.appendPoints([20], [WAD]))
+      .to.be.revertedWithCustomError(table, "DecreasingPrice");
+    await expect(table.connect(outsider).finalize())
+      .to.be.revertedWithCustomError(table, "Unauthorized");
+  });
+
+  it("rejects price and trading reads before finalization and short finalization", async function () {
+    const Chunked = await ethers.getContractFactory("ChunkedCurveTable");
+    const [owner] = await ethers.getSigners();
+    const table = await Chunked.deploy(ethers.id("not-finalized"), owner.address);
+    await table.appendPoints([0, WAD], [WAD, WAD]);
+
+    expect(await table.pointCount()).to.equal(2n);
+    expect(await table.pointAt(1)).to.deep.equal([WAD, WAD]);
+    await expect(table.rawPriceAtSupply(0)).to.be.revertedWithCustomError(table, "NotFinalized");
+    await expect(table.effectivePriceAtSupply(0, WAD)).to.be.revertedWithCustomError(table, "NotFinalized");
+    await expect(table.effectiveAreaBetween(0, 1, WAD)).to.be.revertedWithCustomError(table, "NotFinalized");
+    await expect(table.buyCost(0, 1, WAD)).to.be.revertedWithCustomError(table, "NotFinalized");
+    await expect(table.sellReturn(1, 1, WAD)).to.be.revertedWithCustomError(table, "NotFinalized");
+    await expect(table.tokensForCash(0, 1, WAD)).to.be.revertedWithCustomError(table, "NotFinalized");
+    await expect(table.finalize()).to.be.revertedWithCustomError(table, "InvalidPointCount");
+  });
+
+  it("commits all 513 points and becomes permanently immutable", async function () {
+    const { table, curve } = await loadFixture(deployParityFixture);
+    const expectedHash = ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(
+      ["uint256[]", "uint256[]"],
+      [curve.supplies, curve.prices]
+    ));
+
+    expect(await table.pointCount()).to.equal(513n);
+    expect(await table.pointsHash()).to.equal(expectedHash);
+    expect(await table.pointAt(0)).to.deep.equal([curve.supplies[0], curve.prices[0]]);
+    expect(await table.pointAt(256)).to.deep.equal([curve.supplies[256], curve.prices[256]]);
+    expect(await table.pointAt(512)).to.deep.equal([curve.supplies[512], curve.prices[512]]);
+    await expect(table.appendPoints([513n * WAD], [258n * WAD]))
+      .to.be.revertedWithCustomError(table, "Finalized");
+    await expect(table.finalize()).to.be.revertedWithCustomError(table, "Finalized");
+  });
+
+  it("matches CurveTable prices and floor-protected areas at boundaries and extrapolation", async function () {
+    const { table, reference } = await loadFixture(deployParityFixture);
+    const supplies = [0n, 255n * WAD, 256n * WAD, 257n * WAD, 511n * WAD, 512n * WAD, 600n * WAD];
+    for (const supply of supplies) {
+      expect(await table.rawPriceAtSupply(supply)).to.equal(await reference.rawPriceAtSupply(supply));
+    }
+
+    const effectivePriceCases = [
+      [250n * WAD, 10n * WAD],
+      [270n * WAD, 10n * WAD],
+      [600n * WAD, 400n * WAD]
+    ];
+    for (const [supply, floor] of effectivePriceCases) {
+      expect(await table.effectivePriceAtSupply(supply, floor))
+        .to.equal(await reference.effectivePriceAtSupply(supply, floor));
+    }
+
+    const areaCases = [
+      [10n * WAD, 20n * WAD, 2n * WAD],
+      [250n * WAD, 270n * WAD, 10n * WAD],
+      [500n * WAD, 600n * WAD, 0n]
+    ];
+    for (const [fromSupply, toSupply, floor] of areaCases) {
+      expect(await table.effectiveAreaBetween(fromSupply, toSupply, floor))
+        .to.equal(await reference.effectiveAreaBetween(fromSupply, toSupply, floor));
+    }
+  });
+
+  it("matches CurveTable buy, sell, and inverse outputs across and beyond segments", async function () {
+    const { table, reference } = await loadFixture(deployParityFixture);
+    const cases = [
+      [10n * WAD, 5n * WAD, 2n * WAD],
+      [250n * WAD, 20n * WAD, 10n * WAD],
+      [500n * WAD, 100n * WAD, 0n]
+    ];
+
+    for (const [currentSupply, amount, floor] of cases) {
+      const chunkedCost = await table.buyCost(currentSupply, amount, floor);
+      const referenceCost = await reference.buyCost(currentSupply, amount, floor);
+      expect(chunkedCost).to.equal(referenceCost);
+      expect(await table.sellReturn(currentSupply + amount, amount, floor))
+        .to.equal(await reference.sellReturn(currentSupply + amount, amount, floor));
+      expect(await table.tokensForCash(currentSupply, chunkedCost, floor))
+        .to.equal(await reference.tokensForCash(currentSupply, referenceCost, floor));
+    }
+  });
+
+  it("handles one wei at the largest non-overflowing flat-curve boundary", async function () {
+    const { table } = await loadFixture(deployFlatBoundaryFixture);
+    const max = ethers.MaxUint256;
+
+    expect(await table.rawPriceAtSupply(max)).to.equal(WAD);
+    expect(await table.effectiveAreaBetween(max - 1n, max, WAD)).to.equal(1n);
+    expect(await table.buyCost(0, 1, WAD)).to.equal(1n);
+    expect(await table.buyCost(max - 1n, 1, WAD)).to.equal(1n);
+    expect(await table.sellReturn(max, 1, WAD)).to.equal(1n);
+    expect(await table.tokensForCash(max - 1n, 1, WAD)).to.equal(1n);
+  });
+
+  stressIt("preserves inverse maximality and prevents round-trip profit for deterministic samples", async function () {
+    const { table } = await loadFixture(deployParityFixture);
+    let seed = 0x5eedc0den;
+
+    for (let i = 0; i < 24; i++) {
+      seed = (seed * 1_103_515_245n + 12_345n) % (1n << 31n);
+      const supply = (seed % 701n) * WAD;
+      seed = (seed * 1_103_515_245n + 12_345n) % (1n << 31n);
+      const amount = ((seed % 25n) + 1n) * WAD;
+      const floor = i % 2 === 0 ? WAD : 10n * WAD;
+      const cost = await table.buyCost(supply, amount, floor);
+      const inverse = await table.tokensForCash(supply, cost, floor);
+
+      expect(inverse).to.be.gte(amount);
+      expect(await table.buyCost(supply, inverse, floor)).to.be.lte(cost);
+      expect(await table.buyCost(supply, inverse + 1n, floor)).to.be.gt(cost);
+      expect(await table.sellReturn(supply + amount, amount, floor)).to.be.lte(cost);
+    }
+  });
+
+  stressIt("keeps successful production-curve buy, sell, and inverse calls below gas ceilings", async function () {
+    const { table, curve } = await loadFixture(deployProductionFixture);
+    expect(curve.supplies).to.have.length(POINT_COUNT);
+
+    const currentSupply = tokens("39900000");
+    const amount = tokens("300000");
+    const floor = price("0.001");
+    const cost = await table.buyCost(currentSupply, amount, floor);
+    const inverse = await table.tokensForCash(currentSupply, cost, floor);
+
+    expect(inverse).to.be.gte(amount);
+    expect(await table.sellReturn(currentSupply + amount, amount, floor)).to.be.lte(cost);
+
+    const buyGas = await table.buyCost.estimateGas(currentSupply, amount, floor);
+    const sellGas = await table.sellReturn.estimateGas(currentSupply + amount, amount, floor);
+    const inverseGas = await table.tokensForCash.estimateGas(currentSupply, cost, floor);
+    expect(buyGas).to.be.lt(1_500_000n);
+    expect(sellGas).to.be.lt(1_500_000n);
+    expect(inverseGas).to.be.lt(8_000_000n);
+  });
+});

@@ -65,24 +65,28 @@ library SeedXProjectRules {
             config.issuer == address(0) || config.platformPayout == address(0) || config.stableToken == address(0)
                 || config.curveTable == address(0) || config.graduationAdapter == address(0)
                 || bytes(config.tokenName).length == 0 || bytes(config.tokenName).length > 32
-                || bytes(config.tokenSymbol).length == 0 || config.nodeCount < 100 || config.nodePrice < 100 ether
+                || bytes(config.tokenSymbol).length == 0 || config.nodeCount < 100
                 || config.fOpen == 0 || config.nodeSaleDuration == 0 || config.maxNodePurchaseBps == 0
                 || config.maxNodePurchaseBps > BPS_DENOMINATOR
                 || config.nodeCount * config.maxNodePurchaseBps / BPS_DENOMINATOR == 0
                 || config.governanceVotingPeriod == 0 || config.governanceTimelock == 0
                 || config.graduationMinTradingDuration == 0 || config.graduationNotice == 0
-                || config.graduationVolumeWindow == 0 || config.minSingleBuy < 1 ether
-                || config.maxSingleBuy < config.minSingleBuy || config.buyFeeRate < 100
+                || config.graduationVolumeWindow == 0 || config.maxSingleBuy < config.minSingleBuy
+                || config.buyFeeRate < 100
                 || config.buyFeeRate > 50_000 || config.buyFeeRate % 100 != 0 || config.sellFeeRate < 100
                 || config.sellFeeRate > 50_000 || config.sellFeeRate % 100 != 0
                 || config.profitTaxRate > 300_000 || config.profitTaxRate % 100 != 0
         ) revert InvalidConfig();
         if (
             config.stableToken.code.length == 0 || config.curveTable.code.length == 0
-                || config.graduationAdapter.code.length == 0 || IERC20Metadata(config.stableToken).decimals() != 18
+                || config.graduationAdapter.code.length == 0
         ) {
             revert InvalidConfig();
         }
+        uint8 stableDecimals = IERC20Metadata(config.stableToken).decimals();
+        if (stableDecimals != 6 && stableDecimals != 18) revert InvalidConfig();
+        uint256 stableUnit = 10 ** uint256(stableDecimals);
+        if (config.nodePrice < 100 * stableUnit || config.minSingleBuy < stableUnit) revert InvalidConfig();
         if ((config.altToken == address(0)) != (config.altTokenPerNode == 0)) revert InvalidConfig();
         if (config.altToken == config.stableToken || config.altToken == address(this)) revert InvalidConfig();
         if (config.altToken != address(0) && config.altToken.code.length == 0) revert InvalidConfig();

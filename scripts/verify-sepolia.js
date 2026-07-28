@@ -1,0 +1,425 @@
+const fs = require("fs");
+const path = require("path");
+const hre = require("hardhat");
+const { computeSourceBundleHash } = require("./lib/source-bundle");
+const { HOOK_FLAGS, ALL_HOOK_MASK } = require("./lib/uniswap-v4-hook");
+const {
+  OFFICIAL_UNISWAP_V4,
+  sameAddress,
+  validateDeploymentRecord
+} = require("./lib/sepolia-handoff");
+
+const { ethers } = hre;
+const ROOT = path.join(__dirname, "..");
+const DEPLOYMENT_PATH = path.join(ROOT, "deployments", "sepolia.json");
+
+const POSITION_MANAGER_ABI = [
+  "function poolManager() view returns (address)",
+  "function ownerOf(uint256 tokenId) view returns (address)",
+  "function getPositionLiquidity(uint256 tokenId) view returns (uint128)"
+];
+const PERMIT2_ABI = [
+  "function allowance(address owner,address token,address spender) view returns (uint160 amount,uint48 expiration,uint48 nonce)"
+];
+const STATE_VIEW_ABI = [
+  "function getSlot0(bytes32 poolId) view returns (uint160 sqrtPriceX96,int24 tick,uint24 protocolFee,uint24 lpFee)",
+  "function getLiquidity(bytes32 poolId) view returns (uint128 liquidity)"
+];
+
+function fail(message) {
+  throw new Error(message);
+}
+
+function equalHash(left, right) {
+  return String(left).toLowerCase() === String(right).toLowerCase();
+}
+
+async function requireCode(label, address) {
+  const code = await ethers.provider.getCode(address);
+  if (code === "0x") fail(`${label} has no runtime code: ${address}`);
+  return ethers.keccak256(code);
+}
+
+function poolIdFor(poolKey) {
+  const encoded = ethers.AbiCoder.defaultAbiCoder().encode(
+    ["tuple(address currency0,address currency1,uint24 fee,int24 tickSpacing,address hooks)"],
+    [[
+      poolKey.currency0,
+      poolKey.currency1,
+      poolKey.fee,
+      poolKey.tickSpacing,
+      poolKey.hooks
+    ]]
+  );
+  return ethers.keccak256(encoded);
+}
+
+function getPath(object, dottedPath) {
+  return dottedPath.split(".").reduce((value, key) => value?.[key], object);
+}
+
+async function requireSuccessfulTransaction(deployment, dottedPath) {
+  const record = getPath(deployment, dottedPath);
+  const txHash = record?.txHash;
+  if (!/^0x[0-9a-fA-F]{64}$/.test(txHash || "")) {
+    fail(`${dottedPath}.txHash is missing or invalid`);
+  }
+  const receipt = await ethers.provider.getTransactionReceipt(txHash);
+  if (!receipt || receipt.status !== 1) {
+    fail(`${dottedPath} is not a successful Sepolia transaction`);
+  }
+  if (
+    deployment.deploymentStartBlock &&
+    receipt.blockNumber < Number(deployment.deploymentStartBlock)
+  ) {
+    fail(`${dottedPath} predates the recorded deployment start block`);
+  }
+  return receipt;
+}
+
+async function main() {
+  if (!fs.existsSync(DEPLOYMENT_PATH)) {
+    fail(`Missing live Sepolia deployment record: ${DEPLOYMENT_PATH}`);
+  }
+  const deployment = JSON.parse(fs.readFileSync(DEPLOYMENT_PATH, "utf8"));
+  const sourceBundleHash = computeSourceBundleHash(ROOT);
+  validateDeploymentRecord(deployment, { sourceBundleHash });
+
+  const network = await ethers.provider.getNetwork();
+  if (network.chainId !== 11155111n) {
+    fail(`Unexpected Sepolia chain id: ${network.chainId}`);
+  }
+
+  const actualCodeHashes = {};
+  for (const [label, address] of Object.entries(deployment.contracts)) {
+    actualCodeHashes[label] = await requireCode(label, address);
+  }
+  const actualOfficialCodeHashes = {};
+  for (const [label, expectedAddress] of Object.entries(OFFICIAL_UNISWAP_V4)) {
+    if (!sameAddress(deployment.officialUniswapV4[label], expectedAddress)) {
+      fail(`Official Uniswap v4 ${label} address mismatch`);
+    }
+    actualOfficialCodeHashes[label] = await requireCode(
+      `officialUniswapV4.${label}`,
+      expectedAddress
+    );
+    const recorded =
+      deployment.dependencyIntegrity?.officialUniswapV4CodeHashes?.[label];
+    if (!recorded || !equalHash(recorded, actualOfficialCodeHashes[label])) {
+      fail(`Official Uniswap v4 ${label} runtime code hash mismatch`);
+    }
+  }
+
+  const platform = await ethers.getContractAt(
+    "SeedXPlatform",
+    deployment.contracts.seedXPlatform,
+    ethers.provider
+  );
+  const stable = await ethers.getContractAt(
+    "MockSixDecimalToken",
+    deployment.contracts.usdGTest,
+    ethers.provider
+  );
+  const adapter = await ethers.getContractAt(
+    "UniswapV4GraduationAdapter",
+    deployment.contracts.uniswapV4GraduationAdapter,
+    ethers.provider
+  );
+  const hook = await ethers.getContractAt(
+    "SeedXUniswapV4Hook",
+    deployment.contracts.seedXUniswapV4Hook,
+    ethers.provider
+  );
+  const registry = await ethers.getContractAt(
+    "CurveTableRegistry",
+    deployment.contracts.curveTableRegistry,
+    ethers.provider
+  );
+  const curve = await ethers.getContractAt(
+    "CurveTable",
+    deployment.contracts.curveTable,
+    ethers.provider
+  );
+  const nodeSale = await ethers.getContractAt(
+    "SeedXProject",
+    deployment.contracts.demoNodeSaleProjectSXSN,
+    ethers.provider
+  );
+  const graduated = await ethers.getContractAt(
+    "SeedXProject",
+    deployment.contracts.demoGraduationProjectSXSG,
+    ethers.provider
+  );
+  const positionManager = new ethers.Contract(
+    deployment.officialUniswapV4.positionManager,
+    POSITION_MANAGER_ABI,
+    ethers.provider
+  );
+  const permit2 = new ethers.Contract(
+    deployment.officialUniswapV4.permit2,
+    PERMIT2_ABI,
+    ethers.provider
+  );
+  const stateView = new ethers.Contract(
+    deployment.officialUniswapV4.stateView,
+    STATE_VIEW_ABI,
+    ethers.provider
+  );
+
+  const poolId = await graduated.graduatedPoolId();
+  const recordedPoolId = deployment.graduationVerification.poolId;
+  const derivedPoolId = poolIdFor(deployment.graduationVerification.poolKey);
+  if (
+    !equalHash(poolId, recordedPoolId) ||
+    !equalHash(poolId, derivedPoolId)
+  ) {
+    fail("Graduated pool ID does not match the recorded pool key");
+  }
+
+  const position = await adapter.positions(poolId);
+  const slot0 = await stateView.getSlot0(poolId);
+  const activeLiquidity = await stateView.getLiquidity(poolId);
+  const dependencyCodeHashes = await adapter.dependencyCodeHashes();
+  const scaleTier = await platform.scaleTiers(deployment.params.scaleTier);
+  const permit2Allowance = await permit2.allowance(
+    adapter.target,
+    stable.target,
+    positionManager.target
+  );
+  const thirdPartyTokenId =
+    deployment.graduationVerification.thirdPartyLp.mint.tokenId;
+  const graduatedTotalSupply = await graduated.totalSupply();
+  const classifiedGraduatedSupply =
+    (await graduated.supplyUserTotal()) +
+    (await graduated.supplyNode()) +
+    (await graduated.supplyPledged());
+  const checks = {
+    stableDecimals: Number(await stable.decimals()),
+    platformStable: await platform.stableToken(),
+    platformStableDecimals: Number(await platform.stableDecimals()),
+    platformStableUnit: (await platform.stableUnit()).toString(),
+    graduationVenue: Number(await platform.graduationVenue()),
+    trustedGraduationAdapter: await platform.trustedGraduationAdapter(),
+    trustedGraduationAdapterCodeHash:
+      await platform.trustedGraduationAdapterCodeHash(),
+    curveRegistry: await platform.curveRegistry(),
+    projectImplementation: await platform.projectImplementation(),
+    scaleTierCurve: scaleTier.curveTable,
+    scaleTierAdapter: scaleTier.graduationAdapter,
+    scaleTierEnabled: scaleTier.enabled,
+    curveRegistered: await registry.isRegistered(
+      curve.target,
+      deployment.params.curveParamsHash,
+      deployment.params.curvePointsHash
+    ),
+    curveParamsHash: await curve.paramsHash(),
+    curvePointsHash: await curve.pointsHash(),
+    adapterHook: await adapter.hook(),
+    adapterPositionManager: await adapter.positionManager(),
+    adapterPoolManager: await adapter.poolManager(),
+    adapterPermit2: await adapter.permit2(),
+    adapterPoolFee: Number(await adapter.poolFee()),
+    adapterTickSpacing: Number(await adapter.tickSpacing()),
+    hookAdapter: await hook.adapter(),
+    hookPoolManager: await hook.poolManager(),
+    hookPositionManager: await hook.positionManager(),
+    hookFlags: (await hook.HOOK_FLAGS()).toString(),
+    hookFlagsValid:
+      (BigInt(hook.target) & ALL_HOOK_MASK) === HOOK_FLAGS,
+    positionManagerPoolManager: await positionManager.poolManager(),
+    nodeSaleProjectState: Number(await nodeSale.projectState()),
+    graduationProjectState: Number(await graduated.projectState()),
+    graduationProjectStable: await graduated.stableToken(),
+    graduationProjectAdapter: await graduated.graduationAdapter(),
+    graduationProjectHook: await graduated.graduationHookOrLock(),
+    graduationReserveCash: (await graduated.reserveCash()).toString(),
+    graduationFloorPool: (await graduated.floorPool()).toString(),
+    graduationSupplyPledged: (await graduated.supplyPledged()).toString(),
+    graduationTotalPledgeDebt: (await graduated.totalPledgeDebt()).toString(),
+    graduationTotalSupply: graduatedTotalSupply.toString(),
+    graduationClassifiedSupply: classifiedGraduatedSupply.toString(),
+    graduationStableBalance: (
+      await stable.balanceOf(graduated.target)
+    ).toString(),
+    poolId,
+    sqrtPriceX96: slot0.sqrtPriceX96.toString(),
+    activeLiquidity: activeLiquidity.toString(),
+    tokenId: position.tokenId.toString(),
+    positionProject: position.project,
+    positionToken: position.token,
+    positionStable: position.stableToken,
+    positionStableDust: position.stableDust.toString(),
+    nftOwner: await positionManager.ownerOf(position.tokenId),
+    nftLiquidity: (
+      await positionManager.getPositionLiquidity(position.tokenId)
+    ).toString(),
+    thirdPartyNftOwner: await positionManager.ownerOf(thirdPartyTokenId),
+    thirdPartyNftLiquidity: (
+      await positionManager.getPositionLiquidity(thirdPartyTokenId)
+    ).toString(),
+    projectAdapterAllowance: (
+      await stable.allowance(graduated.target, adapter.target)
+    ).toString(),
+    adapterPermit2Allowance: (
+      await stable.allowance(adapter.target, permit2.target)
+    ).toString(),
+    permit2PositionAllowance: permit2Allowance.amount.toString(),
+    dependencyCodeHashes
+  };
+
+  if (
+    checks.stableDecimals !== 6 ||
+    !sameAddress(checks.platformStable, stable.target) ||
+    checks.platformStableDecimals !== 6 ||
+    checks.platformStableUnit !== "1000000" ||
+    checks.graduationVenue !== 1 ||
+    !sameAddress(checks.trustedGraduationAdapter, adapter.target) ||
+    !equalHash(
+      checks.trustedGraduationAdapterCodeHash,
+      deployment.dependencyIntegrity.trustedGraduationAdapterCodeHash
+    ) ||
+    !equalHash(
+      actualCodeHashes.uniswapV4GraduationAdapter,
+      deployment.dependencyIntegrity.trustedGraduationAdapterCodeHash
+    ) ||
+    !sameAddress(checks.curveRegistry, registry.target) ||
+    !sameAddress(
+      checks.projectImplementation,
+      deployment.contracts.seedXProjectImplementation
+    ) ||
+    !sameAddress(checks.scaleTierCurve, curve.target) ||
+    !sameAddress(checks.scaleTierAdapter, adapter.target) ||
+    checks.scaleTierEnabled !== true ||
+    checks.curveRegistered !== true ||
+    !equalHash(checks.curveParamsHash, deployment.params.curveParamsHash) ||
+    !equalHash(checks.curvePointsHash, deployment.params.curvePointsHash) ||
+    !sameAddress(checks.adapterHook, hook.target) ||
+    !sameAddress(
+      checks.adapterPositionManager,
+      deployment.officialUniswapV4.positionManager
+    ) ||
+    !sameAddress(
+      checks.adapterPoolManager,
+      deployment.officialUniswapV4.poolManager
+    ) ||
+    !sameAddress(checks.adapterPermit2, deployment.officialUniswapV4.permit2) ||
+    checks.adapterPoolFee !== 3000 ||
+    checks.adapterTickSpacing !== 60 ||
+    !sameAddress(checks.hookAdapter, adapter.target) ||
+    !sameAddress(checks.hookPoolManager, deployment.officialUniswapV4.poolManager) ||
+    !sameAddress(
+      checks.hookPositionManager,
+      deployment.officialUniswapV4.positionManager
+    ) ||
+    checks.hookFlags !== HOOK_FLAGS.toString() ||
+    !checks.hookFlagsValid ||
+    !sameAddress(
+      checks.positionManagerPoolManager,
+      deployment.officialUniswapV4.poolManager
+    ) ||
+    checks.nodeSaleProjectState !== 0 ||
+    checks.graduationProjectState !== 4 ||
+    !sameAddress(checks.graduationProjectStable, stable.target) ||
+    !sameAddress(checks.graduationProjectAdapter, adapter.target) ||
+    !sameAddress(checks.graduationProjectHook, hook.target) ||
+    checks.graduationReserveCash !== "0" ||
+    checks.graduationFloorPool !== "0" ||
+    checks.graduationSupplyPledged !== "0" ||
+    checks.graduationTotalPledgeDebt !== "0" ||
+    checks.graduationTotalSupply !==
+      deployment.graduationVerification.lpFeeDistribution.totalSupplyAfter ||
+    checks.graduationClassifiedSupply !==
+      deployment.graduationVerification.lpFeeDistribution.classifiedSupplyAfter ||
+    checks.graduationStableBalance !==
+      deployment.graduationVerification.lpFeeDistribution.projectStableAfter ||
+    slot0.sqrtPriceX96 === 0n ||
+    activeLiquidity === 0n ||
+    !sameAddress(position.project, graduated.target) ||
+    !sameAddress(position.token, graduated.target) ||
+    !sameAddress(position.stableToken, stable.target) ||
+    position.stableDust !== 0n ||
+    !sameAddress(checks.nftOwner, adapter.target) ||
+    BigInt(checks.nftLiquidity) === 0n ||
+    !sameAddress(
+      checks.thirdPartyNftOwner,
+      deployment.graduationVerification.thirdPartyLp.mint.owner
+    ) ||
+    checks.thirdPartyNftLiquidity !== "0" ||
+    checks.projectAdapterAllowance !== "0" ||
+    checks.adapterPermit2Allowance !== "0" ||
+    checks.permit2PositionAllowance !== "0" ||
+    !equalHash(
+      dependencyCodeHashes.positionManagerCodeHash,
+      deployment.dependencyIntegrity.positionManagerCodeHash
+    ) ||
+    !equalHash(
+      dependencyCodeHashes.poolManagerCodeHash,
+      deployment.dependencyIntegrity.poolManagerCodeHash
+    ) ||
+    !equalHash(
+      dependencyCodeHashes.permit2CodeHash,
+      deployment.dependencyIntegrity.permit2CodeHash
+    ) ||
+    !equalHash(
+      actualOfficialCodeHashes.positionManager,
+      dependencyCodeHashes.positionManagerCodeHash
+    ) ||
+    !equalHash(
+      actualOfficialCodeHashes.poolManager,
+      dependencyCodeHashes.poolManagerCodeHash
+    ) ||
+    !equalHash(
+      actualOfficialCodeHashes.permit2,
+      dependencyCodeHashes.permit2CodeHash
+    )
+  ) {
+    fail(`Sepolia verification failed:\n${JSON.stringify(checks, null, 2)}`);
+  }
+
+  const criticalTransactions = [
+    "transactions.deployments.usdGTest",
+    "transactions.deployments.curveTableRegistry",
+    "transactions.deployments.seedXProjectRules",
+    "transactions.deployments.seedXProjectImplementation",
+    "transactions.deployments.platformMultisig",
+    "transactions.deployments.seedXPlatform",
+    "transactions.createGraduationProject.creation",
+    "transactions.graduation.trigger",
+    "transactions.graduation.execute",
+    "transactions.graduation.thirdPartyLp.mint",
+    "transactions.graduation.thirdPartyLp.remove",
+    "transactions.graduation.collectAndDistribute",
+    "graduationVerification.swaps.tokenToStable.execution",
+    "graduationVerification.swaps.stableToToken.execution"
+  ];
+  for (const dottedPath of criticalTransactions) {
+    await requireSuccessfulTransaction(deployment, dottedPath);
+  }
+
+  console.log(
+    JSON.stringify(
+      {
+        verified: true,
+        chainId: Number(network.chainId),
+        sourceBundleHash,
+        protocolVersion: deployment.protocolVersion,
+        contracts: deployment.contracts,
+        officialUniswapV4: deployment.officialUniswapV4,
+        actualOfficialCodeHashes,
+        criticalTransactionsVerified: criticalTransactions.length,
+        checks
+      },
+      (key, value) => (typeof value === "bigint" ? value.toString() : value),
+      2
+    )
+  );
+}
+
+module.exports = { main };
+
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

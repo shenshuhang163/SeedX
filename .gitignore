@@ -1,0 +1,21 @@
+node_modules/
+artifacts/
+cache/
+coverage/
+coverage.json
+.env*
+!.env.sepolia.example
+*.log
+*.pem
+*.key
+*.keystore
+*.zip
+.DS_Store
+
+# Internal Sepolia credentials, resumable progress, and delivery archives.
+deployments/sepolia-test-accounts.json
+deployments/sepolia-progress.json
+deployments/sepolia-graduation-progress.json
+deployments/sepolia-fork.json
+handoff/builds/
+handoff/packages/

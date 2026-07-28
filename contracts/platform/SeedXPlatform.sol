@@ -8,11 +8,15 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {ICurveTable} from "../interfaces/ICurveTable.sol";
 import {CurveTableRegistry} from "../curve/CurveTableRegistry.sol";
 import {PancakeInfinityCLGraduationAdapter} from "../adapters/PancakeInfinityCLGraduationAdapter.sol";
+import {UniswapV4GraduationAdapter} from "../adapters/UniswapV4GraduationAdapter.sol";
 import {SeedXProject} from "../project/SeedXProject.sol";
 import {SeedXProjectRules} from "../libraries/SeedXProjectRules.sol";
 
 contract SeedXPlatform {
     using SafeERC20 for IERC20;
+
+    uint8 public constant GRADUATION_VENUE_PANCAKE_INFINITY = 0;
+    uint8 public constant GRADUATION_VENUE_UNISWAP_V4 = 1;
 
     struct ScaleTierConfig {
         address curveTable;
@@ -63,6 +67,8 @@ contract SeedXPlatform {
     }
 
     IERC20 public immutable stableToken;
+    uint8 public immutable stableDecimals;
+    uint256 public immutable stableUnit;
     address public immutable platformPayout;
     address public immutable platformAdmin;
     address public immutable creationFeeAdmin;
@@ -70,6 +76,7 @@ contract SeedXPlatform {
     CurveTableRegistry public immutable curveRegistry;
     address public immutable trustedGraduationAdapter;
     bytes32 public immutable trustedGraduationAdapterCodeHash;
+    uint8 public immutable graduationVenue;
     uint256 public creationFee;
 
     mapping(bytes32 => ScaleTierConfig) public scaleTiers;
@@ -152,7 +159,9 @@ contract SeedXPlatform {
         address poolManager_,
         address permit2_,
         uint24 poolFee_,
-        int24 tickSpacing_
+        int24 tickSpacing_,
+        uint8 graduationVenue_,
+        bytes32 uniswapHookSalt_
     ) {
         if (
             stableToken_ == address(0) ||
@@ -169,20 +178,34 @@ contract SeedXPlatform {
         }
         if (
             stableToken_.code.length == 0 || projectImplementation_.code.length == 0
-                || curveRegistry_.code.length == 0 || IERC20Metadata(stableToken_).decimals() != 18
+                || curveRegistry_.code.length == 0
         ) revert InvalidConfig();
+        uint8 stableDecimals_ = IERC20Metadata(stableToken_).decimals();
+        if (stableDecimals_ != 6 && stableDecimals_ != 18) revert InvalidConfig();
 
-        PancakeInfinityCLGraduationAdapter adapter = new PancakeInfinityCLGraduationAdapter(
-            positionManager_, poolManager_, permit2_, poolFee_, tickSpacing_
-        );
+        address adapter;
+        if (graduationVenue_ == GRADUATION_VENUE_PANCAKE_INFINITY) {
+            adapter = address(new PancakeInfinityCLGraduationAdapter(
+                positionManager_, poolManager_, permit2_, poolFee_, tickSpacing_
+            ));
+        } else if (graduationVenue_ == GRADUATION_VENUE_UNISWAP_V4) {
+            adapter = address(new UniswapV4GraduationAdapter(
+                positionManager_, poolManager_, permit2_, poolFee_, tickSpacing_, uniswapHookSalt_
+            ));
+        } else {
+            revert InvalidConfig();
+        }
         stableToken = IERC20(stableToken_);
+        stableDecimals = stableDecimals_;
+        stableUnit = 10 ** uint256(stableDecimals_);
         platformPayout = platformPayout_;
         platformAdmin = platformAdmin_;
         creationFeeAdmin = creationFeeAdmin_;
         projectImplementation = projectImplementation_;
         curveRegistry = CurveTableRegistry(curveRegistry_);
-        trustedGraduationAdapter = address(adapter);
-        trustedGraduationAdapterCodeHash = address(adapter).codehash;
+        trustedGraduationAdapter = adapter;
+        trustedGraduationAdapterCodeHash = adapter.codehash;
+        graduationVenue = graduationVenue_;
         creationFee = creationFee_;
     }
 
@@ -217,7 +240,7 @@ contract SeedXPlatform {
                 minNodeCount < 100 ||
                 defaultNodeCount < minNodeCount ||
                 defaultNodeCount > maxNodeCount ||
-                minNodePrice < 100 ether ||
+                minNodePrice < 100 * stableUnit ||
                 defaultNodePrice < minNodePrice ||
                 defaultNodePrice > maxNodePrice ||
                 maxNodePurchaseBps == 0 ||
@@ -317,7 +340,7 @@ contract SeedXPlatform {
         if (projectBySymbol[symbolKey] != address(0)) revert SymbolAlreadyUsed();
         if (
             bytes(params.tokenName).length == 0 || bytes(params.tokenName).length > 32
-                || params.minSingleBuy < 1 ether || params.maxSingleBuy < params.minSingleBuy
+                || params.minSingleBuy < stableUnit || params.maxSingleBuy < params.minSingleBuy
                 || params.buyFeeRate < 100 || params.buyFeeRate > 50_000 || params.buyFeeRate % 100 != 0
                 || params.sellFeeRate < 100 || params.sellFeeRate > 50_000 || params.sellFeeRate % 100 != 0
                 || params.profitTaxRate > 300_000 || params.profitTaxRate % 100 != 0

@@ -6,6 +6,7 @@ import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IER
 
 /// @notice ERC20 with SeedX cost-basis accounting hooks.
 /// @dev External transfers move tokens but not cost basis to the receiver.
+///      Received tokens are tracked separately and consumed before cost-bearing tokens.
 abstract contract SeedXERC20 is IERC20, IERC20Metadata {
     string private _name;
     string private _symbol;
@@ -15,6 +16,7 @@ abstract contract SeedXERC20 is IERC20, IERC20Metadata {
     mapping(address => uint256) private _balances;
     mapping(address => mapping(address => uint256)) private _allowances;
     mapping(address => uint256) public costBasis;
+    mapping(address => uint256) public zeroCostBalance;
 
     event CostBasisUpdated(address indexed user, uint256 costBasis, uint256 balanceForCostBasis);
 
@@ -90,11 +92,14 @@ abstract contract SeedXERC20 is IERC20, IERC20Metadata {
 
     function _mintWithCostBasis(address to, uint256 amount, uint256 addedCostBasis) internal {
         _mint(to, amount);
-        _increaseCostBasis(to, addedCostBasis);
+        if (addedCostBasis > 0) {
+            costBasis[to] += addedCostBasis;
+            _emitCostBasis(to);
+        }
     }
 
     function _burnWithCostBasis(address from, uint256 amount) internal returns (uint256 costBasisPortion) {
-        costBasisPortion = _consumeCostBasis(from, amount);
+        (costBasisPortion,) = _consumeCostAccounting(from, amount);
         _burn(from, amount);
         _emitCostBasis(from);
     }
@@ -154,37 +159,48 @@ abstract contract SeedXERC20 is IERC20, IERC20Metadata {
 
     function _consumeTransferCostBasis(address from, address to, uint256 amount) internal {
         if (from == to || amount == 0) return;
-        _consumeCostBasis(from, amount);
+        _consumeCostAccounting(from, amount);
+        zeroCostBalance[to] += amount;
     }
 
-    function _consumeCostBasis(address user, uint256 tokenAmount) internal returns (uint256 costBasisPortion) {
+    function _consumeCostAccounting(address user, uint256 tokenAmount)
+        internal
+        returns (uint256 costBasisPortion, uint256 zeroCostPortion)
+    {
         if (tokenAmount == 0) revert InvalidTransferAmount();
 
         uint256 balanceBefore = balanceOf(user);
         if (tokenAmount > balanceBefore) revert InsufficientCostBasisBalance();
 
-        uint256 currentCostBasis = costBasis[user];
-        if (currentCostBasis == 0) {
-            return 0;
+        uint256 zeroCostBefore = zeroCostBalance[user];
+        zeroCostPortion = tokenAmount < zeroCostBefore ? tokenAmount : zeroCostBefore;
+        if (zeroCostPortion > 0) {
+            zeroCostBalance[user] = zeroCostBefore - zeroCostPortion;
         }
 
-        costBasisPortion = currentCostBasis * tokenAmount / balanceBefore;
-        costBasis[user] = currentCostBasis - costBasisPortion;
-        if (balanceBefore == tokenAmount) {
+        uint256 paidAmount = tokenAmount - zeroCostPortion;
+        if (paidAmount == 0) return (0, zeroCostPortion);
+
+        uint256 currentCostBasis = costBasis[user];
+        uint256 paidBalanceBefore = balanceBefore - zeroCostBefore;
+        if (paidAmount == paidBalanceBefore) {
+            costBasisPortion = currentCostBasis;
             costBasis[user] = 0;
+        } else {
+            costBasisPortion = currentCostBasis * paidAmount / paidBalanceBefore;
+            costBasis[user] = currentCostBasis - costBasisPortion;
         }
     }
 
-    function _increaseCostBasis(address user, uint256 amount) internal {
-        if (amount == 0) {
-            return;
-        }
-        costBasis[user] += amount;
+    function _restoreCostAccounting(address user, uint256 costAmount, uint256 zeroCostAmount) internal {
+        if (costAmount == 0 && zeroCostAmount == 0) return;
+        costBasis[user] += costAmount;
+        zeroCostBalance[user] += zeroCostAmount;
         _emitCostBasis(user);
     }
 
     function _emitCostBasis(address user) internal {
-        emit CostBasisUpdated(user, costBasis[user], balanceOf(user));
+        emit CostBasisUpdated(user, costBasis[user], balanceOf(user) - zeroCostBalance[user]);
     }
 
     function _requireInitialized() internal view {
