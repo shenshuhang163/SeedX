@@ -29,20 +29,16 @@
           class="text-base font-semibold"
           :class="theme.isLight ? 'text-slate-900' : 'text-white'"
         >
-          {{ isZh ? '提交链上治理提案' : 'Submit On-chain Proposal' }}
+          {{ t('launchpad.governance.panel.createTitle') }}
         </h3>
         <p class="text-xs text-slate-500">
-          {{
-            isZh
-              ? '仅完整节点持有人可发起提案。单次调整幅度不超过当前值的 20%。'
-              : 'Only full node holders can propose. Each change is capped at 20% of the current value.'
-          }}
+          {{ t('launchpad.governance.panel.createDesc') }}
         </p>
       </div>
 
       <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div v-if="!projectId" class="space-y-2">
-          <label class="text-xs text-slate-500">{{ isZh ? '目标项目' : 'Target Project' }}</label>
+          <label class="text-xs text-slate-500">{{ t('launchpad.governance.panel.targetProject') }}</label>
           <a-select v-model:value="form.projectId" class="w-full">
             <a-select-option
               v-for="proj in addressProposalEligibleProjects"
@@ -55,7 +51,7 @@
         </div>
 
         <div class="space-y-2">
-          <label class="text-xs text-slate-500">{{ isZh ? '调整参数' : 'Parameter' }}</label>
+          <label class="text-xs text-slate-500">{{ t('launchpad.governance.panel.parameter') }}</label>
           <a-select v-model:value="form.paramId" class="w-full">
             <a-select-option
               v-for="param in availableParamOptions"
@@ -68,7 +64,7 @@
         </div>
 
         <div class="space-y-2 md:col-span-2">
-          <label class="text-xs text-slate-500">{{ isZh ? '新参数值' : 'New Value' }}</label>
+          <label class="text-xs text-slate-500">{{ t('launchpad.governance.panel.newValue') }}</label>
           <a-input
             v-model:value="form.newValue"
             :placeholder="selectedParam ? (isZh ? selectedParam.hintZh : selectedParam.hintEn) : ''"
@@ -90,12 +86,8 @@
           <Loader2 v-if="creatingProposal" class="h-3.5 w-3.5 shrink-0 animate-spin" />
           {{
             creatingProposal
-              ? isZh
-                ? '提交中...'
-                : 'Submitting...'
-              : isZh
-                ? '广播提案'
-                : 'Broadcast Proposal'
+              ? t('launchpad.governance.panel.submitting')
+              : t('launchpad.governance.panel.broadcast')
           }}
         </button>
       </div>
@@ -106,16 +98,12 @@
       class="rounded-2xl border border-dashed p-8 text-center text-sm text-slate-500"
       :class="theme.cardBorder"
     >
-      {{
-        isZh
-          ? '当前钱包暂不符合发起治理提案的条件（需持有完整节点，且项目处于 Trading 或 Graduated）。'
-          : 'Your wallet is not eligible to submit governance proposals (full node required; project must be trading or graduated).'
-      }}
+      {{ t('launchpad.governance.panel.notEligible') }}
     </div>
 
     <template v-if="!switchableViews || !showCreateForm || !canShowCreate">
       <div v-if="loading" class="py-10 text-center text-sm text-slate-500">
-        {{ isZh ? '加载治理数据中...' : 'Loading governance data...' }}
+        {{ t('launchpad.governance.panel.loading') }}
       </div>
 
       <div
@@ -123,7 +111,7 @@
         class="rounded-2xl border border-dashed p-8 text-center text-sm text-slate-500"
         :class="theme.cardBorder"
       >
-        {{ isZh ? '暂无治理提案' : 'No governance proposals yet' }}
+        {{ t('launchpad.governance.panel.empty') }}
       </div>
 
       <div v-else class="grid grid-cols-1 gap-4" :class="compact ? '' : 'md:grid-cols-2'">
@@ -146,12 +134,8 @@
                 >
                   {{
                     prop.category === 'fee_split'
-                      ? isZh
-                        ? '手续费分配'
-                        : 'Fee Split'
-                      : isZh
-                        ? '协议参数'
-                        : 'Parameter'
+                      ? t('launchpad.governance.panel.categoryFeeSplit')
+                      : t('launchpad.governance.panel.categoryParameter')
                   }}
                 </span>
                 <span v-if="!projectId" class="text-slate-450 font-bold">
@@ -177,7 +161,7 @@
                 {{ prop.description }}
               </p>
               <p v-if="prop.proposer" class="font-mono text-[11px] text-slate-500">
-                {{ isZh ? '提案人: ' : 'Proposer: ' }}{{ formatAddress(prop.proposer) }}
+                {{ t('launchpad.governance.panel.proposer') }}{{ formatAddress(prop.proposer) }}
               </p>
             </div>
           </div>
@@ -185,11 +169,11 @@
           <div class="space-y-1.5 font-mono text-[12px]">
             <div class="text-slate-450 flex justify-between">
               <span>
-                {{ isZh ? '赞成' : 'For' }}:
+                {{ t('launchpad.governance.panel.for') }}:
                 {{ formatProposalVotes(prop.votesForDisplay, prop.votesFor) }}
               </span>
               <span>
-                {{ isZh ? '反对' : 'Against' }}:
+                {{ t('launchpad.governance.panel.against') }}:
                 {{ formatProposalVotes(prop.votesAgainstDisplay, prop.votesAgainst) }}
               </span>
             </div>
@@ -207,19 +191,19 @@
               />
             </div>
             <div class="flex justify-between text-[12px] text-slate-500">
-              <span>{{ isZh ? '赞同率' : 'Approval' }}: {{ votePct(prop).for.toFixed(1) }}%</span>
+              <span>{{ t('launchpad.governance.panel.approval') }}: {{ votePct(prop).for.toFixed(1) }}%</span>
               <span v-if="prop.endTime">
-                {{ isZh ? '截止 ' : 'Ends ' }}{{ formatEndTime(prop.endTime) }}
+                {{ t('launchpad.governance.panel.ends') }}{{ formatEndTime(prop.endTime) }}
               </span>
               <span v-else-if="prop.createdAt">
-                {{ isZh ? '发起于 ' : 'Created ' }}{{ formatEndTime(prop.createdAt) }}
+                {{ t('launchpad.governance.panel.created') }}{{ formatEndTime(prop.createdAt) }}
               </span>
             </div>
             <div
               v-if="prop.status === 'passed' && executableAtText(prop)"
               class="text-[11px] text-slate-500"
             >
-              {{ isZh ? '可执行参考时间 ' : 'Executable after ' }}{{ executableAtText(prop) }}
+              {{ t('launchpad.governance.panel.executableAfter') }}{{ executableAtText(prop) }}
             </div>
           </div>
 
@@ -239,12 +223,8 @@
             >
               {{
                 prop.userVoteSupport
-                  ? isZh
-                    ? '已投票：支持'
-                    : 'Voted: For'
-                  : isZh
-                    ? '已投票：反对'
-                    : 'Voted: Against'
+                  ? t('launchpad.governance.panel.votedFor')
+                  : t('launchpad.governance.panel.votedAgainst')
               }}
             </div>
             <div v-else class="grid grid-cols-2 gap-2">
@@ -259,7 +239,7 @@
                 :disabled="actionLoading"
                 @click="handleVote(prop, true)"
               >
-                {{ isZh ? '支持' : 'For' }}
+                {{ t('launchpad.governance.panel.voteFor') }}
               </button>
               <button
                 type="button"
@@ -270,7 +250,7 @@
                 :disabled="actionLoading"
                 @click="handleVote(prop, false)"
               >
-                {{ isZh ? '反对' : 'Against' }}
+                {{ t('launchpad.governance.panel.voteAgainst') }}
               </button>
             </div>
           </div>
@@ -287,7 +267,7 @@
               :disabled="actionLoading"
               @click="handleTally(prop)"
             >
-              {{ isZh ? '计票' : 'Tally Votes' }}
+              {{ t('launchpad.governance.panel.tally') }}
             </button>
           </div>
 
@@ -301,7 +281,7 @@
               :disabled="actionLoading"
               @click="handleExecute(prop)"
             >
-              {{ isZh ? '执行提案' : 'Execute' }}
+              {{ t('launchpad.governance.panel.execute') }}
             </button>
           </div>
         </div>
@@ -316,6 +296,7 @@ import { message } from 'ant-design-vue';
 import { Loader2 } from 'lucide-vue-next';
 import { storeToRefs } from 'pinia';
 import { computed, reactive, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { fetchProjectDetail, fetchProjectRuntime } from '@/api';
 import { useLaunchpadLocalize } from '@/composables/useLaunchpadLocalize';
@@ -355,6 +336,7 @@ const props = withDefaults(
   },
 );
 
+const { t } = useI18n();
 const { theme } = useLaunchpadTheme();
 const { isZh, localizeProposal } = useLaunchpadLocalize();
 const store = useLaunchpadStore();
@@ -476,16 +458,19 @@ const paramAdjustmentHint = computed(() => {
   if (current === undefined) return '';
 
   const lang = isZh.value ? 'zh' : 'en';
-  const currentLabel = formatParamValue(form.paramId, String(current), lang === 'zh' ? 'zh' : 'en');
+  const currentLabel = formatParamValue(form.paramId, String(current), lang);
   const maxDelta = getMaxAdjustmentDelta(form.paramId, current);
   const minValue = Math.max(0, current - maxDelta);
   const maxValue = current + maxDelta;
   const minChange = getMinChangeUnit(form.paramId);
 
-  if (isZh.value) {
-    return `当前值 ${currentLabel}；单次可调范围 ${minValue}–${maxValue}（±${maxDelta}，最多 20%）；最小改动 ${minChange}`;
-  }
-  return `Current ${currentLabel}; allowed range ${minValue}–${maxValue} (±${maxDelta}, max 20%); min step ${minChange}`;
+  return t('launchpad.governance.panel.paramHint', {
+    current: currentLabel,
+    min: minValue,
+    max: maxValue,
+    delta: maxDelta,
+    minChange,
+  });
 });
 const currentGovernance = computed(() =>
   props.projectId ? store.getGovernanceByProject(props.projectId) : undefined,
@@ -598,30 +583,30 @@ const metrics = computed(() => {
 
   return [
     {
-      label: isZh.value ? '我的投票权' : 'Your Voting Power',
+      label: t('launchpad.governance.panel.metrics.votingPower'),
       value: votingPowerDisplay.value,
       valueClass: theme.value.isLight ? 'text-indigo-600' : 'text-sky-300',
-      desc: isZh.value ? '来自未释放节点配额' : 'From unreleased node allocation',
+      desc: t('launchpad.governance.panel.metrics.votingPowerDesc'),
     },
     {
-      label: isZh.value ? '活跃提案' : 'Active Proposals',
+      label: t('launchpad.governance.panel.metrics.activeProposals'),
       value: String(props.projectId ? activeCount.value : stats.activeCount),
       valueClass: theme.value.isLight ? 'text-slate-800' : 'text-white',
-      desc: isZh.value ? '投票期内的提案' : 'Proposals currently open for voting',
+      desc: t('launchpad.governance.panel.metrics.activeProposalsDesc'),
     },
     {
-      label: isZh.value ? '通过门槛' : 'Quorum Threshold',
+      label: t('launchpad.governance.panel.metrics.quorum'),
       value: formatGovernancePassThreshold(),
       valueClass: 'text-emerald-500',
-      desc: isZh.value ? '赞成票占快照总票权比例' : 'Required yes-vote share of snapshot power',
+      desc: t('launchpad.governance.panel.metrics.quorumDesc'),
     },
     {
-      label: isZh.value ? '已执行提案' : 'Executed Proposals',
+      label: t('launchpad.governance.panel.metrics.executed'),
       value: String(
         props.projectId ? currentGovernance.value?.executedCount || 0 : stats.executedCount,
       ),
       valueClass: 'text-amber-500',
-      desc: isZh.value ? '历史已上链生效' : 'Successfully executed on-chain',
+      desc: t('launchpad.governance.panel.metrics.executedDesc'),
     },
   ];
 });
@@ -648,11 +633,11 @@ function statusClass(status: Proposal['status']) {
 }
 
 function statusLabel(status: Proposal['status']) {
-  if (status === 'active') return isZh.value ? '投票中' : 'Active';
-  if (status === 'pending_tally') return isZh.value ? '待计票' : 'Pending Tally';
-  if (status === 'passed') return isZh.value ? '已通过' : 'Passed';
-  if (status === 'executed') return isZh.value ? '已执行' : 'Executed';
-  return isZh.value ? '未通过' : 'Rejected';
+  if (status === 'active') return t('launchpad.governance.panel.statusActive');
+  if (status === 'pending_tally') return t('launchpad.governance.panel.statusPendingTally');
+  if (status === 'passed') return t('launchpad.governance.panel.statusPassed');
+  if (status === 'executed') return t('launchpad.governance.panel.statusExecuted');
+  return t('launchpad.governance.panel.statusRejected');
 }
 
 function formatEndTime(value: string) {
@@ -677,7 +662,7 @@ function executableAtText(prop: Proposal) {
 
 function ensureWallet() {
   if (!walletConnected.value) {
-    message.warning(isZh.value ? '请先连接钱包。' : 'Please connect your wallet first.');
+    message.warning(t('launchpad.governance.panel.messages.connectWallet'));
     return false;
   }
   return true;
@@ -690,17 +675,15 @@ function hasUserVoted(prop: Proposal) {
 function handleVote(prop: Proposal, support: boolean) {
   if (!ensureWallet()) return;
   if (hasUserVoted(prop)) {
-    message.warning(
-      isZh.value ? '您已对该提案投票，无法重复投票。' : 'You have already voted on this proposal.',
-    );
+    message.warning(t('launchpad.governance.panel.messages.alreadyVoted'));
     return;
   }
 
   void store
     .voteProposal(prop.projectId, prop.id, support)
-    .then(() => message.success(isZh.value ? '投票已提交' : 'Vote submitted'))
+    .then(() => message.success(t('launchpad.governance.panel.messages.voteSuccess')))
     .catch((error: Error) =>
-      message.error(error?.message || (isZh.value ? '投票失败' : 'Vote failed')),
+      message.error(error?.message || t('launchpad.governance.panel.messages.voteFailed')),
     );
 }
 
@@ -709,9 +692,9 @@ function handleTally(prop: Proposal) {
 
   void store
     .tallyProposal(prop.projectId, prop.id)
-    .then(() => message.success(isZh.value ? '计票已提交' : 'Tally submitted'))
+    .then(() => message.success(t('launchpad.governance.panel.messages.tallySuccess')))
     .catch((error: Error) =>
-      message.error(error?.message || (isZh.value ? '计票失败' : 'Tally failed')),
+      message.error(error?.message || t('launchpad.governance.panel.messages.tallyFailed')),
     );
 }
 
@@ -720,32 +703,24 @@ function handleExecute(prop: Proposal) {
 
   void store
     .executeProposal(prop.projectId, prop.id)
-    .then(() => message.success(isZh.value ? '提案已执行' : 'Proposal executed'))
+    .then(() => message.success(t('launchpad.governance.panel.messages.executeSuccess')))
     .catch((error: Error) =>
-      message.error(error?.message || (isZh.value ? '执行失败' : 'Execution failed')),
+      message.error(error?.message || t('launchpad.governance.panel.messages.executeFailed')),
     );
 }
 
 async function handleCreateProposal() {
   if (!ensureWallet()) return;
   if (!canSelectedProjectPropose.value) {
-    message.warning(
-      isZh.value
-        ? '只有交易中或已毕业的项目可发起治理提案。'
-        : 'Only trading or graduated projects can create governance proposals.',
-    );
+    message.warning(t('launchpad.governance.panel.messages.projectStateInvalid'));
     return;
   }
   if (hasUnfinishedSameParamProposal.value) {
-    message.warning(
-      isZh.value
-        ? '该参数已有未结束提案，请等待前一个提案结束后再创建。'
-        : 'This parameter already has an unfinished proposal. Please wait until it ends.',
-    );
+    message.warning(t('launchpad.governance.panel.messages.unfinishedProposal'));
     return;
   }
   if (!form.projectId || !form.newValue.trim()) {
-    message.warning(isZh.value ? '请填写完整提案参数。' : 'Please complete all proposal fields.');
+    message.warning(t('launchpad.governance.panel.messages.fillRequired'));
     return;
   }
 
@@ -760,7 +735,7 @@ async function handleCreateProposal() {
     if (!validation.ok) {
       message.warning(
         (isZh.value ? validation.messageZh : validation.messageEn) ||
-          (isZh.value ? '提案参数无效' : 'Invalid proposal parameters'),
+          t('launchpad.governance.panel.messages.invalidParams'),
       );
       return;
     }
@@ -770,12 +745,12 @@ async function handleCreateProposal() {
   try {
     await store.createOnChainProposal(form.projectId, form.paramId, form.newValue.trim());
     form.newValue = '';
-    message.success(isZh.value ? '提案已广播' : 'Proposal broadcasted');
+    message.success(t('launchpad.governance.panel.messages.broadcastSuccess'));
   } catch (error) {
     message.error(
       error?.response?.data?.message ||
         (error as Error)?.message ||
-        (isZh.value ? '提案创建失败' : 'Proposal creation failed'),
+        t('launchpad.governance.panel.messages.createFailed'),
     );
   } finally {
     creatingProposal.value = false;

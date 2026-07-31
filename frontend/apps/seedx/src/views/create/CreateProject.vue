@@ -1,24 +1,37 @@
 <template>
-  <div class="animate-fade-in space-y-8 py-4 text-white">
-    <div class="space-y-2 border-b border-white/5 pb-4 text-left">
-      <h2 class="flex items-center gap-2 text-3xl font-semibold tracking-tight text-white">
-        <Sparkles class="h-8 w-8 text-sky-400" />
-        <span>
-          {{ isZh ? '创世代币一键发布市场' : t('launchpad.create.title') }}
-        </span>
-      </h2>
-      <p class="max-w-2xl font-sans text-sm text-slate-400">
-        {{
-          isZh
-            ? '所有关键经济模型及品牌视觉在此页面统一设置，智能协议代扣代托管，在去中心 AVM 网络内快捷布防。'
-            : t('launchpad.create.desc')
-        }}
+  <div class="animate-fade-in space-y-8 py-2 text-white">
+    <header class="text-left">
+      <div class="seedx-page-kicker">{{ t('launchpad.create.kicker') }}</div>
+      <h1 class="seedx-page-title">
+        {{ t('launchpad.create.stepProgress', { step: 1 }) }}
+      </h1>
+      <p class="seedx-page-description">
+        {{ t('launchpad.create.desc') }}
       </p>
+      <div class="seedx-page-rule" />
+    </header>
+
+    <div class="seedx-panel flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+      <div
+        v-for="(step, index) in createSteps"
+        :key="step"
+        class="flex min-w-[150px] flex-1 items-center gap-3 font-mono text-[12px]"
+        :class="index === 0 ? 'text-[#b8ff47]' : 'text-[#667066]'"
+      >
+        <span
+          class="flex h-5 w-5 items-center justify-center rounded-full border"
+          :class="index === 0 ? 'border-[#b8ff47] bg-[#b8ff47] text-[#070a08]' : 'border-[#2a3b2d]'"
+        >
+          0{{ index + 1 }}
+        </span>
+        <span>{{ step }}</span>
+        <span v-if="index < 3" class="ml-auto h-px flex-1 bg-[#1b291e]" />
+      </div>
     </div>
 
     <div class="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
       <div
-        class="relative space-y-8 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.02] p-6 text-left sm:p-8 lg:col-span-8"
+        class="relative space-y-8 overflow-hidden rounded-[2px] border border-[#1b291e] bg-[#0b110d]/90 p-6 text-left sm:p-8 lg:col-span-8"
       >
         <a-form layout="vertical" :model="form" class="space-y-8">
           <div class="space-y-4 border-b border-white/5 pb-6">
@@ -29,7 +42,7 @@
                 1
               </span>
               <h3 class="text-lg font-medium text-white">
-                {{ isZh ? '定义代币创世基础属性' : 'Define Token Identity' }}
+                {{ t('launchpad.create.section1') }}
               </h3>
             </div>
 
@@ -69,11 +82,7 @@
               <a-textarea
                 v-model:value="form.details"
                 :rows="3"
-                :placeholder="
-                  isZh
-                    ? '细化讲解您的技术理念、网络应用支撑模式等长篇书写。'
-                    : 'Detail how your protocol, services, stakers, and curve trading operate.'
-                "
+                :placeholder="t('launchpad.create.form.detailsPlaceholder')"
                 class="launchpad-input resize-none"
               />
             </a-form-item>
@@ -87,15 +96,11 @@
                 2
               </span>
               <h3 class="text-lg font-medium text-white">
-                {{ isZh ? '上传品牌风格视觉LOGO/图像' : 'Upload Brand Visual Image' }}
+                {{ t('launchpad.create.section2') }}
               </h3>
             </div>
             <p class="text-xs text-slate-400">
-              {{
-                isZh
-                  ? '请拖拽或选择您项目的官方标识/主视觉。该资产会在代币大厅卡片与二级曲线详情页中做核心展示。'
-                  : 'Upload a custom emblem or brand image for your protocol. This logo anchors roadshow presentations.'
-              }}
+              {{ t('launchpad.create.section2Desc') }}
             </p>
 
             <div
@@ -127,7 +132,7 @@
               >
                 <Loader2 class="h-8 w-8 animate-spin text-sky-400" />
                 <div class="text-xs text-slate-400">
-                  {{ isZh ? '正在上传品牌图像...' : 'Uploading brand image...' }}
+                  {{ t('launchpad.create.uploadingImage') }}
                 </div>
               </div>
               <div
@@ -151,7 +156,7 @@
                 </div>
                 <div class="text-slate-350 text-xs">
                   <span class="font-bold text-emerald-400">●</span>
-                  {{ isZh ? '品牌图像已就绪' : 'Brand Image loaded successfully' }}
+                  {{ t('launchpad.create.brandLoaded') }}
                 </div>
               </div>
               <div
@@ -163,11 +168,11 @@
                 </div>
                 <div class="text-slate-250 text-sm font-medium">
                   <span class="font-semibold text-sky-300">
-                    {{ isZh ? '点击上传' : 'Click to upload' }}
+                    {{ t('launchpad.create.clickUpload') }}
                   </span>
-                  {{ isZh ? ' 或将图像拖拽至此' : ' or drag & drop logo here' }}
+                  {{ t('launchpad.create.dragDrop') }}
                 </div>
-                <p class="font-mono text-[12px] text-slate-500">PNG, JPG, GIF, WEBP (Max 2MB)</p>
+                <p class="font-mono text-[12px] text-slate-500">{{ t('launchpad.create.imageFormats') }}</p>
               </div>
             </div>
           </div>
@@ -180,7 +185,7 @@
                 3
               </span>
               <h3 class="text-lg font-medium text-white">
-                {{ isZh ? '验证节点与档位参数' : 'Node & Scale Tier Parameters' }}
+                {{ t('launchpad.create.section3Nodes') }}
               </h3>
             </div>
 
@@ -192,13 +197,11 @@
                 <Lock class="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
                 <div>
                   {{
-                    isZh
-                      ? `请选择已启用的协议档位。节点数量/价格默认使用档位 default，可在范围内调整。节点预售时长由档位决定（${tierNodeSaleDurationHours} 小时），不作为创建参数提交。`
-                      : `Select an enabled scale tier. Node count/price default to the tier defaults and can be adjusted within range. Node sale duration comes from the tier (${tierNodeSaleDurationHours}h) and is not submitted.`
+                    t('launchpad.create.tierHint', { hours: tierNodeSaleDurationHours })
                   }}
                 </div>
               </div>
-              <a-form-item class="mb-0" :label="isZh ? '协议档位' : 'Scale Tier'">
+              <a-form-item class="mb-0" :label="t('launchpad.create.scaleTier')">
                 <a-select
                   v-model:value="selectedScaleTier"
                   class="w-full"
@@ -210,11 +213,7 @@
               v-else
               class="rounded-xl border border-red-500/20 bg-red-500/10 p-3 font-sans text-xs text-red-300"
             >
-              {{
-                isZh
-                  ? '协议档位配置未加载，请刷新页面后重试。'
-                  : 'Scale tier config is not loaded. Please refresh and try again.'
-              }}
+              {{ t('launchpad.create.tierNotLoaded') }}
             </div>
 
             <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -229,9 +228,12 @@
                 />
                 <div class="mt-1 font-mono text-[12px] text-slate-500">
                   {{
-                    isZh
-                      ? `范围 ${tierMinNodePrice}–${tierMaxNodePrice}，默认 ${tierDefaultNodePrice} ${store.stableTokenSymbol}`
-                      : `Range ${tierMinNodePrice}-${tierMaxNodePrice}, default ${tierDefaultNodePrice} ${store.stableTokenSymbol}`
+                    t('launchpad.create.nodePriceRange', {
+                      min: tierMinNodePrice,
+                      max: tierMaxNodePrice,
+                      default: tierDefaultNodePrice,
+                      symbol: store.stableTokenSymbol,
+                    })
                   }}
                 </div>
               </a-form-item>
@@ -246,20 +248,18 @@
                 />
                 <div class="mt-1 font-mono text-[12px] text-slate-500">
                   {{
-                    isZh
-                      ? `范围 ${tierMinNodeCount}–${tierMaxNodeCount}，默认 ${tierDefaultNodeCount}`
-                      : `Range ${tierMinNodeCount}-${tierMaxNodeCount}, default ${tierDefaultNodeCount}`
+                    t('launchpad.create.nodeCountRange', {
+                      min: tierMinNodeCount,
+                      max: tierMaxNodeCount,
+                      default: tierDefaultNodeCount,
+                    })
                   }}
                 </div>
               </a-form-item>
               <div
-                class="md:col-span-2 rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2 font-sans text-[11px] text-slate-400"
+                class="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2 font-sans text-[11px] text-slate-400 md:col-span-2"
               >
-                {{
-                  isZh
-                    ? '普通质押仓位不计年息；质押用于抵押加仓买入，请勿配置虚假 APY。'
-                    : 'Ordinary pledge positions do not accrue APY; pledge is collateral for leveraged buy-in.'
-                }}
+                {{ t('launchpad.create.pledgeNote') }}
               </div>
             </div>
 
@@ -269,21 +269,13 @@
               <Cpu class="h-5 w-5 shrink-0 text-amber-400" />
               <div>
                 <span class="font-semibold text-white">
-                  {{ isZh ? '早期节点融通储备估值：' : 'Node Backing Fund:' }}
+                  {{ t('launchpad.create.nodeBacking') }}
                 </span>
-                {{
-                  isZh
-                    ? '本期发行的验证许可证全部售罄时，将一共募集并锁入 '
-                    : 'If all node keys are completely subscribed, it will raise up to '
-                }}
+                {{ t('launchpad.create.nodeBackingDesc1') }}
                 <span class="font-bold text-amber-300">
                   ${{ tierNodeFund.toLocaleString() }} USD
                 </span>
-                {{
-                  isZh
-                    ? ' 的保证金资金，为联合定价曲线筑基稳护。'
-                    : ' of collateralized support to secure your token curves.'
-                }}
+                {{ t('launchpad.create.nodeBackingDesc2') }}
               </div>
             </div>
           </div>
@@ -296,19 +288,15 @@
                 4
               </span>
               <h3 class="text-lg font-medium text-white">
-                {{ isZh ? '高级设置（费率 / 附带锁仓资产）' : 'Advanced Settings' }}
+                {{ t('launchpad.create.advancedTitle') }}
               </h3>
             </div>
             <p class="font-sans text-xs text-slate-400">
-              {{
-                isZh
-                  ? '以下参数由 Issuer 自定义并上链。节点附带锁仓资产默认关闭；开启后认购者需额外存入指定 BEP-20。'
-                  : 'These Issuer parameters go on-chain. Optional attached locked asset is off by default; when enabled, subscribers must also deposit the external BEP-20.'
-              }}
+              {{ t('launchpad.create.advancedDesc') }}
             </p>
 
             <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
-              <a-form-item class="mb-0" :label="isZh ? '买入手续费 %' : 'Buy fee %'">
+              <a-form-item class="mb-0" :label="t('launchpad.create.buyFee')">
                 <a-input-number
                   v-model:value="form.buyFeeRatePct"
                   :min="0.01"
@@ -318,7 +306,7 @@
                   class="launchpad-input w-full"
                 />
               </a-form-item>
-              <a-form-item class="mb-0" :label="isZh ? '卖出手续费 %' : 'Sell fee %'">
+              <a-form-item class="mb-0" :label="t('launchpad.create.sellFee')">
                 <a-input-number
                   v-model:value="form.sellFeeRatePct"
                   :min="0.01"
@@ -328,7 +316,7 @@
                   class="launchpad-input w-full"
                 />
               </a-form-item>
-              <a-form-item class="mb-0" :label="isZh ? '盈利税 %' : 'Profit tax %'">
+              <a-form-item class="mb-0" :label="t('launchpad.create.profitTax')">
                 <a-input-number
                   v-model:value="form.profitTaxRatePct"
                   :min="0"
@@ -338,7 +326,7 @@
                   class="launchpad-input w-full"
                 />
               </a-form-item>
-              <a-form-item class="mb-0" :label="isZh ? '单笔买入最小' : 'Min single buy'">
+              <a-form-item class="mb-0" :label="t('launchpad.create.minBuy')">
                 <a-input-number
                   v-model:value="form.minSingleBuy"
                   :min="1"
@@ -346,7 +334,7 @@
                   class="launchpad-input w-full"
                 />
               </a-form-item>
-              <a-form-item class="mb-0" :label="isZh ? '单笔买入最大' : 'Max single buy'">
+              <a-form-item class="mb-0" :label="t('launchpad.create.maxBuy')">
                 <a-input-number
                   v-model:value="form.maxSingleBuy"
                   :min="1"
@@ -356,81 +344,132 @@
               </a-form-item>
             </div>
             <p class="font-mono text-[11px] text-slate-500">
-              {{
-                isZh
-                  ? '买卖费 0.01%–5.00%（步长 0.01%）；盈利税 0%–30.00%（步长 0.01%）；单笔最小 ≥ 1 稳定币。'
-                  : 'Buy/sell fee 0.01%–5.00% (step 0.01%); profit tax 0%–30.00% (step 0.01%); min single buy ≥ 1 stable.'
-              }}
+              {{ t('launchpad.create.feeRangeHint') }}
             </p>
 
             <div class="space-y-3 rounded-xl border border-white/10 bg-white/[0.02] p-4">
               <div class="font-sans text-sm text-slate-200">
-                {{ isZh ? '手续费四路分配（合计 10000 bps）' : 'Fee split (must total 10000 bps)' }}
+                {{ t('launchpad.create.feeSplitTitle') }}
               </div>
               <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
-                <a-form-item class="mb-0" :label="isZh ? '地板 bps' : 'Floor bps'">
-                  <a-input-number v-model:value="form.feeFloorBps" :min="5000" :max="10000" :step="1" class="launchpad-input w-full" />
+                <a-form-item class="mb-0" :label="t('launchpad.create.floorBps')">
+                  <a-input-number
+                    v-model:value="form.feeFloorBps"
+                    :min="5000"
+                    :max="10000"
+                    :step="1"
+                    class="launchpad-input w-full"
+                  />
                 </a-form-item>
-                <a-form-item class="mb-0" :label="isZh ? '节点 bps' : 'Node bps'">
-                  <a-input-number v-model:value="form.feeNodeBps" :min="0" :max="5000" :step="1" class="launchpad-input w-full" />
+                <a-form-item class="mb-0" :label="t('launchpad.create.nodeBps')">
+                  <a-input-number
+                    v-model:value="form.feeNodeBps"
+                    :min="0"
+                    :max="5000"
+                    :step="1"
+                    class="launchpad-input w-full"
+                  />
                 </a-form-item>
-                <a-form-item class="mb-0" :label="isZh ? 'Issuer bps' : 'Issuer bps'">
-                  <a-input-number v-model:value="form.feeIssuerBps" :min="0" :max="2500" :step="1" class="launchpad-input w-full" />
+                <a-form-item class="mb-0" :label="t('launchpad.create.issuerBps')">
+                  <a-input-number
+                    v-model:value="form.feeIssuerBps"
+                    :min="0"
+                    :max="2500"
+                    :step="1"
+                    class="launchpad-input w-full"
+                  />
                 </a-form-item>
-                <a-form-item class="mb-0" :label="isZh ? '平台 bps' : 'Platform bps'">
-                  <a-input-number v-model:value="form.feePlatformBps" :min="0" :max="2500" :step="1" class="launchpad-input w-full" />
+                <a-form-item class="mb-0" :label="t('launchpad.create.platformBps')">
+                  <a-input-number
+                    v-model:value="form.feePlatformBps"
+                    :min="0"
+                    :max="2500"
+                    :step="1"
+                    class="launchpad-input w-full"
+                  />
                 </a-form-item>
               </div>
-              <div class="font-mono text-[11px]" :class="feeSplitValid ? 'text-emerald-400' : 'text-rose-400'">
-                {{ isZh ? '手续费合计' : 'Fee total' }}: {{ feeSplitTotal }} / 10000
+              <div
+                class="font-mono text-[11px]"
+                :class="feeSplitValid ? 'text-emerald-400' : 'text-rose-400'"
+              >
+                {{ t('launchpad.create.feeTotal') }}: {{ feeSplitTotal }} / 10000
               </div>
             </div>
 
             <div class="space-y-3 rounded-xl border border-white/10 bg-white/[0.02] p-4">
               <div class="font-sans text-sm text-slate-200">
-                {{ isZh ? '盈利税四路分配（合计 10000 bps）' : 'Tax split (must total 10000 bps)' }}
+                {{ t('launchpad.create.taxSplitTitle') }}
               </div>
               <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
-                <a-form-item class="mb-0" :label="isZh ? '地板 bps' : 'Floor bps'">
-                  <a-input-number v-model:value="form.taxFloorBps" :min="5000" :max="10000" :step="1" class="launchpad-input w-full" />
+                <a-form-item class="mb-0" :label="t('launchpad.create.floorBps')">
+                  <a-input-number
+                    v-model:value="form.taxFloorBps"
+                    :min="5000"
+                    :max="10000"
+                    :step="1"
+                    class="launchpad-input w-full"
+                  />
                 </a-form-item>
-                <a-form-item class="mb-0" :label="isZh ? '节点 bps' : 'Node bps'">
-                  <a-input-number v-model:value="form.taxNodeBps" :min="0" :max="5000" :step="1" class="launchpad-input w-full" />
+                <a-form-item class="mb-0" :label="t('launchpad.create.nodeBps')">
+                  <a-input-number
+                    v-model:value="form.taxNodeBps"
+                    :min="0"
+                    :max="5000"
+                    :step="1"
+                    class="launchpad-input w-full"
+                  />
                 </a-form-item>
-                <a-form-item class="mb-0" :label="isZh ? 'Issuer bps' : 'Issuer bps'">
-                  <a-input-number v-model:value="form.taxIssuerBps" :min="0" :max="2500" :step="1" class="launchpad-input w-full" />
+                <a-form-item class="mb-0" :label="t('launchpad.create.issuerBps')">
+                  <a-input-number
+                    v-model:value="form.taxIssuerBps"
+                    :min="0"
+                    :max="2500"
+                    :step="1"
+                    class="launchpad-input w-full"
+                  />
                 </a-form-item>
-                <a-form-item class="mb-0" :label="isZh ? '平台 bps' : 'Platform bps'">
-                  <a-input-number v-model:value="form.taxPlatformBps" :min="0" :max="2500" :step="1" class="launchpad-input w-full" />
+                <a-form-item class="mb-0" :label="t('launchpad.create.platformBps')">
+                  <a-input-number
+                    v-model:value="form.taxPlatformBps"
+                    :min="0"
+                    :max="2500"
+                    :step="1"
+                    class="launchpad-input w-full"
+                  />
                 </a-form-item>
               </div>
-              <div class="font-mono text-[11px]" :class="taxSplitValid ? 'text-emerald-400' : 'text-rose-400'">
-                {{ isZh ? '盈利税合计' : 'Tax total' }}: {{ taxSplitTotal }} / 10000
+              <div
+                class="font-mono text-[11px]"
+                :class="taxSplitValid ? 'text-emerald-400' : 'text-rose-400'"
+              >
+                {{ t('launchpad.create.taxTotal') }}: {{ taxSplitTotal }} / 10000
               </div>
               <p class="font-mono text-[11px] text-slate-500">
-                {{
-                  isZh
-                    ? '地板 ≥ 5000；Issuer+平台 ≤ 2500；手续费非地板三项派生的 LP creator+platform ≥ 1000。'
-                    : 'Floor ≥ 5000; Issuer+Platform ≤ 2500; fee-derived LP creator+platform ≥ 1000.'
-                }}
+                {{ t('launchpad.create.splitRulesHint') }}
               </p>
             </div>
 
-            <div class="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3">
+            <div
+              class="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3"
+            >
               <div class="font-sans text-sm text-slate-300">
-                {{ isZh ? '节点附带锁仓资产（可选）' : 'Attached locked asset (optional)' }}
+                {{ t('launchpad.create.altTokenTitle') }}
               </div>
               <a-switch v-model:checked="form.altTokenEnabled" />
             </div>
             <div v-if="form.altTokenEnabled" class="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <a-form-item class="mb-0 md:col-span-2" :label="isZh ? '资产合约地址' : 'Asset address'">
+              <a-form-item
+                class="mb-0 md:col-span-2"
+                :label="t('launchpad.create.altAddress')"
+              >
                 <a-input
                   v-model:value="form.altTokenAddress"
                   placeholder="0x..."
                   class="launchpad-input font-mono"
                 />
               </a-form-item>
-              <a-form-item class="mb-0" :label="isZh ? '每节点存入数量' : 'Amount per node'">
+              <a-form-item class="mb-0" :label="t('launchpad.create.altPerNode')">
                 <a-input-number
                   v-model:value="form.altTokenPerNode"
                   :min="0"
@@ -449,7 +488,7 @@
                 5
               </span>
               <h3 class="text-lg font-medium text-white">
-                {{ isZh ? '募集目标（只读派生）' : 'Derived Raise Target' }}
+                {{ t('launchpad.create.derivedRaise') }}
               </h3>
             </div>
 
@@ -462,18 +501,14 @@
                   </span>
                 </div>
                 <div class="font-mono text-[12px] text-slate-500">
-                  {{
-                    isZh
-                      ? '由 nodeCount × nodePrice 派生，不可单独设置。'
-                      : 'Derived from nodeCount × nodePrice; not a free-form on-chain field.'
-                  }}
+                  {{ t('launchpad.create.derivedRaiseDesc') }}
                 </div>
               </div>
 
               <div class="space-y-2">
                 <div class="flex items-center justify-between font-mono text-xs">
                   <span class="text-slate-450">
-                    {{ isZh ? '预览用展示供应量（非合约参数）' : 'Display supply (off-chain only)' }}
+                    {{ t('launchpad.create.displaySupply') }}
                   </span>
                   <span class="font-bold text-sky-300">
                     {{ form.maxSupply.toLocaleString() }} {{ form.symbol || 'TOKEN' }}
@@ -489,7 +524,7 @@
                 />
                 <div class="mt-1 flex justify-between font-mono text-[12px] text-slate-500">
                   <span>500,000</span>
-                  <span>20,000,000 Limit</span>
+                  <span>20,000,000 {{ t('launchpad.create.supplyLimit') }}</span>
                 </div>
               </div>
             </div>
@@ -500,19 +535,11 @@
               <Info class="h-5 w-5 shrink-0 text-sky-400" />
               <div>
                 <span class="font-semibold text-white">
-                  {{ isZh ? '刚性承兑地板价保障原理：' : 'The Floor Pricing Concept:' }}
+                  {{ t('launchpad.create.floorConcept') }}
                 </span>
-                {{
-                  isZh
-                    ? '基于您锁定的储备金硬顶与最大代币发行， AVM 算法会在公募达成后自动将刚兑保底价线标定为 '
-                    : 'Based on your Target and maximum supply parameters, the dynamic AVM launch algorithms will anchor a baseline value of roughly '
-                }}
+                {{ t('launchpad.create.floorConceptDesc1') }}
                 <span class="font-bold text-emerald-400">${{ floorPrice.toFixed(3) }}</span>
-                {{
-                  isZh
-                    ? ' USDT美金（支持二级交易用户全天候刚性承兑回购）。'
-                    : ' as the mathematically protected return price.'
-                }}
+                {{ t('launchpad.create.floorConceptDesc2') }}
               </div>
             </div>
           </div>
@@ -527,7 +554,7 @@
               <AlertOctagon class="h-5 w-5 shrink-0 text-red-400" />
               <div>
                 <span class="font-bold text-white">
-                  {{ isZh ? '钱包未签名识别：' : 'Provider Disconnected:' }}
+                  {{ t('launchpad.create.walletDisconnected') }}
                 </span>
                 {{ t('launchpad.create.form.dis._self') }}
               </div>
@@ -535,7 +562,7 @@
             <button
               type="button"
               :disabled="walletConnecting"
-              class="cursor-pointer rounded-lg bg-gradient-to-r from-sky-400 to-indigo-500 px-4 py-2 font-mono text-xs font-bold whitespace-nowrap text-slate-900 transition-all hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              class="cursor-pointer rounded-[1px] border border-[#b8ff47] bg-[#b8ff47] px-4 py-2 font-mono text-xs font-bold whitespace-nowrap text-[#070a08] transition-all hover:bg-[#d3ff8f] disabled:cursor-not-allowed disabled:opacity-50"
               @click="handleConnectWallet"
             >
               <span v-if="walletConnecting" class="flex items-center gap-1.5">
@@ -552,7 +579,7 @@
             <Check class="h-5 w-5 shrink-0 text-emerald-400" />
             <div>
               <span class="font-bold text-white">
-                {{ isZh ? '冷热钱包联合授信成功：' : 'Wallet Linked:' }}
+                {{ t('launchpad.create.walletLinked') }}
               </span>
               {{ t('launchpad.create.form.con') }}
             </div>
@@ -575,9 +602,7 @@
               {{
                 loading
                   ? loadStatus
-                  : isZh
-                    ? '一键广播去中心布放创世代币合约'
-                    : t('launchpad.create.btn.deploy')
+                  : t('launchpad.create.deployBtn')
               }}
             </span>
           </button>
@@ -602,7 +627,7 @@
               <div
                 class="rounded border border-amber-400/20 bg-amber-500/10 px-2 py-0.5 font-mono text-[12px] font-bold tracking-wider text-amber-400 uppercase"
               >
-                {{ isZh ? '节点预备认购中' : 'Node offering' }}
+                {{ t('launchpad.create.nodeOffering') }}
               </div>
               <span class="font-mono text-[12px] text-slate-500 uppercase">AVM Standard v3</span>
             </div>
@@ -625,7 +650,7 @@
                 <h4
                   class="max-w-[150px] truncate text-xl leading-tight font-bold tracking-tight text-white"
                 >
-                  {{ form.name || (isZh ? '代币全称' : 'Token Name') }}
+                  {{ form.name || t('launchpad.create.tokenNamePlaceholder') }}
                 </h4>
                 <div class="font-mono text-xs font-bold text-sky-300">
                   {{ form.symbol ? form.symbol.toUpperCase() : 'SYMBOL' }}
@@ -635,10 +660,7 @@
 
             <p class="min-h-[48px] text-left text-xs leading-relaxed text-slate-400">
               {{
-                form.description ||
-                (isZh
-                  ? '代币一句话摘要，将根据您的左侧输入实时同步在这里呈现...'
-                  : 'Elevator pitch summary matches live descriptions...')
+                form.description || t('launchpad.create.pitchPlaceholder')
               }}
             </p>
 
@@ -646,26 +668,24 @@
               class="grid grid-cols-2 gap-4 border-t border-white/5 pt-4 text-left font-mono text-[12px] leading-tight"
             >
               <div>
-                <div class="text-slate-500">{{ isZh ? '筹资回购目标' : 'Raise Scale target' }}</div>
-                <div class="text-xs font-bold text-white">
-                  ${{ tierNodeFund.toLocaleString() }}
-                </div>
+                <div class="text-slate-500">{{ t('launchpad.create.raiseTarget') }}</div>
+                <div class="text-xs font-bold text-white">${{ tierNodeFund.toLocaleString() }}</div>
               </div>
               <div>
-                <div class="text-slate-500">{{ isZh ? '流通曲线硬顶' : 'Maximum Supply' }}</div>
+                <div class="text-slate-500">{{ t('launchpad.create.maxSupply') }}</div>
                 <div class="text-xs font-bold text-white">
                   {{ form.maxSupply.toLocaleString() }}
                 </div>
               </div>
               <div>
-                <div class="text-slate-500">{{ isZh ? '节点首发许可' : 'Node offering' }}</div>
+                <div class="text-slate-500">{{ t('launchpad.create.nodeOfferingPreview') }}</div>
                 <div class="text-xs font-bold text-white">
-                  {{ tierNodeCount }} {{ isZh ? '个密钥' : 'license keys' }}
+                  {{ tierNodeCount }} {{ t('launchpad.create.licenseKeys') }}
                 </div>
               </div>
               <div>
                 <div class="font-mono text-slate-500">
-                  {{ isZh ? '买入手续费' : 'Buy fee' }}
+                  {{ t('launchpad.create.buyFeeLabel') }}
                 </div>
                 <div class="text-xs font-bold text-amber-300">{{ form.buyFeeRatePct }}%</div>
               </div>
@@ -676,7 +696,7 @@
         <div class="space-y-3 rounded-2xl border border-white/5 bg-white/[0.01] p-5 text-left">
           <h5 class="flex items-center gap-1.5 font-sans text-xs font-semibold text-slate-300">
             <Info class="h-4 w-4 text-sky-400" />
-            <span>{{ isZh ? '代币经济学兑现机制' : 'How Token parameters settle' }}</span>
+            <span>{{ t('launchpad.create.economicsInfo') }}</span>
           </h5>
           <p class="font-sans text-[12px] leading-relaxed text-slate-400">
             {{ t('launchpad.create.preview.info') }}
@@ -706,16 +726,21 @@ import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
 import { uploadLogo } from '@/api';
-import { useLaunchpadLocalize } from '@/composables/useLaunchpadLocalize';
 import { useLaunchpadStore } from '@/stores/launchpad';
 import type { CreateProjectTxParams } from '@/types/api';
 import { captureReferralFromLocation } from '@/utils/referral';
 
 const { t } = useI18n();
 const router = useRouter();
-const { isZh } = useLaunchpadLocalize();
 const store = useLaunchpadStore();
 const { walletConnected, walletConnecting } = storeToRefs(store);
+
+const createSteps = computed(() => [
+  t('launchpad.create.steps.identity'),
+  t('launchpad.create.steps.nodes'),
+  t('launchpad.create.steps.market'),
+  t('launchpad.create.steps.review'),
+]);
 
 async function handleConnectWallet() {
   try {
@@ -817,7 +842,9 @@ const tierMaxNodeCount = computed(() =>
 const tierNodeCount = computed(() =>
   form.nodeCount > 0 ? form.nodeCount : tierDefaultNodeCount.value,
 );
-const tierDefaultNodePrice = computed(() => parseStableAmount(selectedTier.value?.defaultNodePrice));
+const tierDefaultNodePrice = computed(() =>
+  parseStableAmount(selectedTier.value?.defaultNodePrice),
+);
 const tierMinNodePrice = computed(() =>
   parseStableAmount(selectedTier.value?.minNodePrice, tierDefaultNodePrice.value),
 );
@@ -885,9 +912,7 @@ const normalizedTokenSymbol = computed(() => form.symbol.toUpperCase());
 const symbolValidationHelp = computed(() => {
   if (!form.symbol) return '';
   if (tokenSymbolPattern.test(normalizedTokenSymbol.value)) return '';
-  return isZh.value
-    ? '代币短代号需为 1-10 位，首字符为大写字母，后续仅允许大写字母或数字。'
-    : 'Symbol must be 1-10 chars, start with an uppercase letter, and contain only uppercase letters or digits.';
+  return t('launchpad.create.symbolValidation');
 });
 const symbolValidationStatus = computed(() => (symbolValidationHelp.value ? 'error' : undefined));
 
@@ -898,18 +923,17 @@ const taxSplitTotal = computed(
   () => form.taxFloorBps + form.taxNodeBps + form.taxIssuerBps + form.taxPlatformBps,
 );
 const feeSplitValid = computed(
-  () => validateSplitBps(form.feeFloorBps, form.feeNodeBps, form.feeIssuerBps, form.feePlatformBps) == null,
+  () =>
+    validateSplitBps(form.feeFloorBps, form.feeNodeBps, form.feeIssuerBps, form.feePlatformBps) ==
+    null,
 );
 const taxSplitValid = computed(
-  () => validateSplitBps(form.taxFloorBps, form.taxNodeBps, form.taxIssuerBps, form.taxPlatformBps) == null,
+  () =>
+    validateSplitBps(form.taxFloorBps, form.taxNodeBps, form.taxIssuerBps, form.taxPlatformBps) ==
+    null,
 );
 
-const ALLOWED_LOGO_TYPES = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/gif',
-  'image/webp',
-]);
+const ALLOWED_LOGO_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 
 const floorPrice = computed(() =>
   form.maxSupply > 0 ? tierNodeFund.value / (form.maxSupply * 1.5) : 0,
@@ -924,15 +948,11 @@ function buildProjectDescription() {
 
 function validateLogoFile(file: File) {
   if (file.size > 2 * 1024 * 1024) {
-    message.warning(isZh.value ? '图标图片不得大于 2MB。' : 'Image size should be less than 2MB.');
+    message.warning(t('launchpad.create.imageTooLarge'));
     return false;
   }
   if (!ALLOWED_LOGO_TYPES.has(file.type)) {
-    message.warning(
-      isZh.value
-        ? '仅支持 JPG、PNG、GIF、WebP 格式。'
-        : 'Only JPG, PNG, GIF, or WebP images are supported.',
-    );
+    message.warning(t('launchpad.create.messages.imageFormat'));
     return false;
   }
   return true;
@@ -950,11 +970,7 @@ async function processLogoFile(file: File) {
   if (!validateLogoFile(file)) return;
 
   if (!walletConnected.value) {
-    message.warning(
-      isZh.value
-        ? '上传品牌图像需先连接钱包并完成登录。'
-        : 'Please connect your wallet before uploading a brand image.',
-    );
+    message.warning(t('launchpad.create.messages.uploadNeedWallet'));
     return;
   }
 
@@ -979,12 +995,10 @@ async function processLogoFile(file: File) {
     const url = `${import.meta.env.ENV_API_URL}${result.url}`;
     logoUrl.value = url;
     brandImage.value = url;
-    message.success(isZh.value ? '品牌图像上传成功' : 'Brand image uploaded successfully');
+    message.success(t('launchpad.create.messages.uploadSuccess'));
   } catch (error: any) {
     clearBrandImage();
-    message.error(
-      error?.message || (isZh.value ? '品牌图像上传失败' : 'Failed to upload brand image'),
-    );
+    message.error(error?.message || t('launchpad.create.messages.uploadFailed'));
   } finally {
     logoUploading.value = false;
   }
@@ -1004,47 +1018,28 @@ function handleDrop(e: DragEvent) {
 function triggerLaunchSimulation() {
   if (store.protocolMismatch) {
     message.error(
-      store.protocolMismatchReason ||
-        (isZh.value
-          ? '协议版本与当前前端不兼容，请刷新后重试。'
-          : 'Protocol version mismatch. Please refresh and try again.'),
+      store.protocolMismatchReason || t('launchpad.create.messages.protocolMismatch'),
     );
     return;
   }
 
   if (!form.name || !form.symbol || !form.description) {
-    message.warning(
-      isZh.value
-        ? '请完整填写代币全称、代号缩写和一句话摘要。'
-        : 'Please fill out Token Name, Symbol, and Elevator Pitch.',
-    );
+    message.warning(t('launchpad.create.fillRequired'));
     return;
   }
 
   if (!tokenSymbolPattern.test(normalizedTokenSymbol.value)) {
-    message.warning(
-      isZh.value
-        ? '代币短代号需为 1-10 位，首字符为大写字母，后续仅允许大写字母或数字。'
-        : 'Token symbol must be 1-10 chars, start with an uppercase letter, and contain only uppercase letters or digits.',
-    );
+    message.warning(t('launchpad.create.messages.symbolInvalid'));
     return;
   }
 
   if (!walletConnected.value) {
-    message.warning(
-      isZh.value
-        ? '请点击右上角或下方连接钱包，以签名授权发布流程。'
-        : 'Please connect your wallet to sign and authorize the deployment process.',
-    );
+    message.warning(t('launchpad.create.connectWallet'));
     return;
   }
 
   if (!selectedTier.value?.scaleTier || !tierNodeCount.value || !tierNodePrice.value) {
-    message.error(
-      isZh.value
-        ? '协议档位或节点默认参数未就绪，请刷新页面后重试。'
-        : 'Scale tier defaults are not ready. Please refresh and try again.',
-    );
+    message.error(t('launchpad.create.messages.tierNotReady'));
     return;
   }
 
@@ -1053,9 +1048,10 @@ function triggerLaunchSimulation() {
     (form.nodeCount < tierMinNodeCount.value || form.nodeCount > tierMaxNodeCount.value)
   ) {
     message.warning(
-      isZh.value
-        ? `节点数量需在 ${tierMinNodeCount.value}–${tierMaxNodeCount.value} 范围内。`
-        : `Node count must be ${tierMinNodeCount.value}-${tierMaxNodeCount.value}.`,
+      t('launchpad.create.messages.nodeCountOutOfRange', {
+        min: tierMinNodeCount.value,
+        max: tierMaxNodeCount.value,
+      }),
     );
     return;
   }
@@ -1065,19 +1061,16 @@ function triggerLaunchSimulation() {
     (form.nodePrice < tierMinNodePrice.value || form.nodePrice > tierMaxNodePrice.value)
   ) {
     message.warning(
-      isZh.value
-        ? `节点价格需在 ${tierMinNodePrice.value}–${tierMaxNodePrice.value} 范围内。`
-        : `Node price must be ${tierMinNodePrice.value}-${tierMaxNodePrice.value}.`,
+      t('launchpad.create.messages.nodePriceOutOfRange', {
+        min: tierMinNodePrice.value,
+        max: tierMaxNodePrice.value,
+      }),
     );
     return;
   }
 
   if (form.minSingleBuy < 1 || form.maxSingleBuy < form.minSingleBuy) {
-    message.warning(
-      isZh.value
-        ? '单笔买入最小须 ≥ 1 稳定币，且最大不得小于最小。'
-        : 'Min single buy must be ≥ 1 stable, and max must be ≥ min.',
-    );
+    message.warning(t('launchpad.create.messages.buyRangeInvalid'));
     return;
   }
 
@@ -1085,19 +1078,11 @@ function triggerLaunchSimulation() {
   const sellPpm = pctToPpm(form.sellFeeRatePct);
   const taxPpm = pctToPpm(form.profitTaxRatePct);
   if (!isValidPpmStep(buyPpm, 100, 50000) || !isValidPpmStep(sellPpm, 100, 50000)) {
-    message.warning(
-      isZh.value
-        ? '买卖手续费须为 0.01%–5.00%，且步长 0.01%。'
-        : 'Buy/sell fee must be 0.01%–5.00% in 0.01% steps.',
-    );
+    message.warning(t('launchpad.create.messages.feeRangeInvalid'));
     return;
   }
   if (taxPpm < 0 || taxPpm > 300000 || taxPpm % 100 !== 0) {
-    message.warning(
-      isZh.value
-        ? '盈利税须为 0%–30.00%，且步长 0.01%。'
-        : 'Profit tax must be 0%–30.00% in 0.01% steps.',
-    );
+    message.warning(t('launchpad.create.messages.taxRangeInvalid'));
     return;
   }
 
@@ -1114,11 +1099,7 @@ function triggerLaunchSimulation() {
     form.taxPlatformBps,
   );
   if (feeSplitError || taxSplitError) {
-    message.warning(
-      isZh.value
-        ? '手续费/盈利税四路分配须合计 10000 bps，地板 ≥ 5000，Issuer+平台 ≤ 2500。'
-        : 'Fee/tax splits must total 10000 bps, floor ≥ 5000, issuer+platform ≤ 2500.',
-    );
+    message.warning(t('launchpad.create.messages.splitInvalid'));
     return;
   }
 
@@ -1129,11 +1110,7 @@ function triggerLaunchSimulation() {
       ((form.feeIssuerBps + form.feePlatformBps) * 10000) / nonFloor,
     );
     if (lpCreatorPlusPlatform < 1000) {
-      message.warning(
-        isZh.value
-          ? '手续费非地板分配派生的 LP creator+platform 须至少 1000 bps。'
-          : 'Fee-derived LP creator+platform share must be at least 1000 bps.',
-      );
+      message.warning(t('launchpad.create.messages.lpSplitInvalid'));
       return;
     }
   }
@@ -1141,15 +1118,11 @@ function triggerLaunchSimulation() {
   if (form.altTokenEnabled) {
     const alt = form.altTokenAddress.trim();
     if (!/^0x[a-fA-F0-9]{40}$/.test(alt) || /^0x0{40}$/i.test(alt)) {
-      message.warning(
-        isZh.value ? '请填写有效的附带锁仓资产合约地址。' : 'Enter a valid attached asset address.',
-      );
+      message.warning(t('launchpad.create.messages.altAddressInvalid'));
       return;
     }
     if (form.altTokenPerNode <= 0) {
-      message.warning(
-        isZh.value ? '每节点附带资产数量必须大于 0。' : 'Attached asset per node must be > 0.',
-      );
+      message.warning(t('launchpad.create.messages.altAmountInvalid'));
       return;
     }
   }
@@ -1159,14 +1132,12 @@ function triggerLaunchSimulation() {
 
 async function submitCreateProject() {
   loading.value = true;
-  loadStatus.value = isZh.value ? '正在校验创世参数...' : 'Validating launch parameters...';
+  loadStatus.value = t('launchpad.create.messages.validating');
 
   try {
     const tier = selectedTier.value;
     if (!tier?.scaleTier || !tierNodeCount.value || !tierNodePrice.value) {
-      message.error(
-        isZh.value ? '公共配置未加载，无法获取 scaleTier。' : 'Public config is missing scaleTier.',
-      );
+      message.error(t('launchpad.create.messages.configMissing'));
       return;
     }
 
@@ -1198,23 +1169,19 @@ async function submitCreateProject() {
 
     const preview = await store.previewProjectCreate(payload);
     if (!preview.valid || !preview.symbolAvailable) {
-      message.error(
-        isZh.value ? '参数校验未通过，请检查代币符号与配置。' : 'Preview validation failed.',
-      );
+      message.error(t('launchpad.create.messages.previewFailed'));
       return;
     }
 
-    loadStatus.value = isZh.value
-      ? '等待确认建项费与档位版本...'
-      : 'Confirm creation fee and tier version...';
+    loadStatus.value = t('launchpad.create.messages.confirmingFee');
 
     const result = await store.createProject(payload, {
       confirm: (txParams) => confirmCreateGuards(txParams),
     });
 
-    loadStatus.value = isZh.value ? '项目创建成功，索引已同步。' : 'Project created and indexed.';
+    loadStatus.value = t('launchpad.create.messages.created');
 
-    message.success(isZh.value ? '代币发布成功！' : 'Token deployed successfully!');
+    message.success(t('launchpad.create.messages.deploySuccess'));
     if (result.projectAddress) {
       router.push(`/project/${result.projectAddress}`);
     } else {
@@ -1225,9 +1192,9 @@ async function submitCreateProject() {
     console.error('Create project error', error);
     const msg = String(error?.message || '');
     if (msg.includes('用户取消')) {
-      message.info(isZh.value ? '已取消发布' : 'Deployment cancelled');
+      message.info(t('launchpad.create.messages.cancelled'));
     } else {
-      message.error(error?.message || (isZh.value ? '发布失败' : 'Deployment failed'));
+      message.error(error?.message || t('launchpad.create.messages.deployFailed'));
     }
   } finally {
     loading.value = false;
@@ -1245,65 +1212,56 @@ function confirmCreateGuards(txParams: CreateProjectTxParams): Promise<boolean> 
     : '-';
   const stable = store.stableTokenSymbol || 'USDTTest';
   const cfg = txParams.normalizedConfig;
-  const ppmToPct = (ppm?: number) =>
-    ppm == null ? '-' : (ppm / 10_000).toFixed(2);
+  const ppmToPct = (ppm?: number) => (ppm == null ? '-' : (ppm / 10_000).toFixed(2));
   const alt = cfg?.altToken;
   const altLine = alt?.enabled
     ? `${alt.symbol || 'ALT'} @ ${alt.address} × ${alt.amountPerNode} / node (decimals=${alt.decimals})`
-    : isZh.value
-      ? '未启用'
-      : 'Disabled';
+    : t('launchpad.create.confirm.altDisabled');
 
   const rows = cfg
     ? [
-        `${isZh.value ? '代币' : 'Token'}: ${cfg.tokenName} (${cfg.tokenSymbol})`,
-        `${isZh.value ? '节点' : 'Nodes'}: ${cfg.nodeCount} × ${cfg.nodePrice} ${stable}`,
-        `${isZh.value ? '买入/卖出费' : 'Buy/Sell fee'}: ${ppmToPct(cfg.buyFeeRatePpm)}% / ${ppmToPct(cfg.sellFeeRatePpm)}%`,
-        `${isZh.value ? '盈利税' : 'Profit tax'}: ${ppmToPct(cfg.profitTaxRatePpm)}%`,
-        `${isZh.value ? '单笔买入' : 'Single buy'}: ${cfg.minSingleBuy} – ${cfg.maxSingleBuy} ${stable}`,
-        `${isZh.value ? '手续费分配' : 'Fee split'}: F${cfg.feeFloorBps}/N${cfg.feeNodeBps}/I${cfg.feeIssuerBps}/P${cfg.feePlatformBps}`,
-        `${isZh.value ? '盈利税分配' : 'Tax split'}: F${cfg.taxFloorBps}/N${cfg.taxNodeBps}/I${cfg.taxIssuerBps}/P${cfg.taxPlatformBps}`,
-        `${isZh.value ? '附带资产' : 'Alt token'}: ${altLine}`,
+        `${t('launchpad.create.confirm.token')}: ${cfg.tokenName} (${cfg.tokenSymbol})`,
+        `${t('launchpad.create.confirm.nodes')}: ${cfg.nodeCount} × ${cfg.nodePrice} ${stable}`,
+        `${t('launchpad.create.confirm.buySellFee')}: ${ppmToPct(cfg.buyFeeRatePpm)}% / ${ppmToPct(cfg.sellFeeRatePpm)}%`,
+        `${t('launchpad.create.confirm.profitTax')}: ${ppmToPct(cfg.profitTaxRatePpm)}%`,
+        `${t('launchpad.create.confirm.singleBuy')}: ${cfg.minSingleBuy} – ${cfg.maxSingleBuy} ${stable}`,
+        `${t('launchpad.create.confirm.feeSplit')}: F${cfg.feeFloorBps}/N${cfg.feeNodeBps}/I${cfg.feeIssuerBps}/P${cfg.feePlatformBps}`,
+        `${t('launchpad.create.confirm.taxSplit')}: F${cfg.taxFloorBps}/N${cfg.taxNodeBps}/I${cfg.taxIssuerBps}/P${cfg.taxPlatformBps}`,
+        `${t('launchpad.create.confirm.altToken')}: ${altLine}`,
       ]
     : [];
 
   return new Promise((resolve) => {
     Modal.confirm({
-      title: isZh.value ? '最终确认建项参数（normalizedConfig）' : 'Confirm normalized create config',
+      title: t('launchpad.create.confirm.title'),
       width: 560,
       content: h('div', { class: '!mt-4 max-h-[50vh] space-y-2 overflow-y-auto text-sm' }, [
         ...rows.map((text) => h('p', { class: 'm-0' }, text)),
         h(
           'p',
           { class: 'm-0 border-t border-slate-200 pt-2' },
-          isZh.value
-            ? `最高建项费 maxCreationFee：${fee} ${stable}`
-            : `maxCreationFee: ${fee} ${stable}`,
+          t('launchpad.create.confirm.maxCreationFee', { fee, stable }),
         ),
         h(
           'p',
           { class: 'm-0' },
-          isZh.value
-            ? `档位版本 expectedTierVersion：${tierVersion}`
-            : `expectedTierVersion: ${tierVersion}`,
+          t('launchpad.create.confirm.tierVersion', { version: tierVersion }),
         ),
         h(
           'p',
           { class: 'm-0' },
-          isZh.value ? `交易截止 deadline：${deadlineText}` : `deadline: ${deadlineText}`,
+          t('launchpad.create.confirm.deadline', { deadline: deadlineText }),
         ),
         !cfg
           ? h(
               'p',
               { class: 'm-0 text-amber-600' },
-              isZh.value
-                ? '后端未返回 normalizedConfig，请核对接口版本后再提交。'
-                : 'normalizedConfig missing from API; verify backend version before submitting.',
+              t('launchpad.create.confirm.configMissing'),
             )
           : null,
       ]),
-      okText: isZh.value ? '确认并签名' : 'Confirm & sign',
-      cancelText: isZh.value ? '取消' : 'Cancel',
+      okText: t('launchpad.create.confirm.ok'),
+      cancelText: t('launchpad.create.confirm.cancel'),
       onOk: () => resolve(true),
       onCancel: () => resolve(false),
     });
@@ -1316,10 +1274,10 @@ function confirmCreateGuards(txParams: CreateProjectTxParams): Promise<boolean> 
 :deep(.launchpad-input.ant-input-number),
 :deep(.launchpad-input.ant-input-number input),
 :deep(.launchpad-input textarea) {
-  background: #030712 !important;
+  background: #070A08 !important;
   border-color: rgba(255, 255, 255, 0.1) !important;
   color: #e2e8f0 !important;
-  border-radius: 0.75rem !important;
+  border-radius: 2px !important;
 }
 
 :deep(.ant-form-item-label > label) {

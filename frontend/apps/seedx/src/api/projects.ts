@@ -8,6 +8,7 @@ import type {
   PaginatedResponse,
   PledgeHistoryItem,
   ProjectAction,
+  ProjectCurveResponse,
   ProjectDetail,
   ProjectGovernance,
   ProjectListItem,
@@ -72,6 +73,14 @@ export async function fetchProjectKlines(address: string, params: FetchKlinesPar
     url: `/api/projects/${address}/klines`,
     method: 'get',
     params,
+  });
+  return res.data;
+}
+
+export async function fetchProjectCurve(address: string) {
+  const res = await request<ProjectCurveResponse>({
+    url: `/api/projects/${address}/curve`,
+    method: 'get',
   });
   return res.data;
 }

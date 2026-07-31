@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-3">
     <div v-if="loading" class="py-10 text-center font-mono text-xs text-slate-400">
-      {{ isZh ? '加载中...' : 'Loading...' }}
+      {{ t('common.loading') }}
     </div>
 
     <div
@@ -16,7 +16,7 @@
         :class="[theme.activeBtnBg, theme.activeBtnText]"
         @click="router.push('/create')"
       >
-        {{ isZh ? '去创建代币' : 'Create Token' }}
+        {{ t('launchpad.portfolio.createToken') }}
       </button>
     </div>
 
@@ -27,7 +27,7 @@
         type="button"
         class="flex cursor-pointer items-center gap-4 rounded-xl border p-4 text-left transition-all duration-300 hover:opacity-90"
         :class="
-          theme.isLight ? 'border-slate-200 bg-slate-100/60' : 'border-white/5 bg-[#030712]'
+          theme.isLight ? 'border-slate-200 bg-slate-100/60' : 'border-white/5 bg-[#070A08]'
         "
         @click="router.push(`/project/${project.id}`)"
       >
@@ -57,9 +57,9 @@
 </template>
 
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
-import { useLaunchpadLocalize } from '@/composables/useLaunchpadLocalize';
 import { useLaunchpadTheme } from '@/composables/useLaunchpadTheme';
 import type { Project, ProjectStatus } from '@/types/launchpad';
 
@@ -70,15 +70,15 @@ defineProps<{
 }>();
 
 const router = useRouter();
+const { t } = useI18n();
 const { theme } = useLaunchpadTheme();
-const { isZh } = useLaunchpadLocalize();
 
 function statusLabel(status: ProjectStatus) {
   const map: Record<ProjectStatus, string> = {
-    node_sale: isZh.value ? '节点发售' : 'Node Sale',
-    curve_trading: isZh.value ? '曲线交易' : 'Trading',
-    graduated: isZh.value ? '已毕业' : 'Graduated',
-    upcoming: isZh.value ? '即将上线' : 'Upcoming',
+    node_sale: t('launchpad.list.status.nodeSale'),
+    curve_trading: t('launchpad.list.status.curve'),
+    graduated: t('launchpad.list.status.graduated'),
+    upcoming: t('launchpad.list.status.upcoming'),
   };
   return map[status] || status;
 }

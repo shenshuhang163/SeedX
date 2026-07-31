@@ -1,11 +1,24 @@
 <template>
   <nav
-    class="animate-fade-in fixed top-0 right-0 left-0 z-50 border-b backdrop-blur-md transition-all duration-300"
+    class="animate-fade-in fixed top-0 right-0 left-0 z-50 border-b border-[#1b291e] bg-[#070a08]/95 backdrop-blur-md transition-all duration-300"
     :class="[theme.navBg, theme.cardBorder]"
   >
-    <div class="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8">
-      <div class="flex h-14 items-center justify-between gap-2 sm:h-16 sm:gap-4">
-        <router-link to="/home" class="flex shrink-0 cursor-pointer items-center gap-2">
+    <div
+      class="hidden h-7 items-center justify-between border-b border-[#111a13] px-8 font-mono text-[12px] tracking-wide text-[#a8b0aa] uppercase sm:flex"
+    >
+      <div class="flex items-center gap-8">
+        <span class="flex items-center gap-2">
+          <span class="h-1.5 w-1.5 rounded-full bg-[#53d39b]" />
+          AVM NETWORK
+        </span>
+        <span>$2.84M</span>
+        <span>24H VOLUME</span>
+      </div>
+      <span class="text-[#53d39b]">● ALL SYSTEMS OPERATIONAL</span>
+    </div>
+    <div class="seedx-shell">
+      <div class="flex h-14 items-center justify-between gap-2 sm:h-[60px] sm:gap-4">
+        <router-link to="/home" class="flex shrink-0 cursor-pointer items-center gap-3">
           <!-- <div
             class="relative flex items-center justify-center w-9 h-9 rounded-lg overflow-hidden border shadow-lg transition-all duration-300"
             :class="theme.isLight ? 'border-slate-200' : 'border-white/10'"
@@ -17,44 +30,49 @@
               referrerpolicy="no-referrer"
             />
           </div> -->
-          <div>
+          <!-- <span class="grid h-7 w-7 rotate-45 grid-cols-2 gap-1">
+            <span class="rounded-[1px] bg-[#b8ff47]" />
+            <span class="rounded-[1px] bg-[#b8ff47]" />
+            <span class="rounded-[1px] bg-[#b8ff47]" />
+            <span class="rounded-[1px] bg-[#b8ff47]" />
+          </span> -->
+          <img src="/logo.png" alt="Logo" class="h-7 w-7" />
+          <div class="flex items-center gap-4">
             <span
-              class="text-lg font-semibold tracking-tight transition-colors sm:text-xl"
+              class="text-lg font-semibold tracking-tight transition-colors sm:text-[25px]"
               :class="theme.isLight ? 'text-slate-900' : 'text-white'"
             >
               <span
-                class="bg-gradient-to-r bg-clip-text font-black text-transparent transition-all duration-300"
-                :class="theme.logoGradient"
+                class="font-['Space_Grotesk'] font-semibold text-[#f5f7f2] transition-all duration-300"
               >
                 SeedX
               </span>
             </span>
             <div
-              class="-mt-0.5 hidden font-mono text-[12px] tracking-widest transition-colors duration-300 sm:block"
-              :class="theme.isLight ? 'text-indigo-600' : 'text-sky-400'"
+              class="hidden border-l border-[#2a3b2d] pl-4 font-mono text-[12px] tracking-widest text-[#667066] uppercase transition-colors duration-300 lg:block"
             >
-              Avm Launchpad
+              AVM Launchpad
             </div>
           </div>
         </router-link>
 
-        <div class="ml-8 hidden flex-1 items-center space-x-2 md:flex">
+        <div class="hidden h-full flex-1 items-center justify-center gap-12 md:flex">
           <router-link
             v-for="item in navItems"
             :id="`nav-${item.id}`"
             :key="item.path"
             :to="item.path"
-            class="rounded-lg truncate border px-4 py-2 text-sm transition-all duration-300"
+            class="relative flex h-full items-center truncate border-0 px-0 text-[13px] font-semibold transition-all duration-300"
             :class="navLinkClass(item)"
           >
             {{ item.label }}
           </router-link>
         </div>
 
-        <div class="flex shrink-0 items-center gap-1 sm:gap-2 font-mono">
-          <button
+        <div class="flex shrink-0 items-center gap-1 font-mono sm:gap-3">
+          <!-- <button
             type="button"
-            class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg p-0 transition-all"
+            class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[1px] p-0 text-[#92998f] transition-all hover:bg-[#101811] hover:text-[#b8ff47]"
             :class="
               theme.isLight
                 ? 'text-slate-700 hover:bg-slate-100'
@@ -65,20 +83,20 @@
           >
             <Moon v-if="theme.isLight" class="h-4 w-4" />
             <Sun v-else class="h-4 w-4" />
-          </button>
+          </button> -->
           <button
             type="button"
-            class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg px-0 text-xs font-medium transition-all sm:w-auto sm:px-2"
+            class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[1px] px-0 text-[12px] font-medium text-[#92998f] transition-all hover:bg-[#101811] hover:text-[#b8ff47] sm:w-auto sm:px-2"
             :class="
               theme.isLight
                 ? 'text-slate-700 hover:bg-slate-100'
                 : 'text-slate-400 hover:bg-white/5 hover:text-white'
             "
-            :title="isZh ? 'English' : '中文'"
+            :title="isZh ? t('launchpad.locale.switchToEn') : t('launchpad.locale.switchToZh')"
             @click="toggleLocale"
           >
             <Languages class="h-4 w-4" />
-            <span class="hidden sm:inline">{{ isZh ? 'EN' : '中' }}</span>
+            <span class="hidden sm:inline">{{ isZh ? t('launchpad.locale.enShort') : t('launchpad.locale.zhShort') }}</span>
           </button>
 
           <a-dropdown
@@ -91,7 +109,9 @@
               <div
                 class="w-[min(340px,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border shadow-2xl sm:w-[380px]"
                 :class="
-                  theme.isLight ? 'border-slate-200 bg-white' : 'border-white/10 bg-[#0f172a]'
+                  theme.isLight
+                    ? 'border-slate-200 bg-white'
+                    : 'border-[#1b291e] bg-[#0b110d]'
                 "
               >
                 <div
@@ -99,7 +119,7 @@
                   :class="theme.isLight ? 'border-slate-100 bg-slate-50/80' : 'border-white/5'"
                 >
                   <div class="mb-2 text-sm tracking-wide text-slate-400 uppercase">
-                    {{ isZh ? '已连接钱包' : 'Connected Wallet' }}
+                    {{ t('launchpad.wallet.connectedTitle') }}
                   </div>
                   <div class="flex items-start gap-2">
                     <div
@@ -116,7 +136,7 @@
                           ? 'text-slate-400 hover:bg-slate-100 hover:text-slate-600'
                           : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
                       "
-                      :title="isZh ? '复制地址' : 'Copy address'"
+                      :title="t('launchpad.wallet.copyAddress')"
                       @click="handleCopyWallet"
                     >
                       <Check v-if="walletCopied" class="h-4 w-4 text-emerald-500" />
@@ -142,7 +162,7 @@
                         : 'border-white/5 bg-white/[0.03]'
                     "
                   >
-                    <div class="mb-2 text-sm text-slate-400 font-medium">
+                    <div class="mb-2 text-sm font-medium text-slate-400">
                       {{ store.stableTokenSymbol }}
                     </div>
                     <div
@@ -163,10 +183,7 @@
                     <Award class="h-4 w-4 shrink-0" />
                     <span class="shrink-0">{{ t('launchpad.wallet.memberLevel') }}</span>
                     <span class="ml-auto min-w-0 truncate text-right text-sm">
-                      <Loader2
-                        v-if="memberInfoLoading"
-                        class="inline h-4 w-4 animate-spin"
-                      />
+                      <Loader2 v-if="memberInfoLoading" class="inline h-4 w-4 animate-spin" />
                       <template v-else>{{ memberLevelDisplay }}</template>
                     </span>
                   </div>
@@ -178,10 +195,7 @@
                     <span class="shrink-0">{{ t('launchpad.wallet.inviteCode') }}</span>
                     <div class="ml-auto flex min-w-0 items-center justify-end gap-1.5">
                       <span class="text-right text-sm">
-                        <Loader2
-                          v-if="memberInfoLoading"
-                          class="inline h-4 w-4 animate-spin"
-                        />
+                        <Loader2 v-if="memberInfoLoading" class="inline h-4 w-4 animate-spin" />
                         <template v-else>{{ inviteCodeDisplay }}</template>
                       </span>
                       <button
@@ -189,7 +203,7 @@
                         type="button"
                         class="group shrink-0 rounded-md p-1 transition-colors"
                         :class="settingsRowClass"
-                        :title="isZh ? '复制邀请码' : 'Copy invite code'"
+                        :title="t('launchpad.wallet.copyInviteCode')"
                         @click.stop="handleCopyInviteCode"
                       >
                         <Check v-if="inviteCodeCopied" class="h-4 w-4 text-emerald-500" />
@@ -204,10 +218,7 @@
                     <Users class="h-4 w-4 shrink-0" />
                     <span class="shrink-0">{{ t('launchpad.wallet.referrerAddress') }}</span>
                     <span class="ml-auto min-w-0 truncate text-right text-sm">
-                      <Loader2
-                        v-if="memberInfoLoading"
-                        class="inline h-4 w-4 animate-spin"
-                      />
+                      <Loader2 v-if="memberInfoLoading" class="inline h-4 w-4 animate-spin" />
                       <template v-else>{{ referrerAddressDisplay }}</template>
                     </span>
                   </div>
@@ -225,7 +236,7 @@
             </template>
             <div
               id="wallet-settings-trigger"
-              class="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-2 py-1.5 transition-all active:scale-[0.98] sm:gap-2 sm:px-3 sm:py-2"
+              class="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[1px] border border-[#b8ff47]/40 bg-[#f5f7f2] px-2 py-1.5 text-[#070a08] transition-all active:scale-[0.98] sm:gap-2 sm:px-4"
               :class="
                 settingsOpen
                   ? theme.isLight
@@ -249,12 +260,14 @@
             id="wallet-trigger-connect"
             type="button"
             :disabled="walletConnecting"
-            class="flex shrink-0 cursor-pointer items-center gap-2 rounded-xl border-0 bg-gradient-to-r from-sky-400 to-indigo-500 px-2.5 py-1.5 text-sm font-semibold text-slate-950 shadow-md shadow-sky-400/20 transition-all hover:from-sky-300 hover:to-indigo-400 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 sm:px-4 sm:py-2"
+            class="flex h-8 shrink-0 cursor-pointer items-center justify-center gap-3 rounded-[1px] border border-[#f5f7f2] bg-[#f5f7f2] px-2.5 py-1.5 text-xs font-semibold !text-[#070a08] transition-all hover:border-[#b8ff47] hover:bg-[#b8ff47] active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 sm:min-w-[180px] sm:px-5"
             @click="handleConnect"
           >
             <Loader2 v-if="walletConnecting" class="h-4 w-4 animate-spin" />
-            <Wallet v-else class="h-4 w-4" />
-            <span class="hidden sm:inline">{{ t('launchpad.wallet.connect') }}</span>
+            <Wallet v-else class="h-4 w-4 !text-[#070a08]" />
+            <span class="hidden !text-[#070a08] sm:inline">
+              {{ t('launchpad.wallet.connect') }}
+            </span>
           </button>
 
           <button
@@ -277,7 +290,7 @@
     <div
       v-if="mobileMenuOpen"
       class="space-y-2 border-b px-4 pt-2 pb-4 transition-colors duration-300 md:hidden"
-      :class="theme.isLight ? 'border-slate-200 bg-white' : 'border-white/10 bg-[#030712]'"
+      :class="theme.isLight ? 'border-slate-200 bg-white' : 'border-white/10 bg-[#070A08]'"
     >
       <router-link
         v-for="item in navItems"
@@ -336,15 +349,11 @@ const settingsRowClass = computed(() =>
 
 const emptyValueLabel = '-';
 
-const memberLevelDisplay = computed(
-  () => store.memberProfile?.memberLevel || emptyValueLabel,
-);
+const memberLevelDisplay = computed(() => store.memberProfile?.memberLevel || emptyValueLabel);
 const inviteCodeValue = computed(
   () => store.memberProfile?.inviteCode || store.userPoints?.inviteCode || '',
 );
-const inviteCodeDisplay = computed(
-  () => inviteCodeValue.value || emptyValueLabel,
-);
+const inviteCodeDisplay = computed(() => inviteCodeValue.value || emptyValueLabel);
 const referrerAddressDisplay = computed(() => {
   const address = store.userPoints?.referrerAddress?.trim();
   if (!address) return emptyValueLabel;
@@ -420,7 +429,7 @@ const navItems = computed(() => {
     items.splice(4, 0, {
       id: 'bridge',
       path: '/bridge',
-      label: isZh.value ? '跨链' : 'Bridge',
+      label: t('launchpad.nav.bridge'),
     });
   }
   return items;
@@ -436,17 +445,9 @@ function isActive(item: { path: string; id: string }) {
 function navLinkClass(item: { path: string; id: string }) {
   const active = isActive(item);
   if (active) {
-    return [
-      theme.value.accentText,
-      theme.value.isLight ? 'bg-indigo-50/80 border-indigo-200' : 'bg-white/5 border-white/10',
-    ];
+    return 'text-[#f5f7f2] after:absolute after:right-0 after:bottom-0 after:left-0 after:h-[2px] after:bg-[#b8ff47]';
   }
-  return [
-    theme.value.isLight
-      ? 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'
-      : 'text-slate-400 hover:text-white hover:bg-white/5',
-    'border-transparent',
-  ];
+  return 'text-[#92998f] hover:text-[#f5f7f2]';
 }
 
 function mobileNavClass(item: { path: string; id: string }) {

@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-3">
     <div v-if="loading" class="py-10 text-center font-mono text-xs text-slate-400">
-      {{ isZh ? '加载中...' : 'Loading...' }}
+      {{ t('common.loading') }}
     </div>
 
     <div
@@ -18,13 +18,13 @@
         :key="tx.id"
         class="flex items-center justify-between rounded-xl border p-4 text-left font-mono text-xs transition-all duration-300"
         :class="
-          theme.isLight ? 'border-slate-250/50 bg-slate-100/50' : 'border-white/5 bg-[#030712]'
+          theme.isLight ? 'border-slate-250/50 bg-slate-100/50' : 'border-white/5 bg-[#070A08]'
         "
       >
         <div class="min-w-0 flex-1 space-y-1">
           <div class="flex flex-wrap items-center gap-1.5">
             <span
-              class="rounded px-2 py-0.5 text-[10px] font-bold uppercase"
+              class="rounded px-2 py-0.5 text-[12px] font-bold uppercase"
               :class="txTypeClass(tx.type)"
             >
               {{ txTypeLabel(tx.type) }}
@@ -35,7 +35,7 @@
             >
               {{ tx.projectSymbol }}
             </span>
-            <span v-if="tx.timeLabel" class="text-[10px] text-slate-500">{{ tx.timeLabel }}</span>
+            <span v-if="tx.timeLabel" class="text-[12px] text-slate-500">{{ tx.timeLabel }}</span>
           </div>
           <div class="max-w-full truncate text-[12px] text-slate-500" :title="tx.txHash">
             {{ tx.txHash }}
@@ -80,7 +80,8 @@
 </template>
 
 <script setup lang="ts">
-import { useLaunchpadLocalize } from '@/composables/useLaunchpadLocalize';
+import { useI18n } from 'vue-i18n';
+
 import { useLaunchpadTheme } from '@/composables/useLaunchpadTheme';
 import type { TxHistory } from '@/types/launchpad';
 import { getTxAmountSign } from '@/utils/txMapper';
@@ -91,8 +92,8 @@ defineProps<{
   emptyText: string;
 }>();
 
+const { t } = useI18n();
 const { theme } = useLaunchpadTheme();
-const { isZh } = useLaunchpadLocalize();
 
 function formatAmount(value: string) {
   const num = Number(value);
@@ -130,11 +131,11 @@ function txTypeClass(type: TxHistory['type']) {
 
 function txTypeLabel(type: TxHistory['type']) {
   const map: Record<string, string> = {
-    buy: isZh.value ? '买入' : 'Buy',
-    sell: isZh.value ? '卖出' : 'Sell',
-    pledge: isZh.value ? '质押' : 'Pledge',
-    unpledge: isZh.value ? '解押' : 'Unpledge',
-    node_buy: isZh.value ? '节点认购' : 'Node Buy',
+    buy: t('launchpad.portfolio.txBuy'),
+    sell: t('launchpad.portfolio.txSell'),
+    pledge: t('launchpad.portfolio.txPledge'),
+    unpledge: t('launchpad.portfolio.txUnpledge'),
+    node_buy: t('launchpad.portfolio.txNodeBuy'),
   };
   return map[type] || type;
 }

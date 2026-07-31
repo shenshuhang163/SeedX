@@ -21,8 +21,8 @@ let cssVarStyleEl;
 
 export const useThemeStore = defineStore('theme', {
   state: () => ({
-    theme: useStorage('theme', AppTheme.Light),
-    colorPrimary: useStorage('colorPrimary', '#1890FF'),
+    theme: useStorage('theme', AppTheme.Dark),
+    colorPrimary: useStorage('colorPrimary', '#b8ff47'),
   }),
   actions: {
     setTheme(theme) {
@@ -75,9 +75,14 @@ export const useThemeStore = defineStore('theme', {
     antdThemeConfig: (state) => ({
       algorithm: isDarkTheme(state.theme) ? theme.darkAlgorithm : theme.defaultAlgorithm,
       token: {
-        colorPrimary: state.colorPrimary,
+        colorPrimary: state.colorPrimary === '#1890FF' ? '#b8ff47' : state.colorPrimary,
+        colorTextLightSolid: '#070a08',
         controlHeight: 36,
-        borderRadius: 6,
+        borderRadius: 2,
+        colorBgBase: isDarkTheme(state.theme) ? '#070a08' : '#f1f4ec',
+        colorBorder: isDarkTheme(state.theme) ? '#1b291e' : '#cbd4c8',
+        colorTextBase: isDarkTheme(state.theme) ? '#f5f7f2' : '#101510',
+        fontFamily: 'Inter, ui-sans-serif, system-ui, sans-serif',
       },
     }),
   },

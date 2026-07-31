@@ -1,4 +1,19 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@450;550;650;750&family=JetBrains+Mono:wght@400;550;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap');
+
+:root {
+  --seedx-bg: #070a08;
+  --seedx-surface: #0b110d;
+  --seedx-surface-raised: #0e1710;
+  --seedx-line: #1b291e;
+  --seedx-line-strong: #2a3b2d;
+  --seedx-text: #f5f7f2;
+  --seedx-muted: #92998f;
+  --seedx-dim: #667066;
+  --seedx-accent: #b8ff47;
+  --seedx-positive: #74f3a0;
+  --seedx-warning: #f7b955;
+  --seedx-negative: #ff647c;
+}
 
 @keyframes fade-in {
   from {
@@ -24,8 +39,186 @@
 
 .launchpad-layout {
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  color: var(--seedx-text);
+  background:
+    radial-gradient(circle at 88% 14%, rgb(184 255 71 / 8%), transparent 25rem),
+    linear-gradient(180deg, #070a08 0%, #060907 100%);
+  color-scheme: dark;
+}
+
+.launchpad-layout .seedx-shell {
+  width: min(1440px, 83.333vw);
+  margin-inline: auto;
 }
 
 .launchpad-layout .font-mono {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+.launchpad-layout h1,
+.launchpad-layout h2,
+.launchpad-layout h3 {
+  font-family: 'Space Grotesk', Inter, ui-sans-serif, system-ui, sans-serif;
+}
+
+.launchpad-layout :is(.rounded-3xl, .rounded-2xl, .rounded-xl, .rounded-lg) {
+  border-radius: 2px !important;
+}
+
+.launchpad-layout :is(.shadow-sm, .shadow-md, .shadow-lg, .shadow-xl, .shadow-2xl) {
+  box-shadow: none !important;
+}
+
+.launchpad-layout :is(button, a, input, textarea, select) {
+  outline-color: var(--seedx-accent);
+}
+
+.launchpad-layout button:not(:disabled) {
+  cursor: pointer;
+}
+
+.launchpad-layout button:focus-visible,
+.launchpad-layout a:focus-visible,
+.launchpad-layout input:focus-visible,
+.launchpad-layout textarea:focus-visible,
+.launchpad-layout select:focus-visible {
+  outline: 1px solid var(--seedx-accent);
+  outline-offset: 2px;
+}
+
+.launchpad-layout .animate-fade-in {
+  animation-duration: 420ms;
+}
+
+.launchpad-layout [class*='text-sky-'],
+.launchpad-layout [class*='text-indigo-'] {
+  color: var(--seedx-accent) !important;
+}
+
+.launchpad-layout [class*='border-sky-'],
+.launchpad-layout [class*='border-indigo-'] {
+  border-color: rgb(184 255 71 / 28%) !important;
+}
+
+.launchpad-layout [class*='bg-sky-'],
+.launchpad-layout [class*='bg-indigo-'] {
+  background-color: rgb(184 255 71 / 9%) !important;
+}
+
+.launchpad-layout .seedx-page-kicker {
+  display: none;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--seedx-accent);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.launchpad-layout .seedx-page-title {
+  margin-top: 8px;
+  font-family: 'Space Grotesk', Inter, sans-serif;
+  font-size: clamp(38px, 3.4vw, 64px);
+  line-height: 0.95;
+  font-weight: 500;
+  letter-spacing: -0.045em;
+  color: var(--seedx-text);
+}
+
+.launchpad-layout .seedx-page-description {
+  margin-top: 12px;
+  max-width: 680px;
+  color: var(--seedx-muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.launchpad-layout .seedx-page-rule {
+  width: 100%;
+  height: 1px;
+  margin-top: 20px;
+  background: var(--seedx-line);
+}
+
+.launchpad-layout .seedx-panel {
+  border: 1px solid var(--seedx-line);
+  border-radius: 2px;
+  background: rgb(11 17 13 / 86%);
+}
+
+.launchpad-layout .seedx-primary-action {
+  border: 1px solid var(--seedx-accent);
+  border-radius: 1px;
+  color: #070a08;
+  background: var(--seedx-accent);
+}
+
+.launchpad-layout .seedx-primary-action:hover {
+  background: #c7ff70;
+}
+
+.launchpad-layout .seedx-secondary-action {
+  border: 1px solid var(--seedx-line-strong);
+  border-radius: 1px;
+  color: var(--seedx-text);
+  background: #0a0f0b;
+}
+
+.launchpad-layout .seedx-secondary-action:hover {
+  border-color: var(--seedx-accent);
+  color: var(--seedx-accent);
+}
+
+/* Ant Design fields inherit the same terminal-like visual language. */
+.launchpad-layout
+  :is(
+    .ant-input,
+    .ant-input-number,
+    .ant-input-number-input,
+    .ant-select-selector,
+    .ant-input-affix-wrapper
+  ) {
+  border-radius: 1px !important;
+  border-color: var(--seedx-line) !important;
+  color: var(--seedx-text) !important;
+  background: #060907 !important;
+  box-shadow: none !important;
+}
+
+.launchpad-layout
+  :is(.ant-input, .ant-input-number, .ant-select-selector, .ant-input-affix-wrapper):hover,
+.launchpad-layout
+  :is(
+    .ant-input,
+    .ant-input-number,
+    .ant-select-focused .ant-select-selector,
+    .ant-input-affix-wrapper-focused
+  ) {
+  border-color: #6d9437 !important;
+}
+
+.launchpad-layout .ant-form-item-label > label {
+  color: var(--seedx-muted) !important;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 12px !important;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.launchpad-layout .ant-switch.ant-switch-checked {
+  background: var(--seedx-accent);
+}
+
+@media (max-width: 767px) {
+  .launchpad-layout .seedx-shell {
+    width: min(100% - 32px, 1680px);
+  }
+
+  .launchpad-layout .seedx-page-title {
+    font-size: 40px;
+  }
+
+  .launchpad-layout .seedx-page-description {
+    font-size: 14px;
+  }
 }

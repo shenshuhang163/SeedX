@@ -1,6 +1,7 @@
 import { formatAddress } from '@packages/utils';
 
 import type {
+  CurvePoint,
   GovernanceProposalItem,
   GraduationAnnouncement,
   ProjectDetail,
@@ -274,8 +275,50 @@ function resolveSupplyTotal(
   return 0;
 }
 
-function resolveMaxSupply(_item: ProjectListItem | ProjectDetail) {
-  return 10_000_000;
+/** Sepolia debug 曲线首个拐点：0 → 30M → 40M → ...；无曲线点时作兜底 */
+const DEFAULT_CURVE_FIRST_KNEE = 30_000_000;
+
+/** 曲线表第一个非零供给点（首个拐点），用作进度条/毕业硬顶分母 */
+export function resolveCurveFirstKnee(points?: CurvePoint[] | null): number | null {
+  if (!points?.length) return null;
+  for (const point of points) {
+    const supply = normalizeTokenAmount(point.supply);
+    if (supply > 0) return supply;
+  }
+  return null;
+}
+
+/** API 可能返回可读数量或 18 位 wei 整数字符串 */
+function normalizeTokenAmount(value?: string | number | null): number {
+  if (value === undefined || value === null || value === '') return 0;
+  if (typeof value === 'string' && /^\d{19,}$/.test(value.trim())) {
+    // 避免 Number 精度丢失：截掉末尾 18 位小数
+    const trimmed = value.trim().replace(/^0+/, '') || '0';
+    if (trimmed.length <= 18) return Number(`0.${trimmed.padStart(18, '0')}`);
+    const whole = trimmed.slice(0, -18);
+    const frac = trimmed.slice(-18);
+    return Number(`${whole}.${frac}`);
+  }
+  const num = toNumber(value);
+  // 启发式：极大数按 1e18 wei 处理
+  if (num >= 1e15) return num / 1e18;
+  return num;
+}
+
+function resolveMaxSupply(
+  item: ProjectListItem | ProjectDetail,
+  options?: { curveFirstKnee?: number | null },
+) {
+  if (options?.curveFirstKnee != null && options.curveFirstKnee > 0) {
+    return options.curveFirstKnee;
+  }
+
+  if ('scaleTierSnapshot' in item && item.scaleTierSnapshot?.x2) {
+    const x2 = toNumber(item.scaleTierSnapshot.x2);
+    if (x2 > 0) return x2;
+  }
+
+  return DEFAULT_CURVE_FIRST_KNEE;
 }
 
 function resolveMetricPrice(
@@ -387,6 +430,7 @@ export function mapProjectDetail(
   detail: ProjectDetail,
   fees?: ProjectFees,
   pool?: ProjectPoolResponse,
+  options?: { curvePoints?: CurvePoint[] | null },
 ): Project {
   const metrics = detail.metrics;
   const onChainState = detail.onChainState;
@@ -401,6 +445,7 @@ export function mapProjectDetail(
   const buyFeeRate = toNumber(detail.buyFeeRate);
   const updatedAt = resolveUpdatedAt(detail);
   const createdAt = resolveCreatedAt(detail);
+  const curveFirstKnee = resolveCurveFirstKnee(options?.curvePoints);
 
   return {
     id: detail.projectAddress.toLowerCase(),
@@ -417,7 +462,7 @@ export function mapProjectDetail(
     currentPrice,
     floorPrice: resolveMetricPrice(detail, metrics, 'floorPrice'),
     supply: resolveSupplyTotal(detail, metrics),
-    maxSupply: resolveMaxSupply(detail),
+    maxSupply: resolveMaxSupply(detail, { curveFirstKnee }),
     raisedAmount: resolveRaisedAmount(detail, metrics),
     targetAmount: totalNodes * nodePrice,
     nodePrice,

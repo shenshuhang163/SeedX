@@ -958,3 +958,22 @@ export interface FetchKlinesParams {
   startTime?: number;
   endTime?: number;
 }
+
+export interface CurvePoint {
+  index?: number;
+  supply: string;
+  rawPrice?: string;
+  effectivePrice?: string;
+}
+
+export interface ProjectCurveResponse {
+  projectAddress: string;
+  curveTableAddress?: string;
+  curveParamsHash?: string;
+  curvePointsHash?: string;
+  currentSupply?: string;
+  floorPrice?: string;
+  currentPrice?: string;
+  points: CurvePoint[];
+  snapshotBlock?: number;
+}

@@ -31,6 +31,7 @@ import {
   fetchCreateProjectTxParams,
   fetchMemberMe,
   fetchPledgeHistory,
+  fetchProjectCurve,
   fetchProjectDetail,
   fetchProjectGovernanceSummary,
   fetchProjectPool,
@@ -340,12 +341,15 @@ export const useLaunchpadStore = defineStore('launchpad', {
 
     async loadProjectDetail(projectId: string) {
       const address = projectId.toLowerCase();
-      const [detail, runtime] = await Promise.all([
+      const [detail, runtime, curve] = await Promise.all([
         fetchProjectDetail(address),
         fetchProjectRuntime(address, this.walletAddress || undefined),
+        fetchProjectCurve(address).catch(() => null),
       ]);
 
-      const mapped = mapProjectDetail(detail, runtime.fees, runtime.pool);
+      const mapped = mapProjectDetail(detail, runtime.fees, runtime.pool, {
+        curvePoints: curve?.points,
+      });
       this.updateProject(mapped);
 
       const runtimeEvents = [
@@ -989,12 +993,15 @@ export const useLaunchpadStore = defineStore('launchpad', {
       const address = projectId.toLowerCase();
       const project = this.projects.find((item) => item.id === address);
 
-      const [detail, runtime] = await Promise.all([
+      const [detail, runtime, curve] = await Promise.all([
         fetchProjectDetail(address),
         fetchProjectRuntime(address, this.walletAddress || undefined),
+        fetchProjectCurve(address).catch(() => null),
       ]);
 
-      const mappedProject = mapProjectDetail(detail, runtime.fees, runtime.pool);
+      const mappedProject = mapProjectDetail(detail, runtime.fees, runtime.pool, {
+        curvePoints: curve?.points,
+      });
       this.updateProject(mappedProject);
 
       if (runtime.governance) {

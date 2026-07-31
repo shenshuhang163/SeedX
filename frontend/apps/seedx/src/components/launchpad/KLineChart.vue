@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { Loader2, TrendingUp } from 'lucide-vue-next';
+import { storeToRefs } from 'pinia';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import { fetchProjectKlines } from '@/api/projects';
-import { useLaunchpadLocalize } from '@/composables/useLaunchpadLocalize';
 import { useLaunchpadTheme } from '@/composables/useLaunchpadTheme';
+import { useLaunchpadStore } from '@/stores/launchpad';
 import type { KlineCandle } from '@/types/api';
 import type { Project } from '@/types/launchpad';
 
@@ -24,8 +26,9 @@ const props = defineProps<{
   project: Project;
 }>();
 
-const { lang } = useLaunchpadLocalize();
+const { t, locale } = useI18n();
 const { theme } = useLaunchpadTheme();
+const { stableTokenSymbol } = storeToRefs(useLaunchpadStore());
 
 const timeframe = ref<Timeframe>('1d');
 const containerRef = ref<HTMLDivElement | null>(null);
@@ -38,6 +41,36 @@ const klineError = ref<string | null>(null);
 
 let resizeObserver: ResizeObserver | null = null;
 let fetchSeq = 0;
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+
+const POLL_MS: Record<Timeframe, number> = {
+  '1m': 15_000,
+  '5m': 30_000,
+  '1h': 60_000,
+  '1d': 120_000,
+};
+
+function stopPolling() {
+  if (pollTimer != null) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function startPolling() {
+  stopPolling();
+  const ms = POLL_MS[timeframe.value] ?? 30_000;
+  pollTimer = setInterval(() => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    void loadKlines({ silent: true });
+  }, ms);
+}
+
+function handleVisibilityChange() {
+  if (document.visibilityState === 'visible') {
+    void loadKlines({ silent: true });
+  }
+}
 
 function parseOpenTime(value: string | number) {
   if (typeof value === 'number') {
@@ -56,7 +89,7 @@ function formatTimeLabel(openTime: number, interval: Timeframe) {
   if (interval === '1d') {
     const month = d.getMonth() + 1;
     const date = d.getDate();
-    return lang.value === 'zh' ? `${month}月${date}日` : `${month}/${date}`;
+    return t('launchpad.detail.chart.dayLabel', { month, date });
   }
   if (interval === '1h') {
     return `${d.getHours()}:00`;
@@ -72,13 +105,16 @@ function shouldShowXLabel(index: number, total: number, interval: Timeframe) {
   return index % step === 0;
 }
 
-async function loadKlines() {
+async function loadKlines(options: { silent?: boolean } = {}) {
   const address = props.project?.id;
   if (!address) return;
 
   const requestId = ++fetchSeq;
-  klineLoading.value = true;
-  klineError.value = null;
+  const silent = options.silent === true;
+  if (!silent) {
+    klineLoading.value = true;
+    klineError.value = null;
+  }
 
   try {
     const res = await fetchProjectKlines(address, {
@@ -87,12 +123,16 @@ async function loadKlines() {
     });
     if (requestId !== fetchSeq) return;
     rawCandles.value = res.candles ?? [];
+    if (!silent) klineError.value = null;
   } catch (error: any) {
     if (requestId !== fetchSeq) return;
-    klineError.value = error?.message || (lang.value === 'zh' ? 'K 线加载失败' : 'Failed to load klines');
-    rawCandles.value = [];
+    // 静默轮询失败时保留已有蜡烛，避免闪空
+    if (!silent || rawCandles.value.length === 0) {
+      klineError.value = error?.message || t('launchpad.detail.chart.loadFailed');
+      if (!silent) rawCandles.value = [];
+    }
   } finally {
-    if (requestId === fetchSeq) {
+    if (requestId === fetchSeq && !silent) {
       klineLoading.value = false;
     }
   }
@@ -104,11 +144,23 @@ watch(
     hoverIndex.value = null;
     mouseY.value = null;
     void loadKlines();
+    startPolling();
   },
   { immediate: true },
 );
 
+// 本页成交后 loadProjectDetail 会更新 supply / price，顺带拉一次 K 线
+watch(
+  () => [props.project?.supply, props.project?.currentPrice, props.project?.updatedAt] as const,
+  (next, prev) => {
+    if (!prev) return;
+    if (next[0] === prev[0] && next[1] === prev[1] && next[2] === prev[2]) return;
+    void loadKlines({ silent: true });
+  },
+);
+
 onMounted(() => {
+  document.addEventListener('visibilitychange', handleVisibilityChange);
   if (!containerRef.value) return;
   resizeObserver = new ResizeObserver((entries) => {
     if (!entries.length) return;
@@ -122,11 +174,14 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  stopPolling();
+  document.removeEventListener('visibilitychange', handleVisibilityChange);
   resizeObserver?.disconnect();
   fetchSeq += 1;
 });
 
 const candleSeries = computed<CandleData[]>(() => {
+  void locale.value;
   const floorPrice = Number(props.project.floorPrice);
   const safeFloor = Number.isFinite(floorPrice) ? floorPrice : 0;
   const interval = timeframe.value;
@@ -278,7 +333,7 @@ const timeframes: Timeframe[] = ['1m', '5m', '1h', '1d'];
     id="candlestick-chart-container"
     class="relative flex flex-col justify-between overflow-hidden rounded-2xl border text-left transition-all duration-300"
     :class="
-      theme.isLight ? 'border-slate-205 bg-white shadow-xs' : 'border-white/10 bg-[#030712]/40'
+      theme.isLight ? 'border-slate-205 bg-white shadow-xs' : 'border-white/10 bg-[#070A08]/40'
     "
   >
     <div
@@ -315,10 +370,10 @@ const timeframes: Timeframe[] = ['1m', '5m', '1h', '1d'];
               class="mr-1.5"
               :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-500'"
             >
-              {{ lang === 'zh' ? '价格' : 'Price' }}
+              {{ t('launchpad.detail.chart.price') }}
             </span>
             <span class="font-bold" :class="theme.isLight ? 'text-slate-950' : 'text-white'">
-              {{ project.currentPrice.toFixed(6) }} BNB
+              {{ project.currentPrice.toFixed(6) }} {{ stableTokenSymbol }}
             </span>
           </div>
           <div>
@@ -326,9 +381,11 @@ const timeframes: Timeframe[] = ['1m', '5m', '1h', '1d'];
               class="mr-1.5"
               :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-500'"
             >
-              {{ lang === 'zh' ? '地板价' : 'Floor' }}
+              {{ t('launchpad.detail.chart.floor') }}
             </span>
-            <span class="text-pink-550 font-bold">{{ project.floorPrice.toFixed(6) }} BNB</span>
+            <span class="text-pink-550 font-bold">
+              {{ project.floorPrice.toFixed(6) }} {{ stableTokenSymbol }}
+            </span>
           </div>
         </div>
       </div>
@@ -336,7 +393,7 @@ const timeframes: Timeframe[] = ['1m', '5m', '1h', '1d'];
       <div class="flex items-center gap-3">
         <div
           class="flex items-center rounded-lg border p-0.5"
-          :class="theme.isLight ? 'border-slate-200 bg-slate-100' : 'border-white/10 bg-[#050b18]'"
+          :class="theme.isLight ? 'border-slate-200 bg-slate-100' : 'border-white/10 bg-[#070A08]'"
         >
           <button
             v-for="tf in timeframes"
@@ -367,7 +424,7 @@ const timeframes: Timeframe[] = ['1m', '5m', '1h', '1d'];
           "
         >
           <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-          <span>{{ lang === 'zh' ? '实时' : 'LIVE' }}</span>
+          <span>{{ t('launchpad.detail.chart.live') }}</span>
         </span>
       </div>
     </div>
@@ -378,7 +435,7 @@ const timeframes: Timeframe[] = ['1m', '5m', '1h', '1d'];
       :class="
         theme.isLight
           ? 'border-slate-200 bg-slate-50/80 text-slate-700'
-          : 'border-white/5 bg-[#050b18]/60 text-slate-400'
+          : 'border-white/5 bg-[#070A08]/60 text-slate-400'
       "
     >
       <span :class="theme.isLight ? 'text-indigo-650 font-bold' : 'font-bold text-sky-300'">
@@ -427,7 +484,7 @@ const timeframes: Timeframe[] = ['1m', '5m', '1h', '1d'];
         class="ml-auto rounded px-1"
         :class="theme.isLight ? 'bg-slate-200/60 text-slate-700' : 'bg-white/5 text-slate-500'"
       >
-        {{ lang === 'zh' ? '历史数据' : 'History' }}
+        {{ t('launchpad.detail.chart.history') }}
       </span>
     </div>
 
@@ -457,9 +514,9 @@ const timeframes: Timeframe[] = ['1m', '5m', '1h', '1d'];
               ? 'border-slate-200 text-slate-700 hover:bg-slate-50'
               : 'border-white/10 text-slate-300 hover:bg-white/5'
           "
-          @click="loadKlines"
+          @click="() => loadKlines()"
         >
-          {{ lang === 'zh' ? '重试' : 'Retry' }}
+          {{ t('launchpad.detail.chart.retry') }}
         </button>
       </div>
 
@@ -468,7 +525,7 @@ const timeframes: Timeframe[] = ['1m', '5m', '1h', '1d'];
         class="absolute inset-0 z-20 flex items-center justify-center px-6 text-center"
       >
         <p class="font-mono text-sm" :class="theme.isLight ? 'text-slate-500' : 'text-slate-400'">
-          {{ lang === 'zh' ? '暂无成交数据' : 'No trade data yet' }}
+          {{ t('launchpad.detail.chart.empty') }}
         </p>
       </div>
 

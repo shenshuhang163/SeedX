@@ -24,7 +24,7 @@
         v-for="item in infoItems"
         :key="item.label"
         class="rounded-xl border p-4 transition-all duration-300"
-        :class="theme.isLight ? 'border-slate-200 bg-slate-100/50' : 'border-white/5 bg-[#030712]'"
+        :class="theme.isLight ? 'border-slate-200 bg-slate-100/50' : 'border-white/5 bg-[#070A08]'"
       >
         <div class="mb-2 flex items-center gap-2 text-[12px] text-slate-400 uppercase">
           <component :is="item.icon" class="h-3.5 w-3.5 shrink-0" />
@@ -41,7 +41,7 @@
 
     <div
       class="rounded-xl border p-4 transition-all duration-300"
-      :class="theme.isLight ? 'border-slate-200 bg-slate-100/50' : 'border-white/5 bg-[#030712]'"
+      :class="theme.isLight ? 'border-slate-200 bg-slate-100/50' : 'border-white/5 bg-[#070A08]'"
     >
       <!-- <div class="mb-2 text-sm text-slate-400 uppercase">
         {{ t('launchpad.portfolio.shareLink') }}
@@ -90,7 +90,7 @@
           :class="
             theme.isLight
               ? 'border-slate-200 bg-white text-slate-800 placeholder:text-slate-400 focus:border-sky-400'
-              : 'border-white/10 bg-[#030712] text-white placeholder:text-slate-500 focus:border-sky-500/40'
+              : 'border-white/10 bg-[#070A08] text-white placeholder:text-slate-500 focus:border-sky-500/40'
           "
           :placeholder="t('launchpad.portfolio.bindReferrerPlaceholder')"
           :disabled="binding"

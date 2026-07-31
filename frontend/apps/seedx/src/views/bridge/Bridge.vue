@@ -1,39 +1,57 @@
 <template>
-  <div class="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-6">
-    <section
-      class="rounded-2xl border p-6"
-      :class="theme.isLight ? 'border-slate-200 bg-white' : 'border-white/10 bg-slate-900/70'"
-    >
-      <h1 class="text-2xl font-bold" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
-        {{ isZh ? 'Relay 跨链桥' : 'Relay Bridge' }}
-      </h1>
-      <p class="mt-2 text-sm text-slate-500">
-        {{
-          isZh
-            ? '路线由 SeedX 后端按当前环境提供；报价、订单和状态均通过 SeedX 后端记录。'
-            : 'Routes are environment-controlled by SeedX. Quotes, orders, and status are recorded through the SeedX backend.'
-        }}
+  <div
+    class="bridge-page animate-fade-in space-y-6 py-2 text-left"
+    :class="{ 'bridge-page--light': theme.isLight }"
+  >
+    <header class="bridge-header">
+      <div class="seedx-page-kicker">{{ t('launchpad.bridge.kicker') }}</div>
+      <div class="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
+        <div>
+          <h1 class="seedx-page-title">{{ t('launchpad.bridge.title') }}</h1>
+          <p class="seedx-page-description">
+            {{ t('launchpad.bridge.desc') }}
+          </p>
+        </div>
+        <div class="bridge-network-status">
+          <span class="bridge-status-dot" />
+          {{ t('launchpad.bridge.routerOnline') }}
+        </div>
+      </div>
+    </header>
+
+    <section class="bridge-card">
+      <div class="flex items-start justify-between gap-4 border-b border-[var(--bridge-line)] pb-5">
+        <div>
+          <div class="bridge-section-index">{{ t('launchpad.bridge.sectionRoute') }}</div>
+          <h2 class="mt-2 text-lg font-medium">
+            {{ t('launchpad.bridge.configureTransfer') }}
+          </h2>
+        </div>
+        <div class="bridge-verified">
+          <ShieldCheck class="h-3.5 w-3.5" />
+          {{ t('launchpad.bridge.verified') }}
+        </div>
+      </div>
+
+      <p class="mt-5 text-sm leading-6 text-[var(--bridge-muted)]">
+        {{ t('launchpad.bridge.routeHint') }}
       </p>
 
-      <div v-if="configLoading" class="mt-6 text-sm text-slate-500">
-        {{ isZh ? '正在读取协议跨链配置…' : 'Loading protocol bridge configuration…' }}
+      <div v-if="configLoading" class="bridge-loading mt-6">
+        <Loader2 class="h-4 w-4 animate-spin" />
+        {{ t('launchpad.bridge.configLoading') }}
       </div>
 
       <div
         v-else-if="!bridgeConfig?.enabled"
         class="mt-6 rounded-xl border border-amber-400/20 bg-amber-400/10 p-4 text-sm text-amber-700 dark:text-amber-200"
       >
-        {{
-          disabledReason ||
-          (isZh
-            ? '当前协议网络未启用跨链功能。'
-            : 'Bridging is disabled on the current protocol network.')
-        }}
+        {{ disabledReason || t('launchpad.bridge.disabled') }}
       </div>
 
       <template v-else>
         <div
-          class="mt-4 rounded-xl border p-3 text-xs"
+          class="mt-5 border p-3 font-mono text-xs"
           :class="
             isMainnetMode
               ? 'border-red-400/30 bg-red-400/10 text-red-700 dark:text-red-200'
@@ -42,108 +60,127 @@
         >
           {{
             isMainnetMode
-              ? isZh
-                ? '主网模式：将使用真实资产和 Gas，交易不可撤销。请先小额验证。'
-                : 'Mainnet mode: this uses real assets and gas. Transactions are irreversible; verify with a small amount first.'
-              : isZh
-                ? 'Relay Testnet 模式：仅使用 Sepolia / Base Sepolia 测试币，测试币没有任何价值。请勿发送主网资产。'
-                : 'Relay Testnet mode: Sepolia / Base Sepolia test tokens have no value. Never send mainnet assets.'
+              ? t('launchpad.bridge.mainnetWarning')
+              : t('launchpad.bridge.testnetWarning')
           }}
         </div>
 
-        <div class="mt-6 grid gap-4">
-          <label class="space-y-2">
-            <span class="text-xs font-semibold text-slate-500">
-              {{ isZh ? '跨链方向 / 路线' : 'Direction / route' }}
-            </span>
-            <select
-              v-model="selectedRouteKey"
+        <a-form layout="vertical" class="mt-6">
+          <a-form-item
+            class="mb-5"
+            :label="t('launchpad.bridge.directionRoute')"
+          >
+            <a-select
+              v-model:value="selectedRouteKey"
               class="bridge-input"
               :disabled="configLoading || executing"
-            >
-              <option
-                v-for="route in routes"
-                :key="bridgeRouteKey(route)"
-                :value="bridgeRouteKey(route)"
-              >
-                {{ routeLabel(route) }}
-              </option>
-            </select>
-          </label>
-          <label class="space-y-2">
-            <span class="text-xs font-semibold text-slate-500">
-              {{ isZh ? '来源数量' : 'Source amount' }}
-              <template v-if="selectedRoute">({{ selectedRoute.originSymbol }})</template>
-            </span>
-            <input
-              v-model.trim="amount"
-              class="bridge-input"
+              :options="routeOptions"
+            />
+          </a-form-item>
+
+          <div v-if="selectedRoute" class="bridge-route-preview">
+            <div>
+              <span class="bridge-route-caption">{{ t('launchpad.bridge.originNetwork') }}</span>
+              <strong>{{ selectedRoute.originChainName }}</strong>
+              <small>{{ selectedRoute.originSymbol }}</small>
+            </div>
+            <div class="bridge-route-line">
+              <span />
+              <ArrowRightLeft class="h-4 w-4" />
+              <span />
+            </div>
+            <div class="text-right">
+              <span class="bridge-route-caption">{{ t('launchpad.bridge.destNetwork') }}</span>
+              <strong>{{ selectedRoute.destinationChainName }}</strong>
+              <small>{{ selectedRoute.destinationSymbol }}</small>
+            </div>
+          </div>
+
+          <a-form-item
+            class="mt-5 mb-0"
+            :label="`${t('launchpad.bridge.sourceAmount')}${
+              selectedRoute ? ` (${selectedRoute.originSymbol})` : ''
+            }`"
+          >
+            <a-input
+              v-model:value="amount"
+              class="bridge-input font-mono"
               inputmode="decimal"
               :disabled="executing || !selectedRoute"
               :placeholder="selectedRoute?.originDecimals === 18 ? '0.001' : '100.00'"
               @input="clearQuote"
             />
-          </label>
-        </div>
+          </a-form-item>
 
-        <p v-if="configError" class="mt-3 text-sm text-red-500">{{ configError }}</p>
+          <p v-if="configError" class="mt-3 text-sm text-red-500">{{ configError }}</p>
 
-        <div class="mt-5 flex flex-wrap gap-3">
-          <button
-            v-if="!store.walletConnected"
-            class="bridge-primary"
-            :disabled="store.walletConnecting"
-            @click="store.connectWallet()"
-          >
-            {{ isZh ? '连接钱包' : 'Connect wallet' }}
-          </button>
-          <button
-            v-else
-            class="bridge-primary"
-            :disabled="quoteLoading || !amount || !selectedRoute || executing"
-            @click="loadQuote"
-          >
-            <Loader2 v-if="quoteLoading" class="h-4 w-4 animate-spin" />
-            {{ isZh ? '获取实时报价' : 'Get live quote' }}
-          </button>
-        </div>
+          <div class="mt-6 flex flex-wrap gap-3 border-t border-[var(--bridge-line)] pt-5">
+            <a-button
+              v-if="!store.walletConnected"
+              type="primary"
+              html-type="button"
+              class="bridge-primary"
+              :loading="store.walletConnecting"
+              :disabled="store.walletConnecting"
+              @click="store.connectWallet()"
+            >
+              {{ t('launchpad.wallet.connect') }}
+            </a-button>
+            <a-button
+              v-else
+              type="primary"
+              html-type="button"
+              class="bridge-primary"
+              :loading="quoteLoading"
+              :disabled="quoteLoading || !amount || !selectedRoute || executing"
+              @click="loadQuote"
+            >
+              {{ t('launchpad.bridge.getQuote') }}
+            </a-button>
+          </div>
+        </a-form>
       </template>
     </section>
 
     <section
       v-if="quote && quotedRoute"
-      class="space-y-4 rounded-2xl border p-6"
-      :class="
-        theme.isLight ? 'border-indigo-200 bg-indigo-50/40' : 'border-sky-500/20 bg-sky-500/5'
-      "
+      class="bridge-card bridge-quote space-y-5"
     >
-      <div class="grid gap-3 text-sm sm:grid-cols-2">
+      <div class="flex items-center justify-between border-b border-[var(--bridge-line)] pb-4">
         <div>
-          <span class="text-slate-500">{{ isZh ? '来源' : 'Source' }}：</span>
+          <div class="bridge-section-index">{{ t('launchpad.bridge.sectionQuote') }}</div>
+          <h2 class="mt-2 text-lg font-medium">{{ t('launchpad.bridge.quoteDetails') }}</h2>
+        </div>
+        <span class="bridge-live-badge"><CircleDot class="h-3 w-3" /> {{ t('launchpad.bridge.liveBadge') }}</span>
+      </div>
+
+      <div class="bridge-quote-grid">
+        <div class="bridge-stat">
+          <span>{{ t('launchpad.bridge.quote.source') }}</span>
           {{ quotedRoute.originChainName }} / {{ quotedRoute.originSymbol }}
         </div>
-        <div>
-          <span class="text-slate-500">{{ isZh ? '目标' : 'Destination' }}：</span>
+        <div class="bridge-stat">
+          <span>{{ t('launchpad.bridge.quote.destination') }}</span>
           {{ quotedRoute.destinationChainName }} / {{ quotedRoute.destinationSymbol }}
         </div>
-        <div>
-          <span class="text-slate-500">{{ isZh ? '预计到账' : 'Estimated output' }}：</span>
+        <div class="bridge-stat bridge-stat--accent">
+          <span>{{ t('launchpad.bridge.quote.estimatedOutput') }}</span>
           {{ outputAmount }} {{ quotedRoute.destinationSymbol }}
         </div>
-        <div>
-          <span class="text-slate-500">{{ isZh ? '最少到账' : 'Minimum output' }}：</span>
+        <div class="bridge-stat">
+          <span>{{ t('launchpad.bridge.quote.minimumOutput') }}</span>
           {{ minimumAmount }} {{ quotedRoute.destinationSymbol }}
         </div>
-        <div>
-          <span class="text-slate-500">{{ isZh ? '预计时间' : 'Estimated time' }}：</span>
+        <div class="bridge-stat">
+          <span>{{ t('launchpad.bridge.quote.estimatedTime') }}</span>
           {{ estimatedTime }}
         </div>
-        <div class="truncate" :title="quotedWallet">
-          <span class="text-slate-500">{{ isZh ? '收款地址' : 'Recipient' }}：</span>
+        <div class="bridge-stat truncate" :title="quotedWallet">
+          <span>{{ t('launchpad.bridge.quote.recipient') }}</span>
           {{ quotedWallet }}
         </div>
-        <div class="truncate sm:col-span-2" :title="quoteOrderId">
-          <span class="text-slate-500">{{ isZh ? 'SeedX 订单' : 'SeedX order' }}：</span>
+        <div class="bridge-stat truncate sm:col-span-2" :title="quoteOrderId">
+          <span>{{ t('launchpad.bridge.seedxOrder') }}</span>
           {{ quoteOrderId }}
         </div>
       </div>
@@ -151,35 +188,32 @@
       <div
         class="rounded-xl border border-amber-400/20 bg-amber-400/10 p-3 text-xs text-amber-700 dark:text-amber-200"
       >
-        {{
-          isZh
-            ? '执行前会重新核对当前钱包、输入/输出链、币种、数量和每个交易步骤。报价与 calldata 会过期，失败后请重新报价。'
-            : 'Before execution, SeedX rechecks the active wallet, route, currencies, amounts, and every transaction step. Request a new quote if calldata expires.'
-        }}
+        {{ t('launchpad.bridge.executeWarning') }}
       </div>
 
-      <button
+      <a-button
+        type="primary"
+        html-type="button"
         class="bridge-primary"
+        :loading="executing"
         :disabled="executing || executionStarted"
         @click="executeBridge"
       >
-        <Loader2 v-if="executing" class="h-4 w-4 animate-spin" />
-        {{ executing ? progressText : isZh ? '按顺序执行跨链步骤' : 'Execute bridge steps' }}
-      </button>
+        {{ executing ? progressText : t('launchpad.bridge.executeSteps') }}
+      </a-button>
     </section>
 
     <section
       v-if="statusText || activeOrderId"
-      class="rounded-2xl border p-5 text-sm"
-      :class="
-        theme.isLight
-          ? 'border-slate-200 bg-white text-slate-700'
-          : 'border-white/10 bg-slate-900 text-slate-200'
-      "
+      class="bridge-card text-sm"
     >
-      <div class="font-semibold">{{ statusText }}</div>
+      <div class="bridge-section-index">{{ t('launchpad.bridge.sectionStatus') }}</div>
+      <div class="mt-3 flex items-center gap-2 font-semibold">
+        <span class="bridge-status-dot" />
+        {{ statusText }}
+      </div>
       <div v-if="activeOrderId" class="mt-2 font-mono text-xs break-all text-slate-500">
-        {{ isZh ? '订单' : 'Order' }}: {{ activeOrderId }}
+        {{ t('launchpad.bridge.order') }}: {{ activeOrderId }}
       </div>
       <div
         v-for="hash in txHashes"
@@ -191,12 +225,8 @@
       <p v-if="bridgeSubmitted" class="mt-3 text-xs text-slate-500">
         {{
           activeRouteIsMainnet
-            ? isZh
-              ? 'Relay 成功后会通过 Robinhood 主网 RPC 再次核对官方 USDG 余额。'
-              : 'After Relay succeeds, SeedX verifies the official USDG balance through Robinhood mainnet RPC.'
-            : isZh
-              ? 'Relay 成功状态表示测试流程已在目标测试链完成；测试币没有任何价值。'
-              : 'Relay success means the test flow completed on the destination testnet. Test tokens have no value.'
+            ? t('launchpad.bridge.mainnetVerifyHint')
+            : t('launchpad.bridge.testnetSuccessHint')
         }}
       </p>
     </section>
@@ -216,8 +246,9 @@ import {
   ROBINHOOD_USDG_ADDRESS,
 } from '@packages/web3';
 import { message } from 'ant-design-vue';
-import { Loader2 } from 'lucide-vue-next';
+import { ArrowRightLeft, CircleDot, Loader2, ShieldCheck } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 import {
   type BridgeConfig,
@@ -229,7 +260,6 @@ import {
   recordBridgeTransactions,
   waitForBridgeStatus,
 } from '@/api/bridge';
-import { useLaunchpadLocalize } from '@/composables/useLaunchpadLocalize';
 import { useLaunchpadTheme } from '@/composables/useLaunchpadTheme';
 import { useLaunchpadStore } from '@/stores/launchpad';
 
@@ -247,7 +277,7 @@ interface StoredBridgeOrder {
 
 const store = useLaunchpadStore();
 const { theme } = useLaunchpadTheme();
-const { isZh } = useLaunchpadLocalize();
+const { t } = useI18n();
 const bridgeConfig = ref<BridgeConfig | null>(null);
 const configLoading = ref(true);
 const configError = ref('');
@@ -272,6 +302,12 @@ let pollingController: AbortController | null = null;
 let quoteRequestVersion = 0;
 
 const routes = computed(() => bridgeConfig.value?.routes || []);
+const routeOptions = computed(() =>
+  routes.value.map((route) => ({
+    label: routeLabel(route),
+    value: bridgeRouteKey(route),
+  })),
+);
 const selectedRoute = computed(
   () => routes.value.find((route) => bridgeRouteKey(route) === selectedRouteKey.value) || null,
 );
@@ -348,7 +384,7 @@ const minimumAmount = computed(() =>
 const estimatedTime = computed(() => {
   const seconds = quote.value?.details?.timeEstimate;
   if (!seconds) return '-';
-  return isZh.value ? `约 ${Math.ceil(seconds / 60)} 分钟` : `~${Math.ceil(seconds / 60)} min`;
+  return t('launchpad.bridge.estimatedMinutes', { n: Math.ceil(seconds / 60) });
 });
 
 function readRecentOrder() {
@@ -393,45 +429,20 @@ function persistRecentOrder(status: StoredBridgeOrder['status']) {
 }
 
 function statusLabel(status: NormalizedBridgeStatus) {
-  const labels = isZh.value
-    ? {
-        waiting_for_approval: '等待钱包授权',
-        waiting_for_deposit: '等待源链交易',
-        source_confirmed: '源链已确认，等待目标链',
-        processing: 'Relay 正在处理中',
-        success: '跨链成功',
-        refunded: '跨链已退款',
-        failed: '跨链失败',
-      }
-    : {
-        waiting_for_approval: 'Waiting for wallet approval',
-        waiting_for_deposit: 'Waiting for source transaction',
-        source_confirmed: 'Source confirmed; waiting for destination',
-        processing: 'Relay is processing',
-        success: 'Bridge completed',
-        refunded: 'Bridge refunded',
-        failed: 'Bridge failed',
-      };
-  return labels[status];
+  return t(`launchpad.bridge.status.${status}`);
 }
 
 async function finishSuccessfulOrder(route: BridgeRoute, wallet: string) {
   if (isRobinhoodMainnetRoute(route)) {
     try {
       const balance = await getRobinhoodUsdGBalance(wallet);
-      statusText.value = isZh.value
-        ? `跨链成功，Robinhood 主网官方 USDG 余额：${balance}`
-        : `Bridge completed. Official Robinhood mainnet USDG balance: ${balance}`;
+      statusText.value = t('launchpad.bridge.successMainnetBalance', { balance });
     } catch {
-      statusText.value = isZh.value
-        ? 'Relay 已确认跨链成功，但 Robinhood 主网 USDG 余额复核失败，请稍后在区块浏览器核对。'
-        : 'Relay confirmed success, but the Robinhood mainnet USDG balance check failed. Verify it in the explorer.';
+      statusText.value = t('launchpad.bridge.balanceCheckFailed');
     }
     return;
   }
-  statusText.value = isZh.value
-    ? `Relay 已确认目标链 ${route.destinationChainName} 完成。测试币没有任何价值。`
-    : `Relay confirmed completion on ${route.destinationChainName}. Test tokens have no value.`;
+  statusText.value = t('launchpad.bridge.successTestnet', { chain: route.destinationChainName });
 }
 
 async function monitorOrder(orderId: string, route: BridgeRoute, wallet: string) {
@@ -488,9 +499,9 @@ async function loadQuote() {
       store.walletAddress.toLowerCase() !== wallet.toLowerCase() ||
       accounts[0]?.toLowerCase() !== wallet.toLowerCase()
     ) {
-      throw new Error('钱包账户或报价输入已变化，请重新获取报价');
+      throw new Error(t('launchpad.bridge.quoteStale'));
     }
-    if (!response.orderId) throw new Error('SeedX 后端未返回跨链订单号');
+    if (!response.orderId) throw new Error(t('launchpad.bridge.missingOrderId'));
     assertRelayQuoteSafe(response.quote, expectationFor(route, wallet, originAmount));
 
     quote.value = response.quote;
@@ -501,13 +512,11 @@ async function loadQuote() {
     activeOrderId.value = response.orderId;
     activeRoute.value = route;
     bridgeSubmitted.value = false;
-    statusText.value = isZh.value
-      ? '报价已创建，等待钱包执行。'
-      : 'Quote created; waiting for wallet execution.';
+    statusText.value = t('launchpad.bridge.quoteCreated');
     txHashes.value = [];
     persistRecentOrder('quoted');
   } catch (error: any) {
-    message.error(error?.message || (isZh.value ? '获取报价失败' : 'Failed to fetch quote'));
+    message.error(error?.message || t('launchpad.bridge.quoteFailed'));
   } finally {
     quoteLoading.value = false;
   }
@@ -538,25 +547,19 @@ async function executeBridge() {
           try {
             await recordBridgeTransactions(orderId, { sourceTxHash: txHash });
           } catch {
-            message.warning(
-              isZh.value
-                ? '交易已广播，但哈希暂未上报成功；将继续等待回执并由 Relay 状态回填。'
-                : 'Transaction submitted, but hash reporting failed. Receipt tracking will continue and Relay status will backfill it.',
-            );
+            message.warning(t('launchpad.bridge.hashReportFailed'));
           }
         }
       },
     );
     txHashes.value = [...new Set([...txHashes.value, ...hashes])];
     bridgeSubmitted.value = true;
-    statusText.value = isZh.value
-      ? '源链交易已确认，正在通过 SeedX 后端查询 Relay 状态。'
-      : 'Source transaction confirmed; checking Relay through the SeedX backend.';
+    statusText.value = t('launchpad.bridge.sourceConfirmed');
     persistRecentOrder('source_confirmed');
     await monitorOrder(orderId, route, wallet);
   } catch (error: any) {
     if (error?.name !== 'AbortError') {
-      statusText.value = error?.message || (isZh.value ? '跨链执行失败' : 'Bridge failed');
+      statusText.value = error?.message || t('launchpad.bridge.executeFailed');
       message.error(statusText.value);
     }
   } finally {
@@ -587,9 +590,7 @@ async function tryRestoreRecentOrder() {
   txHashes.value = (stored.txHashes || []).filter((hash) => /^0x[a-fA-F0-9]{64}$/.test(hash));
   bridgeSubmitted.value = txHashes.value.length > 0;
   if (stored.status === 'quoted' && txHashes.value.length === 0) {
-    statusText.value = isZh.value
-      ? '上次报价尚未执行且无法安全恢复，请重新获取实时报价。'
-      : 'The previous quote was not executed and cannot be safely restored. Request a fresh quote.';
+    statusText.value = t('launchpad.bridge.restoreQuoteInvalid');
     try {
       localStorage.removeItem(RECENT_ORDER_STORAGE_KEY);
     } catch {
@@ -597,13 +598,12 @@ async function tryRestoreRecentOrder() {
     }
     return;
   }
-  statusText.value = isZh.value ? '正在恢复最近跨链订单…' : 'Restoring recent bridge order…';
+  statusText.value = t('launchpad.bridge.restoringOrder');
   try {
     await monitorOrder(stored.orderId, route, wallet);
   } catch (error: any) {
     if (error?.name !== 'AbortError') {
-      statusText.value =
-        error?.message || (isZh.value ? '最近订单状态查询失败' : 'Failed to restore recent order');
+      statusText.value = error?.message || t('launchpad.bridge.restoreFailed');
     }
   }
 }
@@ -619,9 +619,7 @@ async function loadBridgeConfig() {
       return;
     }
     if (!config.routes?.length) {
-      throw new Error(
-        isZh.value ? '当前环境没有可用的跨链路线' : 'No bridge routes available in this environment',
-      );
+      throw new Error(t('launchpad.bridge.noRoutes'));
     }
     selectedRouteKey.value = bridgeRouteKey(config.routes[0]);
     void tryRestoreRecentOrder();
@@ -631,13 +629,12 @@ async function loadBridgeConfig() {
       disabledReason:
         store.publicConfig?.bridgeDisabledReason ||
         error?.message ||
-        (isZh.value ? '无法读取跨链配置' : 'Unable to load bridge configuration'),
+        t('launchpad.bridge.configUnreadable'),
       mode: '',
       slippageBps: 0,
       routes: [],
     };
-    configError.value =
-      error?.message || (isZh.value ? '跨链配置加载失败' : 'Failed to load bridge configuration');
+    configError.value = error?.message || t('launchpad.bridge.configLoadFailed');
   } finally {
     configLoading.value = false;
   }
@@ -665,27 +662,264 @@ onBeforeUnmount(() => pollingController?.abort());
 </script>
 
 <style scoped>
+.bridge-page {
+  --bridge-bg: rgb(11 17 13 / 88%);
+  --bridge-bg-raised: #0e1710;
+  --bridge-line: #1b291e;
+  --bridge-line-strong: #2a3b2d;
+  --bridge-text: #f5f7f2;
+  --bridge-muted: #92998f;
+  --bridge-dim: #667066;
+  --bridge-accent: #b8ff47;
+  color: var(--bridge-text);
+}
+
+.bridge-page--light {
+  --bridge-bg: rgb(255 255 255 / 72%);
+  --bridge-bg-raised: #f7f9f3;
+  --bridge-line: #cbd4c8;
+  --bridge-line-strong: #aebaaa;
+  --bridge-text: #101510;
+  --bridge-muted: #5f695d;
+  --bridge-dim: #778075;
+  --bridge-accent: #618f1c;
+}
+
+.bridge-header {
+  border-bottom: 1px solid var(--bridge-line);
+  padding-bottom: 1.5rem;
+}
+
+.bridge-network-status,
+.bridge-verified,
+.bridge-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: fit-content;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.6875rem;
+  color: var(--bridge-accent);
+}
+
+.bridge-verified,
+.bridge-live-badge {
+  border: 1px solid color-mix(in srgb, var(--bridge-accent) 35%, transparent);
+  padding: 0.375rem 0.5rem;
+  background: color-mix(in srgb, var(--bridge-accent) 8%, transparent);
+}
+
+.bridge-status-dot {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 999px;
+  background: var(--bridge-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bridge-accent) 12%, transparent);
+}
+
+.bridge-card {
+  border: 1px solid var(--bridge-line);
+  border-radius: 2px;
+  background: var(--bridge-bg);
+  padding: 1.5rem;
+}
+
+.bridge-quote {
+  border-color: color-mix(in srgb, var(--bridge-accent) 26%, var(--bridge-line));
+  background:
+    linear-gradient(color-mix(in srgb, var(--bridge-accent) 3%, transparent), transparent 55%),
+    var(--bridge-bg);
+}
+
+.bridge-section-index,
+.bridge-label,
+.bridge-route-caption {
+  display: block;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+  color: var(--bridge-dim);
+  text-transform: uppercase;
+}
+
+.bridge-label {
+  color: var(--bridge-muted);
+}
+
+.bridge-loading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--bridge-muted);
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.75rem;
+}
+
 .bridge-input {
   width: 100%;
-  border: 1px solid rgb(148 163 184 / 0.3);
-  border-radius: 0.75rem;
-  background: transparent;
-  padding: 0.75rem 0.875rem;
-  outline: none;
 }
+
+:deep(.ant-form-item-label > label) {
+  color: var(--bridge-muted) !important;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.6875rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+:deep(.bridge-input.ant-input),
+:deep(.bridge-input.ant-select .ant-select-selector) {
+  min-height: 2.875rem;
+  border: 1px solid var(--bridge-line-strong) !important;
+  border-radius: 1px !important;
+  background: var(--bridge-bg-raised) !important;
+  color: var(--bridge-text);
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.8125rem;
+  box-shadow: none !important;
+  transition:
+    border-color 160ms ease,
+    background 160ms ease;
+}
+
+:deep(.bridge-input.ant-input) {
+  padding: 0.75rem 0.875rem;
+}
+
+:deep(.bridge-input.ant-select .ant-select-selection-item),
+:deep(.bridge-input.ant-select .ant-select-selection-placeholder) {
+  line-height: 2.75rem;
+  color: var(--bridge-text);
+}
+
+:deep(.bridge-input.ant-select .ant-select-arrow) {
+  color: var(--bridge-muted);
+}
+
+:deep(.bridge-input.ant-input:hover),
+:deep(.bridge-input.ant-input:focus),
+:deep(.bridge-input.ant-select:hover .ant-select-selector),
+:deep(.bridge-input.ant-select-focused .ant-select-selector) {
+  border-color: var(--bridge-accent) !important;
+}
+
+.bridge-route-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(5rem, 0.65fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 1rem;
+  border: 1px solid var(--bridge-line);
+  background: color-mix(in srgb, var(--bridge-bg-raised) 70%, transparent);
+  padding: 1rem;
+}
+
+.bridge-route-preview strong,
+.bridge-route-preview small {
+  display: block;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+.bridge-route-preview strong {
+  margin-top: 0.35rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.bridge-route-preview small {
+  margin-top: 0.2rem;
+  color: var(--bridge-accent);
+  font-size: 0.6875rem;
+}
+
+.bridge-route-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--bridge-accent);
+}
+
+.bridge-route-line span {
+  height: 1px;
+  flex: 1;
+  background: var(--bridge-line-strong);
+}
+
+.bridge-quote-grid {
+  display: grid;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--bridge-line);
+  background: var(--bridge-line);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.bridge-stat {
+  min-width: 0;
+  background: var(--bridge-bg-raised);
+  padding: 1rem;
+  color: var(--bridge-text);
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.75rem;
+}
+
+.bridge-stat span {
+  display: block;
+  margin-bottom: 0.45rem;
+  color: var(--bridge-dim);
+  font-size: 0.625rem;
+  text-transform: uppercase;
+}
+
+.bridge-stat--accent {
+  color: var(--bridge-accent);
+}
+
 .bridge-primary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  border-radius: 0.75rem;
-  background: linear-gradient(to right, #38bdf8, #6366f1);
+  min-height: 2.75rem;
+  border: 1px solid var(--bridge-accent) !important;
+  border-radius: 1px;
+  background: var(--bridge-accent) !important;
   padding: 0.75rem 1rem;
-  font-weight: 700;
-  color: #020617;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #020617 !important;
+  transition:
+    filter 160ms ease,
+    opacity 160ms ease;
 }
+
+.bridge-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
 .bridge-primary:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+
+@media (max-width: 639px) {
+  .bridge-card {
+    padding: 1.25rem;
+  }
+
+  .bridge-route-preview {
+    grid-template-columns: 1fr auto 1fr;
+    gap: 0.625rem;
+    padding: 0.875rem;
+  }
+
+  .bridge-route-line span {
+    display: none;
+  }
+
+  .bridge-quote-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

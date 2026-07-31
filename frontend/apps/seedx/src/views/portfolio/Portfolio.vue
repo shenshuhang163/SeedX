@@ -1,9 +1,47 @@
 <template>
-  <div class="animate-fade-in space-y-8 py-2 text-left">
+  <div class="portfolio-page animate-fade-in space-y-8 py-2 text-left">
+    <header>
+      <div class="seedx-page-kicker">{{ t('launchpad.page.kicker.portfolio') }}</div>
+      <h1 class="seedx-page-title">{{ t('launchpad.portfolio.title') }}</h1>
+      <p class="seedx-page-description">
+        {{ t('launchpad.portfolio.desc') }}
+      </p>
+    </header>
+
+    <section
+      v-if="walletConnected"
+      class="seedx-panel relative overflow-hidden border-[#2a421d] p-7 lg:p-9"
+    >
+      <div
+        class="absolute inset-0 bg-[radial-gradient(circle_at_85%_50%,rgba(184,255,71,0.12),transparent_40%)]"
+      />
+      <div class="relative grid items-end gap-8 md:grid-cols-[1fr_1.2fr_auto]">
+        <div>
+          <div class="font-mono text-[12px] text-[#667066]">{{ t('launchpad.portfolio.connectedWallet') }}</div>
+          <div class="mt-3 font-mono text-sm text-[#f5f7f2]">{{ store.formattedWallet }}</div>
+          <div class="mt-2 font-mono text-[12px] text-[#667066]">{{ t('launchpad.portfolio.mainnetVerified') }}</div>
+        </div>
+        <div>
+          <div class="font-mono text-[12px] text-[#667066]">{{ t('launchpad.portfolio.walletHoldings') }}</div>
+          <div class="mt-3 font-mono text-3xl text-[#f5f7f2]">
+            ${{
+              Number(store.walletBalance.usdt || 0).toLocaleString(undefined, {
+                maximumFractionDigits: 2,
+              })
+            }}
+          </div>
+          <div class="mt-2 font-mono text-[12px] text-[#74f3a0]">
+            {{ t('launchpad.portfolio.claimable', { amount: `$${calcClaimable.toFixed(2)}` }) }}
+          </div>
+        </div>
+        <div class="font-mono text-[12px] text-[#b8ff47]">{{ t('launchpad.portfolio.liveOnChain') }}</div>
+      </div>
+    </section>
+
     <div class="flex justify-end gap-2">
       <button
         type="button"
-        class="flex cursor-pointer items-center gap-1 rounded-xl px-5 py-3 font-mono text-xs transition-all duration-300"
+        class="flex cursor-pointer items-center gap-1 rounded-[1px] px-5 py-3 font-mono text-xs transition-all duration-300"
         :class="[theme.activeBtnBg, theme.activeBtnText]"
         :disabled="refilling || !walletConnected"
         @click="handleRefill"
@@ -13,7 +51,7 @@
       </button>
       <button
         type="button"
-        class="flex cursor-pointer items-center gap-1 rounded-xl px-5 py-3 font-mono text-xs transition-all duration-300"
+        class="flex cursor-pointer items-center gap-1 rounded-[1px] px-5 py-3 font-mono text-xs transition-all duration-300"
         :class="[theme.activeBtnBg, theme.activeBtnText]"
         :disabled="!walletConnected"
         @click="handleClaimGas"
@@ -31,6 +69,7 @@
         v-for="tab in tabs"
         :key="tab.id"
         type="button"
+        :aria-selected="activeTab === tab.id"
         class="cursor-pointer rounded-xl px-4 py-2 font-mono text-xs font-semibold tracking-wide uppercase transition-all"
         :class="
           activeTab === tab.id
@@ -69,24 +108,24 @@
     </div>
 
     <div v-else class="space-y-6">
-        <template v-if="activeTab === 'overview'">
-          <!-- <div
+      <template v-if="activeTab === 'overview'">
+        <!-- <div
             class="space-y-4 rounded-2xl border p-6 transition-all duration-300"
             :class="[theme.cardBg, theme.cardBorder]"
           > -->
-          <!-- <h3
+        <!-- <h3
               class="font-mono text-lg text-xs font-medium tracking-wider uppercase transition-colors"
               :class="theme.isLight ? 'text-slate-800' : 'text-white'"
             >
               {{ t('launchpad.portfolio.balances') }}
             </h3> -->
-          <!-- <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <!-- <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div
                 v-for="balance in balanceCards"
                 :key="balance.label"
                 class="flex items-center justify-between rounded-xl border p-4 font-mono transition-all duration-300"
                 :class="
-                  theme.isLight ? 'border-slate-200 bg-slate-100/50' : 'border-white/5 bg-[#030712]'
+                  theme.isLight ? 'border-slate-200 bg-slate-100/50' : 'border-white/5 bg-[#070A08]'
                 "
               >
                 <div>
@@ -102,142 +141,142 @@
                 <Coins class="h-8 w-8 opacity-60" :class="balance.iconClass" />
               </div>
             </div> -->
-          <!-- </div> -->
+        <!-- </div> -->
 
-          <MemberReferralPanel v-if="walletConnected" />
+        <MemberReferralPanel v-if="walletConnected" />
 
-          <div
-            v-if="nodeCards.length"
-            class="space-y-4 rounded-2xl border p-6 text-left transition-all duration-300"
-            :class="[theme.cardBg, theme.cardBorder]"
+        <div
+          v-if="nodeCards.length"
+          class="space-y-4 rounded-2xl border p-6 text-left transition-all duration-300"
+          :class="[theme.cardBg, theme.cardBorder]"
+        >
+          <h3
+            class="font-mono text-sm font-semibold tracking-wider uppercase transition-colors"
+            :class="theme.isLight ? 'text-slate-800' : 'text-white'"
           >
-            <h3
-              class="font-mono text-sm font-semibold tracking-wider uppercase transition-colors"
-              :class="theme.isLight ? 'text-slate-800' : 'text-white'"
-            >
-              {{ t('launchpad.portfolio.nodesTitle') }}
-            </h3>
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div
-                v-for="node in nodeCards"
-                :key="node.title"
-                class="flex items-center gap-4 rounded-xl border p-4 transition-all duration-300"
-                :class="
-                  theme.isLight ? 'border-slate-200 bg-slate-100/60' : 'border-white/5 bg-[#030712]'
-                "
-              >
-                <div
-                  class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg"
-                  :class="node.iconBg"
-                >
-                  <Key class="h-5 w-5" :class="node.iconColor" />
-                </div>
-                <div>
-                  <div
-                    class="font-mono text-xs font-bold uppercase transition-colors"
-                    :class="theme.isLight ? 'text-slate-900' : 'text-white'"
-                  >
-                    {{ node.title }}
-                  </div>
-                  <div class="text-[12px] text-slate-400">{{ node.slots }}</div>
-                  <div class="font-mono text-[12px] font-semibold text-emerald-500">
-                    {{ node.status }}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div
-            class="space-y-4 rounded-2xl border p-6 text-left transition-all duration-300"
-            :class="[theme.cardBg, theme.cardBorder]"
-          >
+            {{ t('launchpad.portfolio.nodesTitle') }}
+          </h3>
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div
-              class="flex items-center justify-between rounded-xl border p-4 font-mono text-xs transition-all duration-300"
+              v-for="node in nodeCards"
+              :key="node.title"
+              class="flex items-center gap-4 rounded-xl border p-4 transition-all duration-300"
               :class="
-                theme.isLight
-                  ? 'border-amber-500/25 bg-amber-500/[0.04]'
-                  : 'border-amber-400/10 bg-amber-500/5'
+                theme.isLight ? 'border-slate-200 bg-slate-100/60' : 'border-white/5 bg-[#070A08]'
               "
             >
+              <div
+                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg"
+                :class="node.iconBg"
+              >
+                <Key class="h-5 w-5" :class="node.iconColor" />
+              </div>
               <div>
-                <div class="text-[12px] text-slate-400 uppercase">
-                  {{ t('launchpad.portfolio.unclaimedFees') }}
+                <div
+                  class="font-mono text-xs font-bold uppercase transition-colors"
+                  :class="theme.isLight ? 'text-slate-900' : 'text-white'"
+                >
+                  {{ node.title }}
                 </div>
-                <div class="text-lg font-bold text-amber-600">
-                  {{ calcClaimable.toFixed(2) }} {{ store.stableTokenSymbol }}
+                <div class="text-[12px] text-slate-400">{{ node.slots }}</div>
+                <div class="font-mono text-[12px] font-semibold text-emerald-500">
+                  {{ node.status }}
                 </div>
               </div>
-              <button
-                type="button"
-                :disabled="!hasAnyClaimable || claiming || !walletConnected"
-                class="from-amber-550 to-yellow-550 flex cursor-pointer items-center gap-1 rounded-lg border-0 bg-gradient-to-r px-4 py-2 font-mono text-xs leading-tight font-bold text-white shadow-sm transition-all hover:opacity-90 active:scale-95 disabled:scale-100 disabled:cursor-not-allowed disabled:opacity-40"
-                @click="handleClaim"
-              >
-                <span v-if="claiming" class="flex items-center gap-1">
-                  <RefreshCw class="h-3 w-3 animate-spin" />
-                  {{ t('launchpad.portfolio.claiming') }}
-                </span>
-                <span v-else>{{ t('launchpad.portfolio.claimBtn') }}</span>
-              </button>
             </div>
           </div>
-        </template>
-
-        <div
-          v-else-if="activeTab === 'created'"
-          class="rounded-2xl border p-6 transition-all duration-300"
-          :class="[theme.cardBg, theme.cardBorder]"
-        >
-          <h3
-            class="mb-4 font-mono text-sm font-semibold tracking-wider uppercase"
-            :class="theme.isLight ? 'text-slate-800' : 'text-white'"
-          >
-            {{ t('launchpad.portfolio.tabs.created') }}
-          </h3>
-          <MyCreatedProjects
-            :projects="myCreatedProjects"
-            :loading="loadingProjects"
-            :empty-text="t('launchpad.portfolio.empty.created')"
-          />
         </div>
 
         <div
-          v-else-if="activeTab === 'trades'"
-          class="rounded-2xl border p-6 transition-all duration-300"
+          class="space-y-4 rounded-2xl border p-6 text-left transition-all duration-300"
           :class="[theme.cardBg, theme.cardBorder]"
         >
-          <h3
-            class="mb-4 font-mono text-sm font-semibold tracking-wider uppercase"
-            :class="theme.isLight ? 'text-slate-800' : 'text-white'"
+          <div
+            class="flex items-center justify-between rounded-xl border p-4 font-mono text-xs transition-all duration-300"
+            :class="
+              theme.isLight
+                ? 'border-amber-500/25 bg-amber-500/[0.04]'
+                : 'border-amber-400/10 bg-amber-500/5'
+            "
           >
-            {{ t('launchpad.portfolio.tabs.trades') }}
-          </h3>
-          <TxHistoryList
-            :items="tradeTxs"
-            :loading="userTransactionsLoading"
-            :empty-text="t('launchpad.portfolio.empty.trades')"
-          />
+            <div>
+              <div class="text-[12px] text-slate-400 uppercase">
+                {{ t('launchpad.portfolio.unclaimedFees') }}
+              </div>
+              <div class="text-lg font-bold text-amber-600">
+                {{ calcClaimable.toFixed(2) }} {{ store.stableTokenSymbol }}
+              </div>
+            </div>
+            <button
+              type="button"
+              :disabled="!hasAnyClaimable || claiming || !walletConnected"
+              class="from-amber-550 to-yellow-550 flex cursor-pointer items-center gap-1 rounded-lg border-0 bg-gradient-to-r px-4 py-2 font-mono text-xs leading-tight font-bold text-white shadow-sm transition-all hover:opacity-90 active:scale-95 disabled:scale-100 disabled:cursor-not-allowed disabled:opacity-40"
+              @click="handleClaim"
+            >
+              <span v-if="claiming" class="flex items-center gap-1">
+                <RefreshCw class="h-3 w-3 animate-spin" />
+                {{ t('launchpad.portfolio.claiming') }}
+              </span>
+              <span v-else>{{ t('launchpad.portfolio.claimBtn') }}</span>
+            </button>
+          </div>
         </div>
+      </template>
 
-        <div
-          v-else-if="activeTab === 'pledge'"
-          class="rounded-2xl border p-6 transition-all duration-300"
-          :class="[theme.cardBg, theme.cardBorder]"
+      <div
+        v-else-if="activeTab === 'created'"
+        class="rounded-2xl border p-6 transition-all duration-300"
+        :class="[theme.cardBg, theme.cardBorder]"
+      >
+        <h3
+          class="mb-4 font-mono text-sm font-semibold tracking-wider uppercase"
+          :class="theme.isLight ? 'text-slate-800' : 'text-white'"
         >
-          <h3
-            class="mb-4 font-mono text-sm font-semibold tracking-wider uppercase"
-            :class="theme.isLight ? 'text-slate-800' : 'text-white'"
-          >
-            {{ t('launchpad.portfolio.tabs.pledge') }}
-          </h3>
-          <PledgeList
-            :positions="pledgePositions"
-            :history="pledgeTxs"
-            :loading="pledgeHistoryLoading || userTransactionsLoading"
-            @unpledged="handleUnpledged"
-          />
-        </div>
+          {{ t('launchpad.portfolio.tabs.created') }}
+        </h3>
+        <MyCreatedProjects
+          :projects="myCreatedProjects"
+          :loading="loadingProjects"
+          :empty-text="t('launchpad.portfolio.empty.created')"
+        />
+      </div>
+
+      <div
+        v-else-if="activeTab === 'trades'"
+        class="rounded-2xl border p-6 transition-all duration-300"
+        :class="[theme.cardBg, theme.cardBorder]"
+      >
+        <h3
+          class="mb-4 font-mono text-sm font-semibold tracking-wider uppercase"
+          :class="theme.isLight ? 'text-slate-800' : 'text-white'"
+        >
+          {{ t('launchpad.portfolio.tabs.trades') }}
+        </h3>
+        <TxHistoryList
+          :items="tradeTxs"
+          :loading="userTransactionsLoading"
+          :empty-text="t('launchpad.portfolio.empty.trades')"
+        />
+      </div>
+
+      <div
+        v-else-if="activeTab === 'pledge'"
+        class="rounded-2xl border p-6 transition-all duration-300"
+        :class="[theme.cardBg, theme.cardBorder]"
+      >
+        <h3
+          class="mb-4 font-mono text-sm font-semibold tracking-wider uppercase"
+          :class="theme.isLight ? 'text-slate-800' : 'text-white'"
+        >
+          {{ t('launchpad.portfolio.tabs.pledge') }}
+        </h3>
+        <PledgeList
+          :positions="pledgePositions"
+          :history="pledgeTxs"
+          :loading="pledgeHistoryLoading || userTransactionsLoading"
+          @unpledged="handleUnpledged"
+        />
+      </div>
     </div>
   </div>
 </template>
@@ -334,12 +373,7 @@ async function loadPledgeHistory() {
     const rows = await store.fetchPledgeHistoryForWallet();
     pledgeHistoryItems.value = rows
       .map(({ item, tokenSymbol }) =>
-        mapPledgeHistoryItem(
-          item,
-          tokenSymbol,
-          isZh.value ? 'zh' : 'en',
-          store.stableTokenSymbol,
-        ),
+        mapPledgeHistoryItem(item, tokenSymbol, isZh.value ? 'zh' : 'en', store.stableTokenSymbol),
       )
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   } finally {
@@ -369,10 +403,8 @@ const nodeCards = computed(() =>
     .filter((position) => Number(position.nodeCount || 0) > 0)
     .map((position) => ({
       title: position.tokenSymbol || position.projectAddress.slice(0, 8),
-      slots: isZh.value
-        ? `${position.nodeCount} 个活跃节点`
-        : `${position.nodeCount} active node slots`,
-      status: isZh.value ? '节点持仓中' : 'Node holdings active',
+      slots: t('launchpad.portfolio.activeNodeSlots', { count: position.nodeCount }),
+      status: t('launchpad.portfolio.nodeHoldingsActive'),
       iconBg: 'bg-amber-500/10',
       iconColor: 'text-amber-500',
     })),
@@ -386,9 +418,7 @@ const tradeTxs = computed(() => {
   const lang = isZh.value ? 'zh' : 'en';
   return userTransactions.value
     .filter((tx) => isTradeTxType(tx.txType))
-    .map((tx) =>
-      mapUserTransactionItem(tx, store.walletAddress, lang, store.stableTokenSymbol),
-    )
+    .map((tx) => mapUserTransactionItem(tx, store.walletAddress, lang, store.stableTokenSymbol))
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 });
 
@@ -403,9 +433,7 @@ const pledgeTxs = computed(() => {
   const fromTransactions = userTransactions.value
     .filter((tx) => isPledgeTxType(tx.txType))
     .filter((tx) => !pledgeHistoryTxHashes.has(tx.txHash?.toLowerCase() || ''))
-    .map((tx) =>
-      mapUserTransactionItem(tx, store.walletAddress, lang, store.stableTokenSymbol),
-    );
+    .map((tx) => mapUserTransactionItem(tx, store.walletAddress, lang, store.stableTokenSymbol));
 
   const merged = [...pledgeHistoryItems.value, ...fromTransactions];
   const seen = new Set<string>();
@@ -431,7 +459,7 @@ async function handleRefill() {
       }),
     );
   } catch (error: any) {
-    message.error(error?.message || (isZh.value ? '领取失败' : 'Faucet failed'));
+    message.error(error?.message || t('launchpad.portfolio.faucetFailed'));
   } finally {
     refilling.value = false;
   }
@@ -441,14 +469,10 @@ function handleClaimGas() {
   void store
     .claimGasFaucet()
     .then(() => {
-      message.success(
-        isZh.value
-          ? '已打开 Ethereum Sepolia Faucet，领取 Gas 后请返回刷新余额'
-          : 'Opened the Ethereum Sepolia faucet. Refresh balance after claiming gas.',
-      );
+      message.success(t('launchpad.portfolio.gasFaucetOpened'));
     })
     .catch((error: any) => {
-      message.error(error?.message || (isZh.value ? '领取失败' : 'Gas faucet failed'));
+      message.error(error?.message || t('launchpad.portfolio.gasFaucetFailed'));
     });
 }
 
@@ -457,7 +481,7 @@ async function handleConnect() {
     captureReferralFromLocation();
     await store.connectWallet();
   } catch (error: any) {
-    message.error(error?.message || (isZh.value ? '连接失败' : 'Connect failed'));
+    message.error(error?.message || t('launchpad.portfolio.connectFailed'));
   }
 }
 
@@ -481,11 +505,21 @@ async function handleClaim() {
       }
     }
     await loadPortfolioData();
-    message.success(isZh.value ? '收益领取成功' : 'Rewards claimed successfully');
+    message.success(t('launchpad.portfolio.rewardsClaimSuccess'));
   } catch (error: any) {
-    message.error(error?.message || (isZh.value ? '领取失败' : 'Claim failed'));
+    message.error(error?.message || t('launchpad.portfolio.claimFailed'));
   } finally {
     claiming.value = false;
   }
 }
 </script>
+
+<style scoped>
+.portfolio-page :deep(button) {
+  color: #000 !important;
+}
+
+.portfolio-page :deep(button[aria-selected='false']) {
+  color: #fff !important;
+}
+</style>

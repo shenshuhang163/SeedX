@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-6">
     <div v-if="loading" class="py-10 text-center font-mono text-xs text-slate-400">
-      {{ isZh ? '加载中...' : 'Loading...' }}
+      {{ t('common.loading') }}
     </div>
 
     <template v-else>
@@ -10,7 +10,7 @@
           class="font-mono text-xs font-semibold tracking-wider uppercase"
           :class="theme.isLight ? 'text-slate-700' : 'text-slate-300'"
         >
-          {{ isZh ? '当前质押仓位' : 'Active Pledges' }}
+          {{ t('launchpad.portfolio.pledge.activeTitle') }}
         </h4>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div
@@ -37,32 +37,32 @@
                   class="cursor-pointer text-[11px] text-rose-500 hover:underline"
                   @click="toggleUnpledgeForm(position)"
                 >
-                  {{ isZh ? '解质押' : 'Unpledge' }}
+                  {{ t('launchpad.portfolio.pledge.unpledge') }}
                 </button>
                 <button
                   type="button"
                   class="cursor-pointer text-[11px] text-sky-500 hover:underline"
                   @click="router.push(`/project/${position.projectAddress}`)"
                 >
-                  {{ isZh ? '查看' : 'View' }}
+                  {{ t('launchpad.portfolio.pledge.view') }}
                 </button>
               </div>
             </div>
             <div class="mt-3 grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-3">
               <div>
-                <div class="text-slate-500">{{ isZh ? '质押数量' : 'Pledged' }}</div>
+                <div class="text-slate-500">{{ t('launchpad.portfolio.pledge.pledged') }}</div>
                 <div :class="theme.isLight ? 'text-slate-800' : 'text-white'">
                   {{ formatAmount(position.pledgedAmount) }}
                 </div>
               </div>
               <div>
-                <div class="text-slate-500">{{ isZh ? '质押负债' : 'Debt' }}</div>
+                <div class="text-slate-500">{{ t('launchpad.portfolio.pledge.debt') }}</div>
                 <div :class="theme.isLight ? 'text-slate-800' : 'text-white'">
                   ${{ formatAmount(position.pledgeDebtStable) }}
                 </div>
               </div>
               <div v-if="Number(position.pledgeCostBasisStable || 0) > 0">
-                <div class="text-slate-500">{{ isZh ? '质押成本基准' : 'Cost basis' }}</div>
+                <div class="text-slate-500">{{ t('launchpad.portfolio.pledge.costBasis') }}</div>
                 <div :class="theme.isLight ? 'text-slate-800' : 'text-white'">
                   ${{ formatAmount(position.pledgeCostBasisStable) }}
                 </div>
@@ -75,7 +75,7 @@
               :class="theme.isLight ? 'border-amber-500/15' : 'border-amber-500/10'"
             >
               <label class="block text-[11px] text-slate-500">
-                {{ isZh ? '解质押数量' : 'Unpledge amount' }}
+                {{ t('launchpad.portfolio.pledge.unpledgeAmount') }}
                 ({{ position.tokenSymbol || 'TOKEN' }})
               </label>
               <div
@@ -94,7 +94,7 @@
                 />
                 <button
                   type="button"
-                  class="shrink-0 cursor-pointer text-[10px] text-sky-500 hover:underline"
+                  class="shrink-0 cursor-pointer text-[12px] text-sky-500 hover:underline"
                   @click="setMaxAmount(position)"
                 >
                   MAX
@@ -105,7 +105,7 @@
                 v-if="quoteLoading[position.projectAddress]"
                 class="text-[11px] text-slate-400"
               >
-                {{ isZh ? '计算解锁成本...' : 'Estimating unlock cost...' }}
+                {{ t('launchpad.portfolio.pledge.estimatingCost') }}
               </div>
               <div
                 v-else-if="unpledgeQuotes[position.projectAddress]"
@@ -117,14 +117,14 @@
                 "
               >
                 <div class="flex justify-between">
-                  <span>{{ isZh ? '需支付解锁成本' : 'Unlock cost' }}</span>
+                  <span>{{ t('launchpad.portfolio.pledge.unlockCost') }}</span>
                   <span class="font-bold" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
                     {{ unpledgeQuotes[position.projectAddress]?.unlockCostStable }}
                     {{ store.stableTokenSymbol }}
                   </span>
                 </div>
                 <div class="flex justify-between">
-                  <span>{{ isZh ? '剩余质押' : 'Remaining pledged' }}</span>
+                  <span>{{ t('launchpad.portfolio.pledge.remaining') }}</span>
                   <span>
                     {{
                       formatRemaining(
@@ -154,9 +154,7 @@
                 {{
                   unpledgingProject === position.projectAddress
                     ? unpledgeStatus
-                    : isZh
-                      ? '确认解质押'
-                      : 'Confirm Unpledge'
+                    : t('launchpad.portfolio.pledge.confirmUnpledge')
                 }}
               </button>
             </div>
@@ -169,12 +167,12 @@
           class="font-mono text-xs font-semibold tracking-wider uppercase"
           :class="theme.isLight ? 'text-slate-700' : 'text-slate-300'"
         >
-          {{ isZh ? '质押流水' : 'Pledge History' }}
+          {{ t('launchpad.portfolio.pledge.historyTitle') }}
         </h4>
         <TxHistoryList
           :items="history"
           :loading="false"
-          :empty-text="isZh ? '暂无质押记录' : 'No pledge history yet'"
+          :empty-text="t('launchpad.portfolio.pledge.empty')"
         />
       </div>
     </template>
@@ -185,11 +183,11 @@
 import { message } from 'ant-design-vue';
 import { Loader2 } from 'lucide-vue-next';
 import { reactive, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
 import TxHistoryList from './TxHistoryList.vue';
 
-import { useLaunchpadLocalize } from '@/composables/useLaunchpadLocalize';
 import { useLaunchpadTheme } from '@/composables/useLaunchpadTheme';
 import { useLaunchpadStore } from '@/stores/launchpad';
 import type { QuoteUnpledgeResult, UserPosition } from '@/types/api';
@@ -206,9 +204,9 @@ const emit = defineEmits<{
 }>();
 
 const router = useRouter();
+const { t } = useI18n();
 const store = useLaunchpadStore();
 const { theme } = useLaunchpadTheme();
-const { isZh } = useLaunchpadLocalize();
 
 const expandedUnpledge = ref<string | null>(null);
 const unpledgeAmounts = reactive<Record<string, number>>({});
@@ -275,7 +273,7 @@ async function refreshQuote(projectAddress: string) {
     );
   } catch (error: any) {
     unpledgeQuotes[projectAddress] = undefined;
-    message.error(error?.message || (isZh.value ? '报价失败' : 'Quote failed'));
+    message.error(error?.message || t('launchpad.portfolio.pledge.quoteFailed'));
   } finally {
     quoteLoading[projectAddress] = false;
   }
@@ -301,27 +299,24 @@ async function handleUnpledge(position: UserPosition) {
   const max = Number(position.pledgedAmount || 0);
 
   if (!store.walletConnected) {
-    message.warning(isZh.value ? '请先连接钱包' : 'Please connect your wallet first');
+    message.warning(t('launchpad.portfolio.pledge.connectWalletFirst'));
     return;
   }
 
   if (amount <= 0 || amount > max) {
-    message.warning(
-      isZh.value ? '请输入有效的解质押数量' : 'Please enter a valid unpledge amount',
-    );
+    message.warning(t('launchpad.portfolio.pledge.invalidAmount'));
     return;
   }
 
   unpledgingProject.value = address;
-  unpledgeStatus.value = isZh.value ? '正在准备解质押交易...' : 'Preparing unpledge transaction...';
+  unpledgeStatus.value = t('launchpad.portfolio.pledge.preparing');
 
   try {
     if (!unpledgeQuotes[address]) {
       await refreshQuote(address);
     }
 
-    unpledgeStatus.value =
-      isZh.value ? '等待钱包签名解质押交易...' : 'Awaiting wallet signature...';
+    unpledgeStatus.value = t('launchpad.portfolio.pledge.awaitingSignature');
 
     await store.executeProjectAction(address, 'unpledge', {
       tokenAmount: String(amount),
@@ -332,13 +327,14 @@ async function handleUnpledge(position: UserPosition) {
     delete unpledgeQuotes[address];
 
     message.success(
-      isZh.value
-        ? `已成功解质押 ${amount} ${position.tokenSymbol || 'TOKEN'}`
-        : `Unpledged ${amount} ${position.tokenSymbol || 'TOKEN'} successfully`,
+      t('launchpad.portfolio.pledge.success', {
+        amount,
+        symbol: position.tokenSymbol || 'TOKEN',
+      }),
     );
     emit('unpledged');
   } catch (error: any) {
-    message.error(error?.message || (isZh.value ? '解质押失败' : 'Unpledge failed'));
+    message.error(error?.message || t('launchpad.portfolio.pledge.failed'));
   } finally {
     unpledgingProject.value = null;
     unpledgeStatus.value = '';

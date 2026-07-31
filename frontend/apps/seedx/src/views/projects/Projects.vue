@@ -5,7 +5,6 @@ import {
   ArrowUpDown,
   Check,
   CheckCircle2,
-  Compass,
   Copy,
   Flame,
   Grid,
@@ -127,6 +126,38 @@ const processedProjects = computed(() => {
     });
 });
 
+const marketOverviewCards = computed(() => {
+  const volume = projects.value.reduce((sum, project) => sum + (project.volume24h || 0), 0);
+  const totalReserve = projects.value.reduce((sum, project) => sum + (project.marketCap || 0), 0);
+  const averageProgress = projects.value.length
+    ? projects.value.reduce((sum, project) => sum + (project.nodeProgressPct || 0), 0) /
+      projects.value.length
+    : 0;
+
+  return [
+    {
+      label: t('launchpad.list.overviewVolume'),
+      value: volume ? formatUsdAmount(volume) : '$0.00',
+      meta: t('launchpad.list.metaLive'),
+    },
+    {
+      label: t('launchpad.list.overviewActive'),
+      value: String(projects.value.length).padStart(2, '0'),
+      meta: t('launchpad.list.metaOnChain'),
+    },
+    {
+      label: t('launchpad.list.overviewReserve'),
+      value: formatUsdAmount(totalReserve),
+      meta: t('launchpad.list.metaVerified'),
+    },
+    {
+      label: t('launchpad.list.overviewAvgNode'),
+      value: `${averageProgress.toFixed(2)}%`,
+      meta: t('launchpad.list.metaUpdated'),
+    },
+  ];
+});
+
 function formatRelativeUpdatedAt(isoDate?: string) {
   if (!isoDate) return t('launchpad.list.dash');
   const lang = locale.value.startsWith('zh') ? 'zh' : 'en';
@@ -214,18 +245,34 @@ function getGridStatusClass(status: Project['status']) {
 
 <template>
   <div class="space-y-6">
-    <div class="flex flex-wrap items-center justify-between gap-4 pb-1">
-      <div class="flex items-center gap-2">
-        <span class="font-sans text-xl font-bold tracking-tight text-white">
-          {{ t('launchpad.list.title') }}
-        </span>
-        <span
-          class="rounded border border-[#f43f5e]/25 bg-[#f43f5e]/15 px-1.5 py-0.5 font-mono text-xs font-bold text-[#f43f5e]"
-        >
-          AVM
-        </span>
-      </div>
+    <header class="text-left py-2">
+      <div class="seedx-page-kicker">{{ t('launchpad.page.kicker.projects') }}</div>
+      <h1 class="seedx-page-title">{{ t('launchpad.list.title') }}</h1>
+      <p class="seedx-page-description">
+        {{ t('launchpad.list.pageDesc') }}
+      </p>
+      <div class="seedx-page-rule" />
+    </header>
 
+    <section class="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <div
+        v-for="item in marketOverviewCards"
+        :key="item.label"
+        class="seedx-panel flex min-h-[96px] items-end justify-between p-5 text-left"
+      >
+        <div>
+          <div class="font-mono text-[12px] text-[#667066]">{{ item.label }}</div>
+          <div class="mt-2 font-mono text-xl text-[#f5f7f2]">{{ item.value }}</div>
+        </div>
+        <span class="font-mono text-[12px] text-[#74f3a0]">{{ item.meta }}</span>
+      </div>
+    </section>
+
+    <div class="seedx-panel flex flex-wrap items-center gap-3 p-2">
+      <div class="flex items-center gap-2 flex-1">
+        <span class="font-mono text-[12px] text-[#b8ff47]">{{ t('launchpad.list.liveBadge') }}</span>
+        <span class="font-mono text-[12px] text-[#667066]">{{ t('launchpad.list.updateAgo') }}</span>
+      </div>
       <!-- <div
         class="scrollbar-none flex max-w-full flex-wrap items-center gap-1.5 overflow-x-auto py-1"
       >
@@ -233,7 +280,7 @@ function getGridStatusClass(status: Project['status']) {
           v-for="tag in filterTags"
           :key="tag.id"
           type="button"
-          class="flex cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 py-2 font-sans text-xs whitespace-nowrap transition-all duration-300 active:scale-95"
+          class="flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 font-sans text-[11px] whitespace-nowrap transition-all duration-300 active:scale-95"
           :class="
             activeTag === tag.id
               ? `${theme.accentText} ${theme.accentBg} ${theme.accentBorder} font-bold shadow-md shadow-emerald-500/5`
@@ -251,12 +298,6 @@ function getGridStatusClass(status: Project['status']) {
           <span>{{ t(tag.labelKey) }}</span>
         </button>
       </div> -->
-    </div>
-
-    <div
-      class="space-y-4 rounded-2xl border p-4 transition-colors duration-300"
-      :class="[theme.cardBg, theme.cardBorder]"
-    >
       <div class="flex flex-col items-stretch justify-between gap-4 lg:flex-row lg:items-center">
         <div class="relative flex-1">
           <span
@@ -268,11 +309,11 @@ function getGridStatusClass(status: Project['status']) {
             v-model="searchQuery"
             type="text"
             :placeholder="t('launchpad.list.searchPlaceholder')"
-            class="w-full max-w-[400px] rounded-xl border py-2.5 pr-4 pl-10 font-sans text-xs transition-all focus:outline-none"
+            class="w-full max-w-[360px] min-w-[280px] rounded-xl border py-2 pr-4 pl-10 font-sans text-xs transition-all focus:outline-none"
             :class="
               theme.isLight
                 ? 'border-slate-200 bg-white text-slate-800 placeholder-slate-400 focus:border-indigo-400'
-                : 'border-white/10 bg-[#050b18] text-white placeholder-slate-600 focus:border-white/25'
+                : 'border-white/10 bg-[#070A08] text-white placeholder-slate-600 focus:border-white/25'
             "
           />
         </div>
@@ -283,7 +324,7 @@ function getGridStatusClass(status: Project['status']) {
             :class="
               theme.isLight
                 ? 'border-sky-100 bg-sky-50/40 text-slate-800'
-                : 'border-white/10 bg-[#050b18] text-slate-200'
+                : 'border-white/10 bg-[#070A08] text-slate-200'
             "
           >
             <span class="mr-1 font-mono text-[12px] text-slate-500 uppercase">
@@ -320,7 +361,7 @@ function getGridStatusClass(status: Project['status']) {
             :class="
               theme.isLight
                 ? 'border-sky-100 bg-sky-50/40 text-slate-800'
-                : 'border-white/10 bg-[#050b18] text-slate-200'
+                : 'border-white/10 bg-[#070A08] text-slate-200'
             "
           >
             <span class="mr-1 font-mono text-[12px] text-slate-500 uppercase">
@@ -357,7 +398,7 @@ function getGridStatusClass(status: Project['status']) {
             :class="
               theme.isLight
                 ? 'border-sky-100 bg-sky-50/40 text-slate-800'
-                : 'border-white/10 bg-[#050b18] text-slate-200'
+                : 'border-white/10 bg-[#070A08] text-slate-200'
             "
           >
             <span class="mr-1 font-mono text-[12px] text-slate-500 uppercase">
@@ -394,7 +435,7 @@ function getGridStatusClass(status: Project['status']) {
             :class="
               theme.isLight
                 ? 'border-sky-100 bg-sky-50/40 text-slate-800'
-                : 'border-white/10 bg-[#050b18] text-slate-200'
+                : 'border-white/10 bg-[#070A08] text-slate-200'
             "
           >
             <span class="mr-1 font-mono text-[12px] text-slate-500 uppercase">
@@ -440,17 +481,21 @@ function getGridStatusClass(status: Project['status']) {
 
           <div
             class="flex items-center gap-1 rounded-xl border p-1 transition-all duration-300"
-            :class="theme.isLight ? 'border-sky-100 bg-sky-50/40' : 'border-white/10 bg-[#050b18]'"
+            :class="
+              theme.isLight
+                ? 'border-[#cbd4c8] bg-white/50'
+                : 'border-[#1b291e] bg-[#0b110d]/80'
+            "
           >
             <button
               type="button"
               class="cursor-pointer rounded-lg p-1.5 transition-all"
               :class="
                 viewMode === 'list'
-                  ? theme.isLight
-                    ? 'border border-sky-200/50 bg-sky-500/10 font-bold text-sky-700'
-                    : 'border border-[#f472b6]/30 bg-[#f472b6]/15 text-[#f472b6]'
-                  : 'hover:text-slate-350 text-slate-500'
+                  ? `${theme.accentText} ${theme.accentBg} ${theme.accentBorder} border font-bold`
+                  : theme.isLight
+                    ? 'text-[#667066] hover:bg-[#b8ff47]/10 hover:text-[#507c11]'
+                    : 'text-[#667066] hover:bg-[#b8ff47]/5 hover:text-[#b8ff47]'
               "
               :title="t('launchpad.list.listView')"
               @click="viewMode = 'list'"
@@ -462,10 +507,10 @@ function getGridStatusClass(status: Project['status']) {
               class="cursor-pointer rounded-lg p-1.5 transition-all"
               :class="
                 viewMode === 'grid'
-                  ? theme.isLight
-                    ? 'border border-sky-200/50 bg-sky-500/10 font-bold text-sky-700'
-                    : 'border border-[#f472b6]/30 bg-[#f472b6]/15 text-[#f472b6]'
-                  : 'hover:text-slate-350 text-slate-500'
+                  ? `${theme.accentText} ${theme.accentBg} ${theme.accentBorder} border font-bold`
+                  : theme.isLight
+                    ? 'text-[#667066] hover:bg-[#b8ff47]/10 hover:text-[#507c11]'
+                    : 'text-[#667066] hover:bg-[#b8ff47]/5 hover:text-[#b8ff47]'
               "
               :title="t('launchpad.list.gridView')"
               @click="viewMode = 'grid'"
@@ -476,7 +521,7 @@ function getGridStatusClass(status: Project['status']) {
         </div>
       </div>
 
-      <div class="flex items-center gap-2 pt-1 font-mono text-xs text-slate-400">
+      <div class="flex items-center gap-2 font-mono text-[12px] text-slate-400">
         <div class="h-1.5 w-1.5 animate-ping rounded-full bg-emerald-500" />
         <span>{{ t('launchpad.list.found', { count: processedProjects.length }) }}</span>
       </div>
@@ -484,7 +529,7 @@ function getGridStatusClass(status: Project['status']) {
 
     <div
       v-if="viewMode === 'list'"
-      class="overflow-hidden rounded-2xl border shadow-2xl transition-all duration-300"
+      class="overflow-hidden rounded-[2px] border shadow-2xl transition-all duration-300"
       :class="[theme.cardBg, theme.cardBorder]"
     >
       <div v-if="loadingProjects" class="py-16 text-center font-mono text-xs text-slate-500">
@@ -511,7 +556,9 @@ function getGridStatusClass(status: Project['status']) {
                   <ArrowUpDown class="h-3 w-3 text-slate-500" />
                 </div>
               </th>
-              <th class="min-w-[9rem] whitespace-nowrap px-4 py-4 font-medium">{{ t('launchpad.list.columns.status') }}</th>
+              <th class="min-w-[9rem] px-4 py-4 font-medium whitespace-nowrap">
+                {{ t('launchpad.list.columns.status') }}
+              </th>
               <th class="px-4 py-4 font-medium">
                 <div
                   class="flex cursor-pointer items-center gap-1"
@@ -648,7 +695,7 @@ function getGridStatusClass(status: Project['status']) {
                   </div>
                 </div>
               </td>
-              <td class="whitespace-nowrap px-4 py-3.5">
+              <td class="px-4 py-3.5 whitespace-nowrap">
                 <span
                   class="inline-block shrink-0 rounded border px-2 py-0.5 font-mono text-[11px] font-bold tracking-wide whitespace-nowrap uppercase"
                   :class="getGridStatusClass(p.status)"
@@ -853,9 +900,9 @@ function getGridStatusClass(status: Project['status']) {
                 </div>
               </div>
               <div>
-                <span class="text-slate-500">{{
-                  locale.startsWith('zh') ? '相对地板' : 'Above floor'
-                }}</span>
+                <span class="text-slate-500">
+                  {{ t('launchpad.list.columns.aboveFloor') }}
+                </span>
                 <div
                   class="text-xs font-bold"
                   :class="theme.isLight ? 'font-extrabold text-indigo-600' : 'text-[#f7d794]'"
