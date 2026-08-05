@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"strconv"
+	"strings"
 
 	"seedx-launchpad/backend/models"
 	"seedx-launchpad/backend/services"
@@ -22,7 +23,11 @@ func (c *KlineController) QueryKlines() {
 	}
 
 	// 解析查询参数
-	interval := c.GetString("interval", "1h")
+	interval := strings.ToLower(strings.TrimSpace(c.GetString("interval", "1h")))
+	if !services.IsValidKlineInterval(interval) {
+		c.JSONError(400, "interval must be one of 1m, 5m, 15m, 1h, 4h, 1d")
+		return
+	}
 	limitStr := c.GetString("limit", "500")
 	limit, _ := strconv.Atoi(limitStr)
 	if limit <= 0 || limit > 1000 {
@@ -31,15 +36,38 @@ func (c *KlineController) QueryKlines() {
 
 	// 解析时间范围 (可选)
 	var startTime, endTime *int64
-	if startStr := c.GetString("startTime"); startStr != "" {
-		if start, err := strconv.ParseInt(startStr, 10, 64); err == nil {
-			startTime = &start
+	startStr := firstNonEmpty(c.GetString("from"), c.GetString("startTime"))
+	if startStr != "" {
+		start, err := strconv.ParseInt(startStr, 10, 64)
+		if err != nil {
+			c.JSONError(400, "from/startTime must be a unix millisecond timestamp")
+			return
 		}
+		startTime = &start
 	}
-	if endStr := c.GetString("endTime"); endStr != "" {
-		if end, err := strconv.ParseInt(endStr, 10, 64); err == nil {
-			endTime = &end
+	endStr := firstNonEmpty(c.GetString("to"), c.GetString("endTime"))
+	if endStr != "" {
+		end, err := strconv.ParseInt(endStr, 10, 64)
+		if err != nil {
+			c.JSONError(400, "to/endTime must be a unix millisecond timestamp")
+			return
 		}
+		endTime = &end
+	}
+	if startTime != nil && endTime != nil && *startTime > *endTime {
+		c.JSONError(400, "from/startTime must not be after to/endTime")
+		return
+	}
+
+	fillPolicy := strings.ToLower(strings.TrimSpace(c.GetString("fill", "carry")))
+	if fillPolicy != "carry" && fillPolicy != "none" {
+		c.JSONError(400, "fill must be carry or none")
+		return
+	}
+	priceBasis := strings.ToLower(strings.TrimSpace(c.GetString("priceBasis", "curve_spot")))
+	if priceBasis != "curve_spot" {
+		c.JSONError(400, "priceBasis currently supports curve_spot only")
+		return
 	}
 
 	req := models.KlineQueryRequest{
@@ -48,6 +76,8 @@ func (c *KlineController) QueryKlines() {
 		Limit:          limit,
 		StartTime:      startTime,
 		EndTime:        endTime,
+		FillPolicy:     fillPolicy,
+		PriceBasis:     priceBasis,
 	}
 
 	service := services.NewKlineService()
@@ -58,6 +88,15 @@ func (c *KlineController) QueryKlines() {
 	}
 
 	c.JSONOK(response)
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value = strings.TrimSpace(value); value != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 // GetKlineStats 获取K线统计信息

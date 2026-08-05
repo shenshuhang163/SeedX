@@ -13,6 +13,7 @@ import (
 	"github.com/beego/beego/v2/server/web"
 	"github.com/go-sql-driver/mysql"
 
+	"seedx-launchpad/backend/internal/timeutil"
 	"seedx-launchpad/backend/models"
 )
 
@@ -2047,13 +2048,19 @@ func (r *IndexerRepository) recordTradeForKline(event models.IndexedChainEvent, 
 func parseIndexedEventTime(value string) time.Time {
 	value = strings.TrimSpace(value)
 	for _, layout := range []string{
-		"2006-01-02 15:04:05.000000",
-		"2006-01-02 15:04:05.000",
-		"2006-01-02 15:04:05",
 		time.RFC3339Nano,
 		time.RFC3339,
 	} {
 		if parsed, err := time.Parse(layout, value); err == nil {
+			return parsed
+		}
+	}
+	for _, layout := range []string{
+		"2006-01-02 15:04:05.000000",
+		"2006-01-02 15:04:05.000",
+		"2006-01-02 15:04:05",
+	} {
+		if parsed, err := timeutil.ParseBeijing(layout, value); err == nil {
 			return parsed
 		}
 	}

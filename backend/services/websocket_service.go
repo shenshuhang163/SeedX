@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/gorilla/websocket"
+
+	"seedx-launchpad/backend/models"
 )
 
 const (
@@ -22,6 +25,7 @@ type WebSocketMessage struct {
 	ConversationID uint64      `json:"conversationId,omitempty"`
 	Data           interface{} `json:"data"`
 	Time           int64       `json:"time"`
+	Sequence       int64       `json:"sequence,omitempty"`
 }
 
 // Client WebSocket client
@@ -42,6 +46,7 @@ type WebSocketHub struct {
 	register   chan *Client
 	unregister chan *Client
 	mu         sync.RWMutex
+	sequence   atomic.Int64
 }
 
 // NewWebSocketHub creates a new WebSocket hub
@@ -111,39 +116,43 @@ func (h *WebSocketHub) Run() {
 // BroadcastPriceUpdate broadcasts price update
 func (h *WebSocketHub) BroadcastPriceUpdate(projectAddress string, data interface{}) {
 	h.broadcast <- &WebSocketMessage{
-		Type:    "price_update",
-		Project: projectAddress,
-		Data:    data,
-		Time:    time.Now().UnixMilli(),
+		Type:     "price_update",
+		Project:  projectAddress,
+		Data:     data,
+		Time:     time.Now().UnixMilli(),
+		Sequence: h.sequence.Add(1),
 	}
 }
 
 // BroadcastTradeEvent broadcasts trade event
 func (h *WebSocketHub) BroadcastTradeEvent(projectAddress string, data interface{}) {
 	h.broadcast <- &WebSocketMessage{
-		Type:    "trade_event",
-		Project: projectAddress,
-		Data:    data,
-		Time:    time.Now().UnixMilli(),
+		Type:     "trade_event",
+		Project:  projectAddress,
+		Data:     data,
+		Time:     time.Now().UnixMilli(),
+		Sequence: h.sequence.Add(1),
 	}
 }
 
 // BroadcastGovernanceEvent broadcasts governance event
 func (h *WebSocketHub) BroadcastGovernanceEvent(projectAddress string, data interface{}) {
 	h.broadcast <- &WebSocketMessage{
-		Type:    "governance_event",
-		Project: projectAddress,
-		Data:    data,
-		Time:    time.Now().UnixMilli(),
+		Type:     "governance_event",
+		Project:  projectAddress,
+		Data:     data,
+		Time:     time.Now().UnixMilli(),
+		Sequence: h.sequence.Add(1),
 	}
 }
 
 // BroadcastMessage broadcasts system message
 func (h *WebSocketHub) BroadcastMessage(data interface{}) {
 	h.broadcast <- &WebSocketMessage{
-		Type: "message",
-		Data: data,
-		Time: time.Now().UnixMilli(),
+		Type:     "message",
+		Data:     data,
+		Time:     time.Now().UnixMilli(),
+		Sequence: h.sequence.Add(1),
 	}
 }
 
@@ -155,7 +164,8 @@ func (h *WebSocketHub) BroadcastSupportMessage(conversationID uint64, userAddres
 			"userAddress": userAddress,
 			"message":     data,
 		},
-		Time: time.Now().UnixMilli(),
+		Time:     time.Now().UnixMilli(),
+		Sequence: h.sequence.Add(1),
 	}
 }
 
@@ -167,7 +177,27 @@ func (h *WebSocketHub) BroadcastSupportConversationUpdated(conversationID uint64
 			"userAddress":  userAddress,
 			"conversation": data,
 		},
-		Time: time.Now().UnixMilli(),
+		Time:     time.Now().UnixMilli(),
+		Sequence: h.sequence.Add(1),
+	}
+}
+
+func (h *WebSocketHub) BroadcastKlineUpdate(projectAddress, interval string, bar models.PriceCandle) {
+	message := &WebSocketMessage{
+		Type:    "kline.updated",
+		Project: strings.ToLower(strings.TrimSpace(projectAddress)),
+		Data: map[string]interface{}{
+			"interval":   interval,
+			"priceBasis": "curve_spot",
+			"bar":        bar,
+		},
+		Time:     time.Now().UnixMilli(),
+		Sequence: h.sequence.Add(1),
+	}
+	select {
+	case h.broadcast <- message:
+	default:
+		// Kline pushes are hints; HTTP remains authoritative when clients lag.
 	}
 }
 

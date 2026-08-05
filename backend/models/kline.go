@@ -20,6 +20,8 @@ type PriceCandle struct {
 	ProjectAddress string    `json:"projectAddress"`
 	IntervalType   string    `json:"intervalType"`
 	OpenTime       time.Time `json:"openTime"`
+	Time           int64     `json:"time"`
+	CloseTime      int64     `json:"closeTime"`
 	OpenPrice      string    `json:"open"`
 	HighPrice      string    `json:"high"`
 	LowPrice       string    `json:"low"`
@@ -27,6 +29,8 @@ type PriceCandle struct {
 	VolumeStable   string    `json:"volumeStable"`
 	VolumeToken    string    `json:"volumeToken"`
 	TradeCount     int       `json:"tradeCount"`
+	Synthetic      bool      `json:"synthetic"`
+	Confirmed      bool      `json:"confirmed"`
 }
 
 // PriceSnapshot 价格快照
@@ -45,10 +49,19 @@ type PriceSnapshot struct {
 // KlineQueryRequest K线查询请求
 type KlineQueryRequest struct {
 	ProjectAddress string `json:"projectAddress"`
-	Interval       string `json:"interval"`  // 1m, 5m, 15m, 1h, 4h, 1d
-	Limit          int    `json:"limit"`     // 最大返回条数
-	StartTime      *int64 `json:"startTime"` // 开始时间戳(毫秒)
-	EndTime        *int64 `json:"endTime"`   // 结束时间戳(毫秒)
+	Interval       string `json:"interval"`   // 1m, 5m, 15m, 1h, 4h, 1d
+	Limit          int    `json:"limit"`      // 最大返回条数
+	StartTime      *int64 `json:"startTime"`  // 开始时间戳(毫秒)
+	EndTime        *int64 `json:"endTime"`    // 结束时间戳(毫秒)
+	FillPolicy     string `json:"fillPolicy"` // carry, none
+	PriceBasis     string `json:"priceBasis"` // curve_spot
+}
+
+type KlineQuality struct {
+	RealBars        int    `json:"realBars"`
+	SyntheticBars   int    `json:"syntheticBars"`
+	MissingBuckets  int    `json:"missingBuckets"`
+	LastRealBarTime *int64 `json:"lastRealBarTime"`
 }
 
 // KlineQueryResponse K线查询响应
@@ -56,6 +69,16 @@ type KlineQueryResponse struct {
 	ProjectAddress    string        `json:"projectAddress"`
 	Interval          string        `json:"interval"`
 	Candles           []PriceCandle `json:"candles"`
+	Bars              []PriceCandle `json:"bars"`
+	IntervalMs        int64         `json:"intervalMs"`
+	TimeUnit          string        `json:"timeUnit"`
+	Timezone          string        `json:"timezone"`
+	PriceBasis        string        `json:"priceBasis"`
+	PriceScale        int64         `json:"priceScale"`
+	FillPolicy        string        `json:"fillPolicy"`
+	HasMore           bool          `json:"hasMore"`
+	NextBefore        *int64        `json:"nextBefore"`
+	Quality           KlineQuality  `json:"quality"`
 	LastUpdate        time.Time     `json:"lastUpdate"`
 	Status            string        `json:"status"`
 	DataSource        string        `json:"dataSource"`

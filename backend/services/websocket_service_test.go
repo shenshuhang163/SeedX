@@ -1,6 +1,11 @@
 package services
 
-import "testing"
+import (
+	"testing"
+	"time"
+
+	"seedx-launchpad/backend/models"
+)
 
 func TestWebSocketProjectSubscriptionsAreValidatedAndBounded(t *testing.T) {
 	client := &Client{Projects: map[string]bool{}, SupportConversations: map[uint64]bool{}}
@@ -15,6 +20,29 @@ func TestWebSocketProjectSubscriptionsAreValidatedAndBounded(t *testing.T) {
 	}
 	if client.SubscribeProject("0xffffffffffffffffffffffffffffffffffffffff") {
 		t.Fatal("project subscription limit was not enforced")
+	}
+}
+
+func TestBroadcastKlineUpdateUsesCanonicalMessage(t *testing.T) {
+	hub := NewWebSocketHub()
+	bar := EnrichKlineCandle(models.PriceCandle{
+		ProjectAddress: "0x1111111111111111111111111111111111111111",
+		IntervalType:   "1m",
+		OpenTime:       time.Unix(1_700_000_000, 0),
+		OpenPrice:      "1",
+		HighPrice:      "1",
+		LowPrice:       "1",
+		ClosePrice:     "1",
+	}, "1m", time.Unix(1_700_000_030, 0))
+
+	hub.BroadcastKlineUpdate("0x1111111111111111111111111111111111111111", "1m", bar)
+	message := <-hub.broadcast
+	if message.Type != "kline.updated" || message.Sequence != 1 {
+		t.Fatalf("unexpected message: %+v", message)
+	}
+	data, ok := message.Data.(map[string]interface{})
+	if !ok || data["interval"] != "1m" || data["priceBasis"] != "curve_spot" {
+		t.Fatalf("unexpected message data: %#v", message.Data)
 	}
 }
 

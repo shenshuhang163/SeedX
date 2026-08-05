@@ -108,6 +108,55 @@ func (r *KlineRepository) QueryCandles(projectAddress string, interval string, l
 	return candles, rows.Err()
 }
 
+func (r *KlineRepository) HasCandleBefore(projectAddress, interval string, before time.Time) (bool, error) {
+	if !r.IsAvailable() {
+		return false, nil
+	}
+	var count int
+	err := r.store.DB().QueryRow(`
+		SELECT COUNT(1)
+		FROM price_candles
+		WHERE project_address = ? AND interval_type = ? AND open_time < ?
+	`, strings.ToLower(projectAddress), interval, before).Scan(&count)
+	return count > 0, err
+}
+
+func (r *KlineRepository) LatestCandlesForAllProjects() ([]models.PriceCandle, error) {
+	if !r.IsAvailable() {
+		return nil, nil
+	}
+	rows, err := r.store.DB().Query(`
+		SELECT candle.id, candle.project_address, candle.interval_type, candle.open_time,
+		       candle.open_price, candle.high_price, candle.low_price, candle.close_price,
+		       candle.volume_stable, candle.volume_token, candle.trade_count
+		FROM price_candles candle
+		JOIN (
+			SELECT project_address, interval_type, MAX(open_time) AS open_time
+			FROM price_candles
+			GROUP BY project_address, interval_type
+		) latest ON latest.project_address = candle.project_address
+		        AND latest.interval_type = candle.interval_type
+		        AND latest.open_time = candle.open_time
+		ORDER BY candle.project_address, FIELD(candle.interval_type, '1m', '5m', '15m', '1h', '4h', '1d')
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	candles := make([]models.PriceCandle, 0, 6)
+	for rows.Next() {
+		var candle models.PriceCandle
+		if err := rows.Scan(&candle.ID, &candle.ProjectAddress, &candle.IntervalType, &candle.OpenTime,
+			&candle.OpenPrice, &candle.HighPrice, &candle.LowPrice, &candle.ClosePrice,
+			&candle.VolumeStable, &candle.VolumeToken, &candle.TradeCount); err != nil {
+			return nil, err
+		}
+		candles = append(candles, candle)
+	}
+	return candles, rows.Err()
+}
+
 func (r *KlineRepository) RebuildCandlesFromChainEvents(projectAddress string) (int, error) {
 	if !r.IsAvailable() {
 		return 0, errors.New("mysql store unavailable")

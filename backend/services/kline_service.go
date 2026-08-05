@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"math/big"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -27,12 +28,23 @@ func (s *KlineService) repo() *repositories.KlineRepository {
 
 func (s *KlineService) QueryKlines(req models.KlineQueryRequest) (*models.KlineQueryResponse, error) {
 	interval := validateInterval(req.Interval)
+	fillPolicy := normalizeKlineFillPolicy(req.FillPolicy)
+	priceBasis := normalizeKlinePriceBasis(req.PriceBasis)
+	intervalMs := ParseInterval(interval).Milliseconds()
 	repo := s.repo()
 	if !repo.IsAvailable() {
 		return &models.KlineQueryResponse{
 			ProjectAddress:    strings.ToLower(req.ProjectAddress),
 			Interval:          interval,
 			Candles:           []models.PriceCandle{},
+			Bars:              []models.PriceCandle{},
+			IntervalMs:        intervalMs,
+			TimeUnit:          "milliseconds",
+			Timezone:          "UTC",
+			PriceBasis:        priceBasis,
+			PriceScale:        1_000_000_000,
+			FillPolicy:        fillPolicy,
+			Quality:           models.KlineQuality{},
 			LastUpdate:        time.Now(),
 			Status:            "unavailable",
 			DataSource:        "unavailable",
@@ -91,6 +103,12 @@ func (s *KlineService) QueryKlines(req models.KlineQueryRequest) (*models.KlineQ
 		unindexedTrades, err := s.fetchRealTimeUnindexedTrades(req.ProjectAddress, lastScannedBlock)
 		if err == nil && len(unindexedTrades) > 0 {
 			for _, trade := range unindexedTrades {
+				if startTime != nil && trade.BlockTime.Before(*startTime) {
+					continue
+				}
+				if endTime != nil && trade.BlockTime.After(*endTime) {
+					continue
+				}
 				openTime := CalculateOpenTime(trade.BlockTime, interval)
 				found := false
 				for idx, c := range candles {
@@ -130,11 +148,35 @@ func (s *KlineService) QueryKlines(req models.KlineQueryRequest) (*models.KlineQ
 		}
 	}
 
+	candles = sortCandlesAscending(candles)
+	var hasMore bool
+	var nextBefore *int64
+	if len(candles) > 0 {
+		earliest := candles[0].OpenTime
+		hasMore, _ = repo.HasCandleBefore(req.ProjectAddress, interval, earliest)
+		if hasMore {
+			value := earliest.UnixMilli() - 1
+			nextBefore = &value
+		}
+	}
+	now := time.Now()
+	prepared, quality := prepareKlineCandles(candles, interval, limit, fillPolicy, startTime, endTime, now)
+
 	return &models.KlineQueryResponse{
 		ProjectAddress:    strings.ToLower(req.ProjectAddress),
 		Interval:          interval,
-		Candles:           reverseCandles(candles),
-		LastUpdate:        time.Now(),
+		Candles:           prepared,
+		Bars:              prepared,
+		IntervalMs:        intervalMs,
+		TimeUnit:          "milliseconds",
+		Timezone:          "UTC",
+		PriceBasis:        priceBasis,
+		PriceScale:        1_000_000_000,
+		FillPolicy:        fillPolicy,
+		HasMore:           hasMore,
+		NextBefore:        nextBefore,
+		Quality:           quality,
+		LastUpdate:        now,
 		Status:            status,
 		DataSource:        dataSource,
 		RecommendedAction: recommendedAction,
@@ -193,6 +235,24 @@ func validateInterval(interval string) string {
 	return "1h"
 }
 
+func IsValidKlineInterval(interval string) bool {
+	return validateInterval(interval) == interval
+}
+
+func normalizeKlineFillPolicy(fillPolicy string) string {
+	if strings.EqualFold(strings.TrimSpace(fillPolicy), "none") {
+		return "none"
+	}
+	return "carry"
+}
+
+func normalizeKlinePriceBasis(priceBasis string) string {
+	if strings.EqualFold(strings.TrimSpace(priceBasis), "curve_spot") {
+		return "curve_spot"
+	}
+	return "curve_spot"
+}
+
 func ParseInterval(interval string) time.Duration {
 	switch interval {
 	case "1m":
@@ -224,11 +284,116 @@ func FormatPrice(price string) string {
 	return strconv.FormatFloat(f, 'f', 18, 64)
 }
 
-func reverseCandles(candles []models.PriceCandle) []models.PriceCandle {
-	for i, j := 0, len(candles)-1; i < j; i, j = i+1, j-1 {
-		candles[i], candles[j] = candles[j], candles[i]
-	}
+func sortCandlesAscending(candles []models.PriceCandle) []models.PriceCandle {
+	sort.SliceStable(candles, func(i, j int) bool {
+		return candles[i].OpenTime.Before(candles[j].OpenTime)
+	})
 	return candles
+}
+
+func EnrichKlineCandle(candle models.PriceCandle, interval string, now time.Time) models.PriceCandle {
+	duration := ParseInterval(interval)
+	candle.IntervalType = interval
+	candle.OpenTime = CalculateOpenTime(candle.OpenTime, interval).UTC()
+	candle.Time = candle.OpenTime.UnixMilli()
+	candle.CloseTime = candle.Time + duration.Milliseconds() - 1
+	candle.Confirmed = candle.CloseTime < now.UnixMilli()
+	return candle
+}
+
+func prepareKlineCandles(candles []models.PriceCandle, interval string, limit int, fillPolicy string, startTime, endTime *time.Time, now time.Time) ([]models.PriceCandle, models.KlineQuality) {
+	quality := models.KlineQuality{}
+	if len(candles) == 0 {
+		return []models.PriceCandle{}, quality
+	}
+	if limit <= 0 || limit > 1000 {
+		limit = 500
+	}
+
+	candles = sortCandlesAscending(candles)
+	if len(candles) > limit && fillPolicy == "none" {
+		candles = candles[len(candles)-limit:]
+	}
+	if fillPolicy == "none" {
+		out := make([]models.PriceCandle, 0, len(candles))
+		for _, candle := range candles {
+			candle = EnrichKlineCandle(candle, interval, now)
+			out = append(out, candle)
+			quality.RealBars++
+			value := candle.Time
+			quality.LastRealBarTime = &value
+		}
+		return out, quality
+	}
+
+	duration := ParseInterval(interval)
+	firstReal := CalculateOpenTime(candles[0].OpenTime, interval)
+	lastReal := CalculateOpenTime(candles[len(candles)-1].OpenTime, interval)
+	lastRealValue := lastReal.UnixMilli()
+	quality.LastRealBarTime = &lastRealValue
+	end := CalculateOpenTime(now, interval)
+	if endTime != nil {
+		end = CalculateOpenTime(*endTime, interval)
+	}
+	if end.Before(lastReal) {
+		end = lastReal
+	}
+	start := end.Add(-time.Duration(limit-1) * duration)
+	if start.Before(firstReal) {
+		start = firstReal
+	}
+	if startTime != nil {
+		requestedStart := CalculateOpenTime(*startTime, interval)
+		if requestedStart.After(start) {
+			start = requestedStart
+		}
+	}
+
+	realByTime := make(map[int64]models.PriceCandle, len(candles))
+	previousClose := ""
+	projectAddress := candles[len(candles)-1].ProjectAddress
+	for _, candle := range candles {
+		openTime := CalculateOpenTime(candle.OpenTime, interval)
+		realByTime[openTime.UnixMilli()] = candle
+		if !openTime.After(start) {
+			previousClose = candle.ClosePrice
+		}
+	}
+	if previousClose == "" && firstReal.After(start) {
+		start = firstReal
+	}
+
+	out := make([]models.PriceCandle, 0, limit)
+	for bucket := start; !bucket.After(end) && len(out) < limit; bucket = bucket.Add(duration) {
+		if real, ok := realByTime[bucket.UnixMilli()]; ok {
+			real = EnrichKlineCandle(real, interval, now)
+			out = append(out, real)
+			previousClose = real.ClosePrice
+			quality.RealBars++
+			value := real.Time
+			quality.LastRealBarTime = &value
+			continue
+		}
+		if previousClose == "" {
+			continue
+		}
+		synthetic := EnrichKlineCandle(models.PriceCandle{
+			ProjectAddress: projectAddress,
+			IntervalType:   interval,
+			OpenTime:       bucket,
+			OpenPrice:      previousClose,
+			HighPrice:      previousClose,
+			LowPrice:       previousClose,
+			ClosePrice:     previousClose,
+			VolumeStable:   "0",
+			VolumeToken:    "0",
+			Synthetic:      true,
+		}, interval, now)
+		out = append(out, synthetic)
+		quality.SyntheticBars++
+		quality.MissingBuckets++
+	}
+	return out, quality
 }
 
 func (s *KlineService) fetchRealTimeUnindexedTrades(projectAddress string, lastScannedBlock uint64) ([]models.TradeEvent, error) {

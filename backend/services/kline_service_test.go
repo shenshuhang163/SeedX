@@ -3,6 +3,8 @@ package services
 import (
 	"testing"
 	"time"
+
+	"seedx-launchpad/backend/models"
 )
 
 func TestValidateInterval(t *testing.T) {
@@ -92,5 +94,46 @@ func TestFormatPrice(t *testing.T) {
 		if result == "" {
 			t.Errorf("FormatPrice(%q) returned empty string", tt.input)
 		}
+	}
+}
+
+func TestPrepareKlineCandlesCarriesCloseAcrossEmptyBuckets(t *testing.T) {
+	base := time.Date(2026, 8, 1, 2, 0, 0, 0, time.UTC)
+	candles := []models.PriceCandle{
+		{ProjectAddress: "0x1", IntervalType: "1m", OpenTime: base, OpenPrice: "1", HighPrice: "1", LowPrice: "1", ClosePrice: "1", VolumeStable: "10", VolumeToken: "10", TradeCount: 1},
+		{ProjectAddress: "0x1", IntervalType: "1m", OpenTime: base.Add(3 * time.Minute), OpenPrice: "1.2", HighPrice: "1.2", LowPrice: "1.2", ClosePrice: "1.2", VolumeStable: "5", VolumeToken: "4", TradeCount: 1},
+	}
+
+	result, quality := prepareKlineCandles(candles, "1m", 10, "carry", nil, nil, base.Add(3*time.Minute+30*time.Second))
+	if len(result) != 4 {
+		t.Fatalf("len(result) = %d, want 4", len(result))
+	}
+	if !result[1].Synthetic || result[1].ClosePrice != "1" || result[1].VolumeStable != "0" || result[1].TradeCount != 0 {
+		t.Fatalf("unexpected synthetic candle: %+v", result[1])
+	}
+	if quality.RealBars != 2 || quality.SyntheticBars != 2 || quality.MissingBuckets != 2 {
+		t.Fatalf("unexpected quality: %+v", quality)
+	}
+	if result[3].Confirmed {
+		t.Fatal("current open candle must not be confirmed")
+	}
+}
+
+func TestPrepareKlineCandlesNoneKeepsSparseSeries(t *testing.T) {
+	base := time.Date(2026, 8, 1, 2, 0, 0, 0, time.UTC)
+	candles := []models.PriceCandle{
+		{OpenTime: base, ClosePrice: "1"},
+		{OpenTime: base.Add(10 * time.Minute), ClosePrice: "2"},
+	}
+
+	result, quality := prepareKlineCandles(candles, "1m", 10, "none", nil, nil, base.Add(11*time.Minute))
+	if len(result) != 2 || result[0].Synthetic || result[1].Synthetic {
+		t.Fatalf("sparse candles changed: %+v", result)
+	}
+	if quality.RealBars != 2 || quality.SyntheticBars != 0 {
+		t.Fatalf("unexpected quality: %+v", quality)
+	}
+	if result[0].Time != base.UnixMilli() || result[0].CloseTime != base.Add(time.Minute).UnixMilli()-1 {
+		t.Fatalf("unexpected canonical times: %+v", result[0])
 	}
 }

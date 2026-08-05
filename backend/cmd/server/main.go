@@ -59,6 +59,10 @@ func main() {
 	} else if store != nil && store.Enabled() {
 		log.Printf("[server-indexer] inline indexer disabled; standalone worker owns indexing")
 	}
+	websocketEnabled, _ := web.AppConfig.Bool("websocket_enabled")
+	if store != nil && store.Enabled() && websocketEnabled {
+		go services.RunKlineBroadcaster(ctx, 2*time.Second, log.New(os.Stdout, "[kline-ws] ", log.LstdFlags))
+	}
 
 	routers.Init()
 	web.Run()
