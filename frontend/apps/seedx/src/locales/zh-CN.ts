@@ -98,21 +98,21 @@ export default {
     carousel: {
       tag: '推荐优质发射',
       head: '精选项目聚焦栏',
-      desc: '在此观测每一个基于 AVM 安全周期逐步长大的模型标本，点击以下任意卡片即可进入项目详情舱页。',
+      desc: '在此观测每一个基于 AVM 安全周期逐步长大的模型标本，点击以下任意卡片即可进入项目详情页。',
       of: '共',
-      id: '项目识别码',
+      id: '合约地址',
       open: '打开项目详情台',
       progression: '经济生命力演进进度：',
-      totalNodes: '总共规划节点许可证：',
-      soldNodes: '当前已被申购许可证：',
+      totalNodes: '节点总数：',
+      soldNodes: '已售节点：',
       vaultReserves: '协议托管储备金可用额：',
-      sponsor: '项目发起人地址：',
+      sponsor: '发起人地址：',
       supplyIssued: '当前已发行供给',
     },
     hall: {
       card: {
         price: '当前兑换估值',
-        floor: '兜底价格标准',
+        floor: '地板价',
         apy: '持仓质押奖励 APY',
       },
     },
@@ -162,7 +162,7 @@ export default {
         graduationCap: '毕业清算硬顶:',
       },
       swap: {
-        moduleTitle: '联合曲线流动池柜',
+        moduleTitle: '联合曲线流动池',
         avmBadge: 'AVM 自动刚兑算法授信',
         locked: {
           graduating: {
@@ -196,12 +196,13 @@ export default {
         buyQuote: '买入报价',
         sellQuote: '卖出报价',
         slippage: '滑点保护',
-        submitButton: '申请签署对换事务密钥',
+        submitButton: '兑换',
         sellQuoteFailed: '卖出报价失败。',
         messages: {
           noTokenToSell: '当前没有可卖出的 {symbol}。',
           sellExceedsBalance: '卖出数量超过可用余额（{balance} {symbol}）。',
-          requiredTokensExceedBalance: '目标稳定币金额所需 Token 超过可用余额（{balance} {symbol}）。',
+          requiredTokensExceedBalance:
+            '目标稳定币金额所需 Token 超过可用余额（{balance} {symbol}）。',
           connectWallet: '请先连接钱包。',
           invalidQuantity: '请输入有效的交易数量。',
           curveBuyUnavailable: '当前项目状态不支持曲线买入。',
@@ -214,12 +215,12 @@ export default {
         },
       },
       node: {
-        offeringTitle: '验证许可密钥首发认购额度',
+        offeringTitle: '节点首发认购额度',
         remaining: '份剩余',
-        singleKeyCost: '单台验证许可证密钥售价:',
+        singleKeyCost: '单个节点售价:',
         buyFeeRate: '买入手续费率:',
-        licensesSold: '当前密钥公开募集成交量:',
-        licenseCountLabel: '购买许可证密钥数量',
+        licensesSold: '当前认购节点:',
+        licenseCountLabel: '购买节点数量',
         nodeFee: '节点费用',
         attachedAssetPerNode: '附带锁仓资产（每节点）',
         attachedAssetApproval: '认购需同时授权 {stableSymbol} 与附带资产，余额不足时交易将被拦截。',
@@ -230,8 +231,9 @@ export default {
         claimSeparateHint: '{stableSymbol} 与附带锁仓资产需分别领取，互不影响。',
         claimStableRefund: '领取 {stableSymbol} 退款',
         claimAttachedAsset: '领取附带资产{amount}',
-        fullySubscribed: '首批许可密钥已百分百募集点满！',
-        fullySubscribedDesc: '规划 of {totalNodes} 台二级计算许可证全部售罄划转。曲线交易已开启，可进行买卖与质押加仓。',
+        fullySubscribed: '首批节点已认购完成！',
+        fullySubscribedDesc:
+          '规划 of {totalNodes} 台二级计算许可证全部售罄划转。曲线交易已开启，可进行买卖与质押加仓。',
         messages: {
           invalidNodeAmount: '单笔节点数量必须为 1–100 的整数。',
           nodesRemain: '剩余节点额度仅 {avail} 个。',
@@ -294,7 +296,8 @@ export default {
           calculating: '正在计算可输入买入范围…',
           enterPledge: '请先输入质押数量并连接钱包，以获取链上精确买入范围。',
           noValidRange: '当前质押数量下没有合法买入区间。',
-          buyRangeWithMax: '本次新增买入可输入范围：{min} – {max}（协议上限 {protocolMax}，余额可支付 {affordable}）',
+          buyRangeWithMax:
+            '本次新增买入可输入范围：{min} – {max}（协议上限 {protocolMax}，余额可支付 {affordable}）',
           buyRangeMinOnly: '本次新增买入可输入范围：≥ {min}',
         },
         messages: {
@@ -314,7 +317,8 @@ export default {
       },
       graduation: {
         consoleTitle: '代币毕业控制台',
-        consoleDesc: '达到合约毕业条件后，先发起公告，公告期结束后迁移储备金到外部池，毕业后可收取并分配外部池手续费。',
+        consoleDesc:
+          '达到合约毕业条件后，先发起公告，公告期结束后迁移储备金到外部池，毕业后可收取并分配外部池手续费。',
         refreshPool: '查询池状态',
         announcedAt: '公告时间',
         executableAt: '可执行时间',
@@ -351,7 +355,8 @@ export default {
         splitCreator: '项目发起创始人研发保证金返税比',
         splitPlatform: '协议自研防砸自动对换再投保险金',
         collectableFeesTitle: '持续分税流释义:',
-        collectableFeesDesc: '资产溢顶毕业入驻外部池后，系统每日对产生的交易摩擦手续费进行拆拨，持有节点二级许可证的 stakers 随时在仪表盘即可一键承兑分红 {stableSymbol} 入钱包。',
+        collectableFeesDesc:
+          '资产溢顶毕业入驻外部池后，系统每日对产生的交易摩擦手续费进行拆拨，持有节点二级许可证的 stakers 随时在仪表盘即可一键承兑分红 {stableSymbol} 入钱包。',
         messages: {
           refreshForPreview: '请先刷新池状态以获取待收取预览。',
           previewUnavailable: '待收取预览暂不可用。',
@@ -361,7 +366,8 @@ export default {
           connectWallet: '请先连接钱包。',
           awaitingSignature: '等待钱包签名...',
           feesDistributed: '外部池手续费已完成收取并分配。',
-          noDistributeEvent: '交易已上链，但未检测到 LPFeeDistributed 事件，请刷新池状态确认，勿重复提示已完成分配。',
+          noDistributeEvent:
+            '交易已上链，但未检测到 LPFeeDistributed 事件，请刷新池状态确认，勿重复提示已完成分配。',
           announceSuccess: '毕业公告已发起，公告等待期结束后可执行迁移。',
           executeSuccess: '毕业迁移已执行，外部池信息将随索引同步更新。',
           actionFailed: '毕业操作失败',
@@ -384,8 +390,8 @@ export default {
         },
       },
       txDesk: {
-        title: '链上实时交易流水监控 Desk',
-        desc: '监控 SeedX AVM 刚性储备池与联合曲线秒级原子对换。',
+        title: '链上实时交易流水监控',
+        desc: '监控 SeedX 刚性储备池与联合曲线秒级原子对换。',
         synced: '数据完全同步中',
         columns: {
           time: '时间',
@@ -415,11 +421,11 @@ export default {
       },
       title: '创世代币一键发布市场',
       titleEn: 'Launch Market Engine',
-      desc: '所有关键经济模型及品牌视觉在此页面统一设置，智能协议代扣代托管，在去中心 AVM 网络内快捷布防。',
+      desc: '所有关键经济模型及LOGO在此页面统一设置，智能协议代扣代托管，在链上快速发行。',
       section1: '定义代币创世基础属性',
       section2: '上传品牌风格视觉LOGO/图像',
       section2Desc:
-        '请拖拽或选择您项目的官方标识/主视觉。该资产会在代币大厅卡片与二级曲线详情页中做核心展示。',
+        '请拖拽或选择您项目的官方标识。该资产会在代币大厅卡片与二级曲线详情页中做核心展示。',
       section3: '验证节点质押与年化设定',
       section4: '确定公募融资与底线承兑',
       brandLoaded: '品牌图像已就绪',
@@ -437,7 +443,7 @@ export default {
       floorConceptDesc2: ' USDT美金（支持二级交易用户全天候刚性承兑回购）。',
       walletDisconnected: '钱包未签名识别：',
       walletLinked: '冷热钱包联合授信成功：',
-      deployBtn: '一键广播去中心布放创世代币合约',
+      deployBtn: '一键发布',
       nodeOffering: '节点预备认购中',
       tokenNamePlaceholder: '代币全称',
       pitchPlaceholder: '代币一句话摘要，将根据您的左侧输入实时同步在这里呈现...',
@@ -460,15 +466,15 @@ export default {
       ],
       form: {
         name: '代币项目全称',
-        symbol: '代币短代号 (Ticker)',
-        pitch: '代币一句话口号 (Elevator Pitch)',
+        symbol: '代币短代号',
+        pitch: '代币一句话口号',
         details: '项目长篇故事与详细叙事 (选填)',
         detailsPlaceholder: '细化讲解您的技术理念、网络应用支撑模式等长篇书写。',
-        raise: 'COLLATERAL 目标募资储备金 ($)',
+        raise: '募资目标储备金 ($)',
         supply: '代币最大发行硬顶数量',
         node: {
-          price: '单个节点许可证售价 (USDT)',
-          total: '全网规划发行的节点质押秘钥总数',
+          price: '单个节点售价 (USDT)',
+          total: '节点总数',
           apy: '预期质押 APY 回报率',
         },
         dis: {
@@ -499,7 +505,7 @@ export default {
       },
       uploadingImage: '正在上传品牌图像...',
       section3Nodes: '验证节点与档位参数',
-      scaleTier: '协议档位',
+      scaleTier: '项目毕业协议',
       tierHint:
         '请选择已启用的协议档位。节点数量/价格默认使用档位 default，可在范围内调整。节点预售时长由档位决定（{hours} 小时），不作为创建参数提交。',
       tierNotLoaded: '协议档位配置未加载，请刷新页面后重试。',
@@ -508,7 +514,7 @@ export default {
       pledgeNote: '普通质押仓位不计年息；质押用于抵押加仓买入，请勿配置虚假 APY。',
       advancedTitle: '高级设置（费率 / 附带锁仓资产）',
       advancedDesc:
-        '以下参数由 Issuer 自定义并上链。节点附带锁仓资产默认关闭；开启后认购者需额外存入指定 BEP-20。',
+        '以下参数由项目方自定义并上链。节点附带锁仓资产默认关闭；开启后认购者需额外存入指定资产代币。',
       buyFee: '买入手续费 %',
       sellFee: '卖出手续费 %',
       profitTax: '盈利税 %',
@@ -520,39 +526,36 @@ export default {
       taxSplitTitle: '盈利税四路分配（合计 10000 bps）',
       floorBps: '地板 bps',
       nodeBps: '节点 bps',
-      issuerBps: 'Issuer bps',
+      issuerBps: '项目方 bps',
       platformBps: '平台 bps',
       feeTotal: '手续费合计',
       taxTotal: '盈利税合计',
       splitRulesHint:
-        '地板 ≥ 5000；Issuer+平台 ≤ 2500；手续费非地板三项派生的 LP creator+platform ≥ 1000。',
+        '地板 ≥ 5000；项目方+平台 ≤ 2500；手续费非地板三项派生的 LP 创建者+平台 ≥ 1000。',
       altTokenTitle: '节点附带锁仓资产（可选）',
       altAddress: '资产合约地址',
       altPerNode: '每节点存入数量',
-      derivedRaise: '募集目标（只读派生）',
-      derivedRaiseDesc: '由 nodeCount × nodePrice 派生，不可单独设置。',
+      derivedRaise: '募资目标',
+      derivedRaiseDesc: '由节点总数 × 节点价格派生，不可单独设置。',
       displaySupply: '预览用展示供应量（非合约参数）',
       supplyLimit: 'Limit',
       imageFormats: 'PNG, JPG, GIF, WEBP (Max 2MB)',
       buyFeeLabel: '买入手续费',
-      symbolValidation:
-        '代币短代号需为 1-10 位，首字符为大写字母，后续仅允许大写字母或数字。',
+      symbolValidation: '代币短代号需为 1-10 位，首字符为大写字母，后续仅允许大写字母或数字。',
       messages: {
         imageFormat: '仅支持 JPG、PNG、GIF、WebP 格式。',
         uploadNeedWallet: '上传品牌图像需先连接钱包并完成登录。',
         uploadSuccess: '品牌图像上传成功',
         uploadFailed: '品牌图像上传失败',
         protocolMismatch: '协议版本与当前前端不兼容，请刷新后重试。',
-        symbolInvalid:
-          '代币短代号需为 1-10 位，首字符为大写字母，后续仅允许大写字母或数字。',
+        symbolInvalid: '代币短代号需为 1-10 位，首字符为大写字母，后续仅允许大写字母或数字。',
         tierNotReady: '协议档位或节点默认参数未就绪，请刷新页面后重试。',
         nodeCountOutOfRange: '节点数量需在 {min}–{max} 范围内。',
         nodePriceOutOfRange: '节点价格需在 {min}–{max} 范围内。',
         buyRangeInvalid: '单笔买入最小须 ≥ 1 稳定币，且最大不得小于最小。',
         feeRangeInvalid: '买卖手续费须为 0.01%–5.00%，且步长 0.01%。',
         taxRangeInvalid: '盈利税须为 0%–30.00%，且步长 0.01%。',
-        splitInvalid:
-          '手续费/盈利税四路分配须合计 10000 bps，地板 ≥ 5000，Issuer+平台 ≤ 2500。',
+        splitInvalid: '手续费/盈利税四路分配须合计 10000 bps，地板 ≥ 5000，Issuer+平台 ≤ 2500。',
         lpSplitInvalid: '手续费非地板分配派生的 LP creator+platform 须至少 1000 bps。',
         altAddressInvalid: '请填写有效的附带锁仓资产合约地址。',
         altAmountInvalid: '每节点附带资产数量必须大于 0。',
@@ -586,7 +589,7 @@ export default {
     },
     lifecycle: {
       tag: '永续生命周期网络',
-      title: '通证从创始到永续 LP 分发路径',
+      title: '项目全生命周期',
       sub: '系统清晰地展示了资产如何在平台上趋于饱满：从配比标定、验证节点托管、曲线交易爆发，直到触顶清算并注入永续外部池 LP 分配手续费的完整成熟周期。',
       step1: {
         title: '创设配置编码',
@@ -594,18 +597,18 @@ export default {
       },
       step2: {
         title: '验证节点配发',
-        desc: '社区提前认购安全计算密钥获取收益权，首期筹集款全数冻结入承兑托管防护库中。',
+        desc: '社区提前认购节点获取收益权，首期筹集款全数冻结入承兑托管防护库中。',
       },
       step3: {
         title: '开启曲线兑换',
-        desc: '配售完结一秒激活。交易订单无做市商，由 AVM 联合公式执行，保障无跌落。',
+        desc: '配售完结一秒激活。交易订单无做市商，由联合价格公式执行。',
       },
       step4: {
         title: '通证抵押 Staking',
-        desc: '持有用户在保护金库 Pledge 进行质押，瓜分高比例 APY 出块增值收益流。',
+        desc: '持有用户进行质押，获得高比例收益。',
       },
       step5: {
-        title: '溢顶毕业迁移',
+        title: '毕业迁移',
         desc: '触及上限后多余通证销毁。所有质押流及保证金自动重构跃进外部毕业池。',
       },
       step6: {
@@ -718,7 +721,7 @@ export default {
     nav: {
       protocol: '协议首页',
       projects: '项目广场',
-      launch: '发布市场',
+      launch: '发行广场',
       governance: '社区治理',
       dashboard: '个人资产',
       operations: '运维中心',
@@ -877,7 +880,7 @@ export default {
         statusExecuted: '已执行',
         statusRejected: '未通过',
         categoryFeeSplit: '手续费分配',
-        categoryParameter: '协议参数',
+        categoryParameter: '项目名称',
         metrics: {
           votingPower: '我的投票权',
           votingPowerDesc: '来自未释放节点配额',
@@ -932,7 +935,7 @@ export default {
       usdtBalance: 'USDT 承兑体验金现金',
       avmBalance: 'AVM 创世资产代币储备额',
       marketValue: '市值预估: ',
-      nodesTitle: '已配售节点许可证算力及收益',
+      nodesTitle: '已购买节点',
       nodesSync: '验证人卡槽同步: 在线',
       nodexLicense: 'NODEX Key License',
       nodexSlots: '2 个活跃验证哈希槽',
@@ -964,7 +967,7 @@ export default {
       connectWalletHint: '连接钱包后可查看你的创建项目、买卖与质押记录',
       connectWallet: '连接钱包',
       connecting: '连接中...',
-      referralTitle: '邀请与等级',
+      referralTitle: '邀请',
       referralDesc: '查看你的会员等级、邀请码与上级地址，复制分享链接邀请好友加入。',
       shareLink: '分享链接',
       copyShareLink: '复制链接',
@@ -978,7 +981,7 @@ export default {
       pledge: {
         activeTitle: '当前质押仓位',
         unpledge: '解质押',
-        view: '查看',
+        view: '查看项目详情',
         pledged: '质押数量',
         debt: '质押负债',
         costBasis: '质押成本基准',

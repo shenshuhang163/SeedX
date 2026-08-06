@@ -48,7 +48,7 @@
           <div class="mt-1 flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-500">
             <span>{{ statusLabel(project.status) }}</span>
             <span>${{ project.currentPrice.toFixed(4) }}</span>
-            <span v-if="project.updatedAt">{{ project.ageString }}</span>
+            <!-- <span v-if="project.updatedAt">{{ project.ageString }}</span> -->
           </div>
         </div>
       </button>

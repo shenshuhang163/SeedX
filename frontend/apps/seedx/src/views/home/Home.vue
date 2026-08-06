@@ -21,10 +21,9 @@ import { useLaunchpadStore } from '@/stores/launchpad';
 import type { ProjectStatus } from '@/types/launchpad';
 
 const router = useRouter();
-const { t, locale } = useI18n();
+const { t } = useI18n();
 const { theme } = useLaunchpadTheme();
 const { localizeProject } = useLaunchpadLocalize();
-const isZh = computed(() => locale.value.startsWith('zh'));
 const launchpadStore = useLaunchpadStore();
 const { projects, stableTokenSymbol } = storeToRefs(launchpadStore);
 
@@ -88,10 +87,10 @@ function getCarouselProgress(project: NonNullable<typeof activeProject.value>) {
 </script>
 
 <template>
-  <div class="animate-fade-in space-y-28 pb-12 font-sans transition-colors duration-500">
+  <div class="animate-fade-in space-y-28 font-sans transition-colors duration-500">
     <!-- SECTION 1: HERO VIEW -->
     <section
-      class="pb-[60px] relative flex min-h-[650px] flex-col justify-center overflow-hidden border-b border-[#1b291e]"
+      class="relative flex min-h-[650px] flex-col justify-center overflow-hidden border-b border-[#1b291e] pb-[60px]"
     >
       <div
         class="absolute top-1/4 left-1/4 -z-10 h-96 w-96 rounded-full blur-[130px] transition-all duration-1000"
@@ -186,7 +185,9 @@ function getCarouselProgress(project: NonNullable<typeof activeProject.value>) {
                 </span>
               </div>
               <div class="relative mt-10">
-                <div class="font-mono text-[12px] text-[#667066]">{{ t('launchpad.home.marketPrice') }}</div>
+                <div class="font-mono text-[12px] text-[#667066]">
+                  {{ t('launchpad.home.marketPrice') }}
+                </div>
                 <div class="mt-2 font-mono text-3xl text-[#f5f7f2]">
                   {{ formatStablePrice(activeProject.currentPrice) }}
                 </div>
@@ -202,7 +203,9 @@ function getCarouselProgress(project: NonNullable<typeof activeProject.value>) {
                 </div>
                 <div class="mt-6 flex items-end justify-between">
                   <div>
-                    <div class="font-mono text-[12px] text-[#667066]">{{ t('launchpad.home.raised') }}</div>
+                    <div class="font-mono text-[12px] text-[#667066]">
+                      {{ t('launchpad.home.raised') }}
+                    </div>
                     <div class="mt-1 font-mono text-sm text-[#f5f7f2]">
                       {{ formatUsdAmount(activeProject.raisedAmount) }}
                     </div>
@@ -366,7 +369,7 @@ function getCarouselProgress(project: NonNullable<typeof activeProject.value>) {
     </section>
 
     <!-- SECTION 3: PLATFORM STATS -->
-    <section
+    <!-- <section
       class="relative overflow-hidden rounded-3xl border py-12 transition-all duration-300"
       :class="[theme.cardBg, theme.cardBorder]"
     >
@@ -428,7 +431,7 @@ function getCarouselProgress(project: NonNullable<typeof activeProject.value>) {
           </div>
         </div>
       </div>
-    </section>
+    </section> -->
 
     <!-- SECTION 4: DEMO PROJECT SPOTLIGHT -->
     <section class="space-y-12">
@@ -505,11 +508,14 @@ function getCarouselProgress(project: NonNullable<typeof activeProject.value>) {
                 {{ activeProject.symbol.slice(0, 2).toUpperCase() }}
               </div>
               <h3
-                class="mb-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-3xl leading-none font-semibold tracking-tight transition-colors sm:text-5xl"
+                class="!mb-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-3xl leading-none font-semibold tracking-tight transition-colors sm:text-5xl"
                 :class="theme.isLight ? 'text-slate-900' : 'text-white'"
               >
                 <span>{{ activeProject.name }}</span>
-                <span class="font-mono text-base leading-none sm:text-2xl" :class="activeProject.textColor">
+                <span
+                  class="font-mono text-base leading-none sm:text-2xl"
+                  :class="activeProject.textColor"
+                >
                   ({{ activeProject.symbol }})
                 </span>
               </h3>
@@ -523,7 +529,7 @@ function getCarouselProgress(project: NonNullable<typeof activeProject.value>) {
             </p>
 
             <div
-              class="grid grid-cols-2 gap-4 border-t pt-6 font-mono md:grid-cols-4"
+              class="grid grid-cols-2 gap-4 border-t pt-6 font-mono"
               :class="theme.isLight ? 'border-sky-100' : 'border-white/10'"
             >
               <div>
@@ -563,39 +569,6 @@ function getCarouselProgress(project: NonNullable<typeof activeProject.value>) {
                   }}
                 </div>
               </div>
-              <div>
-                <div class="text-[12px] tracking-wider text-slate-400 uppercase">
-                  {{ t('launchpad.carousel.supplyIssued') }}
-                </div>
-                <div
-                  class="text-lg font-semibold transition-colors"
-                  :class="theme.isLight ? 'text-slate-800' : 'text-white'"
-                >
-                  {{
-                    activeProject.status === 'node_sale'
-                      ? `${activeProject.soldNodes} / ${activeProject.totalNodes}`
-                      : activeProject.supply.toLocaleString()
-                  }}
-                </div>
-              </div>
-              <div>
-                <div class="text-[12px] tracking-wider text-slate-400 uppercase">
-                  {{
-                    activeProject.status === 'node_sale'
-                      ? t('launchpad.list.columns.fdv')
-                      : isZh
-                        ? '相对地板'
-                        : 'Above floor'
-                  }}
-                </div>
-                <div class="text-lg font-semibold text-[#f7d794]">
-                  {{
-                    activeProject.status === 'node_sale'
-                      ? formatUsdAmount(activeProject.fdv || 0)
-                      : `${activeProject.aboveFloor || 0}%`
-                  }}
-                </div>
-              </div>
             </div>
           </div>
 
@@ -615,8 +588,8 @@ function getCarouselProgress(project: NonNullable<typeof activeProject.value>) {
           class="relative z-10 flex items-center justify-center rounded-2xl border p-6 text-left backdrop-blur-md transition-all duration-300 lg:col-span-5"
           :class="[theme.cardBg, theme.cardBorder]"
         >
-          <div class="w-full space-y-4">
-            <div class="flex items-center justify-between font-mono text-xs">
+          <div class="w-full space-y-5">
+            <!-- <div class="flex items-center justify-between font-mono text-xs">
               <span class="text-slate-400">{{ t('launchpad.carousel.progression') }}</span>
               <span
                 class="font-bold transition-colors"
@@ -624,8 +597,8 @@ function getCarouselProgress(project: NonNullable<typeof activeProject.value>) {
               >
                 {{ getCarouselProgress(activeProject).toFixed(1) }}%
               </span>
-            </div>
-            <div
+            </div> -->
+            <!-- <div
               class="h-2 w-full overflow-hidden rounded-full"
               :class="theme.isLight ? 'bg-slate-200' : 'bg-slate-950'"
             >
@@ -633,10 +606,10 @@ function getCarouselProgress(project: NonNullable<typeof activeProject.value>) {
                 class="h-full rounded-full bg-gradient-to-r from-indigo-500 via-sky-400 to-[#7cf7c3]"
                 :style="{ width: `${Math.min(getCarouselProgress(activeProject), 100)}%` }"
               />
-            </div>
+            </div> -->
 
             <div
-              class="space-y-2.5 rounded-xl border p-4 font-mono text-xs"
+              class="space-y-4 rounded-xl border p-4 font-mono text-xs"
               :class="theme.isLight ? 'border-sky-100 bg-sky-50/50' : 'border-white/5 bg-white/5'"
             >
               <div class="flex justify-between">
@@ -651,14 +624,16 @@ function getCarouselProgress(project: NonNullable<typeof activeProject.value>) {
                   {{ activeProject.soldNodes }} / {{ activeProject.totalNodes }}
                 </span>
               </div>
-              <div class="flex justify-between">
+              <!-- <div class="flex justify-between">
                 <span class="text-slate-400">{{ t('launchpad.carousel.vaultReserves') }}</span>
                 <span class="font-semibold text-emerald-400">
                   ${{ activeProject.raisedAmount.toLocaleString() }} USD
                 </span>
-              </div>
-              <div class="flex items-center justify-between border-t border-white/5 pt-2">
-                <span class="text-slate-400">{{ t('launchpad.carousel.sponsor') }}</span>
+              </div> -->
+              <div class="flex items-center justify-between border-t border-white/5 pt-2 pt-3">
+                <span class="flex-shrink-0 text-slate-400">
+                  {{ t('launchpad.carousel.sponsor') }}
+                </span>
                 <span class="max-w-xs truncate font-mono text-[12px] text-slate-300">
                   {{ activeProject.creatorAddress }}
                 </span>
@@ -672,24 +647,24 @@ function getCarouselProgress(project: NonNullable<typeof activeProject.value>) {
     <!-- SECTION 5: SIX-PHASE LIFECYCLE -->
     <section class="space-y-12">
       <div class="mx-auto max-w-2xl space-y-4 text-center">
-        <div
+        <!-- <div
           class="font-mono text-xs tracking-widest uppercase"
           :class="theme.isLight ? 'font-extrabold text-sky-600' : 'text-[#9be7ff]'"
         >
           {{ t('launchpad.lifecycle.tag') }}
-        </div>
+        </div> -->
         <h2
           class="text-3xl font-semibold tracking-tight transition-colors sm:text-4xl"
           :class="theme.isLight ? 'text-slate-900' : 'text-white'"
         >
           {{ t('launchpad.lifecycle.title') }}
         </h2>
-        <p
+        <!-- <p
           class="text-sm sm:text-base"
           :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
         >
           {{ t('launchpad.lifecycle.sub') }}
-        </p>
+        </p> -->
       </div>
 
       <div class="relative grid grid-cols-1 gap-6 text-left md:grid-cols-6">
@@ -757,7 +732,7 @@ function getCarouselProgress(project: NonNullable<typeof activeProject.value>) {
     </section>
 
     <!-- SECTION 6: TRUST CERTIFICATION -->
-    <section class="space-y-8">
+    <section class="hidden space-y-8">
       <div class="mx-auto max-w-xl space-y-4 text-center">
         <div
           class="font-mono text-xs tracking-widest uppercase"
@@ -781,10 +756,7 @@ function getCarouselProgress(project: NonNullable<typeof activeProject.value>) {
           ]"
           :key="item.key"
           class="group space-y-2 rounded-2xl border p-5 text-center transition-all duration-300 hover:-translate-y-1"
-          :class="[
-            theme.cardBg,
-            theme.isLight ? 'border-sky-200/50' : 'border-emerald-500/20'
-          ]"
+          :class="[theme.cardBg, theme.isLight ? 'border-sky-200/50' : 'border-emerald-500/20']"
         >
           <CheckCircle2 class="mx-auto h-6 w-6 animate-pulse text-emerald-500" />
           <div

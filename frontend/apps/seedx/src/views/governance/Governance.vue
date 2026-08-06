@@ -3,9 +3,9 @@
     <header>
       <div class="seedx-page-kicker">{{ t('launchpad.page.kicker.governance') }}</div>
       <h1 class="seedx-page-title">{{ t('launchpad.governance.title') }}</h1>
-      <p class="seedx-page-description">
+      <!-- <p class="seedx-page-description">
         {{ t('launchpad.governance.desc') }}
-      </p>
+      </p> -->
       <div class="seedx-page-rule" />
     </header>
 

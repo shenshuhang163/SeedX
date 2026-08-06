@@ -927,12 +927,12 @@ export interface FetchPledgeHistoryParams {
 }
 
 export type KlineInterval = '1m' | '5m' | '15m' | '1h' | '4h' | '1d';
+export type KlineFillPolicy = 'carry' | 'none';
+export type KlinePriceBasis = 'curve_spot';
 
-export interface KlineCandle {
-  id?: number;
-  projectAddress: string;
-  intervalType: KlineInterval;
-  openTime: string | number;
+export interface KlineBar {
+  time: number;
+  closeTime: number;
   open: string;
   high: string;
   low: string;
@@ -940,12 +940,40 @@ export interface KlineCandle {
   volumeStable: string;
   volumeToken: string;
   tradeCount: number;
+  synthetic: boolean;
+  confirmed: boolean;
+  /** @deprecated 兼容旧字段 */
+  id?: number;
+  projectAddress?: string;
+  intervalType?: KlineInterval;
+  openTime?: string | number;
+}
+
+/** @deprecated 使用 KlineBar */
+export type KlineCandle = KlineBar;
+
+export interface KlineQuality {
+  realBars: number;
+  syntheticBars: number;
+  missingBuckets: number;
+  lastRealBarTime: number | null;
 }
 
 export interface KlineQueryResponse {
   projectAddress: string;
   interval: KlineInterval;
-  candles: KlineCandle[];
+  bars: KlineBar[];
+  /** 与 bars 相同，兼容旧代码 */
+  candles?: KlineBar[];
+  intervalMs?: number;
+  timeUnit?: string;
+  timezone?: string;
+  priceBasis?: KlinePriceBasis;
+  priceScale?: number;
+  fillPolicy?: KlineFillPolicy;
+  hasMore?: boolean;
+  nextBefore?: number | null;
+  quality?: KlineQuality;
   lastUpdate?: string;
   status?: string;
   dataSource?: string;
@@ -955,8 +983,14 @@ export interface KlineQueryResponse {
 export interface FetchKlinesParams {
   interval: KlineInterval;
   limit?: number;
+  from?: number;
+  to?: number;
+  /** @deprecated 使用 from */
   startTime?: number;
+  /** @deprecated 使用 to */
   endTime?: number;
+  fill?: KlineFillPolicy;
+  priceBasis?: KlinePriceBasis;
 }
 
 export interface CurvePoint {

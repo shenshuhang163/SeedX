@@ -172,7 +172,9 @@
                   </span>
                   {{ t('launchpad.create.dragDrop') }}
                 </div>
-                <p class="font-mono text-[12px] text-slate-500">{{ t('launchpad.create.imageFormats') }}</p>
+                <p class="font-mono text-[12px] text-slate-500">
+                  {{ t('launchpad.create.imageFormats') }}
+                </p>
               </div>
             </div>
           </div>
@@ -196,9 +198,7 @@
               <div class="flex items-start gap-2">
                 <Lock class="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
                 <div>
-                  {{
-                    t('launchpad.create.tierHint', { hours: tierNodeSaleDurationHours })
-                  }}
+                  {{ t('launchpad.create.tierHint', { hours: tierNodeSaleDurationHours }) }}
                 </div>
               </div>
               <a-form-item class="mb-0" :label="t('launchpad.create.scaleTier')">
@@ -206,6 +206,7 @@
                   v-model:value="selectedScaleTier"
                   class="w-full"
                   :options="tierSelectOptions"
+                  disabled
                 />
               </a-form-item>
             </div>
@@ -256,15 +257,15 @@
                   }}
                 </div>
               </a-form-item>
-              <div
+              <!-- <div
                 class="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2 font-sans text-[11px] text-slate-400 md:col-span-2"
               >
                 {{ t('launchpad.create.pledgeNote') }}
-              </div>
+              </div> -->
             </div>
 
             <div
-              class="flex gap-3 rounded-xl border border-amber-400/10 bg-amber-500/5 p-4 font-sans text-xs leading-relaxed text-slate-300"
+              class="hidden flex gap-3 rounded-xl border border-amber-400/10 bg-amber-500/5 p-4 font-sans text-xs leading-relaxed text-slate-300"
             >
               <Cpu class="h-5 w-5 shrink-0 text-amber-400" />
               <div>
@@ -459,10 +460,7 @@
               <a-switch v-model:checked="form.altTokenEnabled" />
             </div>
             <div v-if="form.altTokenEnabled" class="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <a-form-item
-                class="mb-0 md:col-span-2"
-                :label="t('launchpad.create.altAddress')"
-              >
+              <a-form-item class="mb-0 md:col-span-2" :label="t('launchpad.create.altAddress')">
                 <a-input
                   v-model:value="form.altTokenAddress"
                   placeholder="0x..."
@@ -500,12 +498,12 @@
                     ${{ tierNodeFund.toLocaleString() }} USD
                   </span>
                 </div>
-                <div class="font-mono text-[12px] text-slate-500">
+                <div class="font-mono text-[12px] text-slate-500 pb-2">
                   {{ t('launchpad.create.derivedRaiseDesc') }}
                 </div>
               </div>
 
-              <div class="space-y-2">
+              <div class="space-y-2 hidden">
                 <div class="flex items-center justify-between font-mono text-xs">
                   <span class="text-slate-450">
                     {{ t('launchpad.create.displaySupply') }}
@@ -529,7 +527,7 @@
               </div>
             </div>
 
-            <div
+            <!-- <div
               class="flex gap-3 rounded-xl border border-sky-400/10 bg-sky-500/5 p-4 font-sans text-xs leading-relaxed text-slate-300"
             >
               <Info class="h-5 w-5 shrink-0 text-sky-400" />
@@ -541,7 +539,7 @@
                 <span class="font-bold text-emerald-400">${{ floorPrice.toFixed(3) }}</span>
                 {{ t('launchpad.create.floorConceptDesc2') }}
               </div>
-            </div>
+            </div> -->
           </div>
         </a-form>
 
@@ -572,7 +570,7 @@
               <span v-else>{{ t('launchpad.create.form.dis.btn') }}</span>
             </button>
           </div>
-          <div
+          <!-- <div
             v-else
             class="text-slate-350 flex gap-2.5 rounded-xl border border-emerald-500/10 bg-emerald-500/5 p-4 text-left text-xs"
           >
@@ -583,7 +581,7 @@
               </span>
               {{ t('launchpad.create.form.con') }}
             </div>
-          </div>
+          </div> -->
 
           <button
             type="button"
@@ -599,11 +597,7 @@
             <span class="flex items-center justify-center gap-1.5">
               <Loader2 v-if="loading" class="h-4 w-4 shrink-0 animate-spin" />
               <Sparkles v-else class="h-4 w-4 shrink-0" />
-              {{
-                loading
-                  ? loadStatus
-                  : t('launchpad.create.deployBtn')
-              }}
+              {{ loading ? loadStatus : t('launchpad.create.deployBtn') }}
             </span>
           </button>
         </div>
@@ -629,7 +623,7 @@
               >
                 {{ t('launchpad.create.nodeOffering') }}
               </div>
-              <span class="font-mono text-[12px] text-slate-500 uppercase">AVM Standard v3</span>
+              <!-- <span class="font-mono text-[12px] text-slate-500 uppercase">AVM Standard v3</span> -->
             </div>
 
             <div class="flex items-center gap-3">
@@ -659,9 +653,7 @@
             </div>
 
             <p class="min-h-[48px] text-left text-xs leading-relaxed text-slate-400">
-              {{
-                form.description || t('launchpad.create.pitchPlaceholder')
-              }}
+              {{ form.description || t('launchpad.create.pitchPlaceholder') }}
             </p>
 
             <div
@@ -680,7 +672,7 @@
               <div>
                 <div class="text-slate-500">{{ t('launchpad.create.nodeOfferingPreview') }}</div>
                 <div class="text-xs font-bold text-white">
-                  {{ tierNodeCount }} {{ t('launchpad.create.licenseKeys') }}
+                  {{ tierNodeCount }}
                 </div>
               </div>
               <div>
@@ -693,7 +685,7 @@
           </div>
         </div>
 
-        <div class="space-y-3 rounded-2xl border border-white/5 bg-white/[0.01] p-5 text-left">
+        <!-- <div class="space-y-3 rounded-2xl border border-white/5 bg-white/[0.01] p-5 text-left">
           <h5 class="flex items-center gap-1.5 font-sans text-xs font-semibold text-slate-300">
             <Info class="h-4 w-4 text-sky-400" />
             <span>{{ t('launchpad.create.economicsInfo') }}</span>
@@ -701,7 +693,7 @@
           <p class="font-sans text-[12px] leading-relaxed text-slate-400">
             {{ t('launchpad.create.preview.info') }}
           </p>
-        </div>
+        </div> -->
       </div>
     </div>
   </div>
@@ -1017,9 +1009,7 @@ function handleDrop(e: DragEvent) {
 
 function triggerLaunchSimulation() {
   if (store.protocolMismatch) {
-    message.error(
-      store.protocolMismatchReason || t('launchpad.create.messages.protocolMismatch'),
-    );
+    message.error(store.protocolMismatchReason || t('launchpad.create.messages.protocolMismatch'));
     return;
   }
 
@@ -1253,11 +1243,7 @@ function confirmCreateGuards(txParams: CreateProjectTxParams): Promise<boolean> 
           t('launchpad.create.confirm.deadline', { deadline: deadlineText }),
         ),
         !cfg
-          ? h(
-              'p',
-              { class: 'm-0 text-amber-600' },
-              t('launchpad.create.confirm.configMissing'),
-            )
+          ? h('p', { class: 'm-0 text-amber-600' }, t('launchpad.create.confirm.configMissing'))
           : null,
       ]),
       okText: t('launchpad.create.confirm.ok'),
@@ -1274,7 +1260,7 @@ function confirmCreateGuards(txParams: CreateProjectTxParams): Promise<boolean> 
 :deep(.launchpad-input.ant-input-number),
 :deep(.launchpad-input.ant-input-number input),
 :deep(.launchpad-input textarea) {
-  background: #070A08 !important;
+  background: #070a08 !important;
   border-color: rgba(255, 255, 255, 0.1) !important;
   color: #e2e8f0 !important;
   border-radius: 2px !important;

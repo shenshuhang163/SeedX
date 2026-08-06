@@ -3,7 +3,7 @@
     class="animate-fade-in fixed top-0 right-0 left-0 z-50 border-b border-[#1b291e] bg-[#070a08]/95 backdrop-blur-md transition-all duration-300"
     :class="[theme.navBg, theme.cardBorder]"
   >
-    <div
+    <!-- <div
       class="hidden h-7 items-center justify-between border-b border-[#111a13] px-8 font-mono text-[12px] tracking-wide text-[#a8b0aa] uppercase sm:flex"
     >
       <div class="flex items-center gap-8">
@@ -15,7 +15,7 @@
         <span>24H VOLUME</span>
       </div>
       <span class="text-[#53d39b]">● ALL SYSTEMS OPERATIONAL</span>
-    </div>
+    </div> -->
     <div class="seedx-shell">
       <div class="flex h-14 items-center justify-between gap-2 sm:h-[60px] sm:gap-4">
         <router-link to="/home" class="flex shrink-0 cursor-pointer items-center gap-3">
@@ -51,7 +51,7 @@
             <div
               class="hidden border-l border-[#2a3b2d] pl-4 font-mono text-[12px] tracking-widest text-[#667066] uppercase transition-colors duration-300 lg:block"
             >
-              AVM Launchpad
+            SeedX LAUNCHPAD
             </div>
           </div>
         </router-link>

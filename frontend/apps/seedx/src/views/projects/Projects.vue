@@ -65,9 +65,9 @@ const processedProjects = computed(() => {
     .filter((p) => {
       const query = searchQuery.value.toLowerCase();
       const matchSearch =
-        p.name.toLowerCase().includes(query) ||
-        p.symbol.toLowerCase().includes(query) ||
-        p.creatorAddress.toLowerCase().includes(query);
+        (p.name || '').toLowerCase().includes(query) ||
+        (p.symbol || '').toLowerCase().includes(query) ||
+        (p.creatorAddress || '').toLowerCase().includes(query);
 
       if (!matchSearch) return false;
 
@@ -245,12 +245,12 @@ function getGridStatusClass(status: Project['status']) {
 
 <template>
   <div class="space-y-6">
-    <header class="text-left py-2">
+    <header class="py-2 text-left">
       <div class="seedx-page-kicker">{{ t('launchpad.page.kicker.projects') }}</div>
       <h1 class="seedx-page-title">{{ t('launchpad.list.title') }}</h1>
-      <p class="seedx-page-description">
+      <!-- <p class="seedx-page-description">
         {{ t('launchpad.list.pageDesc') }}
-      </p>
+      </p> -->
       <div class="seedx-page-rule" />
     </header>
 
@@ -269,9 +269,13 @@ function getGridStatusClass(status: Project['status']) {
     </section>
 
     <div class="seedx-panel flex flex-wrap items-center gap-3 p-2">
-      <div class="flex items-center gap-2 flex-1">
-        <span class="font-mono text-[12px] text-[#b8ff47]">{{ t('launchpad.list.liveBadge') }}</span>
-        <span class="font-mono text-[12px] text-[#667066]">{{ t('launchpad.list.updateAgo') }}</span>
+      <div class="flex flex-1 items-center gap-2">
+        <span class="font-mono text-[12px] text-[#b8ff47]">
+          {{ t('launchpad.list.liveBadge') }}
+        </span>
+        <span class="font-mono text-[12px] text-[#667066]">
+          {{ t('launchpad.list.updateAgo') }}
+        </span>
       </div>
       <!-- <div
         class="scrollbar-none flex max-w-full flex-wrap items-center gap-1.5 overflow-x-auto py-1"
@@ -482,9 +486,7 @@ function getGridStatusClass(status: Project['status']) {
           <div
             class="flex items-center gap-1 rounded-xl border p-1 transition-all duration-300"
             :class="
-              theme.isLight
-                ? 'border-[#cbd4c8] bg-white/50'
-                : 'border-[#1b291e] bg-[#0b110d]/80'
+              theme.isLight ? 'border-[#cbd4c8] bg-white/50' : 'border-[#1b291e] bg-[#0b110d]/80'
             "
           >
             <button
@@ -609,7 +611,7 @@ function getGridStatusClass(status: Project['status']) {
                   <ArrowUpDown class="h-3 w-3 text-slate-500" />
                 </div>
               </th>
-              <th class="py-4 pr-6 pl-4 text-right font-medium">
+              <!-- <th class="py-4 pr-6 pl-4 text-right font-medium">
                 <div
                   class="flex cursor-pointer items-center justify-end gap-1"
                   :class="theme.isLight ? 'hover:text-sky-900' : 'hover:text-white'"
@@ -618,7 +620,7 @@ function getGridStatusClass(status: Project['status']) {
                   <span>{{ t('launchpad.list.columns.fdv') }}</span>
                   <ArrowUpDown class="h-3 w-3 text-slate-500" />
                 </div>
-              </th>
+              </th> -->
             </tr>
           </thead>
           <tbody class="divide-y" :class="theme.isLight ? 'divide-sky-100' : 'divide-white/5'">
@@ -733,12 +735,12 @@ function getGridStatusClass(status: Project['status']) {
               >
                 {{ p.floorPrice ? formatStablePrice(p.floorPrice) : t('launchpad.list.dash') }}
               </td>
-              <td
+              <!-- <td
                 class="py-3.5 pr-6 pl-4 text-right font-mono text-xs font-medium transition-colors"
                 :class="theme.isLight ? 'text-slate-700' : 'text-slate-300'"
               >
                 {{ formatUsdAmount(p.fdv || 0) }}
-              </td>
+              </td> -->
             </tr>
           </tbody>
         </table>
@@ -861,7 +863,7 @@ function getGridStatusClass(status: Project['status']) {
                   {{ formatStablePrice(p.currentPrice) }}
                 </div>
               </div>
-              <div>
+              <!-- <div>
                 <span class="text-slate-500">{{ t('launchpad.list.columns.fdv') }}</span>
                 <div
                   class="text-xs font-bold"
@@ -869,7 +871,7 @@ function getGridStatusClass(status: Project['status']) {
                 >
                   {{ formatUsdAmount(p.fdv || 0) }}
                 </div>
-              </div>
+              </div> -->
             </template>
             <template v-else>
               <div>

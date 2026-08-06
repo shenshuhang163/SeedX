@@ -62,7 +62,7 @@ export default defineConfig({
       cert: fs.readFileSync(path.join(certDir, 'localhost.pem')),
     },
     proxy: {
-      '/api': { ...apiProxy },
+      '/api': { ...apiProxy, ws: true },
       '/uploads': { ...apiProxy },
     },
   },

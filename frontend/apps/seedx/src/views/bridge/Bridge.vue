@@ -8,11 +8,11 @@
       <div class="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
         <div>
           <h1 class="seedx-page-title">{{ t('launchpad.bridge.title') }}</h1>
-          <p class="seedx-page-description">
+          <p class="seedx-page-description hidden">
             {{ t('launchpad.bridge.desc') }}
           </p>
         </div>
-        <div class="bridge-network-status">
+        <div class="bridge-network-status !hidden">
           <span class="bridge-status-dot" />
           {{ t('launchpad.bridge.routerOnline') }}
         </div>
@@ -20,20 +20,20 @@
     </header>
 
     <section class="bridge-card">
-      <div class="flex items-start justify-between gap-4 border-b border-[var(--bridge-line)] pb-5">
+      <div class="!hidden flex items-start justify-between gap-4 border-b border-[var(--bridge-line)] pb-5">
         <div>
-          <div class="bridge-section-index">{{ t('launchpad.bridge.sectionRoute') }}</div>
+          <!-- <div class="bridge-section-index">{{ t('launchpad.bridge.sectionRoute') }}</div> -->
           <h2 class="mt-2 text-lg font-medium">
             {{ t('launchpad.bridge.configureTransfer') }}
           </h2>
         </div>
-        <div class="bridge-verified">
+        <!-- <div class="bridge-verified">
           <ShieldCheck class="h-3.5 w-3.5" />
           {{ t('launchpad.bridge.verified') }}
-        </div>
+        </div> -->
       </div>
 
-      <p class="mt-5 text-sm leading-6 text-[var(--bridge-muted)]">
+      <p class="mt-5 text-sm leading-6 text-[var(--bridge-muted)] hidden">
         {{ t('launchpad.bridge.routeHint') }}
       </p>
 
@@ -67,7 +67,7 @@
 
         <a-form layout="vertical" class="mt-6">
           <a-form-item
-            class="mb-5"
+            class="!my-5"
             :label="t('launchpad.bridge.directionRoute')"
           >
             <a-select
@@ -97,7 +97,7 @@
           </div>
 
           <a-form-item
-            class="mt-5 mb-0"
+            class="!my-2"
             :label="`${t('launchpad.bridge.sourceAmount')}${
               selectedRoute ? ` (${selectedRoute.originSymbol})` : ''
             }`"

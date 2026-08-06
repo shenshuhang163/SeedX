@@ -1,108 +1,371 @@
 <script setup lang="ts">
+import {
+  CandlestickSeries,
+  createChart,
+  HistogramSeries,
+  type IChartApi,
+  type IPriceLine,
+  type ISeriesApi,
+  LineSeries,
+  LineStyle,
+} from 'lightweight-charts';
 import { Loader2, TrendingUp } from 'lucide-vue-next';
 import { storeToRefs } from 'pinia';
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import { fetchProjectKlines } from '@/api/projects';
 import { useLaunchpadTheme } from '@/composables/useLaunchpadTheme';
 import { useLaunchpadStore } from '@/stores/launchpad';
-import type { KlineCandle } from '@/types/api';
+import type { KlineBar, KlineInterval } from '@/types/api';
 import type { Project } from '@/types/launchpad';
+import {
+  applyBarUpdate,
+  isKlineUpdatedMessage,
+  KLINE_PRICE_FORMAT,
+  resolveKlineWsUrl,
+  toCloseLinePoint,
+  toTradeCandlestickPoint,
+  toVolumePoint,
+} from '@/utils/kline';
 
-type Timeframe = '1m' | '5m' | '1h' | '1d';
+type Timeframe = Extract<KlineInterval, '1m' | '5m' | '1h' | '1d'>;
 
-interface CandleData {
-  time: string;
+interface DisplayCandle {
   open: number;
   high: number;
   low: number;
   close: number;
   volume: number;
-  floor: number;
 }
 
 const props = defineProps<{
   project: Project;
 }>();
 
-const { t, locale } = useI18n();
+const { t } = useI18n();
 const { theme } = useLaunchpadTheme();
 const { stableTokenSymbol } = storeToRefs(useLaunchpadStore());
 
 const timeframe = ref<Timeframe>('1d');
-const containerRef = ref<HTMLDivElement | null>(null);
-const dimensions = ref({ width: 680, height: 350 });
-const hoverIndex = ref<number | null>(null);
-const mouseY = ref<number | null>(null);
-const rawCandles = ref<KlineCandle[]>([]);
+const chartContainerRef = ref<HTMLDivElement | null>(null);
+const rawBars = ref<KlineBar[]>([]);
 const klineLoading = ref(false);
 const klineError = ref<string | null>(null);
+const isCrosshairActive = ref(false);
+const inspectedCandle = ref<DisplayCandle | null>(null);
 
+let chart: IChartApi | null = null;
+let closeLineSeries: ISeriesApi<'Line'> | null = null;
+let candleSeries: ISeriesApi<'Candlestick'> | null = null;
+let volumeSeries: ISeriesApi<'Histogram'> | null = null;
+let floorPriceLine: IPriceLine | null = null;
+let currentPriceLine: IPriceLine | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let fetchSeq = 0;
-let pollTimer: ReturnType<typeof setInterval> | null = null;
+let ws: WebSocket | null = null;
+let wsSeq: number | null = null;
+let wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let wsIntentionalClose = false;
 
-const POLL_MS: Record<Timeframe, number> = {
-  '1m': 15_000,
-  '5m': 30_000,
-  '1h': 60_000,
-  '1d': 120_000,
-};
+const timeframes: Timeframe[] = ['1m', '5m', '1h', '1d'];
 
-function stopPolling() {
-  if (pollTimer != null) {
-    clearInterval(pollTimer);
-    pollTimer = null;
+function barToDisplay(bar: KlineBar): DisplayCandle {
+  return {
+    open: Number(bar.open),
+    high: Number(bar.high),
+    low: Number(bar.low),
+    close: Number(bar.close),
+    volume: Number(bar.volumeStable),
+  };
+}
+
+function syncInspectedFromLastBar() {
+  const last = rawBars.value[rawBars.value.length - 1];
+  inspectedCandle.value = last ? barToDisplay(last) : null;
+}
+
+function getChartOptions() {
+  const isLight = theme.value.isLight;
+  return {
+    layout: {
+      background: { color: 'transparent' },
+      textColor: isLight ? '#475569' : '#9ca3af',
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      fontSize: 10,
+    },
+    grid: {
+      vertLines: { color: isLight ? 'rgba(0, 0, 0, 0.04)' : 'rgba(255, 255, 255, 0.04)' },
+      horzLines: { color: isLight ? 'rgba(0, 0, 0, 0.06)' : 'rgba(255, 255, 255, 0.05)' },
+    },
+    crosshair: {
+      vertLine: {
+        color: isLight ? 'rgba(15, 23, 42, 0.25)' : 'rgba(255, 255, 255, 0.25)',
+        labelBackgroundColor: isLight ? '#e2e8f0' : '#1e293b',
+      },
+      horzLine: {
+        color: isLight ? 'rgba(15, 23, 42, 0.25)' : 'rgba(255, 255, 255, 0.25)',
+        labelBackgroundColor: isLight ? '#e2e8f0' : '#1e293b',
+      },
+    },
+    rightPriceScale: {
+      borderVisible: false,
+      autoScale: true,
+    },
+    localization: {
+      priceFormatter: (price: number) => price.toFixed(6),
+    },
+    timeScale: {
+      borderVisible: false,
+      timeVisible: true,
+      secondsVisible: timeframe.value === '1m' || timeframe.value === '5m',
+    },
+    handleScroll: true,
+    handleScale: true,
+  };
+}
+
+function syncChartData(bars: KlineBar[]) {
+  if (!closeLineSeries || !candleSeries || !volumeSeries) return;
+  closeLineSeries.setData(bars.map(toCloseLinePoint));
+  candleSeries.setData(
+    bars.map(toTradeCandlestickPoint).filter((point): point is NonNullable<typeof point> => !!point),
+  );
+  volumeSeries.setData(bars.map(toVolumePoint));
+  chart?.timeScale().fitContent();
+}
+
+function updatePriceLines() {
+  if (!candleSeries) return;
+
+  if (floorPriceLine) {
+    candleSeries.removePriceLine(floorPriceLine);
+    floorPriceLine = null;
+  }
+  if (currentPriceLine) {
+    candleSeries.removePriceLine(currentPriceLine);
+    currentPriceLine = null;
+  }
+
+  const floorPrice = Number(props.project.floorPrice);
+  if (Number.isFinite(floorPrice)) {
+    floorPriceLine = candleSeries.createPriceLine({
+      price: floorPrice,
+      color: '#ec4899',
+      lineWidth: 1,
+      lineStyle: LineStyle.Dashed,
+      axisLabelVisible: true,
+      title: 'Floor',
+    });
+  }
+
+  const currentPrice = Number(props.project.currentPrice);
+  if (Number.isFinite(currentPrice)) {
+    currentPriceLine = candleSeries.createPriceLine({
+      price: currentPrice,
+      color: '#10b981',
+      lineWidth: 1,
+      lineStyle: LineStyle.Solid,
+      axisLabelVisible: true,
+      title: '',
+    });
   }
 }
 
-function startPolling() {
-  stopPolling();
-  const ms = POLL_MS[timeframe.value] ?? 30_000;
-  pollTimer = setInterval(() => {
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+function initChart() {
+  if (!chartContainerRef.value || chart) return;
+
+  chart = createChart(chartContainerRef.value, {
+    ...getChartOptions(),
+    width: chartContainerRef.value.clientWidth,
+    height: Math.max(chartContainerRef.value.clientHeight, 280),
+  });
+
+  closeLineSeries = chart.addSeries(LineSeries, {
+    color: 'rgba(16, 185, 129, 0.55)',
+    lineWidth: 2,
+    priceFormat: KLINE_PRICE_FORMAT,
+    priceLineVisible: false,
+    lastValueVisible: false,
+    crosshairMarkerVisible: true,
+  });
+
+  candleSeries = chart.addSeries(CandlestickSeries, {
+    upColor: '#10b981',
+    downColor: '#f43f5e',
+    borderUpColor: '#10b981',
+    borderDownColor: '#f43f5e',
+    wickUpColor: '#10b981',
+    wickDownColor: '#f43f5e',
+    priceFormat: KLINE_PRICE_FORMAT,
+  });
+
+  volumeSeries = chart.addSeries(HistogramSeries, {
+    priceScaleId: 'volume',
+    priceFormat: { type: 'volume' },
+  });
+
+  chart.priceScale('volume').applyOptions({
+    scaleMargins: { top: 0.78, bottom: 0 },
+  });
+
+  chart.subscribeCrosshairMove((param) => {
+    if (!param.time || !param.point || !candleSeries) {
+      isCrosshairActive.value = false;
+      syncInspectedFromLastBar();
+      return;
+    }
+
+    const candle = param.seriesData.get(candleSeries);
+    const closePoint = closeLineSeries ? param.seriesData.get(closeLineSeries) : undefined;
+    const volume = volumeSeries ? param.seriesData.get(volumeSeries) : undefined;
+    const vol = volume && 'value' in volume ? Number(volume.value) : 0;
+
+    if (candle && 'open' in candle) {
+      isCrosshairActive.value = true;
+      inspectedCandle.value = {
+        open: Number(candle.open),
+        high: Number(candle.high),
+        low: Number(candle.low),
+        close: Number(candle.close),
+        volume: vol,
+      };
+      return;
+    }
+
+    if (closePoint && 'value' in closePoint) {
+      const price = Number(closePoint.value);
+      isCrosshairActive.value = true;
+      inspectedCandle.value = {
+        open: price,
+        high: price,
+        low: price,
+        close: price,
+        volume: vol,
+      };
+      return;
+    }
+
+    isCrosshairActive.value = false;
+    syncInspectedFromLastBar();
+  });
+
+  if (rawBars.value.length) {
+    syncChartData(rawBars.value);
+  }
+  updatePriceLines();
+  syncInspectedFromLastBar();
+}
+
+function destroyChart() {
+  chart?.remove();
+  chart = null;
+  closeLineSeries = null;
+  candleSeries = null;
+  volumeSeries = null;
+  floorPriceLine = null;
+  currentPriceLine = null;
+}
+
+function applyChartTheme() {
+  if (!chart) return;
+  chart.applyOptions(getChartOptions());
+  updatePriceLines();
+}
+
+function clearWsReconnectTimer() {
+  if (wsReconnectTimer != null) {
+    clearTimeout(wsReconnectTimer);
+    wsReconnectTimer = null;
+  }
+}
+
+function scheduleWsReconnect() {
+  clearWsReconnectTimer();
+  wsReconnectTimer = setTimeout(() => {
+    connectWs();
+  }, 3_000);
+}
+
+function disconnectWs() {
+  wsIntentionalClose = true;
+  clearWsReconnectTimer();
+  const address = props.project?.id;
+  if (ws?.readyState === WebSocket.OPEN && address) {
+    ws.send(JSON.stringify({ action: 'unsubscribe', project: address }));
+  }
+  ws?.close();
+  ws = null;
+  wsSeq = null;
+}
+
+function connectWs() {
+  const address = props.project?.id;
+  if (!address) return;
+
+  disconnectWs();
+  wsIntentionalClose = false;
+  wsSeq = null;
+
+  const url = resolveKlineWsUrl();
+  if (!url) return;
+
+  ws = new WebSocket(url);
+
+  ws.onopen = () => {
+    ws?.send(JSON.stringify({ action: 'subscribe', project: address }));
+  };
+
+  ws.onmessage = (event) => {
+    try {
+      const payload: unknown = JSON.parse(event.data);
+      handleWsMessage(payload);
+    } catch {
+      // ignore malformed frames
+    }
+  };
+
+  ws.onclose = () => {
+    ws = null;
+    if (!wsIntentionalClose) {
+      void loadKlines({ silent: true });
+      scheduleWsReconnect();
+    }
+  };
+
+  ws.onerror = () => {
+    ws?.close();
+  };
+}
+
+function handleWsMessage(payload: unknown) {
+  if (!isKlineUpdatedMessage(payload)) return;
+
+  const address = props.project?.id;
+  if (!address || payload.project.toLowerCase() !== address.toLowerCase()) return;
+  if (payload.data.interval !== timeframe.value) return;
+
+  if (wsSeq !== null && payload.sequence !== wsSeq + 1) {
+    wsSeq = payload.sequence;
     void loadKlines({ silent: true });
-  }, ms);
-}
+    return;
+  }
+  wsSeq = payload.sequence;
 
-function handleVisibilityChange() {
-  if (document.visibilityState === 'visible') {
-    void loadKlines({ silent: true });
-  }
-}
+  const nextBars = applyBarUpdate(rawBars.value, payload.data.bar);
+  rawBars.value = nextBars;
 
-function parseOpenTime(value: string | number) {
-  if (typeof value === 'number') {
-    return value > 1e12 ? value : value * 1000;
+  if (!closeLineSeries || !candleSeries || !volumeSeries) return;
+  const bar = payload.data.bar;
+  closeLineSeries.update(toCloseLinePoint(bar));
+  if (!bar.synthetic) {
+    candleSeries.update(toTradeCandlestickPoint(bar)!);
   }
-  const numeric = Number(value);
-  if (Number.isFinite(numeric)) {
-    return numeric > 1e12 ? numeric : numeric * 1000;
-  }
-  const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? parsed : Date.now();
-}
+  volumeSeries.update(toVolumePoint(bar));
 
-function formatTimeLabel(openTime: number, interval: Timeframe) {
-  const d = new Date(openTime);
-  if (interval === '1d') {
-    const month = d.getMonth() + 1;
-    const date = d.getDate();
-    return t('launchpad.detail.chart.dayLabel', { month, date });
+  if (!isCrosshairActive.value) {
+    syncInspectedFromLastBar();
   }
-  if (interval === '1h') {
-    return `${d.getHours()}:00`;
-  }
-  const minutes = d.getMinutes();
-  return `${d.getHours()}:${minutes < 10 ? '0' : ''}${minutes}`;
-}
-
-function shouldShowXLabel(index: number, total: number, interval: Timeframe) {
-  if (total <= 10) return true;
-  if (index === 0 || index === total - 1) return true;
-  const step = interval === '1d' ? Math.ceil(total / 6) : Math.ceil(total / 8);
-  return index % step === 0;
 }
 
 async function loadKlines(options: { silent?: boolean } = {}) {
@@ -119,17 +382,24 @@ async function loadKlines(options: { silent?: boolean } = {}) {
   try {
     const res = await fetchProjectKlines(address, {
       interval: timeframe.value,
-      limit: 200,
+      limit: 500,
+      fill: 'carry',
+      priceBasis: 'curve_spot',
     });
     if (requestId !== fetchSeq) return;
-    rawCandles.value = res.candles ?? [];
+
+    rawBars.value = res.bars ?? res.candles ?? [];
+    wsSeq = null;
+    syncChartData(rawBars.value);
+    if (!isCrosshairActive.value) {
+      syncInspectedFromLastBar();
+    }
     if (!silent) klineError.value = null;
   } catch (error: any) {
     if (requestId !== fetchSeq) return;
-    // 静默轮询失败时保留已有蜡烛，避免闪空
-    if (!silent || rawCandles.value.length === 0) {
+    if (!silent || rawBars.value.length === 0) {
       klineError.value = error?.message || t('launchpad.detail.chart.loadFailed');
-      if (!silent) rawCandles.value = [];
+      if (!silent) rawBars.value = [];
     }
   } finally {
     if (requestId === fetchSeq && !silent) {
@@ -138,194 +408,68 @@ async function loadKlines(options: { silent?: boolean } = {}) {
   }
 }
 
+function handleVisibilityChange() {
+  if (document.visibilityState === 'visible') {
+    void loadKlines({ silent: true });
+  }
+}
+
+function refreshKlineFeed() {
+  void loadKlines();
+  disconnectWs();
+  connectWs();
+}
+
 watch(
   [() => props.project?.id, timeframe],
   () => {
-    hoverIndex.value = null;
-    mouseY.value = null;
-    void loadKlines();
-    startPolling();
+    isCrosshairActive.value = false;
+    refreshKlineFeed();
   },
   { immediate: true },
 );
 
-// 本页成交后 loadProjectDetail 会更新 supply / price，顺带拉一次 K 线
 watch(
-  () => [props.project?.supply, props.project?.currentPrice, props.project?.updatedAt] as const,
-  (next, prev) => {
-    if (!prev) return;
-    if (next[0] === prev[0] && next[1] === prev[1] && next[2] === prev[2]) return;
-    void loadKlines({ silent: true });
+  () => [props.project.floorPrice, props.project.currentPrice] as const,
+  () => {
+    updatePriceLines();
   },
 );
 
-onMounted(() => {
+watch(
+  () => theme.value.isLight,
+  () => {
+    applyChartTheme();
+  },
+);
+
+onMounted(async () => {
   document.addEventListener('visibilitychange', handleVisibilityChange);
-  if (!containerRef.value) return;
+  await nextTick();
+  initChart();
+
+  if (!chartContainerRef.value) return;
   resizeObserver = new ResizeObserver((entries) => {
-    if (!entries.length) return;
+    if (!entries.length || !chart) return;
     const { width, height } = entries[0]!.contentRect;
-    dimensions.value = {
+    chart.applyOptions({
       width: Math.max(width, 300),
       height: Math.max(height, 280),
-    };
+    });
   });
-  resizeObserver.observe(containerRef.value);
+  resizeObserver.observe(chartContainerRef.value);
 });
 
 onUnmounted(() => {
-  stopPolling();
+  fetchSeq += 1;
+  disconnectWs();
   document.removeEventListener('visibilitychange', handleVisibilityChange);
   resizeObserver?.disconnect();
-  fetchSeq += 1;
+  destroyChart();
 });
 
-const candleSeries = computed<CandleData[]>(() => {
-  void locale.value;
-  const floorPrice = Number(props.project.floorPrice);
-  const safeFloor = Number.isFinite(floorPrice) ? floorPrice : 0;
-  const interval = timeframe.value;
-  const candles = rawCandles.value;
-
-  return candles.map((candle, index) => {
-    const open = Number(candle.open);
-    const high = Number(candle.high);
-    const low = Number(candle.low);
-    const close = Number(candle.close);
-    const volume = Number(candle.volumeStable);
-
-    return {
-      time: shouldShowXLabel(index, candles.length, interval)
-        ? formatTimeLabel(parseOpenTime(candle.openTime), interval)
-        : '',
-      open: Number.isFinite(open) ? open : 0,
-      high: Number.isFinite(high) ? high : 0,
-      low: Number.isFinite(low) ? low : 0,
-      close: Number.isFinite(close) ? close : 0,
-      volume: Number.isFinite(volume) ? volume : 0,
-      floor: safeFloor,
-    };
-  });
-});
-
-const scales = computed(() => {
-  const padding = { top: 30, right: 80, bottom: 30, left: 15 };
-  const candles = candleSeries.value;
-
-  if (!candles.length) {
-    return {
-      xScale: () => 0,
-      yScale: () => 0,
-      vScale: () => 0,
-      stepWidth: 0,
-      ...padding,
-      yMin: 0,
-      yMax: 0,
-      maxVolume: 0,
-    };
-  }
-
-  const currentPrice = Number(props.project.currentPrice);
-  const yValues = candles
-    .flatMap((c) => [c.high, c.low, c.floor])
-    .concat(Number.isFinite(currentPrice) ? [currentPrice] : [])
-    .filter(Number.isFinite);
-
-  let yMin = yValues.length ? Math.min(...yValues) : 0;
-  let yMax = yValues.length ? Math.max(...yValues) : 1;
-  let yRange = yMax - yMin;
-
-  // 所有价格相同时（如你给的样例全是 0.001），yRange 为 0 会导致 yScale 除零得到 NaN
-  if (!Number.isFinite(yRange) || yRange <= 0) {
-    const mid = Number.isFinite(yMax) ? yMax : Number.isFinite(yMin) ? yMin : 0;
-    const pad = mid === 0 ? 1e-6 : Math.abs(mid) * 0.1;
-    yMin = Math.max(0, mid - pad);
-    yMax = mid + pad;
-    yRange = yMax - yMin;
-  } else {
-    yMin = Math.max(0, yMin - yRange * 0.12);
-    yMax = yMax + yRange * 0.12;
-    yRange = yMax - yMin;
-  }
-
-  const maxVolume = Math.max(0, ...candles.map((c) => c.volume));
-  const totalWidth = dimensions.value.width;
-  const totalHeight = dimensions.value.height;
-  const availWidth = totalWidth - padding.left - padding.right;
-  const availHeight = totalHeight - padding.top - padding.bottom;
-  const stepWidth = availWidth / candles.length;
-
-  const xScale = (idx: number) => padding.left + idx * stepWidth + stepWidth / 2;
-  const yScale = (val: number) => {
-    if (!Number.isFinite(val) || yRange <= 0) {
-      return padding.top + availHeight / 2;
-    }
-    const pct = (val - yMin) / yRange;
-    return padding.top + (1 - pct) * availHeight;
-  };
-  const vScale = (vol: number) => {
-    if (maxVolume === 0 || !Number.isFinite(vol)) return 0;
-    return (vol / maxVolume) * (availHeight * 0.15);
-  };
-
-  return { xScale, yScale, vScale, stepWidth, ...padding, yMin, yMax, maxVolume };
-});
-
-const inspectedCandle = computed(() => {
-  const candles = candleSeries.value;
-  if (!candles.length) return null;
-  if (hoverIndex.value !== null) return candles[hoverIndex.value]!;
-  return candles[candles.length - 1]!;
-});
-
-const yTicks = computed(() => {
-  const ticks: number[] = [];
-  const step = (scales.value.yMax - scales.value.yMin) / 6;
-  for (let i = 1; i <= 5; i++) {
-    ticks.push(scales.value.yMin + step * i);
-  }
-  return ticks;
-});
-
-const floorAreaPath = computed(() => {
-  const candles = candleSeries.value;
-  if (!candles.length) return { fill: '', line: '' };
-  const s = scales.value;
-  const startX = s.xScale(0);
-  const endX = s.xScale(candles.length - 1);
-  const fillBottomY = dimensions.value.height - s.bottom;
-  const linePoints = candles.map((c, i) => `L ${s.xScale(i)},${s.yScale(c.floor)}`).join(' ');
-  const fill =
-    `M ${startX},${s.yScale(candles[0]!.floor)} ` +
-    linePoints +
-    ` L ${endX},${fillBottomY} L ${startX},${fillBottomY} Z`;
-  const line = `M ${startX},${s.yScale(candles[0]!.floor)} ` + linePoints;
-  return { fill, line };
-});
-
-function handleMouseMove(e: MouseEvent) {
-  const svg = e.currentTarget as SVGSVGElement;
-  const rect = svg.getBoundingClientRect();
-  const x = e.clientX - rect.left;
-  const y = e.clientY - rect.top;
-  const relativeX = x - scales.value.left;
-  const index = Math.floor(relativeX / scales.value.stepWidth);
-
-  if (index >= 0 && index < candleSeries.value.length) {
-    hoverIndex.value = index;
-    mouseY.value = y;
-  } else {
-    hoverIndex.value = null;
-    mouseY.value = null;
-  }
-}
-
-function handleMouseLeave() {
-  hoverIndex.value = null;
-  mouseY.value = null;
-}
-
-const timeframes: Timeframe[] = ['1m', '5m', '1h', '1d'];
+const hasBars = computed(() => rawBars.value.length > 0);
+const displayCandle = computed(() => inspectedCandle.value);
 </script>
 
 <template>
@@ -430,7 +574,7 @@ const timeframes: Timeframe[] = ['1m', '5m', '1h', '1d'];
     </div>
 
     <div
-      v-if="inspectedCandle"
+      v-if="displayCandle"
       class="z-10 flex flex-wrap gap-x-4 gap-y-0.5 border-b px-5 py-1.5 font-mono text-[12px] transition-colors"
       :class="
         theme.isLight
@@ -445,42 +589,42 @@ const timeframes: Timeframe[] = ['1m', '5m', '1h', '1d'];
         Open:
         <span
           :class="
-            inspectedCandle.close >= inspectedCandle.open
+            displayCandle.close >= displayCandle.open
               ? 'text-emerald-555 font-semibold'
               : 'text-rose-555 font-semibold'
           "
         >
-          {{ inspectedCandle.open.toFixed(6) }}
+          {{ displayCandle.open.toFixed(6) }}
         </span>
       </span>
       <span>
         High:
-        <span class="text-emerald-555 font-semibold">{{ inspectedCandle.high.toFixed(6) }}</span>
+        <span class="text-emerald-555 font-semibold">{{ displayCandle.high.toFixed(6) }}</span>
       </span>
       <span>
         Low:
-        <span class="text-rose-555 font-semibold">{{ inspectedCandle.low.toFixed(6) }}</span>
+        <span class="text-rose-555 font-semibold">{{ displayCandle.low.toFixed(6) }}</span>
       </span>
       <span>
         Close:
         <span
           :class="
-            inspectedCandle.close >= inspectedCandle.open
+            displayCandle.close >= displayCandle.open
               ? 'text-emerald-555 font-semibold'
               : 'text-rose-555 font-semibold'
           "
         >
-          {{ inspectedCandle.close.toFixed(6) }}
+          {{ displayCandle.close.toFixed(6) }}
         </span>
       </span>
       <span>
         Vol:
         <span class="font-semibold" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
-          {{ inspectedCandle.volume.toLocaleString() }}
+          {{ displayCandle.volume.toLocaleString() }}
         </span>
       </span>
       <span
-        v-if="hoverIndex !== null"
+        v-if="isCrosshairActive"
         class="ml-auto rounded px-1"
         :class="theme.isLight ? 'bg-slate-200/60 text-slate-700' : 'bg-white/5 text-slate-500'"
       >
@@ -488,9 +632,9 @@ const timeframes: Timeframe[] = ['1m', '5m', '1h', '1d'];
       </span>
     </div>
 
-    <div ref="containerRef" class="relative flex-grow p-4" style="min-height: 280px">
+    <div class="relative flex-grow p-4" style="min-height: 280px">
       <div
-        v-if="klineLoading && !candleSeries.length"
+        v-if="klineLoading && !hasBars"
         class="absolute inset-0 z-20 flex items-center justify-center"
       >
         <Loader2
@@ -521,7 +665,7 @@ const timeframes: Timeframe[] = ['1m', '5m', '1h', '1d'];
       </div>
 
       <div
-        v-else-if="!candleSeries.length"
+        v-else-if="!hasBars"
         class="absolute inset-0 z-20 flex items-center justify-center px-6 text-center"
       >
         <p class="font-mono text-sm" :class="theme.isLight ? 'text-slate-500' : 'text-slate-400'">
@@ -529,196 +673,11 @@ const timeframes: Timeframe[] = ['1m', '5m', '1h', '1d'];
         </p>
       </div>
 
-      <svg
-        v-else
-        :width="dimensions.width"
-        :height="dimensions.height"
-        class="absolute inset-0 cursor-crosshair overflow-visible select-none"
-        @mousemove="handleMouseMove"
-        @mouseleave="handleMouseLeave"
-      >
-        <g v-for="(tick, i) in yTicks" :key="`y-grid-${i}`">
-          <line
-            :x1="scales.left"
-            :y1="scales.yScale(tick)"
-            :x2="dimensions.width - scales.right"
-            :y2="scales.yScale(tick)"
-            :stroke="theme.isLight ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.05)'"
-            stroke-dasharray="2 4"
-          />
-          <text
-            :x="dimensions.width - scales.right + 8"
-            :y="scales.yScale(tick) + 3"
-            :fill="theme.isLight ? 'rgba(71, 85, 105, 0.9)' : 'rgba(156, 163, 175, 0.6)'"
-            font-size="9"
-            font-family="monospace"
-          >
-            {{ tick.toFixed(6) }}
-          </text>
-        </g>
-
-        <rect
-          v-for="(c, i) in candleSeries"
-          :key="`volume-${i}`"
-          :x="scales.xScale(i) - scales.stepWidth * 0.35"
-          :y="dimensions.height - scales.bottom - scales.vScale(c.volume)"
-          :width="scales.stepWidth * 0.7"
-          :height="Math.max(1, scales.vScale(c.volume))"
-          :fill="c.close >= c.open ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)'"
-          :stroke="c.close >= c.open ? 'rgba(16, 185, 129, 0.25)' : 'rgba(239, 68, 68, 0.25)'"
-          stroke-width="0.5"
-        />
-
-        <g v-if="floorAreaPath.fill">
-          <defs>
-            <linearGradient id="pinkFloorGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#ef4444" :stop-opacity="theme.isLight ? 0.08 : 0.15" />
-              <stop offset="100%" stop-color="#ef4444" stop-opacity="0" />
-            </linearGradient>
-          </defs>
-          <path :d="floorAreaPath.fill" fill="url(#pinkFloorGrad)" />
-          <path
-            :d="floorAreaPath.line"
-            fill="none"
-            stroke="#ef4444"
-            stroke-width="1.5"
-            stroke-dasharray="2 3"
-          />
-        </g>
-
-        <g v-for="(c, i) in candleSeries" :key="`candle-${i}`">
-          <line
-            :x1="scales.xScale(i)"
-            :y1="scales.yScale(c.high)"
-            :x2="scales.xScale(i)"
-            :y2="scales.yScale(c.low)"
-            :stroke="c.close >= c.open ? '#10b981' : '#f43f5e'"
-            stroke-width="1.2"
-          />
-          <rect
-            :x="scales.xScale(i) - Math.max(3, scales.stepWidth * 0.7) / 2"
-            :y="Math.min(scales.yScale(c.open), scales.yScale(c.close))"
-            :width="Math.max(3, scales.stepWidth * 0.7)"
-            :height="Math.max(1, Math.abs(scales.yScale(c.open) - scales.yScale(c.close)))"
-            :fill="c.close >= c.open ? '#10b981' : '#f43f5e'"
-            rx="0.5"
-          />
-        </g>
-
-        <g>
-          <line
-            :x1="scales.left"
-            :y1="scales.yScale(project.floorPrice)"
-            :x2="dimensions.width - scales.right"
-            :y2="scales.yScale(project.floorPrice)"
-            stroke="#ef4444"
-            :stroke-opacity="theme.isLight ? 0.3 : 0.4"
-            stroke-width="1"
-            stroke-dasharray="2 2"
-          />
-          <g
-            :transform="`translate(${dimensions.width - scales.right}, ${scales.yScale(project.floorPrice) - 7.5})`"
-          >
-            <rect width="72" height="15" rx="2" fill="#ec4899" />
-            <text
-              x="4"
-              y="10.5"
-              fill="#ffffff"
-              font-size="8"
-              font-family="monospace"
-              font-weight="bold"
-            >
-              Floor {{ project.floorPrice.toFixed(6) }}
-            </text>
-          </g>
-        </g>
-
-        <g>
-          <line
-            :x1="scales.left"
-            :y1="scales.yScale(project.currentPrice)"
-            :x2="dimensions.width - scales.right"
-            :y2="scales.yScale(project.currentPrice)"
-            stroke="#10b981"
-            stroke-opacity="0.6"
-            stroke-width="1.2"
-          />
-          <g
-            :transform="`translate(${dimensions.width - scales.right}, ${scales.yScale(project.currentPrice) - 7.5})`"
-          >
-            <rect width="72" height="15" rx="2" fill="#10b981" />
-            <text
-              x="4"
-              y="10.5"
-              fill="#ffffff"
-              font-size="8"
-              font-family="monospace"
-              font-weight="bold"
-            >
-              {{ project.currentPrice.toFixed(6) }}
-            </text>
-          </g>
-        </g>
-
-        <g v-if="hoverIndex !== null && inspectedCandle">
-          <line
-            :x1="scales.xScale(hoverIndex)"
-            :y1="scales.top"
-            :x2="scales.xScale(hoverIndex)"
-            :y2="dimensions.height - scales.bottom"
-            :stroke="theme.isLight ? 'rgba(0,0,0,0.2)' : 'rgba(255, 255, 255, 0.25)'"
-            stroke-dasharray="3 3"
-            stroke-width="1"
-          />
-          <line
-            v-if="mouseY !== null"
-            :x1="scales.left"
-            :y1="mouseY"
-            :x2="dimensions.width - scales.right"
-            :y2="mouseY"
-            :stroke="theme.isLight ? 'rgba(0,0,0,0.2)' : 'rgba(255, 255, 255, 0.25)'"
-            stroke-dasharray="3 3"
-            stroke-width="1"
-          />
-          <g
-            v-if="inspectedCandle.time"
-            :transform="`translate(${scales.xScale(hoverIndex) - 25}, ${dimensions.height - scales.bottom + 4})`"
-          >
-            <rect
-              width="50"
-              height="14"
-              rx="2"
-              :fill="theme.isLight ? '#f1f5f9' : '#1e293b'"
-              :stroke="theme.isLight ? '#cbd5e1' : 'rgba(255,255,255,0.15)'"
-              stroke-width="0.5"
-            />
-            <text
-              x="25"
-              y="10"
-              text-anchor="middle"
-              :fill="theme.isLight ? '#475569' : '#9ca3af'"
-              font-size="8"
-              font-family="sans-serif"
-            >
-              {{ inspectedCandle.time }}
-            </text>
-          </g>
-        </g>
-
-        <text
-          v-for="(c, i) in candleSeries"
-          v-show="c.time"
-          :key="`x-label-${i}`"
-          :x="scales.xScale(i)"
-          :y="dimensions.height - 8"
-          text-anchor="middle"
-          :fill="theme.isLight ? 'rgba(71, 85, 105, 0.6)' : 'rgba(156, 163, 175, 0.4)'"
-          font-size="9"
-          font-family="sans-serif"
-        >
-          {{ c.time }}
-        </text>
-      </svg>
+      <div
+        ref="chartContainerRef"
+        class="absolute inset-0"
+        :class="{ 'opacity-0 pointer-events-none': !hasBars && !klineError }"
+      />
 
       <div class="pointer-events-none absolute bottom-10 left-5 flex items-center gap-1 opacity-20">
         <TrendingUp class="h-4 w-4" :class="theme.isLight ? 'text-slate-400' : 'text-white'" />

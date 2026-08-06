@@ -139,8 +139,8 @@ export const useLaunchpadStore = defineStore('launchpad', {
   }),
 
   getters: {
-    getProjectById: (state) => (id: string) =>
-      state.projects.find((p) => p.id === id.toLowerCase()),
+    getProjectById: (state) => (id?: string | null) =>
+      id ? state.projects.find((p) => p.id === id.toLowerCase()) : undefined,
     userVotingPower: (state) => Number(state.portfolio?.totalVotingPower || 0),
     governableProjects: (state) =>
       state.projects.filter(
@@ -169,12 +169,12 @@ export const useLaunchpadStore = defineStore('launchpad', {
         totalVotingPower,
       };
     },
-    getGovernanceByProject: (state) => (projectId: string) =>
-      state.governanceByProject[projectId.toLowerCase()],
-    getPoolByProject: (state) => (projectId: string) =>
-      state.poolByProject[projectId.toLowerCase()],
-    getPositionByProject: (state) => (projectId: string) =>
-      state.positionByProject[projectId.toLowerCase()] ?? null,
+    getGovernanceByProject: (state) => (projectId?: string | null) =>
+      projectId ? state.governanceByProject[projectId.toLowerCase()] : undefined,
+    getPoolByProject: (state) => (projectId?: string | null) =>
+      projectId ? state.poolByProject[projectId.toLowerCase()] : undefined,
+    getPositionByProject: (state) => (projectId?: string | null) =>
+      projectId ? (state.positionByProject[projectId.toLowerCase()] ?? null) : null,
     walletConnected: (state) =>
       state.sessionAuthenticated && !!state.walletAddress,
     activeCreatorAddress: (state) => state.walletAddress || '',
@@ -195,7 +195,9 @@ export const useLaunchpadStore = defineStore('launchpad', {
     myCreatedProjects: (state) => {
       if (!state.walletAddress) return [];
       const address = state.walletAddress.toLowerCase();
-      return state.projects.filter((project) => project.creatorAddress.toLowerCase() === address);
+      return state.projects.filter(
+        (project) => (project.creatorAddress || '').toLowerCase() === address,
+      );
     },
   },
 

@@ -21,16 +21,17 @@
       <div class="seedx-shell grid gap-12 md:grid-cols-[1.6fr_1fr_1fr_1fr]">
         <div>
           <router-link to="/home" class="inline-flex items-center gap-3 text-[#f5f7f2]">
-            <span
+            <!-- <span
               class="flex h-7 w-7 items-center justify-center rounded-full bg-[#b8ff47] font-mono text-[12px] font-bold text-[#070a08]"
             >
               SX
-            </span>
+            </span> -->
+            <img src="/logo.png" alt="SeedX" class="h-8 w-8" />
             <span class="font-['Space_Grotesk'] text-xl font-semibold">SeedX</span>
           </router-link>
-          <p class="mt-5 max-w-sm text-xs leading-6 text-[#667066]">
+          <!-- <p class="mt-5 max-w-sm text-xs leading-6 text-[#667066]">
             {{ t('launchpad.footer.tagline') }}
-          </p>
+          </p> -->
         </div>
         <div class="space-y-3 text-xs">
           <div class="font-mono text-[12px] text-[#92998f] uppercase">
@@ -54,20 +55,20 @@
             {{ t('launchpad.nav.dashboard') }}
           </router-link>
         </div>
-        <div class="space-y-3 text-xs">
+        <!-- <div class="space-y-3 text-xs">
           <div class="font-mono text-[12px] text-[#92998f] uppercase">
             {{ t('launchpad.footer.support') }}
           </div>
           <span class="block">{{ t('launchpad.footer.riskDisclosure') }}</span>
           <span class="block">{{ t('launchpad.footer.securityCenter') }}</span>
-        </div>
+        </div> -->
       </div>
-      <div
+      <!-- <div
         class="seedx-shell mt-12 flex flex-col gap-2 border-t border-[#111a13] pt-6 font-mono text-[12px] uppercase md:flex-row md:justify-between"
       >
         <span>{{ t('launchpad.footer.copyright') }}</span>
         <span>{{ t('launchpad.footer.builtOn') }}</span>
-      </div>
+      </div> -->
     </footer>
   </div>
 </template>

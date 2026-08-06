@@ -34,14 +34,14 @@
               <div class="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
-                  class="cursor-pointer text-[11px] text-rose-500 hover:underline"
+                  class="cursor-pointer text-[11px] !text-white hover:underline"
                   @click="toggleUnpledgeForm(position)"
                 >
                   {{ t('launchpad.portfolio.pledge.unpledge') }}
                 </button>
                 <button
                   type="button"
-                  class="cursor-pointer text-[11px] text-sky-500 hover:underline"
+                  class="cursor-pointer text-[11px] !text-white hover:underline"
                   @click="router.push(`/project/${position.projectAddress}`)"
                 >
                   {{ t('launchpad.portfolio.pledge.view') }}
@@ -186,12 +186,13 @@ import { reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
-import TxHistoryList from './TxHistoryList.vue';
 
 import { useLaunchpadTheme } from '@/composables/useLaunchpadTheme';
 import { useLaunchpadStore } from '@/stores/launchpad';
 import type { QuoteUnpledgeResult, UserPosition } from '@/types/api';
 import type { TxHistory } from '@/types/launchpad';
+
+import TxHistoryList from './TxHistoryList.vue';
 
 defineProps<{
   positions: UserPosition[];

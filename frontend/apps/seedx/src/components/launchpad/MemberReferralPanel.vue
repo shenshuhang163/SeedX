@@ -19,7 +19,7 @@
       <Loader2 v-if="memberInfoLoading" class="h-4 w-4 shrink-0 animate-spin text-slate-400" />
     </div>
 
-    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <div
         v-for="item in infoItems"
         :key="item.label"
@@ -115,7 +115,6 @@
 import { formatAddress } from '@packages/utils';
 import { message } from 'ant-design-vue';
 import {
-  Award,
   Check,
   Link2,
   Loader2,
@@ -145,9 +144,6 @@ const bindInput = ref('');
 const binding = ref(false);
 const shareLinkCopied = ref(false);
 
-const memberLevelDisplay = computed(
-  () => store.memberProfile?.memberLevel || emptyValueLabel,
-);
 const inviteCodeValue = computed(
   () => store.memberProfile?.inviteCode || store.userPoints?.inviteCode || '',
 );
@@ -181,11 +177,6 @@ const bindHint = computed(() => {
 });
 
 const infoItems = computed(() => [
-  {
-    label: t('launchpad.wallet.memberLevel'),
-    value: memberLevelDisplay.value,
-    icon: Award,
-  },
   {
     label: t('launchpad.wallet.inviteCode'),
     value: inviteCodeDisplay.value,

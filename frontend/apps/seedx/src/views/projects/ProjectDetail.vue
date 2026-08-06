@@ -85,7 +85,13 @@ const graduationLoading = ref(false);
 const graduationStatus = ref('');
 const poolLoading = ref(false);
 
-const project = computed(() => store.getProjectById(route.params.id as string));
+const projectIdParam = computed(() => {
+  const id = route.params.id;
+  return typeof id === 'string' && id ? id : '';
+});
+const project = computed(() =>
+  projectIdParam.value ? store.getProjectById(projectIdParam.value) : undefined,
+);
 const projectPosition = computed(() => {
   const id = project.value?.id;
   return id ? store.getPositionByProject(id) : null;
@@ -107,27 +113,39 @@ const infinityPosition = computed(
 const poolAnnouncements = computed(() => projectPool.value?.recentAnnouncements || []);
 const poolEvents = computed(() => projectPool.value?.recentPoolEvents || []);
 
+let detailAlive = true;
+
 onMounted(async () => {
-  const projectId = route.params.id as string;
+  const projectId = projectIdParam.value;
   if (!projectId) return;
 
   detailLoading.value = true;
   try {
     await store.loadProjectDetail(projectId);
+    if (!detailAlive) return;
     if (store.walletConnected) {
       await store.refreshTokenBalance(projectId);
     }
+    if (!detailAlive) return;
     if (canGovern.value) {
       await loadProjectGovernance();
     }
+    if (!detailAlive) return;
     const phase = project.value?.lifecycleState || project.value?.status;
     if (phase === 'graduating' || phase === 'graduated') {
       await loadProjectPool();
     }
   } catch (error: any) {
-    message.error(error?.response?.data?.message || error?.message || t('launchpad.detail.messages.loadProjectFailed'));
+    if (!detailAlive) return;
+    message.error(
+      error?.response?.data?.message ||
+        error?.message ||
+        t('launchpad.detail.messages.loadProjectFailed'),
+    );
   } finally {
-    detailLoading.value = false;
+    if (detailAlive) {
+      detailLoading.value = false;
+    }
   }
 });
 
@@ -226,16 +244,16 @@ watch(
             inputAsset === 'cash'
               ? { tokenOut: 'tokenOut' in quote ? quote.tokenOut : '', cashIn: amount }
               : {
-                  tokenOut:
-                    'tokenOut' in quote && quote.tokenOut ? String(quote.tokenOut) : amount,
+                  tokenOut: 'tokenOut' in quote && quote.tokenOut ? String(quote.tokenOut) : amount,
                   cashIn: 'cashIn' in quote ? quote.cashIn : '',
                 };
         } else if (canCurveSell.value && store.walletAddress) {
           const tokenBalance = freePledgeBalance.value;
           if (tokenBalance <= 0) {
             sellQuote.value = null;
-            sellQuoteError.value =
-              t('launchpad.detail.swap.messages.noTokenToSell', { symbol: p.symbol });
+            sellQuoteError.value = t('launchpad.detail.swap.messages.noTokenToSell', {
+              symbol: p.symbol,
+            });
             return;
           }
 
@@ -248,8 +266,10 @@ watch(
           const inputAsset = swapInputAsset.value;
           if (inputAsset === 'token' && swapAmount.value > tokenBalance) {
             sellQuote.value = null;
-            sellQuoteError.value =
-              t('launchpad.detail.swap.messages.sellExceedsBalance', { balance: tokenBalance, symbol: p.symbol });
+            sellQuoteError.value = t('launchpad.detail.swap.messages.sellExceedsBalance', {
+              balance: tokenBalance,
+              symbol: p.symbol,
+            });
             return;
           }
 
@@ -264,8 +284,10 @@ watch(
             const tokenIn = Number('tokenIn' in quote ? quote.tokenIn : 0);
             if (Number.isFinite(tokenIn) && tokenIn > tokenBalance) {
               sellQuote.value = null;
-              sellQuoteError.value =
-                t('launchpad.detail.swap.messages.requiredTokensExceedBalance', { balance: tokenBalance, symbol: p.symbol });
+              sellQuoteError.value = t(
+                'launchpad.detail.swap.messages.requiredTokensExceedBalance',
+                { balance: tokenBalance, symbol: p.symbol },
+              );
               return;
             }
           }
@@ -291,9 +313,7 @@ watch(
             typeof (error as { message: unknown }).message === 'string'
               ? (error as { message: string }).message
               : '';
-          sellQuoteError.value =
-            apiMessage ||
-            t('launchpad.detail.swap.sellQuoteFailed');
+          sellQuoteError.value = apiMessage || t('launchpad.detail.swap.sellQuoteFailed');
         } else {
           sellQuoteError.value = '';
         }
@@ -353,7 +373,7 @@ watch(
           const blocking = (range.constraints || []).find((c) => c.satisfied === false);
           pledgeRangeError.value =
             mapPledgeReasonCode(blocking?.reasonCode, lang.value, blocking?.boundBuyToken) ||
-            (t('launchpad.detail.pledge.messages.noValidRangeReduce'));
+            t('launchpad.detail.pledge.messages.noValidRangeReduce');
           buyTokenInput.value = 0;
           pledgeQuote.value = null;
         }
@@ -424,6 +444,7 @@ watch(
 );
 
 onUnmounted(() => {
+  detailAlive = false;
   if (quoteTimer) clearTimeout(quoteTimer);
   if (pledgeQuoteTimer) clearTimeout(pledgeQuoteTimer);
   if (pledgeRangeTimer) clearTimeout(pledgeRangeTimer);
@@ -710,7 +731,12 @@ const canPledge = canCurveSwap;
 
 const swapLockedReason = computed(() => {
   const state = project.value?.lifecycleState;
-  if (state === 'node_sale' || state === 'launch_failed' || state === 'graduating' || state === 'graduated') {
+  if (
+    state === 'node_sale' ||
+    state === 'launch_failed' ||
+    state === 'graduating' ||
+    state === 'graduated'
+  ) {
     return state;
   }
   return '';
@@ -784,7 +810,9 @@ async function loadProjectGovernance() {
     await store.loadGovernanceSummary(p.id);
   } catch (error: any) {
     message.error(
-      error?.response?.data?.message || error?.message || t('launchpad.detail.graduation.messages.loadGovernanceFailed'),
+      error?.response?.data?.message ||
+        error?.message ||
+        t('launchpad.detail.graduation.messages.loadGovernanceFailed'),
     );
   } finally {
     governanceLoading.value = false;
@@ -800,7 +828,8 @@ async function loadProjectPool() {
     await store.loadProjectPool(p.id);
   } catch (error: any) {
     message.error(
-      error?.response?.data?.message || error?.message ||
+      error?.response?.data?.message ||
+        error?.message ||
         t('launchpad.detail.graduation.messages.loadPoolFailed'),
     );
   } finally {
@@ -839,8 +868,7 @@ async function handleGraduationAction(
     }
     if (!canCollectGraduationFees.value) {
       message.warning(
-        collectUnavailableReason.value ||
-          t('launchpad.detail.graduation.messages.noClaimableFees'),
+        collectUnavailableReason.value || t('launchpad.detail.graduation.messages.noClaimableFees'),
       );
       return;
     }
@@ -856,29 +884,21 @@ async function handleGraduationAction(
       let distributed = false;
       try {
         const status = await fetchTxStatus(txHash);
-        distributed = (status.events || []).some(
-          (event) => event.eventName === 'LPFeeDistributed',
-        );
+        distributed = (status.events || []).some((event) => event.eventName === 'LPFeeDistributed');
       } catch {
         distributed = false;
       }
       if (distributed) {
-        showSuccess(
-          t('launchpad.detail.graduation.messages.feesDistributed'),
-        );
+        showSuccess(t('launchpad.detail.graduation.messages.feesDistributed'));
       } else {
-        message.warning(
-          t('launchpad.detail.graduation.messages.noDistributeEvent'),
-        );
+        message.warning(t('launchpad.detail.graduation.messages.noDistributeEvent'));
       }
       return;
     }
 
     const successMap = {
-      trigger_graduation:
-        t('launchpad.detail.graduation.messages.announceSuccess'),
-      execute_graduation:
-        t('launchpad.detail.graduation.messages.executeSuccess'),
+      trigger_graduation: t('launchpad.detail.graduation.messages.announceSuccess'),
+      execute_graduation: t('launchpad.detail.graduation.messages.executeSuccess'),
     };
     showSuccess(successMap[action]);
   } catch (error: any) {
@@ -889,7 +909,9 @@ async function handleGraduationAction(
       return;
     }
     message.error(
-      error?.response?.data?.message || error?.message || t('launchpad.detail.graduation.messages.actionFailed'),
+      error?.response?.data?.message ||
+        error?.message ||
+        t('launchpad.detail.graduation.messages.actionFailed'),
     );
   } finally {
     graduationLoading.value = false;
@@ -939,37 +961,32 @@ async function handleSwap() {
   }
 
   if (swapAmount.value <= 0) {
-    message.warning(
-      t('launchpad.detail.swap.messages.invalidQuantity'),
-    );
+    message.warning(t('launchpad.detail.swap.messages.invalidQuantity'));
     return;
   }
 
   if (swapType.value === 'buy' && !canCurveBuy.value) {
-    message.warning(
-      t('launchpad.detail.swap.messages.curveBuyUnavailable'),
-    );
+    message.warning(t('launchpad.detail.swap.messages.curveBuyUnavailable'));
     return;
   }
 
   if (swapType.value === 'sell' && !canCurveSell.value) {
-    message.warning(
-      t('launchpad.detail.swap.messages.curveSellUnavailable'),
-    );
+    message.warning(t('launchpad.detail.swap.messages.curveSellUnavailable'));
     return;
   }
 
   if (swapType.value === 'sell') {
     const tokenBalance = freePledgeBalance.value;
     if (tokenBalance <= 0) {
-      message.warning(
-        t('launchpad.detail.swap.messages.noTokenToSell', { symbol: p.symbol }),
-      );
+      message.warning(t('launchpad.detail.swap.messages.noTokenToSell', { symbol: p.symbol }));
       return;
     }
     if (swapInputAsset.value === 'token' && swapAmount.value > tokenBalance) {
       message.warning(
-        t('launchpad.detail.swap.messages.sellExceedsBalance', { balance: tokenBalance, symbol: p.symbol }),
+        t('launchpad.detail.swap.messages.sellExceedsBalance', {
+          balance: tokenBalance,
+          symbol: p.symbol,
+        }),
       );
       return;
     }
@@ -998,8 +1015,7 @@ async function handleSwap() {
       }
       const minTokenOut = applySlippage(quote.tokenOut, 100);
 
-      swapStatus.value =
-        t('launchpad.detail.swap.messages.awaitingSignature');
+      swapStatus.value = t('launchpad.detail.swap.messages.awaitingSignature');
 
       await store.executeProjectAction(p.id, 'buy', {
         cashIn: quote.cashIn,
@@ -1007,7 +1023,10 @@ async function handleSwap() {
       });
 
       showSuccess(
-        t('launchpad.detail.swap.messages.buySuccess', { tokenOut: quote.tokenOut, symbol: p.symbol }),
+        t('launchpad.detail.swap.messages.buySuccess', {
+          tokenOut: quote.tokenOut,
+          symbol: p.symbol,
+        }),
       );
     } else {
       const amount = String(swapAmount.value);
@@ -1016,9 +1035,8 @@ async function handleSwap() {
         quote =
           swapInputAsset.value === 'token'
             ? {
-                cashOut: (
-                  await store.quoteSell(p.id, amount, undefined, { showError: false })
-                ).cashOut,
+                cashOut: (await store.quoteSell(p.id, amount, undefined, { showError: false }))
+                  .cashOut,
                 tokenIn: amount,
               }
             : {
@@ -1030,14 +1048,16 @@ async function handleSwap() {
       }
       if (Number(quote.tokenIn) > freePledgeBalance.value) {
         message.warning(
-          t('launchpad.detail.swap.messages.sellExceedsBalance', { balance: freePledgeBalance.value, symbol: p.symbol }),
+          t('launchpad.detail.swap.messages.sellExceedsBalance', {
+            balance: freePledgeBalance.value,
+            symbol: p.symbol,
+          }),
         );
         return;
       }
       const minCashOut = applySlippage(quote.cashOut, 100);
 
-      swapStatus.value =
-        t('launchpad.detail.swap.messages.awaitingSignature');
+      swapStatus.value = t('launchpad.detail.swap.messages.awaitingSignature');
 
       await store.executeProjectAction(p.id, 'sell', {
         tokenIn: quote.tokenIn,
@@ -1045,11 +1065,18 @@ async function handleSwap() {
       });
 
       showSuccess(
-        t('launchpad.detail.swap.messages.sellSuccess', { cashOut: quote.cashOut, stableSymbol: store.stableTokenSymbol }),
+        t('launchpad.detail.swap.messages.sellSuccess', {
+          cashOut: quote.cashOut,
+          stableSymbol: store.stableTokenSymbol,
+        }),
       );
     }
   } catch (error: any) {
-    message.error(error?.response?.data?.message || error?.message || t('launchpad.detail.swap.messages.transactionFailed'));
+    message.error(
+      error?.response?.data?.message ||
+        error?.message ||
+        t('launchpad.detail.swap.messages.transactionFailed'),
+    );
   } finally {
     swapLoading.value = false;
   }
@@ -1065,35 +1092,33 @@ async function handleNodePurchase() {
   }
 
   if (nodeInput.value <= 0 || !Number.isInteger(nodeInput.value) || nodeInput.value > 100) {
-    message.warning(
-      t('launchpad.detail.node.messages.invalidNodeAmount'),
-    );
+    message.warning(t('launchpad.detail.node.messages.invalidNodeAmount'));
     return;
   }
 
   const avail = p.totalNodes - p.soldNodes;
   if (nodeInput.value > avail) {
-    message.warning(
-      t('launchpad.detail.node.messages.nodesRemain', { avail }),
-    );
+    message.warning(t('launchpad.detail.node.messages.nodesRemain', { avail }));
     return;
   }
 
   const cost = nodeInput.value * p.nodePrice;
   if (!hasAltToken.value && walletBalance.value.usdt < cost) {
     message.warning(
-      t('launchpad.detail.node.messages.insufficientStable', { stableSymbol: store.stableTokenSymbol, cost, balance: walletBalance.value.usdt }),
+      t('launchpad.detail.node.messages.insufficientStable', {
+        stableSymbol: store.stableTokenSymbol,
+        cost,
+        balance: walletBalance.value.usdt,
+      }),
     );
     return;
   }
 
   nodePurchaseLoading.value = true;
-  nodePurchaseStatus.value =
-    t('launchpad.detail.node.messages.preparing');
+  nodePurchaseStatus.value = t('launchpad.detail.node.messages.preparing');
 
   try {
-    nodePurchaseStatus.value =
-      t('launchpad.detail.node.messages.purchaseAwaitingSignature');
+    nodePurchaseStatus.value = t('launchpad.detail.node.messages.purchaseAwaitingSignature');
 
     const prevSold = p.soldNodes;
     const purchased = nodeInput.value;
@@ -1121,11 +1146,13 @@ async function handleNodePurchase() {
       }
     }
 
-    showSuccess(
-      t('launchpad.detail.node.messages.subscribeSuccess', { count: purchased }),
-    );
+    showSuccess(t('launchpad.detail.node.messages.subscribeSuccess', { count: purchased }));
   } catch (error: any) {
-    message.error(error?.response?.data?.message || error?.message || t('launchpad.detail.node.messages.subscribeFailed'));
+    message.error(
+      error?.response?.data?.message ||
+        error?.message ||
+        t('launchpad.detail.node.messages.subscribeFailed'),
+    );
   } finally {
     nodePurchaseLoading.value = false;
   }
@@ -1146,19 +1173,17 @@ async function handleNodeLifecycleAction(
     const p = project.value;
     if (p && p.lifecycleState === 'node_sale' && !isNodeSaleExpired.value) {
       message.warning(
-        t('launchpad.detail.node.messages.saleNotEnded', { deadlineSuffix: nodeSaleDeadlineText.value ? ` (${nodeSaleDeadlineText.value})` : '' }),
+        t('launchpad.detail.node.messages.saleNotEnded', {
+          deadlineSuffix: nodeSaleDeadlineText.value ? ` (${nodeSaleDeadlineText.value})` : '',
+        }),
       );
       return;
     }
     if (p && p.soldNodes >= p.totalNodes) {
-      message.warning(
-        t('launchpad.detail.node.messages.allNodesSold'),
-      );
+      message.warning(t('launchpad.detail.node.messages.allNodesSold'));
       return;
     }
-    message.warning(
-      t('launchpad.detail.node.messages.markFailedUnavailable'),
-    );
+    message.warning(t('launchpad.detail.node.messages.markFailedUnavailable'));
     return;
   }
 
@@ -1168,16 +1193,19 @@ async function handleNodeLifecycleAction(
   try {
     await store.executeProjectAction(p.id, action);
     const successMap = {
-      mark_launch_failed:
-        t('launchpad.detail.node.messages.launchMarkedFailed'),
-      claim_refund:
-        t('launchpad.detail.node.messages.stableRefundSubmitted', { stableSymbol: store.stableTokenSymbol }),
-      claim_alt_token:
-        t('launchpad.detail.node.messages.attachedAssetSubmitted'),
+      mark_launch_failed: t('launchpad.detail.node.messages.launchMarkedFailed'),
+      claim_refund: t('launchpad.detail.node.messages.stableRefundSubmitted', {
+        stableSymbol: store.stableTokenSymbol,
+      }),
+      claim_alt_token: t('launchpad.detail.node.messages.attachedAssetSubmitted'),
     };
     showSuccess(successMap[action]);
   } catch (error: any) {
-    message.error(error?.response?.data?.message || error?.message || t('launchpad.detail.node.messages.actionFailed'));
+    message.error(
+      error?.response?.data?.message ||
+        error?.message ||
+        t('launchpad.detail.node.messages.actionFailed'),
+    );
   } finally {
     nodeActionLoading.value = false;
   }
@@ -1203,52 +1231,42 @@ async function handlePledgeLock() {
   }
 
   if (pledgeInput.value <= 0 || buyTokenInput.value <= 0) {
-    message.warning(
-      t('launchpad.detail.pledge.messages.enterBothAmounts'),
-    );
+    message.warning(t('launchpad.detail.pledge.messages.enterBothAmounts'));
     return;
   }
 
   if (!pledgeBuyRange.value?.rangeAvailable) {
-    message.warning(
-      pledgeRangeError.value ||
-        t('launchpad.detail.pledge.messages.noValidRange'),
-    );
+    message.warning(pledgeRangeError.value || t('launchpad.detail.pledge.messages.noValidRange'));
     return;
   }
 
   const min = Number(pledgeBuyRange.value.minBuyToken);
-  const max = Number(
-    pledgeBuyRange.value.effectiveMaxBuyToken || pledgeBuyRange.value.maxBuyToken,
-  );
+  const max = Number(pledgeBuyRange.value.effectiveMaxBuyToken || pledgeBuyRange.value.maxBuyToken);
   if (buyTokenInput.value < min || buyTokenInput.value > max) {
     message.warning(
-      t('launchpad.detail.pledge.messages.buyAmountOutOfRange', { min: formatPledgeRangeNum(min), max: formatPledgeRangeNum(max) }),
+      t('launchpad.detail.pledge.messages.buyAmountOutOfRange', {
+        min: formatPledgeRangeNum(min),
+        max: formatPledgeRangeNum(max),
+      }),
     );
     return;
   }
 
   if (pledgeInput.value > buyTokenInput.value) {
-    message.warning(
-      t('launchpad.detail.pledge.messages.pledgeExceedsBuy'),
-    );
+    message.warning(t('launchpad.detail.pledge.messages.pledgeExceedsBuy'));
     return;
   }
 
   if (!canPledge.value) {
-    message.warning(
-      t('launchpad.detail.pledge.messages.tradingNotStarted'),
-    );
+    message.warning(t('launchpad.detail.pledge.messages.tradingNotStarted'));
     return;
   }
 
   pledgeLockLoading.value = true;
-  pledgeLockStatus.value =
-    t('launchpad.detail.pledge.messages.preparing');
+  pledgeLockStatus.value = t('launchpad.detail.pledge.messages.preparing');
 
   try {
-    pledgeLockStatus.value =
-      t('launchpad.detail.pledge.messages.awaitingSignature');
+    pledgeLockStatus.value = t('launchpad.detail.pledge.messages.awaitingSignature');
 
     const pledgeToken = String(pledgeInput.value);
     const buyToken = String(buyTokenInput.value);
@@ -1263,11 +1281,7 @@ async function handlePledgeLock() {
 
     const maxUserPay = (
       applySlippageCeiling as (value: string, bps: number, decimals: number) => string
-    )(
-      preview.userPayStable,
-      100,
-      store.publicConfig?.stableTokenDecimals ?? 6,
-    );
+    )(preview.userPayStable, 100, store.publicConfig?.stableTokenDecimals ?? 6);
 
     await store.executeProjectAction(p.id, 'pledge_buy', {
       pledgeToken,
@@ -1276,7 +1290,11 @@ async function handlePledgeLock() {
     });
 
     showSuccess(
-      t('launchpad.detail.pledge.messages.submitSuccess', { pledge: pledgeInput.value, buy: buyTokenInput.value, symbol: p.symbol }),
+      t('launchpad.detail.pledge.messages.submitSuccess', {
+        pledge: pledgeInput.value,
+        buy: buyTokenInput.value,
+        symbol: p.symbol,
+      }),
     );
   } catch (error: any) {
     message.error(
@@ -1573,7 +1591,7 @@ function eventTypeBadge(type: string) {
               ${{ project.floorPrice.toFixed(6) }}
             </span>
           </div>
-          <div class="flex items-center justify-between">
+          <!-- <div class="flex items-center justify-between">
             <span
               class="text-[12px] uppercase"
               :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
@@ -1593,7 +1611,7 @@ function eventTypeBadge(type: string) {
                 / ${{ project.targetAmount.toLocaleString() }}
               </template>
             </span>
-          </div>
+          </div> -->
         </div>
       </div>
     </div>
@@ -1617,7 +1635,8 @@ function eventTypeBadge(type: string) {
               }}
             </span>
             <span class="font-bold" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
-              {{ currentSupplyPercentage.toFixed(1) }}% {{ t('launchpad.detail.overview.progressFull') }}
+              {{ currentSupplyPercentage.toFixed(1) }}%
+              {{ t('launchpad.detail.overview.progressFull') }}
             </span>
           </div>
           <div
@@ -1718,11 +1737,11 @@ function eventTypeBadge(type: string) {
                 >
                   {{ t('launchpad.detail.swap.moduleTitle') }}
                 </span>
-                <span
+                <!-- <span
                   class="rounded border border-amber-400/20 bg-amber-500/5 px-1.5 py-0.5 font-mono text-[12px] text-amber-600 uppercase"
                 >
                   {{ t('launchpad.detail.swap.avmBadge') }}
-                </span>
+                </span> -->
               </div>
 
               <div
@@ -1967,11 +1986,7 @@ function eventTypeBadge(type: string) {
                   @click="handleSwap"
                 >
                   <Loader2 v-if="swapLoading" class="h-4 w-4 shrink-0 animate-spin" />
-                  {{
-                    swapLoading
-                      ? swapStatus
-                      : t('launchpad.detail.swap.submitButton')
-                  }}
+                  {{ swapLoading ? swapStatus : t('launchpad.detail.swap.submitButton') }}
                 </button>
               </div>
             </div>
@@ -2065,7 +2080,8 @@ function eventTypeBadge(type: string) {
                   "
                 >
                   <div>
-                    {{ t('launchpad.detail.node.attachedAssetPerNode') }}: {{ altTokenPerNodeAmount }} × {{ nodeInput }} =
+                    {{ t('launchpad.detail.node.attachedAssetPerNode') }}:
+                    {{ altTokenPerNodeAmount }} × {{ nodeInput }} =
                     {{ nodeAltTokenRequired }}
                   </div>
                   <div class="mt-1 opacity-80">
@@ -2111,9 +2127,7 @@ function eventTypeBadge(type: string) {
               >
                 <Loader2 v-if="nodeActionLoading" class="h-4 w-4 shrink-0 animate-spin" />
                 {{
-                  nodeActionLoading
-                    ? nodeActionStatus
-                    : t('launchpad.detail.node.markLaunchFailed')
+                  nodeActionLoading ? nodeActionStatus : t('launchpad.detail.node.markLaunchFailed')
                 }}
               </button>
               <p
@@ -2125,9 +2139,7 @@ function eventTypeBadge(type: string) {
                     : 'border-white/5 bg-white/[0.02] text-slate-400'
                 "
               >
-                {{
-                  t('launchpad.detail.node.deadlineHint', { deadline: nodeSaleDeadlineText })
-                }}
+                {{ t('launchpad.detail.node.deadlineHint', { deadline: nodeSaleDeadlineText }) }}
               </p>
             </div>
 
@@ -2203,14 +2215,14 @@ function eventTypeBadge(type: string) {
                   {{ t('launchpad.detail.node.fullySubscribed') }}
                 </span>
               </div>
-              <p
+              <!-- <p
                 class="font-sans text-[12px] leading-relaxed"
                 :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-400'"
               >
                 {{
                   t('launchpad.detail.node.fullySubscribedDesc', { totalNodes: project.totalNodes })
                 }}
-              </p>
+              </p> -->
             </div>
           </div>
 
@@ -2270,12 +2282,12 @@ function eventTypeBadge(type: string) {
                 <span>
                   {{
                     swapLockedReason === 'graduating'
-                        ? t('launchpad.detail.pledge.locked.graduating.title')
-                        : swapLockedReason === 'graduated'
-                          ? t('launchpad.detail.pledge.locked.graduated.title')
-                          : swapLockedReason === 'launch_failed'
-                            ? t('launchpad.detail.pledge.locked.launch_failed.title')
-                            : t('launchpad.detail.pledge.locked.default.title')
+                      ? t('launchpad.detail.pledge.locked.graduating.title')
+                      : swapLockedReason === 'graduated'
+                        ? t('launchpad.detail.pledge.locked.graduated.title')
+                        : swapLockedReason === 'launch_failed'
+                          ? t('launchpad.detail.pledge.locked.launch_failed.title')
+                          : t('launchpad.detail.pledge.locked.default.title')
                   }}
                 </span>
               </div>
@@ -2306,202 +2318,205 @@ function eventTypeBadge(type: string) {
             </div>
 
             <template v-else>
-            <div class="space-y-2.5 font-sans">
-              <div class="flex items-center justify-between gap-2">
+              <div class="space-y-2.5 font-sans">
+                <div class="flex items-center justify-between gap-2">
+                  <label
+                    class="block text-[12px] uppercase"
+                    :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+                  >
+                    {{ t('launchpad.detail.pledge.pledgeTokenLabel') }}
+                  </label>
+                  <span
+                    class="font-mono text-[11px]"
+                    :class="theme.isLight ? 'text-slate-500' : 'text-slate-500'"
+                  >
+                    {{
+                      t('launchpad.detail.pledge.availBalance', {
+                        balance: freePledgeBalance.toLocaleString(undefined, {
+                          maximumFractionDigits: 4,
+                        }),
+                      })
+                    }}
+                    {{ project.symbol }}
+                  </span>
+                </div>
+                <div
+                  class="flex items-center gap-3 rounded-xl border p-3 transition-colors"
+                  :class="
+                    theme.isLight ? 'border-slate-200 bg-white' : 'border-white/5 bg-slate-950'
+                  "
+                >
+                  <input
+                    v-model.number="pledgeInput"
+                    type="number"
+                    min="0"
+                    :max="pledgeTokenMax > 0 ? pledgeTokenMax : undefined"
+                    class="flex-grow bg-transparent text-base font-bold focus:outline-none"
+                    :class="theme.isLight ? 'text-slate-950' : 'text-white'"
+                  />
+                  <span class="font-mono text-slate-500 uppercase">{{ project.symbol }}</span>
+                </div>
+                <p
+                  class="font-mono text-[11px] leading-relaxed"
+                  :class="theme.isLight ? 'text-slate-500' : 'text-slate-500'"
+                >
+                  {{ pledgeTokenRangeHint }}
+                </p>
                 <label
                   class="block text-[12px] uppercase"
                   :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
                 >
-                  {{ t('launchpad.detail.pledge.pledgeTokenLabel') }}
+                  {{ t('launchpad.detail.pledge.buyTokenLabel') }}
                 </label>
-                <span
-                  class="font-mono text-[11px]"
+                <div
+                  class="flex items-center gap-3 rounded-xl border p-3 transition-colors"
+                  :class="
+                    !pledgeBuyRange?.rangeAvailable
+                      ? theme.isLight
+                        ? 'border-slate-200 bg-slate-100 opacity-70'
+                        : 'border-white/5 bg-slate-950 opacity-60'
+                      : theme.isLight
+                        ? 'border-slate-200 bg-white'
+                        : 'border-white/5 bg-slate-950'
+                  "
+                >
+                  <input
+                    v-model.number="buyTokenInput"
+                    type="number"
+                    :min="buyTokenRange.min"
+                    :max="buyTokenRange.max ?? undefined"
+                    :disabled="!pledgeBuyRange?.rangeAvailable"
+                    class="flex-grow bg-transparent text-base font-bold focus:outline-none disabled:cursor-not-allowed"
+                    :class="theme.isLight ? 'text-slate-950' : 'text-white'"
+                  />
+                  <div class="flex shrink-0 gap-1">
+                    <button
+                      type="button"
+                      class="rounded-lg border px-2 py-1 font-mono text-[12px]"
+                      :class="
+                        theme.isLight
+                          ? 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                          : 'border-white/10 text-slate-400 hover:bg-white/5'
+                      "
+                      :disabled="!pledgeBuyRange?.rangeAvailable"
+                      @click="applyRecommendedBuyToken('min')"
+                    >
+                      {{ t('launchpad.detail.pledge.minExecutable') }}
+                    </button>
+                    <button
+                      type="button"
+                      class="rounded-lg border px-2 py-1 font-mono text-[12px]"
+                      :class="
+                        theme.isLight
+                          ? 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                          : 'border-white/10 text-slate-400 hover:bg-white/5'
+                      "
+                      :disabled="!pledgeBuyRange?.rangeAvailable"
+                      @click="applyRecommendedBuyToken('max')"
+                    >
+                      {{ t('launchpad.detail.pledge.maxExecutable') }}
+                    </button>
+                  </div>
+                </div>
+                <p
+                  class="font-mono text-[11px] leading-relaxed"
                   :class="theme.isLight ? 'text-slate-500' : 'text-slate-500'"
                 >
-                  {{
-                    t('launchpad.detail.pledge.availBalance', {
-                      balance: freePledgeBalance.toLocaleString(undefined, {
-                        maximumFractionDigits: 4,
-                      }),
-                    })
-                  }}
-                  {{ project.symbol }}
-                </span>
-              </div>
-              <div
-                class="flex items-center gap-3 rounded-xl border p-3 transition-colors"
-                :class="theme.isLight ? 'border-slate-200 bg-white' : 'border-white/5 bg-slate-950'"
-              >
-                <input
-                  v-model.number="pledgeInput"
-                  type="number"
-                  min="0"
-                  :max="pledgeTokenMax > 0 ? pledgeTokenMax : undefined"
-                  class="flex-grow bg-transparent text-base font-bold focus:outline-none"
-                  :class="theme.isLight ? 'text-slate-950' : 'text-white'"
-                />
-                <span class="font-mono text-slate-500 uppercase">{{ project.symbol }}</span>
-              </div>
-              <p
-                class="font-mono text-[11px] leading-relaxed"
-                :class="theme.isLight ? 'text-slate-500' : 'text-slate-500'"
-              >
-                {{ pledgeTokenRangeHint }}
-              </p>
-              <label
-                class="block text-[12px] uppercase"
-                :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
-              >
-                {{ t('launchpad.detail.pledge.buyTokenLabel') }}
-              </label>
-              <div
-                class="flex items-center gap-3 rounded-xl border p-3 transition-colors"
-                :class="
-                  !pledgeBuyRange?.rangeAvailable
-                    ? theme.isLight
-                      ? 'border-slate-200 bg-slate-100 opacity-70'
-                      : 'border-white/5 bg-slate-950 opacity-60'
-                    : theme.isLight
-                      ? 'border-slate-200 bg-white'
-                      : 'border-white/5 bg-slate-950'
-                "
-              >
-                <input
-                  v-model.number="buyTokenInput"
-                  type="number"
-                  :min="buyTokenRange.min"
-                  :max="buyTokenRange.max ?? undefined"
-                  :disabled="!pledgeBuyRange?.rangeAvailable"
-                  class="flex-grow bg-transparent text-base font-bold focus:outline-none disabled:cursor-not-allowed"
-                  :class="theme.isLight ? 'text-slate-950' : 'text-white'"
-                />
-                <div class="flex shrink-0 gap-1">
-                  <button
-                    type="button"
-                    class="rounded-lg border px-2 py-1 font-mono text-[12px]"
-                    :class="
-                      theme.isLight
-                        ? 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                        : 'border-white/10 text-slate-400 hover:bg-white/5'
-                    "
-                    :disabled="!pledgeBuyRange?.rangeAvailable"
-                    @click="applyRecommendedBuyToken('min')"
-                  >
-                    {{ t('launchpad.detail.pledge.minExecutable') }}
-                  </button>
-                  <button
-                    type="button"
-                    class="rounded-lg border px-2 py-1 font-mono text-[12px]"
-                    :class="
-                      theme.isLight
-                        ? 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                        : 'border-white/10 text-slate-400 hover:bg-white/5'
-                    "
-                    :disabled="!pledgeBuyRange?.rangeAvailable"
-                    @click="applyRecommendedBuyToken('max')"
-                  >
-                    {{ t('launchpad.detail.pledge.maxExecutable') }}
-                  </button>
+                  {{ buyTokenRangeHint }}
+                </p>
+                <div
+                  v-if="pledgeRangeError"
+                  class="rounded-lg border px-3 py-2 text-[11px]"
+                  :class="
+                    theme.isLight
+                      ? 'border-amber-200 bg-amber-50 text-amber-800'
+                      : 'border-amber-500/20 bg-amber-500/10 text-amber-200'
+                  "
+                >
+                  {{ pledgeRangeError }}
+                </div>
+                <div
+                  v-if="pledgeQuoteError"
+                  class="rounded-lg border px-3 py-2 text-[11px]"
+                  :class="
+                    theme.isLight
+                      ? 'border-amber-200 bg-amber-50 text-amber-800'
+                      : 'border-amber-500/20 bg-amber-500/10 text-amber-200'
+                  "
+                >
+                  {{ pledgeQuoteError }}
+                </div>
+                <div
+                  v-if="pledgeQuote"
+                  class="space-y-1 rounded-lg border px-3 py-2 text-[11px]"
+                  :class="
+                    theme.isLight
+                      ? 'border-slate-200 bg-slate-50 text-slate-600'
+                      : 'border-white/5 bg-slate-950 text-slate-400'
+                  "
+                >
+                  <div class="flex justify-between">
+                    <span>{{ t('launchpad.detail.pledge.curveCost') }}</span>
+                    <span>{{ pledgeQuote.curveCostStable }} {{ store.stableTokenSymbol }}</span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span>{{ t('launchpad.detail.pledge.buyFee') }}</span>
+                    <span>{{ pledgeQuote.feeStable }} {{ store.stableTokenSymbol }}</span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span>{{ t('launchpad.detail.pledge.borrowedCredit') }}</span>
+                    <span>{{ pledgeQuote.borrowedStable }} {{ store.stableTokenSymbol }}</span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span>{{ t('launchpad.detail.pledge.estSelfPay') }}</span>
+                    <span
+                      class="font-bold"
+                      :class="theme.isLight ? 'text-slate-900' : 'text-white'"
+                    >
+                      {{ pledgeQuote.userPayStable }} {{ store.stableTokenSymbol }}
+                    </span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span>{{ t('launchpad.detail.pledge.selfPayRatio') }}</span>
+                    <span>{{ pledgeQuote.selfPayPct }}%</span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span>{{ t('launchpad.detail.pledge.postPledgeRatio') }}</span>
+                    <span>{{ pledgeQuote.postPledgeRatioPct }}%</span>
+                  </div>
                 </div>
               </div>
-              <p
-                class="font-mono text-[11px] leading-relaxed"
-                :class="theme.isLight ? 'text-slate-500' : 'text-slate-500'"
-              >
-                {{ buyTokenRangeHint }}
-              </p>
-              <div
-                v-if="pledgeRangeError"
-                class="rounded-lg border px-3 py-2 text-[11px]"
-                :class="
-                  theme.isLight
-                    ? 'border-amber-200 bg-amber-50 text-amber-800'
-                    : 'border-amber-500/20 bg-amber-500/10 text-amber-200'
-                "
-              >
-                {{ pledgeRangeError }}
-              </div>
-              <div
-                v-if="pledgeQuoteError"
-                class="rounded-lg border px-3 py-2 text-[11px]"
-                :class="
-                  theme.isLight
-                    ? 'border-amber-200 bg-amber-50 text-amber-800'
-                    : 'border-amber-500/20 bg-amber-500/10 text-amber-200'
-                "
-              >
-                {{ pledgeQuoteError }}
-              </div>
-              <div
-                v-if="pledgeQuote"
-                class="space-y-1 rounded-lg border px-3 py-2 text-[11px]"
-                :class="
-                  theme.isLight
-                    ? 'border-slate-200 bg-slate-50 text-slate-600'
-                    : 'border-white/5 bg-slate-950 text-slate-400'
-                "
-              >
-                <div class="flex justify-between">
-                  <span>{{ t('launchpad.detail.pledge.curveCost') }}</span>
-                  <span>{{ pledgeQuote.curveCostStable }} {{ store.stableTokenSymbol }}</span>
-                </div>
-                <div class="flex justify-between">
-                  <span>{{ t('launchpad.detail.pledge.buyFee') }}</span>
-                  <span>{{ pledgeQuote.feeStable }} {{ store.stableTokenSymbol }}</span>
-                </div>
-                <div class="flex justify-between">
-                  <span>{{ t('launchpad.detail.pledge.borrowedCredit') }}</span>
-                  <span>{{ pledgeQuote.borrowedStable }} {{ store.stableTokenSymbol }}</span>
-                </div>
-                <div class="flex justify-between">
-                  <span>{{ t('launchpad.detail.pledge.estSelfPay') }}</span>
-                  <span class="font-bold" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
-                    {{ pledgeQuote.userPayStable }} {{ store.stableTokenSymbol }}
-                  </span>
-                </div>
-                <div class="flex justify-between">
-                  <span>{{ t('launchpad.detail.pledge.selfPayRatio') }}</span>
-                  <span>{{ pledgeQuote.selfPayPct }}%</span>
-                </div>
-                <div class="flex justify-between">
-                  <span>{{ t('launchpad.detail.pledge.postPledgeRatio') }}</span>
-                  <span>{{ pledgeQuote.postPledgeRatioPct }}%</span>
-                </div>
-              </div>
-            </div>
 
-            <button
-              type="button"
-              :disabled="
-                pledgeLockLoading ||
-                !walletConnected ||
-                !pledgeBuyRange?.rangeAvailable ||
-                !pledgeQuote ||
-                !!pledgeQuoteError
-              "
-              class="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border py-3 font-mono text-xs font-bold transition-all"
-              :class="
-                pledgeLockLoading ||
-                !walletConnected ||
-                !pledgeBuyRange?.rangeAvailable ||
-                !pledgeQuote ||
-                !!pledgeQuoteError
-                  ? theme.isLight
-                    ? 'cursor-not-allowed border-indigo-200/50 bg-indigo-50/50 text-indigo-700/50 opacity-60'
-                    : 'cursor-not-allowed border-amber-500/10 bg-amber-500/5 text-[#f7d794]/50 opacity-60'
-                  : theme.isLight
-                    ? 'border-indigo-200 bg-indigo-50 text-indigo-700 shadow-xs hover:bg-indigo-100/80'
-                    : 'border border-amber-500/20 bg-amber-500/10 text-[#f7d794] hover:bg-amber-500/20'
-              "
-              @click="handlePledgeLock"
-            >
-              <Loader2 v-if="pledgeLockLoading" class="h-4 w-4 shrink-0 animate-spin" />
-              {{
-                pledgeLockLoading
-                  ? pledgeLockStatus
-                  : t('launchpad.detail.pledge.confirmButton')
-              }}
-            </button>
+              <button
+                type="button"
+                :disabled="
+                  pledgeLockLoading ||
+                  !walletConnected ||
+                  !pledgeBuyRange?.rangeAvailable ||
+                  !pledgeQuote ||
+                  !!pledgeQuoteError
+                "
+                class="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border py-3 font-mono text-xs font-bold transition-all"
+                :class="
+                  pledgeLockLoading ||
+                  !walletConnected ||
+                  !pledgeBuyRange?.rangeAvailable ||
+                  !pledgeQuote ||
+                  !!pledgeQuoteError
+                    ? theme.isLight
+                      ? 'cursor-not-allowed border-indigo-200/50 bg-indigo-50/50 text-indigo-700/50 opacity-60'
+                      : 'cursor-not-allowed border-amber-500/10 bg-amber-500/5 text-[#f7d794]/50 opacity-60'
+                    : theme.isLight
+                      ? 'border-indigo-200 bg-indigo-50 text-indigo-700 shadow-xs hover:bg-indigo-100/80'
+                      : 'border border-amber-500/20 bg-amber-500/10 text-[#f7d794] hover:bg-amber-500/20'
+                "
+                @click="handlePledgeLock"
+              >
+                <Loader2 v-if="pledgeLockLoading" class="h-4 w-4 shrink-0 animate-spin" />
+                {{
+                  pledgeLockLoading ? pledgeLockStatus : t('launchpad.detail.pledge.confirmButton')
+                }}
+              </button>
             </template>
           </div>
 
@@ -2602,7 +2617,9 @@ function eventTypeBadge(type: string) {
                   </span>
                 </div>
                 <div class="flex justify-between gap-3">
-                  <span class="shrink-0">{{ t('launchpad.detail.graduation.graduatedPoolId') }}</span>
+                  <span class="shrink-0">
+                    {{ t('launchpad.detail.graduation.graduatedPoolId') }}
+                  </span>
                   <button
                     v-if="project.graduatedPoolId"
                     type="button"
@@ -2683,7 +2700,9 @@ function eventTypeBadge(type: string) {
                   {{ t('launchpad.detail.graduation.uniswapPosition') }}
                 </div>
                 <div class="flex justify-between gap-3">
-                  <span class="shrink-0">{{ t('launchpad.detail.graduation.positionPoolId') }}</span>
+                  <span class="shrink-0">
+                    {{ t('launchpad.detail.graduation.positionPoolId') }}
+                  </span>
                   <button
                     v-if="infinityPosition.poolId"
                     type="button"
@@ -3215,12 +3234,12 @@ function eventTypeBadge(type: string) {
             >
               {{ t('launchpad.detail.txDesk.title') }}
             </h3>
-            <p
+            <!-- <p
               class="mt-0.5 font-mono text-[12px]"
               :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-500'"
             >
               {{ t('launchpad.detail.txDesk.desc') }}
-            </p>
+            </p> -->
           </div>
         </div>
         <span
@@ -3250,12 +3269,18 @@ function eventTypeBadge(type: string) {
               <th class="pt-1 pb-3 pl-2">{{ t('launchpad.detail.txDesk.columns.time') }}</th>
               <th class="pt-1 pb-3">{{ t('launchpad.detail.txDesk.columns.type') }}</th>
               <th class="pt-1 pb-3 text-right">{{ t('launchpad.detail.txDesk.columns.price') }}</th>
-              <th class="pt-1 pb-3 text-right">{{ t('launchpad.detail.txDesk.columns.amount') }}</th>
+              <th class="pt-1 pb-3 text-right">
+                {{ t('launchpad.detail.txDesk.columns.amount') }}
+              </th>
               <th class="pt-1 pb-3 text-right">
                 {{ t('launchpad.detail.txDesk.columns.totalValue') }}
               </th>
-              <th class="pt-1 pb-3 text-center">{{ t('launchpad.detail.txDesk.columns.trader') }}</th>
-              <th class="pt-1 pr-2 pb-3 text-right">{{ t('launchpad.detail.txDesk.columns.txHash') }}</th>
+              <th class="pt-1 pb-3 text-center">
+                {{ t('launchpad.detail.txDesk.columns.trader') }}
+              </th>
+              <th class="pt-1 pr-2 pb-3 text-right">
+                {{ t('launchpad.detail.txDesk.columns.txHash') }}
+              </th>
             </tr>
           </thead>
           <tbody
@@ -3311,7 +3336,8 @@ function eventTypeBadge(type: string) {
                   </div>
                 </template>
                 <template v-else>
-                  <span v-if="Number(tx.amount) > 0">{{ txTokenSign(tx) }}</span>{{ tx.amount }}
+                  <span v-if="Number(tx.amount) > 0">{{ txTokenSign(tx) }}</span>
+                  {{ tx.amount }}
                   <span class="text-[12px] text-slate-500 uppercase">{{ project.symbol }}</span>
                 </template>
               </td>
@@ -3321,7 +3347,8 @@ function eventTypeBadge(type: string) {
               >
                 <template v-if="isPledgeTxRow(tx) && tx.summary">-</template>
                 <template v-else-if="Number(tx.valueUsd) > 0">
-                  <span>{{ txStableSign(tx) }}</span>{{ tx.valueUsd }}
+                  <span>{{ txStableSign(tx) }}</span>
+                  {{ tx.valueUsd }}
                   <span class="text-[12px] font-normal text-slate-500 uppercase">
                     {{ store.stableTokenSymbol }}
                   </span>

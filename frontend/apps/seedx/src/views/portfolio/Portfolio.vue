@@ -15,14 +15,14 @@
       <div
         class="absolute inset-0 bg-[radial-gradient(circle_at_85%_50%,rgba(184,255,71,0.12),transparent_40%)]"
       />
-      <div class="relative grid items-end gap-8 md:grid-cols-[1fr_1.2fr_auto]">
+      <div class="relative grid items-start gap-8 md:grid-cols-[1fr_1.2fr_auto]">
         <div>
           <div class="font-mono text-[12px] text-[#667066]">{{ t('launchpad.portfolio.connectedWallet') }}</div>
           <div class="mt-3 font-mono text-sm text-[#f5f7f2]">{{ store.formattedWallet }}</div>
-          <div class="mt-2 font-mono text-[12px] text-[#667066]">{{ t('launchpad.portfolio.mainnetVerified') }}</div>
+          <!-- <div class="mt-2 font-mono text-[12px] text-[#667066]">{{ t('launchpad.portfolio.mainnetVerified') }}</div> -->
         </div>
         <div>
-          <div class="font-mono text-[12px] text-[#667066]">{{ t('launchpad.portfolio.walletHoldings') }}</div>
+          <div class="font-mono text-[12px] text-[#667066]">{{ store.stableTokenSymbol }}</div>
           <div class="mt-3 font-mono text-3xl text-[#f5f7f2]">
             ${{
               Number(store.walletBalance.usdt || 0).toLocaleString(undefined, {
@@ -30,7 +30,7 @@
               })
             }}
           </div>
-          <div class="mt-2 font-mono text-[12px] text-[#74f3a0]">
+          <div class="mt-2 font-mono text-[12px] text-[#74f3a0] !hidden">
             {{ t('launchpad.portfolio.claimable', { amount: `$${calcClaimable.toFixed(2)}` }) }}
           </div>
         </div>
@@ -188,7 +188,7 @@
         </div>
 
         <div
-          class="space-y-4 rounded-2xl border p-6 text-left transition-all duration-300"
+          class="hidden space-y-4 rounded-2xl border p-6 text-left transition-all duration-300"
           :class="[theme.cardBg, theme.cardBorder]"
         >
           <div
