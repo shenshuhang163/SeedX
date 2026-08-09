@@ -38,7 +38,7 @@ export const proposalTranslations = {
     'prop-8': {
       title: '调低 Nexus 项目发起人毕业后分成扣点',
       description:
-        '因前期硬件折旧回本已过，提议缩减创作者份额到 40%，对应补充到 40% 节点 stakers 中，多余 20% 流入平台。',
+        '因前期硬件折旧回本已过，提议缩减发起人份额到 40%，对应补充到 40% 节点 stakers 中，多余 20% 流入平台。',
     },
   },
   en: {

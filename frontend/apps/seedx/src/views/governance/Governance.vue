@@ -2,25 +2,14 @@
   <div class="space-y-9 py-2 text-left">
     <header>
       <div class="seedx-page-kicker">{{ t('launchpad.page.kicker.governance') }}</div>
-      <h1 class="seedx-page-title">{{ t('launchpad.governance.title') }}</h1>
+      <h1 class="seedx-page-title">{{ t('launchpad.nav.governance') }}</h1>
       <!-- <p class="seedx-page-description">
         {{ t('launchpad.governance.desc') }}
       </p> -->
       <div class="seedx-page-rule" />
     </header>
 
-    <section class="grid gap-4 md:grid-cols-3">
-      <div class="seedx-panel p-7">
-        <div class="font-mono text-[12px] text-[#667066]">{{ t('launchpad.governance.statsVotingPower') }}</div>
-        <div class="mt-5 flex items-end justify-between">
-          <span class="font-mono text-2xl">
-            {{ store.governanceStats.totalVotingPower.toLocaleString() }}
-          </span>
-          <span class="font-mono text-[12px] text-[#74f3a0]">
-            {{ store.governanceStats.quorumLabel }}
-          </span>
-        </div>
-      </div>
+    <section class="grid gap-4 md:grid-cols-2">
       <div class="seedx-panel p-7">
         <div class="font-mono text-[12px] text-[#667066]">{{ t('launchpad.governance.statsActiveProposals') }}</div>
         <div class="mt-5 flex items-end justify-between">
@@ -46,9 +35,9 @@
     <div class="flex flex-col items-start justify-between gap-5 md:flex-row md:items-end">
       <div>
         <h2 class="text-3xl text-[#f5f7f2]">{{ t('launchpad.governance.proposalsTitle') }}</h2>
-        <p class="mt-2 max-w-2xl text-sm text-[#667066]">
+        <!-- <p class="mt-2 max-w-2xl text-sm text-[#667066]">
           {{ t('launchpad.governance.proposalsSubtitle') }}
-        </p>
+        </p> -->
       </div>
       <button
         v-if="store.walletConnected"

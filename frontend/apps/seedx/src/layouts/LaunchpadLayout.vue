@@ -33,10 +33,13 @@
             {{ t('launchpad.footer.tagline') }}
           </p> -->
         </div>
-        <div class="space-y-3 text-xs">
-          <div class="font-mono text-[12px] text-[#92998f] uppercase">
+        <div class="space-y-3 text-[13px]">
+          <router-link
+            class="block font-mono text-[12px] text-[#92998f] uppercase hover:text-[#b8ff47]"
+            to="/home"
+          >
             {{ t('launchpad.footer.protocol') }}
-          </div>
+          </router-link>
           <router-link class="block hover:text-[#b8ff47]" to="/projects">
             {{ t('launchpad.nav.projects') }}
           </router-link>
@@ -45,9 +48,12 @@
           </router-link>
         </div>
         <div class="space-y-3 text-xs">
-          <div class="font-mono text-[12px] text-[#92998f] uppercase">
+          <router-link
+            class="block font-mono text-[12px] text-[#92998f] uppercase hover:text-[#b8ff47]"
+            to="/bridge"
+          >
             {{ t('launchpad.footer.ecosystem') }}
-          </div>
+          </router-link>
           <router-link class="block hover:text-[#b8ff47]" to="/governance">
             {{ t('launchpad.nav.governance') }}
           </router-link>

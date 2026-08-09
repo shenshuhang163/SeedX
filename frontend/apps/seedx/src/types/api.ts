@@ -813,14 +813,188 @@ export interface MemberProfile {
   updatedAt?: string;
 }
 
+export type PersonalPointLevel = 'L0' | 'L1' | 'L2' | 'L3' | 'L4' | 'L5';
+
+export type PointEntryType =
+  | 'base_buy'
+  | 'base_pledge'
+  | 'direct_referral_reward'
+  | 'team_operation_reward';
+
+export interface PointLevelRule {
+  level: string;
+  nameZh: string;
+  minPoints: string;
+  nextLevel?: string;
+  nextMinimum?: string;
+}
+
+export interface TeamRewardTier {
+  minDownlineBasePoints: string;
+  rewardRateBps: number;
+  rewardRate: string;
+}
+
+export interface PointRules {
+  version: string;
+  precision: number;
+  rounding: string;
+  directReferralRateBps: number;
+  basePointSources: string[];
+  effectivePointComponents: string[];
+  personalLevels: PointLevelRule[];
+  teamRewardTiers: TeamRewardTier[];
+  teamRewardTiming: string;
+}
+
+export interface PointNetworkSummary {
+  depth1Count: number;
+  depth2Count: number;
+  depth3Count: number;
+  totalCount: number;
+  depth1Points: string;
+  depth2Points: string;
+  depth3Points: string;
+  totalPoints: string;
+}
+
+export interface PointActivitySummary {
+  windowStart?: string;
+  windowEnd?: string;
+  tradePoints?: string;
+  referralPoints?: string;
+  teamRewardPoints?: string;
+  tradeRewardPoints?: string;
+  referralRewardPoints?: string;
+  tradeEvents?: number;
+  referralEvents?: number;
+  teamRewardEvents?: number;
+}
+
+export interface PointLedgerItem {
+  id: number;
+  address: string;
+  projectAddress?: string;
+  sourceType: string;
+  sourceTxHash?: string;
+  sourceLogIndex?: number;
+  sourceBlockNumber?: number;
+  sourceUserAddress?: string;
+  teamLeaderAddress?: string;
+  netCurveAmount?: string;
+  pointMultiplier?: string;
+  basePoints?: string;
+  rewardRateBps?: number;
+  points: string;
+  referrerPoints?: string;
+  blockTime?: string;
+  createdAt?: string;
+}
+
+export interface PointLevelHistoryItem {
+  id: number;
+  address: string;
+  oldLevel: string;
+  newLevel: string;
+  effectivePoints: string;
+  sourceTxHash?: string;
+  sourceLogIndex?: number;
+  achievedAt?: string;
+}
+
+export interface DirectReferralItem {
+  address: string;
+  inviteCode?: string;
+  personalEffectivePoints?: string;
+  personalLevel?: string;
+  basePoints?: string;
+  referralReward?: string;
+  joinedAt?: string;
+  points?: string;
+}
+
+export interface TeamPointsSummary {
+  address: string;
+  teamLeaderAddress?: string;
+  isTeamLeader: boolean;
+  downlineCount: number;
+  cumulativeBasePoints: string;
+  currentRewardRateBps: number;
+  nextRewardThreshold?: string;
+  pointsToNextRewardTier?: string;
+  teamOperationRewardTotal: string;
+}
+
+export interface TeamMemberItem {
+  address: string;
+  directReferrerAddress?: string;
+  depth: number;
+  joinedAt?: string;
+  personalEffectivePoints?: string;
+  personalLevel?: string;
+  basePoints?: string;
+}
+
 export interface UserPointsSummary {
   address: string;
   inviteCode: string;
   totalPoints?: string;
+  personalEffectivePoints?: string;
+  personalLevel?: string;
+  personalLevelName?: string;
+  nextPersonalLevel?: string;
+  pointsToNextPersonalLevel?: string;
+  basePointsTotal?: string;
+  directReferralRewardTotal?: string;
+  teamOperationRewardTotal?: string;
   referrerAddress?: string;
   referrerInviteCode?: string;
   referralRewardTotal?: string;
   directReferralCount?: number;
+  networkSummary?: PointNetworkSummary | null;
+  recentActivity?: PointActivitySummary | null;
+  downlinePoints?: string;
+  teamLeaderAddress?: string;
+  isTeamLeader?: boolean;
+  teamDownlineBasePoints?: string;
+  teamRewardRateBps?: number;
+  nextTeamRewardThreshold?: string;
+  directReferrals?: DirectReferralItem[] | null;
+  ledger?: PointLedgerItem[] | null;
+}
+
+export interface FetchPointLedgerParams {
+  projectAddress?: string;
+  sourceType?: string;
+  txHash?: string;
+  startTime?: string;
+  endTime?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface FetchTeamMembersParams {
+  keyword?: string;
+  personalLevel?: string;
+  depth?: number;
+  minBasePoints?: string;
+  maxBasePoints?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface FetchTeamContributionsParams {
+  sourceUserAddress?: string;
+  projectAddress?: string;
+  startTime?: string;
+  endTime?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface FetchPaginationParams {
+  limit?: number;
+  offset?: number;
 }
 
 export interface BindReferrerPayload {
@@ -833,6 +1007,7 @@ export interface BindReferrerResult {
   inviteCode: string;
   referrerAddress: string;
   referrerInviteCode: string;
+  teamLeaderAddress?: string;
   bound: boolean;
   status: string;
 }

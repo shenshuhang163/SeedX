@@ -33,7 +33,7 @@ const router = useRouter();
 const { t, locale } = useI18n();
 const { theme } = useLaunchpadTheme();
 const launchpadStore = useLaunchpadStore();
-const { projects, loadingProjects, stableTokenSymbol } = storeToRefs(launchpadStore);
+const { projects, loadingProjects } = storeToRefs(launchpadStore);
 
 onMounted(() => {
   void launchpadStore.fetchProjects();
@@ -138,22 +138,22 @@ const marketOverviewCards = computed(() => {
     {
       label: t('launchpad.list.overviewVolume'),
       value: volume ? formatUsdAmount(volume) : '$0.00',
-      meta: t('launchpad.list.metaLive'),
+      // meta: t('launchpad.list.metaLive'),
     },
     {
       label: t('launchpad.list.overviewActive'),
       value: String(projects.value.length).padStart(2, '0'),
-      meta: t('launchpad.list.metaOnChain'),
+      // meta: t('launchpad.list.metaOnChain'),
     },
     {
       label: t('launchpad.list.overviewReserve'),
       value: formatUsdAmount(totalReserve),
-      meta: t('launchpad.list.metaVerified'),
+      // meta: t('launchpad.list.metaVerified'),
     },
     {
       label: t('launchpad.list.overviewAvgNode'),
       value: `${averageProgress.toFixed(2)}%`,
-      meta: t('launchpad.list.metaUpdated'),
+      // meta: t('launchpad.list.metaUpdated'),
     },
   ];
 });
@@ -166,8 +166,8 @@ function formatRelativeUpdatedAt(isoDate?: string) {
 
 function formatStablePrice(value: number) {
   if (!value) return t('launchpad.list.pendingLaunch');
-  if (value < 0.000001) return `${value.toExponential(2)} ${stableTokenSymbol.value}`;
-  return `${value.toFixed(6)} ${stableTokenSymbol.value}`;
+  if (value < 0.000001) return `$${value.toExponential(2)}`;
+  return `$${value.toFixed(6)}`;
 }
 
 function formatUsdAmount(value: number) {
@@ -179,10 +179,9 @@ function formatUsdAmount(value: number) {
 
 function formatRaisedAmount(value: number) {
   if (!value) return t('launchpad.list.dash');
-  const symbol = stableTokenSymbol.value;
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M ${symbol}`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K ${symbol}`;
-  return `${value.toFixed(2)} ${symbol}`;
+  if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(2)}M`;
+  if (value >= 1_000) return `$${(value / 1_000).toFixed(1)}K`;
+  return `$${value.toFixed(2)}`;
 }
 
 function formatProgress(p: Project) {
@@ -247,7 +246,7 @@ function getGridStatusClass(status: Project['status']) {
   <div class="space-y-6">
     <header class="py-2 text-left">
       <div class="seedx-page-kicker">{{ t('launchpad.page.kicker.projects') }}</div>
-      <h1 class="seedx-page-title">{{ t('launchpad.list.title') }}</h1>
+      <h1 class="seedx-page-title">{{ t('launchpad.nav.projects') }}</h1>
       <!-- <p class="seedx-page-description">
         {{ t('launchpad.list.pageDesc') }}
       </p> -->
@@ -269,7 +268,7 @@ function getGridStatusClass(status: Project['status']) {
     </section>
 
     <div class="seedx-panel flex flex-wrap items-center gap-3 p-2">
-      <div class="flex flex-1 items-center gap-2">
+      <div class="flex flex-1 items-center gap-2 opacity-0">
         <span class="font-mono text-[12px] text-[#b8ff47]">
           {{ t('launchpad.list.liveBadge') }}
         </span>
@@ -284,7 +283,7 @@ function getGridStatusClass(status: Project['status']) {
           v-for="tag in filterTags"
           :key="tag.id"
           type="button"
-          class="flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 font-sans text-[11px] whitespace-nowrap transition-all duration-300 active:scale-95"
+          class="flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 font-sans text-[12px] whitespace-nowrap transition-all duration-300 active:scale-95"
           :class="
             activeTag === tag.id
               ? `${theme.accentText} ${theme.accentBg} ${theme.accentBorder} font-bold shadow-md shadow-emerald-500/5`
@@ -660,11 +659,6 @@ function getGridStatusClass(status: Project['status']) {
                     <div class="flex flex-wrap items-center gap-1.5">
                       <span
                         class="font-sans text-sm font-bold transition-colors"
-                        :class="
-                          theme.isLight
-                            ? 'text-slate-900 group-hover:text-sky-600'
-                            : 'group-hover:text-sky-350 text-white'
-                        "
                       >
                         {{ p.name }}
                       </span>
@@ -678,14 +672,11 @@ function getGridStatusClass(status: Project['status']) {
                         {{ p.symbol }}
                       </span>
                     </div>
-                    <div class="flex items-center gap-2 font-mono text-[12px] text-slate-500">
+                    <div class="flex items-center gap-2 font-mono text-[12px] text-slate-500 mt-2">
                       <span>{{ formatRelativeUpdatedAt(p.createdAt) }}</span>
-                      <span>•</span>
+                      <!-- <span>•</span> -->
                       <div
                         class="flex items-center gap-1.5 transition-colors"
-                        :class="
-                          theme.isLight ? 'text-slate-500 hover:text-sky-700' : 'hover:text-sky-300'
-                        "
                         title="Copy creator address"
                         @click="handleCopyAddr($event, p.creatorAddress, p.id)"
                       >
@@ -699,7 +690,7 @@ function getGridStatusClass(status: Project['status']) {
               </td>
               <td class="px-4 py-3.5 whitespace-nowrap">
                 <span
-                  class="inline-block shrink-0 rounded border px-2 py-0.5 font-mono text-[11px] font-bold tracking-wide whitespace-nowrap uppercase"
+                  class="inline-block shrink-0 rounded border px-2 py-0.5 font-mono text-[12px] font-bold tracking-wide whitespace-nowrap uppercase"
                   :class="getGridStatusClass(p.status)"
                 >
                   {{ getGridStatusLabel(p.status) }}

@@ -2,7 +2,7 @@
   <div class="portfolio-page animate-fade-in space-y-8 py-2 text-left">
     <header>
       <div class="seedx-page-kicker">{{ t('launchpad.page.kicker.portfolio') }}</div>
-      <h1 class="seedx-page-title">{{ t('launchpad.portfolio.title') }}</h1>
+      <h1 class="seedx-page-title">{{ t('launchpad.nav.dashboard') }}</h1>
       <p class="seedx-page-description">
         {{ t('launchpad.portfolio.desc') }}
       </p>
@@ -75,8 +75,8 @@
           activeTab === tab.id
             ? [theme.activeBtnBg, theme.activeBtnText]
             : theme.isLight
-              ? 'text-slate-500 hover:bg-slate-100'
-              : 'text-slate-400 hover:bg-white/5'
+              ? 'text-[#667066] hover:bg-slate-100 hover:text-[#101510]'
+              : 'text-[#92998f] hover:bg-white/5 hover:text-[#f5f7f2]'
         "
         @click="activeTab = tab.id"
       >
@@ -85,7 +85,7 @@
     </div>
 
     <div
-      v-if="!walletConnected && activeTab !== 'overview'"
+      v-if="!walletConnected"
       class="rounded-2xl border border-dashed py-16 text-center"
       :class="[theme.cardBg, theme.cardBorder]"
     >
@@ -109,54 +109,17 @@
 
     <div v-else class="space-y-6">
       <template v-if="activeTab === 'overview'">
-        <!-- <div
-            class="space-y-4 rounded-2xl border p-6 transition-all duration-300"
-            :class="[theme.cardBg, theme.cardBorder]"
-          > -->
-        <!-- <h3
-              class="font-mono text-lg text-xs font-medium tracking-wider uppercase transition-colors"
-              :class="theme.isLight ? 'text-slate-800' : 'text-white'"
-            >
-              {{ t('launchpad.portfolio.balances') }}
-            </h3> -->
-        <!-- <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div
-                v-for="balance in balanceCards"
-                :key="balance.label"
-                class="flex items-center justify-between rounded-xl border p-4 font-mono transition-all duration-300"
-                :class="
-                  theme.isLight ? 'border-slate-200 bg-slate-100/50' : 'border-white/5 bg-[#070A08]'
-                "
-              >
-                <div>
-                  <div class="text-[12px] text-slate-500 uppercase">{{ balance.label }}</div>
-                  <div
-                    class="text-lg font-bold transition-colors sm:text-xl"
-                    :class="balance.valueClass"
-                  >
-                    {{ balance.value }}
-                  </div>
-                  <p v-if="balance.sub" class="text-[12px] text-slate-500">{{ balance.sub }}</p>
-                </div>
-                <Coins class="h-8 w-8 opacity-60" :class="balance.iconClass" />
-              </div>
-            </div> -->
-        <!-- </div> -->
-
-        <MemberReferralPanel v-if="walletConnected" />
-
         <div
-          v-if="nodeCards.length"
           class="space-y-4 rounded-2xl border p-6 text-left transition-all duration-300"
           :class="[theme.cardBg, theme.cardBorder]"
         >
-          <h3
+          <!-- <h3
             class="font-mono text-sm font-semibold tracking-wider uppercase transition-colors"
             :class="theme.isLight ? 'text-slate-800' : 'text-white'"
           >
-            {{ t('launchpad.portfolio.nodesTitle') }}
-          </h3>
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {{ t('launchpad.portfolio.tabs.overview') }}
+          </h3> -->
+          <div v-if="nodeCards.length" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div
               v-for="node in nodeCards"
               :key="node.title"
@@ -185,41 +148,9 @@
               </div>
             </div>
           </div>
-        </div>
-
-        <div
-          class="hidden space-y-4 rounded-2xl border p-6 text-left transition-all duration-300"
-          :class="[theme.cardBg, theme.cardBorder]"
-        >
-          <div
-            class="flex items-center justify-between rounded-xl border p-4 font-mono text-xs transition-all duration-300"
-            :class="
-              theme.isLight
-                ? 'border-amber-500/25 bg-amber-500/[0.04]'
-                : 'border-amber-400/10 bg-amber-500/5'
-            "
-          >
-            <div>
-              <div class="text-[12px] text-slate-400 uppercase">
-                {{ t('launchpad.portfolio.unclaimedFees') }}
-              </div>
-              <div class="text-lg font-bold text-amber-600">
-                {{ calcClaimable.toFixed(2) }} {{ store.stableTokenSymbol }}
-              </div>
-            </div>
-            <button
-              type="button"
-              :disabled="!hasAnyClaimable || claiming || !walletConnected"
-              class="from-amber-550 to-yellow-550 flex cursor-pointer items-center gap-1 rounded-lg border-0 bg-gradient-to-r px-4 py-2 font-mono text-xs leading-tight font-bold text-white shadow-sm transition-all hover:opacity-90 active:scale-95 disabled:scale-100 disabled:cursor-not-allowed disabled:opacity-40"
-              @click="handleClaim"
-            >
-              <span v-if="claiming" class="flex items-center gap-1">
-                <RefreshCw class="h-3 w-3 animate-spin" />
-                {{ t('launchpad.portfolio.claiming') }}
-              </span>
-              <span v-else>{{ t('launchpad.portfolio.claimBtn') }}</span>
-            </button>
-          </div>
+          <p v-else class="font-mono text-sm text-slate-400">
+            {{ t('launchpad.portfolio.empty.nodes') }}
+          </p>
         </div>
       </template>
 
@@ -228,12 +159,12 @@
         class="rounded-2xl border p-6 transition-all duration-300"
         :class="[theme.cardBg, theme.cardBorder]"
       >
-        <h3
+        <!-- <h3
           class="mb-4 font-mono text-sm font-semibold tracking-wider uppercase"
           :class="theme.isLight ? 'text-slate-800' : 'text-white'"
         >
           {{ t('launchpad.portfolio.tabs.created') }}
-        </h3>
+        </h3> -->
         <MyCreatedProjects
           :projects="myCreatedProjects"
           :loading="loadingProjects"
@@ -246,12 +177,12 @@
         class="rounded-2xl border p-6 transition-all duration-300"
         :class="[theme.cardBg, theme.cardBorder]"
       >
-        <h3
+        <!-- <h3
           class="mb-4 font-mono text-sm font-semibold tracking-wider uppercase"
           :class="theme.isLight ? 'text-slate-800' : 'text-white'"
         >
           {{ t('launchpad.portfolio.tabs.trades') }}
-        </h3>
+        </h3> -->
         <TxHistoryList
           :items="tradeTxs"
           :loading="userTransactionsLoading"
@@ -264,12 +195,12 @@
         class="rounded-2xl border p-6 transition-all duration-300"
         :class="[theme.cardBg, theme.cardBorder]"
       >
-        <h3
+        <!-- <h3
           class="mb-4 font-mono text-sm font-semibold tracking-wider uppercase"
           :class="theme.isLight ? 'text-slate-800' : 'text-white'"
         >
           {{ t('launchpad.portfolio.tabs.pledge') }}
-        </h3>
+        </h3> -->
         <PledgeList
           :positions="pledgePositions"
           :history="pledgeTxs"
@@ -283,12 +214,11 @@
 
 <script setup lang="ts">
 import { message } from 'ant-design-vue';
-import { Fuel, Key, RefreshCw, Sparkles } from 'lucide-vue-next';
+import { Fuel, Key, Sparkles } from 'lucide-vue-next';
 import { storeToRefs } from 'pinia';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import MemberReferralPanel from '@/components/launchpad/MemberReferralPanel.vue';
 import MyCreatedProjects from '@/components/launchpad/MyCreatedProjects.vue';
 import PledgeList from '@/components/launchpad/PledgeList.vue';
 import TxHistoryList from '@/components/launchpad/TxHistoryList.vue';
@@ -321,7 +251,6 @@ const {
 } = storeToRefs(store);
 
 const activeTab = ref<PortfolioTab>('overview');
-const claiming = ref(false);
 const refilling = ref(false);
 const pledgeHistoryLoading = ref(false);
 const pledgeHistoryItems = ref<TxHistory[]>([]);
@@ -357,7 +286,6 @@ async function loadPortfolioData() {
     store.fetchPortfolio(),
     store.fetchProjects(),
     store.fetchUserTransactions(),
-    store.fetchMemberInfo(),
   ]);
 
   if (activeTab.value === 'pledge') {
@@ -390,13 +318,6 @@ const calcClaimable = computed(() => {
   const taxes = Number(portfolio.value?.totalClaimableTaxesStable || 0);
   return fees + taxes;
 });
-
-const hasAnyClaimable = computed(
-  () =>
-    calcClaimable.value > 0 ||
-    Number(portfolio.value?.totalClaimableUnlockedToken || 0) > 0 ||
-    Number(portfolio.value?.totalAltClaimable || 0) > 0,
-);
 
 const nodeCards = computed(() =>
   (portfolio.value?.positions || [])
@@ -482,34 +403,6 @@ async function handleConnect() {
     await store.connectWallet();
   } catch (error: any) {
     message.error(error?.message || t('launchpad.portfolio.connectFailed'));
-  }
-}
-
-async function handleClaim() {
-  if (!hasAnyClaimable.value || !portfolio.value?.positions?.length) return;
-
-  claiming.value = true;
-  try {
-    for (const position of portfolio.value.positions) {
-      if (Number(position.claimableFeeStable || 0) > 0) {
-        await store.executeProjectAction(position.projectAddress, 'claim_fees');
-      }
-      if (Number(position.claimableTaxStable || 0) > 0) {
-        await store.executeProjectAction(position.projectAddress, 'claim_taxes');
-      }
-      if (Number(position.claimableUnlockedToken || 0) > 0) {
-        await store.executeProjectAction(position.projectAddress, 'claim_unlocked');
-      }
-      if (Number(position.claimableAltToken || 0) > 0) {
-        await store.executeProjectAction(position.projectAddress, 'claim_alt_token');
-      }
-    }
-    await loadPortfolioData();
-    message.success(t('launchpad.portfolio.rewardsClaimSuccess'));
-  } catch (error: any) {
-    message.error(error?.message || t('launchpad.portfolio.claimFailed'));
-  } finally {
-    claiming.value = false;
   }
 }
 </script>

@@ -32,6 +32,11 @@ export const routes = [
         component: () => import('../views/portfolio/Portfolio.vue'),
       },
       {
+        path: 'rewards',
+        name: 'rewards',
+        component: () => import('../views/rewards/Rewards.vue'),
+      },
+      {
         path: 'bridge',
         name: 'bridge',
         component: () => import('../views/bridge/Bridge.vue'),

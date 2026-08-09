@@ -116,6 +116,7 @@ import { formatAddress } from '@packages/utils';
 import { message } from 'ant-design-vue';
 import {
   Check,
+  Gift,
   Link2,
   Loader2,
   Ticket,
@@ -130,7 +131,10 @@ import { useLaunchpadLocalize } from '@/composables/useLaunchpadLocalize';
 import { useLaunchpadTheme } from '@/composables/useLaunchpadTheme';
 import { useClipboard } from '@/hooks';
 import { useLaunchpadStore } from '@/stores/launchpad';
+import { formatPoints } from '@/utils/points';
 import { buildInviteShareLink, loadPendingReferral } from '@/utils/referral';
+
+const emit = defineEmits<{ bound: [] }>();
 
 const { t } = useI18n();
 const { theme } = useLaunchpadTheme();
@@ -187,6 +191,18 @@ const infoItems = computed(() => [
     value: referrerAddressDisplay.value,
     icon: Users,
   },
+  {
+    label: t('launchpad.points.summary.directCount'),
+    value: String(store.userPoints?.directReferralCount ?? 0),
+    icon: UserPlus,
+  },
+  {
+    label: t('launchpad.points.summary.referralReward'),
+    value: formatPoints(
+      store.userPoints?.directReferralRewardTotal ?? store.userPoints?.referralRewardTotal,
+    ),
+    icon: Gift,
+  },
 ]);
 
 function prefillBindInput() {
@@ -229,6 +245,7 @@ async function handleBindReferrer() {
     await store.bindReferrer(payload);
     bindInput.value = '';
     message.success(t('launchpad.portfolio.bindReferrerSuccess'));
+    emit('bound');
   } catch (error: any) {
     message.error(error?.message || t('launchpad.portfolio.bindReferrerFailed'));
   } finally {

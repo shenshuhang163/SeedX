@@ -42,7 +42,7 @@
           </div>
           <p
             v-if="tx.summary && !isPledgeType(tx.type)"
-            class="line-clamp-2 text-[11px] text-slate-400"
+            class="line-clamp-2 text-[12px] text-slate-400"
           >
             {{ tx.summary }}
           </p>
@@ -50,7 +50,7 @@
         <div class="ml-3 shrink-0 text-right">
           <div
             v-if="isPledgeType(tx.type) && tx.summary"
-            class="space-y-0.5 text-[11px] leading-relaxed font-medium"
+            class="space-y-0.5 text-[12px] leading-relaxed font-medium"
             :class="theme.isLight ? 'text-slate-700' : 'text-slate-200'"
           >
             <div v-for="(line, index) in tx.summary.split('\n')" :key="index">

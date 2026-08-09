@@ -64,12 +64,16 @@
         </div>
 
         <div class="space-y-2 md:col-span-2">
-          <label class="text-xs text-slate-500">{{ t('launchpad.governance.panel.newValue') }}</label>
-          <a-input
-            v-model:value="form.newValue"
+          <label class="text-xs text-slate-500 mr-2">{{ t('launchpad.governance.panel.newValue') }}</label>
+          <a-input-number
+            v-model:value="form.newValuePct"
+            class="w-full"
+            :min="0"
+            :step="0.01"
+            :precision="2"
             :placeholder="selectedParam ? (isZh ? selectedParam.hintZh : selectedParam.hintEn) : ''"
           />
-          <p v-if="paramAdjustmentHint" class="text-[11px] leading-relaxed text-slate-500">
+          <p v-if="paramAdjustmentHint" class="!mt-1 text-[12px] leading-relaxed text-slate-500">
             {{ paramAdjustmentHint }}
           </p>
         </div>
@@ -160,7 +164,7 @@
               <p class="text-slate-450 text-xs leading-relaxed sm:text-sm">
                 {{ prop.description }}
               </p>
-              <p v-if="prop.proposer" class="font-mono text-[11px] text-slate-500">
+              <p v-if="prop.proposer" class="font-mono text-[12px] text-slate-500">
                 {{ t('launchpad.governance.panel.proposer') }}{{ formatAddress(prop.proposer) }}
               </p>
             </div>
@@ -201,7 +205,7 @@
             </div>
             <div
               v-if="prop.status === 'passed' && executableAtText(prop)"
-              class="text-[11px] text-slate-500"
+              class="text-[12px] text-slate-500"
             >
               {{ t('launchpad.governance.panel.executableAfter') }}{{ executableAtText(prop) }}
             </div>
@@ -307,12 +311,13 @@ import type { Proposal } from '@/types/launchpad';
 import {
   formatGovernancePassThreshold,
   formatGovernanceVotesDisplay,
-  formatParamValue,
   formatVotingPowerDisplay,
   getCurrentParamValue,
   getMaxAdjustmentDelta,
-  getMinChangeUnit,
+  getMinChangePct,
   GOVERNANCE_PARAMS,
+  paramPctToRaw,
+  paramRawToPct,
   parseGovernanceAmount,
   validateGovernanceProposalInput,
 } from '@/utils/governance';
@@ -356,7 +361,7 @@ const addressProposalEligibleProjects = computed(() => {
 const form = reactive({
   projectId: props.projectId || addressProposalEligibleProjects.value[0]?.id || '',
   paramId: 1,
-  newValue: '',
+  newValuePct: null as number | null,
 });
 
 const projectFeeContext = ref<{
@@ -457,19 +462,19 @@ const paramAdjustmentHint = computed(() => {
   const current = currentParamValue.value;
   if (current === undefined) return '';
 
-  const lang = isZh.value ? 'zh' : 'en';
-  const currentLabel = formatParamValue(form.paramId, String(current), lang);
+  const currentPct = paramRawToPct(form.paramId, current);
   const maxDelta = getMaxAdjustmentDelta(form.paramId, current);
-  const minValue = Math.max(0, current - maxDelta);
-  const maxValue = current + maxDelta;
-  const minChange = getMinChangeUnit(form.paramId);
+  const minPct = paramRawToPct(form.paramId, Math.max(0, current - maxDelta));
+  const maxPct = paramRawToPct(form.paramId, current + maxDelta);
+  const deltaPct = paramRawToPct(form.paramId, maxDelta);
+  const minChange = getMinChangePct(form.paramId);
 
   return t('launchpad.governance.panel.paramHint', {
-    current: currentLabel,
-    min: minValue,
-    max: maxValue,
-    delta: maxDelta,
-    minChange,
+    current: `${currentPct.toFixed(2)}%`,
+    min: `${minPct.toFixed(2)}%`,
+    max: `${maxPct.toFixed(2)}%`,
+    delta: `${deltaPct.toFixed(2)}%`,
+    minChange: `${minChange.toFixed(2)}%`,
   });
 });
 const currentGovernance = computed(() =>
@@ -480,6 +485,13 @@ watch(availableParamOptions, (options) => {
     form.paramId = options[0]?.id || 1;
   }
 });
+
+watch(
+  () => form.paramId,
+  () => {
+    form.newValuePct = null;
+  },
+);
 
 const hasUnfinishedSameParamProposal = computed(() => {
   const projectId = form.projectId;
@@ -497,7 +509,7 @@ const canCreateProposal = computed(() => {
   if (!canSelectedProjectPropose.value) return false;
   if (hasUnfinishedSameParamProposal.value) return false;
   if (selectedGovernance.value?.currentUserCanPropose === false) return false;
-  return !!form.projectId && !!form.newValue.trim();
+  return !!form.projectId && form.newValuePct != null;
 });
 
 const canShowCreate = computed(() => {
@@ -719,16 +731,18 @@ async function handleCreateProposal() {
     message.warning(t('launchpad.governance.panel.messages.unfinishedProposal'));
     return;
   }
-  if (!form.projectId || !form.newValue.trim()) {
+  if (!form.projectId || form.newValuePct == null) {
     message.warning(t('launchpad.governance.panel.messages.fillRequired'));
     return;
   }
+
+  const rawValue = String(paramPctToRaw(form.paramId, form.newValuePct));
 
   const { detail, fees } = projectFeeContext.value;
   if (detail) {
     const validation = validateGovernanceProposalInput(
       form.paramId,
-      form.newValue.trim(),
+      rawValue,
       detail,
       fees,
     );
@@ -743,8 +757,8 @@ async function handleCreateProposal() {
 
   creatingProposal.value = true;
   try {
-    await store.createOnChainProposal(form.projectId, form.paramId, form.newValue.trim());
-    form.newValue = '';
+    await store.createOnChainProposal(form.projectId, form.paramId, rawValue);
+    form.newValuePct = null;
     message.success(t('launchpad.governance.panel.messages.broadcastSuccess'));
   } catch (error) {
     message.error(

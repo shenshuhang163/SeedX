@@ -7,7 +7,7 @@
       <div class="seedx-page-kicker">{{ t('launchpad.bridge.kicker') }}</div>
       <div class="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
         <div>
-          <h1 class="seedx-page-title">{{ t('launchpad.bridge.title') }}</h1>
+          <h1 class="seedx-page-title">{{ t('launchpad.nav.bridge') }}</h1>
           <p class="seedx-page-description hidden">
             {{ t('launchpad.bridge.desc') }}
           </p>

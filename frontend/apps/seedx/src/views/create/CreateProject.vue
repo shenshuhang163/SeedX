@@ -3,11 +3,11 @@
     <header class="text-left">
       <div class="seedx-page-kicker">{{ t('launchpad.create.kicker') }}</div>
       <h1 class="seedx-page-title">
-        {{ t('launchpad.create.stepProgress', { step: 1 }) }}
+        {{ t('launchpad.nav.launch') }}
       </h1>
-      <p class="seedx-page-description">
+      <!-- <p class="seedx-page-description">
         {{ t('launchpad.create.desc') }}
-      </p>
+      </p> -->
       <div class="seedx-page-rule" />
     </header>
 
@@ -29,28 +29,25 @@
       </div>
     </div>
 
-    <div class="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
-      <div
-        class="relative space-y-8 overflow-hidden rounded-[2px] border border-[#1b291e] bg-[#0b110d]/90 p-6 text-left sm:p-8 lg:col-span-8"
-      >
-        <a-form layout="vertical" :model="form" class="space-y-8">
-          <div class="space-y-4 border-b border-white/5 pb-6">
-            <div class="flex items-center gap-2">
-              <span
-                class="flex h-6 w-6 items-center justify-center rounded-full bg-sky-400/20 font-mono text-xs font-bold text-sky-400"
-              >
-                1
-              </span>
-              <h3 class="text-lg font-medium text-white">
-                {{ t('launchpad.create.section1') }}
-              </h3>
-            </div>
+    <div class="relative space-y-8 overflow-hidden rounded-[2px] border border-[#1b291e] bg-[#0b110d]/90 p-6 text-left sm:p-8">
+      <a-form layout="vertical" :model="form" class="space-y-8">
+        <div class="space-y-4 border-b border-white/5 pb-6">
+          <div class="flex items-center gap-2">
+            <span
+              class="flex h-6 w-6 items-center justify-center rounded-full bg-sky-400/20 font-mono text-xs font-bold text-sky-400"
+            >
+              1
+            </span>
+            <h3 class="text-lg font-medium text-white !mb-0">
+              {{ t('launchpad.create.section1') }}
+            </h3>
+          </div>
 
             <div class="grid grid-cols-1 gap-4 font-sans md:grid-cols-3">
               <a-form-item class="mb-0 md:col-span-2" :label="t('launchpad.create.form.name')">
                 <a-input
                   v-model:value="form.name"
-                  placeholder="e.g., RiseAI Cognitive Network"
+                  :placeholder="t('launchpad.create.form.namePlaceholder')"
                   class="launchpad-input"
                 />
               </a-form-item>
@@ -63,7 +60,7 @@
                 <a-input
                   v-model:value="form.symbol"
                   :maxlength="10"
-                  placeholder="e.g., RISEAI"
+                  :placeholder="t('launchpad.create.form.symbolPlaceholder')"
                   class="launchpad-input font-mono uppercase"
                 />
               </a-form-item>
@@ -73,7 +70,7 @@
               <a-input
                 v-model:value="form.description"
                 :maxlength="160"
-                placeholder="e.g., Decentralized compute-credit tokens..."
+                :placeholder="t('launchpad.create.form.pitchPlaceholder')"
                 class="launchpad-input"
               />
             </a-form-item>
@@ -95,13 +92,13 @@
               >
                 2
               </span>
-              <h3 class="text-lg font-medium text-white">
+              <h3 class="text-lg font-medium text-white !mb-0">
                 {{ t('launchpad.create.section2') }}
               </h3>
             </div>
-            <p class="text-xs text-slate-400">
+            <!-- <p class="text-xs text-slate-400">
               {{ t('launchpad.create.section2Desc') }}
-            </p>
+            </p> -->
 
             <div
               class="relative flex min-h-[160px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 transition-all"
@@ -186,7 +183,7 @@
               >
                 3
               </span>
-              <h3 class="text-lg font-medium text-white">
+              <h3 class="text-lg font-medium text-white !mb-0">
                 {{ t('launchpad.create.section3Nodes') }}
               </h3>
             </div>
@@ -195,12 +192,12 @@
               v-if="enabledTiers.length"
               class="space-y-3 rounded-xl border border-white/10 bg-white/[0.02] p-3 font-sans text-xs text-slate-400"
             >
-              <div class="flex items-start gap-2">
+              <!-- <div class="flex items-start gap-2">
                 <Lock class="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
                 <div>
                   {{ t('launchpad.create.tierHint', { hours: tierNodeSaleDurationHours }) }}
                 </div>
-              </div>
+              </div> -->
               <a-form-item class="mb-0" :label="t('launchpad.create.scaleTier')">
                 <a-select
                   v-model:value="selectedScaleTier"
@@ -258,7 +255,7 @@
                 </div>
               </a-form-item>
               <!-- <div
-                class="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2 font-sans text-[11px] text-slate-400 md:col-span-2"
+                class="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2 font-sans text-[12px] text-slate-400 md:col-span-2"
               >
                 {{ t('launchpad.create.pledgeNote') }}
               </div> -->
@@ -288,12 +285,12 @@
               >
                 4
               </span>
-              <h3 class="text-lg font-medium text-white">
+              <h3 class="text-lg font-medium text-white !mb-0">
                 {{ t('launchpad.create.advancedTitle') }}
               </h3>
             </div>
-            <p class="font-sans text-xs text-slate-400">
-              {{ t('launchpad.create.advancedDesc') }}
+            <p class="font-mono text-[13px] text-slate-400">
+              {{ t('launchpad.create.feeRangeHint') }}
             </p>
 
             <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -344,57 +341,59 @@
                 />
               </a-form-item>
             </div>
-            <p class="font-mono text-[11px] text-slate-500">
-              {{ t('launchpad.create.feeRangeHint') }}
-            </p>
+         
 
             <div class="space-y-3 rounded-xl border border-white/10 bg-white/[0.02] p-4">
               <div class="font-sans text-sm text-slate-200">
                 {{ t('launchpad.create.feeSplitTitle') }}
               </div>
               <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
-                <a-form-item class="mb-0" :label="t('launchpad.create.floorBps')">
+                <a-form-item class="mb-0" :label="t('launchpad.create.floorPct')">
                   <a-input-number
-                    v-model:value="form.feeFloorBps"
-                    :min="5000"
-                    :max="10000"
-                    :step="1"
+                    v-model:value="form.feeFloorPct"
+                    :min="50"
+                    :max="100"
+                    :step="0.01"
+                    :precision="2"
                     class="launchpad-input w-full"
                   />
                 </a-form-item>
-                <a-form-item class="mb-0" :label="t('launchpad.create.nodeBps')">
+                <a-form-item class="mb-0" :label="t('launchpad.create.nodePct')">
                   <a-input-number
-                    v-model:value="form.feeNodeBps"
+                    v-model:value="form.feeNodePct"
                     :min="0"
-                    :max="5000"
-                    :step="1"
+                    :max="50"
+                    :step="0.01"
+                    :precision="2"
                     class="launchpad-input w-full"
                   />
                 </a-form-item>
-                <a-form-item class="mb-0" :label="t('launchpad.create.issuerBps')">
+                <a-form-item class="mb-0" :label="t('launchpad.create.issuerPct')">
                   <a-input-number
-                    v-model:value="form.feeIssuerBps"
+                    v-model:value="form.feeIssuerPct"
                     :min="0"
-                    :max="2500"
-                    :step="1"
+                    :max="25"
+                    :step="0.01"
+                    :precision="2"
                     class="launchpad-input w-full"
                   />
                 </a-form-item>
-                <a-form-item class="mb-0" :label="t('launchpad.create.platformBps')">
+                <a-form-item class="mb-0" :label="t('launchpad.create.platformPct')">
                   <a-input-number
-                    v-model:value="form.feePlatformBps"
+                    v-model:value="form.feePlatformPct"
                     :min="0"
-                    :max="2500"
-                    :step="1"
+                    :max="25"
+                    :step="0.01"
+                    :precision="2"
                     class="launchpad-input w-full"
                   />
                 </a-form-item>
               </div>
               <div
-                class="font-mono text-[11px]"
+                class="font-mono text-[12px]"
                 :class="feeSplitValid ? 'text-emerald-400' : 'text-rose-400'"
               >
-                {{ t('launchpad.create.feeTotal') }}: {{ feeSplitTotal }} / 10000
+                {{ t('launchpad.create.feeTotal') }}: {{ feeSplitTotalPct.toFixed(2) }}% / 100.00%
               </div>
             </div>
 
@@ -403,50 +402,54 @@
                 {{ t('launchpad.create.taxSplitTitle') }}
               </div>
               <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
-                <a-form-item class="mb-0" :label="t('launchpad.create.floorBps')">
+                <a-form-item class="mb-0" :label="t('launchpad.create.floorPct')">
                   <a-input-number
-                    v-model:value="form.taxFloorBps"
-                    :min="5000"
-                    :max="10000"
-                    :step="1"
+                    v-model:value="form.taxFloorPct"
+                    :min="50"
+                    :max="100"
+                    :step="0.01"
+                    :precision="2"
                     class="launchpad-input w-full"
                   />
                 </a-form-item>
-                <a-form-item class="mb-0" :label="t('launchpad.create.nodeBps')">
+                <a-form-item class="mb-0" :label="t('launchpad.create.nodePct')">
                   <a-input-number
-                    v-model:value="form.taxNodeBps"
+                    v-model:value="form.taxNodePct"
                     :min="0"
-                    :max="5000"
-                    :step="1"
+                    :max="50"
+                    :step="0.01"
+                    :precision="2"
                     class="launchpad-input w-full"
                   />
                 </a-form-item>
-                <a-form-item class="mb-0" :label="t('launchpad.create.issuerBps')">
+                <a-form-item class="mb-0" :label="t('launchpad.create.issuerPct')">
                   <a-input-number
-                    v-model:value="form.taxIssuerBps"
+                    v-model:value="form.taxIssuerPct"
                     :min="0"
-                    :max="2500"
-                    :step="1"
+                    :max="25"
+                    :step="0.01"
+                    :precision="2"
                     class="launchpad-input w-full"
                   />
                 </a-form-item>
-                <a-form-item class="mb-0" :label="t('launchpad.create.platformBps')">
+                <a-form-item class="mb-0" :label="t('launchpad.create.platformPct')">
                   <a-input-number
-                    v-model:value="form.taxPlatformBps"
+                    v-model:value="form.taxPlatformPct"
                     :min="0"
-                    :max="2500"
-                    :step="1"
+                    :max="25"
+                    :step="0.01"
+                    :precision="2"
                     class="launchpad-input w-full"
                   />
                 </a-form-item>
               </div>
               <div
-                class="font-mono text-[11px]"
+                class="font-mono text-[12px]"
                 :class="taxSplitValid ? 'text-emerald-400' : 'text-rose-400'"
               >
-                {{ t('launchpad.create.taxTotal') }}: {{ taxSplitTotal }} / 10000
+                {{ t('launchpad.create.taxTotal') }}: {{ taxSplitTotalPct.toFixed(2) }}% / 100.00%
               </div>
-              <p class="font-mono text-[11px] text-slate-500">
+              <p class="font-mono text-[12px] text-slate-500">
                 {{ t('launchpad.create.splitRulesHint') }}
               </p>
             </div>
@@ -463,7 +466,7 @@
               <a-form-item class="mb-0 md:col-span-2" :label="t('launchpad.create.altAddress')">
                 <a-input
                   v-model:value="form.altTokenAddress"
-                  placeholder="0x..."
+                  :placeholder="t('launchpad.create.form.altAddressPlaceholder')"
                   class="launchpad-input font-mono"
                 />
               </a-form-item>
@@ -478,14 +481,14 @@
             </div>
           </div>
 
-          <div class="space-y-4">
+          <!-- <div class="space-y-4">
             <div class="flex items-center gap-2">
               <span
                 class="bg-sky-450/20 flex h-6 w-6 items-center justify-center rounded-full font-mono text-xs font-bold text-sky-300"
               >
                 5
               </span>
-              <h3 class="text-lg font-medium text-white">
+              <h3 class="text-lg font-medium text-white !mb-0">
                 {{ t('launchpad.create.derivedRaise') }}
               </h3>
             </div>
@@ -526,21 +529,7 @@
                 </div>
               </div>
             </div>
-
-            <!-- <div
-              class="flex gap-3 rounded-xl border border-sky-400/10 bg-sky-500/5 p-4 font-sans text-xs leading-relaxed text-slate-300"
-            >
-              <Info class="h-5 w-5 shrink-0 text-sky-400" />
-              <div>
-                <span class="font-semibold text-white">
-                  {{ t('launchpad.create.floorConcept') }}
-                </span>
-                {{ t('launchpad.create.floorConceptDesc1') }}
-                <span class="font-bold text-emerald-400">${{ floorPrice.toFixed(3) }}</span>
-                {{ t('launchpad.create.floorConceptDesc2') }}
-              </div>
-            </div> -->
-          </div>
+          </div> -->
         </a-form>
 
         <div class="space-y-4 border-t border-white/5 pt-6">
@@ -602,110 +591,14 @@
           </button>
         </div>
       </div>
-
-      <div class="sticky top-6 space-y-6 text-left lg:col-span-4">
-        <div class="font-mono text-[12px] font-bold tracking-widest text-[#9be7ff] uppercase">
-          {{ t('launchpad.create.preview.title') }}
-        </div>
-
-        <div
-          class="relative overflow-hidden rounded-2xl border border-white/10 bg-white/[0.02] p-6"
-        >
-          <div
-            class="pointer-events-none absolute inset-0 opacity-40"
-            :style="{ background: defaultTheme.radialBg }"
-          />
-
-          <div class="relative z-10 space-y-6">
-            <div class="flex items-center justify-between">
-              <div
-                class="rounded border border-amber-400/20 bg-amber-500/10 px-2 py-0.5 font-mono text-[12px] font-bold tracking-wider text-amber-400 uppercase"
-              >
-                {{ t('launchpad.create.nodeOffering') }}
-              </div>
-              <!-- <span class="font-mono text-[12px] text-slate-500 uppercase">AVM Standard v3</span> -->
-            </div>
-
-            <div class="flex items-center gap-3">
-              <img
-                v-if="brandImage"
-                :src="brandImage"
-                alt="Logo Preview"
-                referrerpolicy="no-referrer"
-                class="h-14 w-14 shrink-0 rounded-xl border border-white/10 object-cover"
-              />
-              <div
-                v-else
-                class="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 font-mono text-xl font-bold text-sky-300"
-              >
-                {{ form.symbol ? form.symbol.slice(0, 2).toUpperCase() : 'L' }}
-              </div>
-              <div class="space-y-1">
-                <h4
-                  class="max-w-[150px] truncate text-xl leading-tight font-bold tracking-tight text-white"
-                >
-                  {{ form.name || t('launchpad.create.tokenNamePlaceholder') }}
-                </h4>
-                <div class="font-mono text-xs font-bold text-sky-300">
-                  {{ form.symbol ? form.symbol.toUpperCase() : 'SYMBOL' }}
-                </div>
-              </div>
-            </div>
-
-            <p class="min-h-[48px] text-left text-xs leading-relaxed text-slate-400">
-              {{ form.description || t('launchpad.create.pitchPlaceholder') }}
-            </p>
-
-            <div
-              class="grid grid-cols-2 gap-4 border-t border-white/5 pt-4 text-left font-mono text-[12px] leading-tight"
-            >
-              <div>
-                <div class="text-slate-500">{{ t('launchpad.create.raiseTarget') }}</div>
-                <div class="text-xs font-bold text-white">${{ tierNodeFund.toLocaleString() }}</div>
-              </div>
-              <div>
-                <div class="text-slate-500">{{ t('launchpad.create.maxSupply') }}</div>
-                <div class="text-xs font-bold text-white">
-                  {{ form.maxSupply.toLocaleString() }}
-                </div>
-              </div>
-              <div>
-                <div class="text-slate-500">{{ t('launchpad.create.nodeOfferingPreview') }}</div>
-                <div class="text-xs font-bold text-white">
-                  {{ tierNodeCount }}
-                </div>
-              </div>
-              <div>
-                <div class="font-mono text-slate-500">
-                  {{ t('launchpad.create.buyFeeLabel') }}
-                </div>
-                <div class="text-xs font-bold text-amber-300">{{ form.buyFeeRatePct }}%</div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- <div class="space-y-3 rounded-2xl border border-white/5 bg-white/[0.01] p-5 text-left">
-          <h5 class="flex items-center gap-1.5 font-sans text-xs font-semibold text-slate-300">
-            <Info class="h-4 w-4 text-sky-400" />
-            <span>{{ t('launchpad.create.economicsInfo') }}</span>
-          </h5>
-          <p class="font-sans text-[12px] leading-relaxed text-slate-400">
-            {{ t('launchpad.create.preview.info') }}
-          </p>
-        </div> -->
-      </div>
     </div>
-  </div>
 </template>
 
 <script setup lang="ts">
 import { message, Modal } from 'ant-design-vue';
 import {
   AlertOctagon,
-  Check,
   Cpu,
-  Info,
   Loader2,
   Lock,
   Sparkles,
@@ -743,14 +636,6 @@ async function handleConnectWallet() {
   }
 }
 
-const defaultTheme = {
-  textColor: 'text-sky-300',
-  accentColor: '#9be7ff',
-  borderColor: 'border-sky-500/20',
-  bgGradient: 'from-sky-950/30',
-  radialBg: 'radial-gradient(circle at 50% 50%, rgba(155,231,255,0.15) 0%, transparent 70%)',
-};
-
 function parseStableAmount(value?: string, fallback = 0) {
   if (!value) return fallback;
   const num = Number(value);
@@ -778,6 +663,15 @@ function pctToPpm(pct: number) {
   return Math.round(Math.max(0, pct) * 10_000);
 }
 
+/** 百分比 → bps（1% = 100 bps，保留 2 位小数即 1 bps 精度） */
+function pctToBps(pct: number) {
+  return Math.round(Math.max(0, pct) * 100);
+}
+
+function bpsToPct(bps: number) {
+  return Number((bps / 100).toFixed(2));
+}
+
 function isValidPpmStep(ppm: number, min: number, max: number) {
   return Number.isInteger(ppm) && ppm >= min && ppm <= max && ppm % 100 === 0;
 }
@@ -788,6 +682,10 @@ function validateSplitBps(floor: number, node: number, issuer: number, platform:
   if (floor < 5000) return 'floor';
   if (issuer + platform > 2500) return 'issuer_platform';
   return null;
+}
+
+function validateSplitPct(floor: number, node: number, issuer: number, platform: number) {
+  return validateSplitBps(pctToBps(floor), pctToBps(node), pctToBps(issuer), pctToBps(platform));
 }
 
 const enabledTiers = computed(() => {
@@ -869,14 +767,14 @@ const form = reactive({
   altTokenEnabled: false,
   altTokenAddress: '',
   altTokenPerNode: 0,
-  feeFloorBps: 7000,
-  feeNodeBps: 1500,
-  feeIssuerBps: 750,
-  feePlatformBps: 750,
-  taxFloorBps: 7000,
-  taxNodeBps: 1500,
-  taxIssuerBps: 750,
-  taxPlatformBps: 750,
+  feeFloorPct: 70,
+  feeNodePct: 15,
+  feeIssuerPct: 7.5,
+  feePlatformPct: 7.5,
+  taxFloorPct: 70,
+  taxNodePct: 15,
+  taxIssuerPct: 7.5,
+  taxPlatformPct: 7.5,
 });
 
 watch(
@@ -908,20 +806,20 @@ const symbolValidationHelp = computed(() => {
 });
 const symbolValidationStatus = computed(() => (symbolValidationHelp.value ? 'error' : undefined));
 
-const feeSplitTotal = computed(
-  () => form.feeFloorBps + form.feeNodeBps + form.feeIssuerBps + form.feePlatformBps,
+const feeSplitTotalPct = computed(
+  () => form.feeFloorPct + form.feeNodePct + form.feeIssuerPct + form.feePlatformPct,
 );
-const taxSplitTotal = computed(
-  () => form.taxFloorBps + form.taxNodeBps + form.taxIssuerBps + form.taxPlatformBps,
+const taxSplitTotalPct = computed(
+  () => form.taxFloorPct + form.taxNodePct + form.taxIssuerPct + form.taxPlatformPct,
 );
 const feeSplitValid = computed(
   () =>
-    validateSplitBps(form.feeFloorBps, form.feeNodeBps, form.feeIssuerBps, form.feePlatformBps) ==
+    validateSplitPct(form.feeFloorPct, form.feeNodePct, form.feeIssuerPct, form.feePlatformPct) ==
     null,
 );
 const taxSplitValid = computed(
   () =>
-    validateSplitBps(form.taxFloorBps, form.taxNodeBps, form.taxIssuerBps, form.taxPlatformBps) ==
+    validateSplitPct(form.taxFloorPct, form.taxNodePct, form.taxIssuerPct, form.taxPlatformPct) ==
     null,
 );
 
@@ -1076,28 +974,27 @@ function triggerLaunchSimulation() {
     return;
   }
 
-  const feeSplitError = validateSplitBps(
-    form.feeFloorBps,
-    form.feeNodeBps,
-    form.feeIssuerBps,
-    form.feePlatformBps,
-  );
-  const taxSplitError = validateSplitBps(
-    form.taxFloorBps,
-    form.taxNodeBps,
-    form.taxIssuerBps,
-    form.taxPlatformBps,
-  );
+  const feeFloorBps = pctToBps(form.feeFloorPct);
+  const feeNodeBps = pctToBps(form.feeNodePct);
+  const feeIssuerBps = pctToBps(form.feeIssuerPct);
+  const feePlatformBps = pctToBps(form.feePlatformPct);
+  const taxFloorBps = pctToBps(form.taxFloorPct);
+  const taxNodeBps = pctToBps(form.taxNodePct);
+  const taxIssuerBps = pctToBps(form.taxIssuerPct);
+  const taxPlatformBps = pctToBps(form.taxPlatformPct);
+
+  const feeSplitError = validateSplitBps(feeFloorBps, feeNodeBps, feeIssuerBps, feePlatformBps);
+  const taxSplitError = validateSplitBps(taxFloorBps, taxNodeBps, taxIssuerBps, taxPlatformBps);
   if (feeSplitError || taxSplitError) {
     message.warning(t('launchpad.create.messages.splitInvalid'));
     return;
   }
 
   // 手续费非地板三项归一化后的 LP creator+platform ≥ 1000 bps
-  const nonFloor = form.feeNodeBps + form.feeIssuerBps + form.feePlatformBps;
+  const nonFloor = feeNodeBps + feeIssuerBps + feePlatformBps;
   if (nonFloor > 0) {
     const lpCreatorPlusPlatform = Math.floor(
-      ((form.feeIssuerBps + form.feePlatformBps) * 10000) / nonFloor,
+      ((feeIssuerBps + feePlatformBps) * 10000) / nonFloor,
     );
     if (lpCreatorPlusPlatform < 1000) {
       message.warning(t('launchpad.create.messages.lpSplitInvalid'));
@@ -1145,14 +1042,14 @@ async function submitCreateProject() {
       maxSingleBuy: String(form.maxSingleBuy),
       altTokenAddress: form.altTokenEnabled ? form.altTokenAddress.trim() : zeroAddress,
       altTokenPerNode: form.altTokenEnabled ? String(form.altTokenPerNode) : '0',
-      feeFloorBps: form.feeFloorBps,
-      feeNodeBps: form.feeNodeBps,
-      feeIssuerBps: form.feeIssuerBps,
-      feePlatformBps: form.feePlatformBps,
-      taxFloorBps: form.taxFloorBps,
-      taxNodeBps: form.taxNodeBps,
-      taxIssuerBps: form.taxIssuerBps,
-      taxPlatformBps: form.taxPlatformBps,
+      feeFloorBps: pctToBps(form.feeFloorPct),
+      feeNodeBps: pctToBps(form.feeNodePct),
+      feeIssuerBps: pctToBps(form.feeIssuerPct),
+      feePlatformBps: pctToBps(form.feePlatformPct),
+      taxFloorBps: pctToBps(form.taxFloorPct),
+      taxNodeBps: pctToBps(form.taxNodePct),
+      taxIssuerBps: pctToBps(form.taxIssuerPct),
+      taxPlatformBps: pctToBps(form.taxPlatformPct),
       ...(logoUrl.value ? { logoUrl: logoUrl.value } : {}),
       description: buildProjectDescription(),
     };
@@ -1215,8 +1112,8 @@ function confirmCreateGuards(txParams: CreateProjectTxParams): Promise<boolean> 
         `${t('launchpad.create.confirm.buySellFee')}: ${ppmToPct(cfg.buyFeeRatePpm)}% / ${ppmToPct(cfg.sellFeeRatePpm)}%`,
         `${t('launchpad.create.confirm.profitTax')}: ${ppmToPct(cfg.profitTaxRatePpm)}%`,
         `${t('launchpad.create.confirm.singleBuy')}: ${cfg.minSingleBuy} – ${cfg.maxSingleBuy} ${stable}`,
-        `${t('launchpad.create.confirm.feeSplit')}: F${cfg.feeFloorBps}/N${cfg.feeNodeBps}/I${cfg.feeIssuerBps}/P${cfg.feePlatformBps}`,
-        `${t('launchpad.create.confirm.taxSplit')}: F${cfg.taxFloorBps}/N${cfg.taxNodeBps}/I${cfg.taxIssuerBps}/P${cfg.taxPlatformBps}`,
+        `${t('launchpad.create.confirm.feeSplit')}: F${bpsToPct(cfg.feeFloorBps)}%/N${bpsToPct(cfg.feeNodeBps)}%/I${bpsToPct(cfg.feeIssuerBps)}%/P${bpsToPct(cfg.feePlatformBps)}%`,
+        `${t('launchpad.create.confirm.taxSplit')}: F${bpsToPct(cfg.taxFloorBps)}%/N${bpsToPct(cfg.taxNodeBps)}%/I${bpsToPct(cfg.taxIssuerBps)}%/P${bpsToPct(cfg.taxPlatformBps)}%`,
         `${t('launchpad.create.confirm.altToken')}: ${altLine}`,
       ]
     : [];

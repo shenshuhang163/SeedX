@@ -3,6 +3,7 @@ export * from './bridge';
 export * from './config';
 export * from './members';
 export * from './mock';
+export * from './points';
 export * from './projects';
 export * from './quotes';
 export * from './transactions';

@@ -517,7 +517,7 @@ const displayCandle = computed(() => inspectedCandle.value);
               {{ t('launchpad.detail.chart.price') }}
             </span>
             <span class="font-bold" :class="theme.isLight ? 'text-slate-950' : 'text-white'">
-              {{ project.currentPrice.toFixed(6) }} {{ stableTokenSymbol }}
+              ${{ project.currentPrice.toFixed(6) }}
             </span>
           </div>
           <div>
@@ -528,7 +528,7 @@ const displayCandle = computed(() => inspectedCandle.value);
               {{ t('launchpad.detail.chart.floor') }}
             </span>
             <span class="text-pink-550 font-bold">
-              {{ project.floorPrice.toFixed(6) }} {{ stableTokenSymbol }}
+              ${{ project.floorPrice.toFixed(6) }}
             </span>
           </div>
         </div>

@@ -56,7 +56,7 @@
           </div>
         </router-link>
 
-        <div class="hidden h-full flex-1 items-center justify-center gap-12 md:flex">
+        <div class="hidden h-full flex-1 items-center justify-center gap-9 md:flex">
           <router-link
             v-for="item in navItems"
             :id="`nav-${item.id}`"
@@ -222,6 +222,26 @@
                       <template v-else>{{ referrerAddressDisplay }}</template>
                     </span>
                   </div>
+                  <div
+                    class="flex w-full items-center gap-3 rounded-xl px-4 py-3.5 text-left text-sm transition-colors"
+                    :class="settingsRowClass"
+                  >
+                    <Sparkles class="h-4 w-4 shrink-0" />
+                    <span class="shrink-0">{{ t('launchpad.wallet.points') }}</span>
+                    <span class="ml-auto min-w-0 truncate text-right text-sm">
+                      <Loader2 v-if="memberInfoLoading" class="inline h-4 w-4 animate-spin" />
+                      <template v-else>{{ effectivePointsDisplay }}</template>
+                    </span>
+                  </div>
+                  <router-link
+                    to="/rewards"
+                    class="flex w-full cursor-pointer items-center gap-3 rounded-xl px-4 py-3.5 text-left text-sm transition-colors"
+                    :class="settingsRowClass"
+                    @click="settingsOpen = false"
+                  >
+                    <Trophy class="h-4 w-4 shrink-0" />
+                    <span>{{ t('launchpad.wallet.viewRewards') }}</span>
+                  </router-link>
                   <button
                     type="button"
                     class="flex w-full cursor-pointer items-center gap-3 rounded-xl px-4 py-3.5 text-left text-sm transition-colors"
@@ -318,8 +338,10 @@ import {
   Menu,
   Moon,
   Settings,
+  Sparkles,
   Sun,
   Ticket,
+  Trophy,
   Users,
   Wallet,
   X,
@@ -334,6 +356,7 @@ import { useLaunchpadTheme } from '@/composables/useLaunchpadTheme';
 import { useClipboard } from '@/hooks';
 import { changeLocale } from '@/locales';
 import { useLaunchpadStore } from '@/stores/launchpad';
+import { formatPoints, levelName } from '@/utils/points';
 import { captureReferralFromLocation } from '@/utils/referral';
 
 const { t, locale } = useI18n();
@@ -349,7 +372,18 @@ const settingsRowClass = computed(() =>
 
 const emptyValueLabel = '-';
 
-const memberLevelDisplay = computed(() => store.memberProfile?.memberLevel || emptyValueLabel);
+const memberLevelDisplay = computed(() => {
+  const points = store.userPoints;
+  if (points?.personalLevel) {
+    return `${points.personalLevel} · ${levelName(points.personalLevel, points.personalLevelName, isZh.value)}`;
+  }
+  return store.memberProfile?.memberLevel || emptyValueLabel;
+});
+const effectivePointsDisplay = computed(() => {
+  const points = store.userPoints;
+  if (!points) return emptyValueLabel;
+  return formatPoints(points.personalEffectivePoints ?? points.totalPoints);
+});
 const inviteCodeValue = computed(
   () => store.memberProfile?.inviteCode || store.userPoints?.inviteCode || '',
 );
@@ -422,11 +456,12 @@ const navItems = computed(() => {
     { id: 'create', path: '/create', label: t('launchpad.nav.launch') },
     { id: 'governance', path: '/governance', label: t('launchpad.nav.governance') },
     { id: 'dashboard', path: '/portfolio', label: t('launchpad.nav.dashboard') },
+    { id: 'rewards', path: '/rewards', label: t('launchpad.nav.rewards') },
     // { id: 'admin', path: '/operations', label: t('launchpad.nav.operations') },
   ];
 
   if (store.publicConfig?.bridgeEnabled === true) {
-    items.splice(4, 0, {
+    items.splice(5, 0, {
       id: 'bridge',
       path: '/bridge',
       label: t('launchpad.nav.bridge'),

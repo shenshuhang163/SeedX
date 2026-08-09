@@ -568,6 +568,20 @@ function formatPledgeRangeNum(value: number | string): string {
   return n.toLocaleString(undefined, { maximumFractionDigits: 4 });
 }
 
+function formatSwapQuoteNum(value?: string | number | null): string {
+  if (value == null || value === '') return '-';
+  const n = typeof value === 'string' ? Number(value) : value;
+  if (!Number.isFinite(n)) return '-';
+  return n.toFixed(4);
+}
+
+function formatUsdAmount(value: number) {
+  if (!value) return t('launchpad.list.dash');
+  if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(2)}M`;
+  if (value >= 1_000) return `$${(value / 1_000).toFixed(1)}K`;
+  return `$${value.toFixed(2)}`;
+}
+
 const pledgeTokenRangeHint = computed(() => {
   const max = pledgeTokenMax.value;
   if (max > 0) {
@@ -1309,10 +1323,10 @@ async function handlePledgeLock() {
 }
 
 function statusLabel(status: string) {
-  if (status === 'node_sale') return t('launchpad.detail.tag.nodesale');
-  if (status === 'curve_trading') return t('launchpad.detail.tag.curve');
-  if (status === 'graduated') return t('launchpad.detail.tag.graduated');
-  if (status === 'upcoming') return t('launchpad.detail.tag.upcoming');
+  if (status === 'node_sale') return t('launchpad.list.status.nodeSale');
+  if (status === 'curve_trading') return t('launchpad.list.status.curve');
+  if (status === 'graduated') return t('launchpad.list.status.graduated');
+  if (status === 'upcoming') return t('launchpad.list.status.upcoming');
   return status.replace('_', ' ');
 }
 
@@ -1483,7 +1497,7 @@ function eventTypeBadge(type: string) {
             </div>
             <div class="space-y-1">
               <h2
-                class="flex flex-wrap items-center gap-x-3 gap-y-1 text-3xl font-semibold tracking-tight sm:text-5xl"
+                class="flex flex-wrap !mb-3 items-center gap-x-3 gap-y-1 text-xl font-semibold tracking-tight sm:text-4xl"
                 :class="theme.isLight ? 'font-extrabold text-slate-900' : 'text-white'"
               >
                 <span>{{ project.name }}</span>
@@ -1531,24 +1545,25 @@ function eventTypeBadge(type: string) {
             :class="theme.isLight ? 'border-slate-200' : 'border-white/5'"
           >
             <span
-              class="text-[12px] uppercase"
+              class="text-[13px] uppercase"
               :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
             >
               {{
                 project.status === 'node_sale'
                   ? t('launchpad.detail.overview.nodeLicensePrice')
-                  : t('launchpad.detail.overview.currentAssetValuation')
+                  : t('launchpad.detail.overview.marketCap')
               }}
             </span>
             <span
-              class="text-lg font-bold"
+              class="font-bold text-[14px]"
               :class="theme.isLight ? 'text-slate-950' : 'text-white'"
             >
-              ${{
-                project.status === 'node_sale'
-                  ? project.nodePrice.toFixed(2)
-                  : project.currentPrice.toFixed(6)
-              }}
+              <template v-if="project.status === 'node_sale'">
+                ${{ project.nodePrice.toFixed(2) }}
+              </template>
+              <template v-else>
+                {{ formatUsdAmount(project.marketCap || 0) }}
+              </template>
             </span>
           </div>
           <div
@@ -1557,7 +1572,7 @@ function eventTypeBadge(type: string) {
             :class="theme.isLight ? 'border-slate-200' : 'border-white/5'"
           >
             <span
-              class="flex items-center gap-1 text-[12px] uppercase"
+              class="flex items-center gap-1 text-[13px] uppercase"
               :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
             >
               <Cpu class="h-3.5 w-3.5 text-amber-500" />
@@ -1565,7 +1580,7 @@ function eventTypeBadge(type: string) {
             </span>
             <span
               :class="theme.isLight ? 'text-amber-700' : 'text-amber-300'"
-              class="text-md font-bold"
+              class="text-[14px] font-bold"
             >
               {{ project.soldNodes }} / {{ project.totalNodes }} ({{
                 currentSupplyPercentage.toFixed(1)
@@ -1578,7 +1593,7 @@ function eventTypeBadge(type: string) {
             :class="theme.isLight ? 'border-slate-200' : 'border-white/5'"
           >
             <span
-              class="flex items-center gap-1 text-[12px] uppercase"
+              class="flex items-center gap-1 text-[13px] uppercase"
               :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
             >
               <Shield class="h-3.5 w-3.5 text-emerald-500" />
@@ -1586,7 +1601,7 @@ function eventTypeBadge(type: string) {
             </span>
             <span
               :class="theme.isLight ? 'text-emerald-700' : 'text-emerald-400'"
-              class="text-md font-bold"
+              class="text-[14px] font-bold"
             >
               ${{ project.floorPrice.toFixed(6) }}
             </span>
@@ -1621,7 +1636,7 @@ function eventTypeBadge(type: string) {
         <KLineChart :project="project" />
 
         <div
-          class="mt-3 space-y-2 rounded-2xl border p-4 font-mono text-xs transition-all duration-300 select-none"
+          class="hidden mt-3 space-y-2 rounded-2xl border p-4 font-mono text-xs transition-all duration-300 select-none"
           :class="
             theme.isLight ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-[#070A08]/15'
           "
@@ -1731,12 +1746,12 @@ function eventTypeBadge(type: string) {
           >
             <div class="space-y-4 font-sans">
               <div class="flex items-center justify-between font-mono">
-                <span
+                <!-- <span
                   class="text-xs"
                   :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-400'"
                 >
                   {{ t('launchpad.detail.swap.moduleTitle') }}
-                </span>
+                </span> -->
                 <!-- <span
                   class="rounded border border-amber-400/20 bg-amber-500/5 px-1.5 py-0.5 font-mono text-[12px] text-amber-600 uppercase"
                 >
@@ -1874,7 +1889,7 @@ function eventTypeBadge(type: string) {
                       :class="theme.isLight ? 'text-slate-950' : 'text-white'"
                     />
                     <div
-                      class="flex shrink-0 rounded-lg border p-0.5 text-[11px] font-bold"
+                      class="flex shrink-0 rounded-lg border p-0.5 text-[12px] font-bold"
                       :class="
                         theme.isLight
                           ? 'border-slate-200 bg-slate-100'
@@ -1933,7 +1948,7 @@ function eventTypeBadge(type: string) {
                       class="font-semibold"
                       :class="theme.isLight ? 'text-slate-950' : 'text-white'"
                     >
-                      ${{ project.currentPrice.toFixed(6) }} USD
+                      ${{ project.currentPrice.toFixed(6) }}
                     </span>
                   </div>
                   <div class="flex justify-between">
@@ -1958,10 +1973,10 @@ function eventTypeBadge(type: string) {
                     >
                       {{
                         swapType === 'buy'
-                          ? `${buyQuote?.cashIn || '-'} ${store.stableTokenSymbol} → ${buyQuote?.tokenOut || '-'} ${project.symbol}`
+                          ? `${formatSwapQuoteNum(buyQuote?.cashIn)} ${store.stableTokenSymbol} → ${formatSwapQuoteNum(buyQuote?.tokenOut)} ${project.symbol}`
                           : sellQuoteError
                             ? sellQuoteError
-                            : `${sellQuote?.tokenIn || '-'} ${project.symbol} → ${sellQuote?.cashOut || '-'} ${store.stableTokenSymbol}`
+                            : `${formatSwapQuoteNum(sellQuote?.tokenIn)} ${project.symbol} → ${formatSwapQuoteNum(sellQuote?.cashOut)} ${store.stableTokenSymbol}`
                       }}
                     </span>
                   </div>
@@ -2018,7 +2033,7 @@ function eventTypeBadge(type: string) {
                   class="font-semibold"
                   :class="theme.isLight ? 'text-slate-950' : 'text-white'"
                 >
-                  ${{ project.nodePrice }} USD
+                  ${{ project.nodePrice }}
                 </span>
               </div>
               <div class="flex justify-between">
@@ -2132,7 +2147,7 @@ function eventTypeBadge(type: string) {
               </button>
               <p
                 v-else-if="graduationPhase === 'node_sale' && nodeSaleDeadlineText"
-                class="!mt-4 rounded-xl border px-3 py-2 text-[11px] leading-relaxed"
+                class="!mt-4 rounded-xl border px-3 py-2 text-[12px] leading-relaxed"
                 :class="
                   theme.isLight
                     ? 'border-slate-200 bg-slate-50 text-slate-600'
@@ -2155,7 +2170,7 @@ function eventTypeBadge(type: string) {
               <div class="font-bold">
                 {{ t('launchpad.detail.node.launchFailedClaim') }}
               </div>
-              <p v-if="hasAltToken" class="text-[11px] opacity-80">
+              <p v-if="hasAltToken" class="text-[12px] opacity-80">
                 {{
                   t('launchpad.detail.node.claimSeparateHint', {
                     stableSymbol: store.stableTokenSymbol,
@@ -2232,16 +2247,16 @@ function eventTypeBadge(type: string) {
               <span :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'">
                 {{ t('launchpad.detail.pledge.title') }}
               </span>
-              <span :class="theme.isLight ? 'text-amber-700' : 'text-[#f7d794]'" class="font-bold">
+              <!-- <span :class="theme.isLight ? 'text-amber-700' : 'text-[#f7d794]'" class="font-bold">
                 {{ t('launchpad.detail.pledge.noApy') }}
-              </span>
+              </span> -->
             </div>
-            <p
-              class="font-sans text-[11px] leading-relaxed"
+            <!-- <p
+              class="font-sans text-[12px] leading-relaxed"
               :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
             >
               {{ t('launchpad.detail.pledge.desc') }}
-            </p>
+            </p> -->
 
             <div
               class="space-y-2.5 rounded-xl border p-4 transition-colors"
@@ -2263,7 +2278,7 @@ function eventTypeBadge(type: string) {
                 </span>
                 <span :class="theme.isLight ? 'text-slate-800' : 'text-slate-350'">
                   {{ project.lpSplits.nodes }}%
-                  {{ t('launchpad.detail.pledge.graduationFeeSplit') }}
+                  <!-- {{ t('launchpad.detail.pledge.graduationFeeSplit') }} -->
                 </span>
               </div>
             </div>
@@ -2327,7 +2342,7 @@ function eventTypeBadge(type: string) {
                     {{ t('launchpad.detail.pledge.pledgeTokenLabel') }}
                   </label>
                   <span
-                    class="font-mono text-[11px]"
+                    class="font-mono text-[12px]"
                     :class="theme.isLight ? 'text-slate-500' : 'text-slate-500'"
                   >
                     {{
@@ -2357,7 +2372,7 @@ function eventTypeBadge(type: string) {
                   <span class="font-mono text-slate-500 uppercase">{{ project.symbol }}</span>
                 </div>
                 <p
-                  class="font-mono text-[11px] leading-relaxed"
+                  class="font-mono text-[12px] leading-relaxed"
                   :class="theme.isLight ? 'text-slate-500' : 'text-slate-500'"
                 >
                   {{ pledgeTokenRangeHint }}
@@ -2419,14 +2434,14 @@ function eventTypeBadge(type: string) {
                   </div>
                 </div>
                 <p
-                  class="font-mono text-[11px] leading-relaxed"
+                  class="font-mono text-[12px] leading-relaxed"
                   :class="theme.isLight ? 'text-slate-500' : 'text-slate-500'"
                 >
                   {{ buyTokenRangeHint }}
                 </p>
                 <div
                   v-if="pledgeRangeError"
-                  class="rounded-lg border px-3 py-2 text-[11px]"
+                  class="rounded-lg border px-3 py-2 text-[12px]"
                   :class="
                     theme.isLight
                       ? 'border-amber-200 bg-amber-50 text-amber-800'
@@ -2437,7 +2452,7 @@ function eventTypeBadge(type: string) {
                 </div>
                 <div
                   v-if="pledgeQuoteError"
-                  class="rounded-lg border px-3 py-2 text-[11px]"
+                  class="rounded-lg border px-3 py-2 text-[12px]"
                   :class="
                     theme.isLight
                       ? 'border-amber-200 bg-amber-50 text-amber-800'
@@ -2448,7 +2463,7 @@ function eventTypeBadge(type: string) {
                 </div>
                 <div
                   v-if="pledgeQuote"
-                  class="space-y-1 rounded-lg border px-3 py-2 text-[11px]"
+                  class="space-y-1 rounded-lg border px-3 py-2 text-[12px]"
                   :class="
                     theme.isLight
                       ? 'border-slate-200 bg-slate-50 text-slate-600'
@@ -2532,13 +2547,13 @@ function eventTypeBadge(type: string) {
               "
             >
               <div class="flex items-start justify-between gap-3">
-                <div class="space-y-1">
-                  <span
-                    class="font-bold"
+                <div class="space-y-2">
+                  <div
+                    class="font-bold mb-2"
                     :class="theme.isLight ? 'text-indigo-700' : 'text-sky-300'"
                   >
                     {{ t('launchpad.detail.graduation.consoleTitle') }}
-                  </span>
+                  </div>
                   <p
                     class="font-sans text-[12px] leading-relaxed"
                     :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
@@ -2549,7 +2564,7 @@ function eventTypeBadge(type: string) {
                 <div class="flex shrink-0 items-center gap-2">
                   <button
                     type="button"
-                    class="flex cursor-pointer items-center gap-1 rounded border px-2 py-1 text-[11px] font-bold transition-all"
+                    class="flex cursor-pointer items-center gap-1 rounded border px-2 py-1 text-[12px] font-bold transition-all"
                     :class="
                       theme.isLight
                         ? 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50'
@@ -2562,7 +2577,7 @@ function eventTypeBadge(type: string) {
                     <span>{{ t('launchpad.detail.graduation.refreshPool') }}</span>
                   </button>
                   <span
-                    class="rounded border px-2 py-1 text-[11px] font-bold uppercase"
+                    class="rounded border px-2 py-1 text-[12px] font-bold uppercase"
                     :class="
                       canCollectGraduationFees
                         ? 'border-sky-400/25 bg-sky-400/10 text-sky-500'
@@ -2577,7 +2592,7 @@ function eventTypeBadge(type: string) {
               </div>
 
               <div
-                class="grid gap-2 rounded-xl border p-3 text-[11px]"
+                class="grid gap-2 rounded-xl border p-3 text-[12px]"
                 :class="
                   theme.isLight
                     ? 'border-indigo-100 bg-white/75 text-slate-600'
@@ -2642,7 +2657,7 @@ function eventTypeBadge(type: string) {
                     -
                   </span>
                 </div>
-                <div class="flex justify-between gap-3">
+                <div class="flex justify-between gap-3 !hidden">
                   <span>{{ t('launchpad.detail.graduation.adapter') }}</span>
                   <button
                     v-if="project.graduationAdapter"
@@ -2659,7 +2674,7 @@ function eventTypeBadge(type: string) {
                   </button>
                   <span v-else>-</span>
                 </div>
-                <div class="flex justify-between gap-3">
+                <div class="flex justify-between gap-3 !hidden">
                   <span>{{ t('launchpad.detail.graduation.hookLock') }}</span>
                   <button
                     v-if="project.graduationHookOrLock"
@@ -2676,17 +2691,17 @@ function eventTypeBadge(type: string) {
                   </button>
                   <span v-else>-</span>
                 </div>
-                <div v-if="projectPool?.dataSource" class="flex justify-between gap-3">
+                <!-- <div v-if="projectPool?.dataSource" class="flex justify-between gap-3">
                   <span>{{ t('launchpad.detail.graduation.dataSource') }}</span>
                   <span class="text-right" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
                     {{ projectPool.dataSource }}
                   </span>
-                </div>
+                </div> -->
               </div>
 
               <div
                 v-if="infinityPosition"
-                class="grid gap-2 rounded-xl border p-3 text-[11px]"
+                class="grid gap-2 rounded-xl border p-3 text-[12px]"
                 :class="
                   theme.isLight
                     ? 'border-emerald-100 bg-emerald-50/60 text-slate-600'
@@ -2719,20 +2734,24 @@ function eventTypeBadge(type: string) {
                   </button>
                   <span v-else>-</span>
                 </div>
-                <div class="flex justify-between gap-3">
+                <!-- <div class="flex justify-between gap-3">
                   <span>{{ t('launchpad.detail.graduation.tokenId') }}</span>
                   <span class="text-right" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
                     {{ infinityPosition.tokenId || '-' }}
                   </span>
-                </div>
+                </div> -->
                 <div class="flex justify-between gap-3">
                   <span>{{ t('launchpad.detail.graduation.stableMigrated') }}</span>
                   <span class="text-right" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
-                    {{ infinityPosition.stableAmount || infinityPosition.stableUsed || '-' }}
+                    {{
+                      formatSwapQuoteNum(
+                        infinityPosition.stableAmount || infinityPosition.stableUsed
+                      )
+                    }}
                     {{ store.stableTokenSymbol }}
                   </span>
                 </div>
-                <div class="flex justify-between gap-3">
+                <!-- <div class="flex justify-between gap-3">
                   <span>{{ t('launchpad.detail.graduation.tickRange') }}</span>
                   <span class="text-right" :class="theme.isLight ? 'text-slate-900' : 'text-white'">
                     {{
@@ -2741,7 +2760,7 @@ function eventTypeBadge(type: string) {
                         : '-'
                     }}
                   </span>
-                </div>
+                </div> -->
                 <div class="flex justify-between gap-3">
                   <span>{{ t('launchpad.detail.graduation.migrationTx') }}</span>
                   <button
@@ -2769,7 +2788,7 @@ function eventTypeBadge(type: string) {
 
               <div
                 v-else-if="canCollectGraduationFees || graduationPhase === 'graduated'"
-                class="rounded-xl border px-3 py-2 text-[11px]"
+                class="rounded-xl border px-3 py-2 text-[12px]"
                 :class="
                   theme.isLight
                     ? 'border-slate-200 bg-slate-50 text-slate-600'
@@ -2785,7 +2804,7 @@ function eventTypeBadge(type: string) {
 
               <div
                 v-if="poolAnnouncements.length"
-                class="space-y-2 rounded-xl border p-3 text-[11px]"
+                class="space-y-2 rounded-xl border p-3 text-[12px]"
                 :class="
                   theme.isLight
                     ? 'border-indigo-100 bg-white/75 text-slate-600'
@@ -2798,7 +2817,7 @@ function eventTypeBadge(type: string) {
                 <div
                   v-for="item in poolAnnouncements.slice(0, 3)"
                   :key="`${item.id}-${item.announceTxHash}`"
-                  class="space-y-1 rounded-lg border px-2.5 py-2"
+                  class="space-y-2 rounded-lg border px-2.5 py-2"
                   :class="
                     theme.isLight ? 'border-slate-100 bg-slate-50/80' : 'border-white/5 bg-black/20'
                   "
@@ -2824,7 +2843,7 @@ function eventTypeBadge(type: string) {
 
               <div
                 v-if="poolEvents.length"
-                class="space-y-2 rounded-xl border p-3 text-[11px]"
+                class="space-y-2 rounded-xl border p-3 text-[12px] hidden"
                 :class="
                   theme.isLight
                     ? 'border-indigo-100 bg-white/75 text-slate-600'
@@ -2851,7 +2870,7 @@ function eventTypeBadge(type: string) {
 
               <div
                 v-if="canExecuteGraduation"
-                class="rounded-xl border px-3 py-2 text-[11px]"
+                class="rounded-xl border px-3 py-2 text-[12px]"
                 :class="
                   theme.isLight
                     ? 'border-amber-200 bg-amber-50 text-amber-800'
@@ -2863,7 +2882,7 @@ function eventTypeBadge(type: string) {
 
               <div
                 v-if="graduationPhase === 'graduated'"
-                class="space-y-1 rounded-xl border px-3 py-2 text-[11px]"
+                class="space-y-2 rounded-xl border px-3 py-2 text-[12px]"
                 :class="
                   theme.isLight
                     ? 'border-sky-200 bg-sky-50 text-sky-900'
@@ -2887,13 +2906,13 @@ function eventTypeBadge(type: string) {
                     {{ collectPreview?.projectTokenSymbol || project.symbol }}
                   </span>
                 </div>
-                <div
+                <!-- <div
                   v-if="collectUnavailableReason"
                   class="pt-1"
                   :class="theme.isLight ? 'text-amber-700' : 'text-amber-200'"
                 >
                   {{ collectUnavailableReason }}
-                </div>
+                </div> -->
               </div>
 
               <div class="grid gap-2 sm:grid-cols-3">
@@ -2955,7 +2974,7 @@ function eventTypeBadge(type: string) {
                   <span>{{ t('launchpad.detail.graduation.collect') }}</span>
                 </button>
               </div>
-              <p v-if="graduationLoading" class="font-sans text-[11px] text-slate-500">
+              <p v-if="graduationLoading" class="font-sans text-[12px] text-slate-500">
                 {{ graduationStatus }}
               </p>
             </div>
@@ -2978,12 +2997,12 @@ function eventTypeBadge(type: string) {
               <span :class="theme.isLight ? 'text-indigo-700' : 'text-sky-400'" class="font-bold">
                 {{ t('launchpad.detail.graduation.feeSplitTitle') }}
               </span>
-              <div
+              <!-- <div
                 class="text-[12px]"
                 :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-500'"
               >
                 {{ t('launchpad.detail.graduation.feeSplitDesc') }}
-              </div>
+              </div> -->
             </div>
 
             <div
@@ -3069,7 +3088,7 @@ function eventTypeBadge(type: string) {
             </div>
 
             <div
-              class="space-y-1.5 rounded-xl border p-3 text-[12px] leading-relaxed transition-colors"
+              class="hidden space-y-1.5 rounded-xl border p-3 text-[12px] leading-relaxed transition-colors"
               :class="
                 theme.isLight
                   ? 'border-amber-200/65 bg-amber-50/40 text-slate-700'
@@ -3159,7 +3178,7 @@ function eventTypeBadge(type: string) {
                     </p>
                     <div
                       v-if="act.amountStable || act.amountToken || act.actorAddress"
-                      class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 font-mono text-[11px]"
+                      class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 font-mono text-[12px]"
                       :class="theme.isLight ? 'text-slate-500' : 'text-slate-500'"
                     >
                       <span v-if="act.amountStable">
@@ -3178,7 +3197,7 @@ function eventTypeBadge(type: string) {
                     <button
                       v-if="act.txHash"
                       type="button"
-                      class="inline-flex cursor-pointer items-center gap-0.5 pt-0.5 font-mono text-[11px] underline"
+                      class="inline-flex cursor-pointer items-center gap-0.5 pt-0.5 font-mono text-[12px] underline"
                       :class="
                         theme.isLight
                           ? 'text-indigo-600 hover:text-indigo-800'
@@ -3328,7 +3347,7 @@ function eventTypeBadge(type: string) {
               >
                 <template v-if="isPledgeTxRow(tx) && tx.summary">
                   <div
-                    class="space-y-0.5 text-left text-[11px] leading-relaxed font-normal text-slate-500"
+                    class="space-y-0.5 text-left text-[12px] leading-relaxed font-normal text-slate-500"
                   >
                     <div v-for="(line, index) in tx.summary.split('\n')" :key="index">
                       {{ line }}

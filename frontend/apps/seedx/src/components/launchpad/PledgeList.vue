@@ -29,26 +29,26 @@
                 >
                   {{ position.tokenSymbol || position.projectAddress.slice(0, 8) }}
                 </div>
-                <div class="mt-1 text-[11px] text-slate-500">{{ position.tokenName }}</div>
+                <div class="mt-1 text-[12px] text-slate-500">{{ position.tokenName }}</div>
               </div>
               <div class="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
-                  class="cursor-pointer text-[11px] !text-white hover:underline"
+                  class="cursor-pointer text-[12px] !text-white hover:underline"
                   @click="toggleUnpledgeForm(position)"
                 >
                   {{ t('launchpad.portfolio.pledge.unpledge') }}
                 </button>
                 <button
                   type="button"
-                  class="cursor-pointer text-[11px] !text-white hover:underline"
+                  class="cursor-pointer text-[12px] !text-white hover:underline"
                   @click="router.push(`/project/${position.projectAddress}`)"
                 >
                   {{ t('launchpad.portfolio.pledge.view') }}
                 </button>
               </div>
             </div>
-            <div class="mt-3 grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-3">
+            <div class="mt-3 grid grid-cols-2 gap-2 text-[12px] sm:grid-cols-3">
               <div>
                 <div class="text-slate-500">{{ t('launchpad.portfolio.pledge.pledged') }}</div>
                 <div :class="theme.isLight ? 'text-slate-800' : 'text-white'">
@@ -74,7 +74,7 @@
               class="mt-3 space-y-2.5 border-t pt-3"
               :class="theme.isLight ? 'border-amber-500/15' : 'border-amber-500/10'"
             >
-              <label class="block text-[11px] text-slate-500">
+              <label class="block text-[12px] text-slate-500">
                 {{ t('launchpad.portfolio.pledge.unpledgeAmount') }}
                 ({{ position.tokenSymbol || 'TOKEN' }})
               </label>
@@ -103,13 +103,13 @@
 
               <div
                 v-if="quoteLoading[position.projectAddress]"
-                class="text-[11px] text-slate-400"
+                class="text-[12px] text-slate-400"
               >
                 {{ t('launchpad.portfolio.pledge.estimatingCost') }}
               </div>
               <div
                 v-else-if="unpledgeQuotes[position.projectAddress]"
-                class="space-y-1 rounded-lg border px-3 py-2 text-[11px]"
+                class="space-y-1 rounded-lg border px-3 py-2 text-[12px]"
                 :class="
                   theme.isLight
                     ? 'border-slate-200 bg-slate-50 text-slate-600'
@@ -139,7 +139,7 @@
               <button
                 type="button"
                 :disabled="isUnpledgeDisabled(position)"
-                class="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg py-2.5 font-mono text-[11px] font-bold transition-all"
+                class="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg py-2.5 font-mono text-[12px] font-bold transition-all"
                 :class="
                   isUnpledgeDisabled(position)
                     ? 'cursor-not-allowed bg-rose-500/30 text-white/60'
@@ -163,12 +163,12 @@
       </div>
 
       <div class="space-y-3">
-        <h4
+        <!-- <h4
           class="font-mono text-xs font-semibold tracking-wider uppercase"
           :class="theme.isLight ? 'text-slate-700' : 'text-slate-300'"
         >
           {{ t('launchpad.portfolio.pledge.historyTitle') }}
-        </h4>
+        </h4> -->
         <TxHistoryList
           :items="history"
           :loading="false"
