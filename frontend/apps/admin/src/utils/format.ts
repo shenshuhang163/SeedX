@@ -4,10 +4,12 @@ export function formatAmount(value?: string | number | null): string {
   const num = Number(value);
   if (!Number.isFinite(num)) return String(value);
 
-  return num.toLocaleString(undefined, {
+  const formatted = num.toLocaleString(undefined, {
     minimumFractionDigits: 0,
     maximumFractionDigits: 4,
   });
+
+  return `$${formatted}`;
 }
 
 export function formatDecimal(value?: string | number | null, fractionDigits = 5): string {
@@ -21,3 +23,34 @@ export function formatDecimal(value?: string | number | null, fractionDigits = 5
     maximumFractionDigits: fractionDigits,
   });
 }
+
+/** 稳定币 / 价格 / 市值等金额字段 */
+export const MONEY_DATA_INDEXES = new Set([
+  'amount',
+  'amountStable',
+  'price',
+  'currentPrice',
+  'floorPrice',
+  'graduationPrice',
+  'curveCurrentPrice',
+  'nodePriceStable',
+  'nodeFundraiseStable',
+  'circulatingMarketCap',
+  'fdv',
+  'volume24h',
+  'volume30d',
+  'rCashMigrated',
+  'floorPool',
+  'marketPool',
+  'reserveCash',
+  'availableReserve',
+  'redeemableValue',
+  'maxSafeFloor',
+  'minSingleBuyStable',
+  'maxSingleBuyStable',
+  'totalFeePaid',
+  'totalTaxPaid',
+  'totalClaimedFees',
+  'totalClaimedTaxes',
+  'totalPlatformIncome',
+]);

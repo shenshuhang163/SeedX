@@ -37,7 +37,8 @@ export const useUserStore = defineStore('user', {
       this.walletConnecting = true;
       try {
         const address = await connectWallet();
-        const { address: normalizedAddress, message: signMessage } = await api.fetchAuthNonce(address);
+        const { address: normalizedAddress, message: signMessage } =
+          await api.fetchAuthNonce(address);
         const signature = await personalSign(signMessage, normalizedAddress);
         const loginData = await api.walletLogin({
           address: normalizedAddress,
@@ -45,7 +46,7 @@ export const useUserStore = defineStore('user', {
           signature,
         });
 
-        this.token = loginData.token;
+        this.token = loginData.token || 'token';
         this.address = loginData.address;
         this.expiresAt = loginData.expiresAt;
       } finally {

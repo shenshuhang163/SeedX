@@ -23,7 +23,7 @@
             <span v-else>-</span>
           </template>
           <template v-else-if="column.dataIndex === 'actions'">
-            <a-button type="link" @click="openDetail(record.address)">详情</a-button>
+            <a-button type="link" @click="openDetail(record.address)">操作记录</a-button>
           </template>
         </template>
       </a-table>
@@ -43,7 +43,7 @@ const router = useRouter();
 const columns = [
   { title: '地址', dataIndex: 'address', width: 200, isLongText: true, fixed: 'left' },
   { title: '邀请码', dataIndex: 'inviteCode', width: 150, isLink: true },
-  { title: '余额', dataIndex: 'pointBalance', width: 150 },
+  // { title: '余额', dataIndex: 'pointBalance', width: 150 },
   // { title: '昵称', dataIndex: 'displayName', width: 140 },
   // { title: '头像', dataIndex: 'avatarUrl', width: 80 },
   // { title: '等级', dataIndex: 'memberLevel', width: 150 },

@@ -19,7 +19,7 @@
       <a-table v-bind="tableProps">
         <template #bodyCell="{ column, record }">
           <template v-if="column.dataIndex === 'actions'">
-            <a-button type="link" @click="goDetail(record.projectAddress)">详情</a-button>
+            <a-button type="link" @click="goDetail(record.projectAddress)">项目详情</a-button>
           </template>
         </template>
       </a-table>
@@ -37,20 +37,20 @@ const router = useRouter();
 
 const columns = [
   { title: '项目地址', dataIndex: 'projectAddress', width: 200, isLongText: true, fixed: 'left' },
-  { title: '名称', dataIndex: 'tokenName', width: 150 },
-  { title: '符号', dataIndex: 'tokenSymbol', width: 150, isLink: true },
-  { title: '发行方', dataIndex: 'issuerAddress', width: 200, isLongText: true },
-  { title: '规模档位', dataIndex: 'scaleTier', width: 200, isLongText: true },
+  { title: '项目名称', dataIndex: 'tokenName', width: 200 },
+  { title: '项目简称', dataIndex: 'tokenSymbol', width: 120, isLink: true },
+  { title: '发起人地址', dataIndex: 'issuerAddress', width: 200, isLongText: true },
+  // { title: '规模档位', dataIndex: 'scaleTier', width: 200, isLongText: true },
   { title: '状态', dataIndex: 'state', width: 120, statusType: 'projectState' },
   { title: '当前价格', dataIndex: 'currentPrice', width: 150, isDecimal: true },
   { title: '底价', dataIndex: 'floorPrice', width: 150, isDecimal: true },
   { title: '当前供应量', dataIndex: 'currentSupply', width: 150, isDecimal: true },
-  { title: '节点募资', dataIndex: 'nodeFundraiseStable', width: 150, isDecimal: true },
+  // { title: '节点募资', dataIndex: 'nodeFundraiseStable', width: 150, isDecimal: true },
   { title: '流通市值', dataIndex: 'circulatingMarketCap', width: 150, isDecimal: true },
-  { title: 'FDV', dataIndex: 'fdv', width: 120, isDecimal: true },
+  // { title: 'FDV', dataIndex: 'fdv', width: 120, isDecimal: true },
   { title: '已售节点', dataIndex: 'nodeSold', width: 100 },
   { title: '节点总数', dataIndex: 'nodeCount', width: 100 },
-  { title: '节点进度', dataIndex: 'nodeProgressPct', width: 120, isDecimal: true },
+  // { title: '节点进度', dataIndex: 'nodeProgressPct', width: 120, isDecimal: true },
   { title: '曲线节点数', dataIndex: 'curveNodeCount', width: 110 },
   // { title: '曲线供应量', dataIndex: 'curveCurrentSupply', width: 150, isDecimal: true },
   // { title: '曲线价格', dataIndex: 'curveCurrentPrice', width: 120, isDecimal: true },

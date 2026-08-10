@@ -3,6 +3,7 @@ export * from './analytics';
 export * from './auth';
 export * from './members';
 export * from './ops';
+export * from './points';
 export * from './projects';
 export * from './support';
 export * from './treasury';

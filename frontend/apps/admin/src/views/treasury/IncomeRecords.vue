@@ -9,7 +9,7 @@
           <a-input v-model:value="searchParams.source" allow-clear />
         </a-form-item>
         <a-form-item>
-          <a-button type="primary" html-type="submit">搜索</a-button>
+          <a-button type="primary" html-type="submit" style="margin-right: 12px;">搜索</a-button>
           <a-button class="ml-2" @click="handleReset">重置</a-button>
         </a-form-item>
       </a-form>
@@ -27,11 +27,11 @@ import { useOffsetTable } from '../../hooks';
 
 const columns = [
   { title: 'ID', dataIndex: 'id', width: 80 },
-  { title: 'Income ID', dataIndex: 'incomeId', width: 140 },
-  { title: '项目', dataIndex: 'projectAddress', width: 160 },
+  // { title: 'Income ID', dataIndex: 'incomeId', width: 140 },
+  { title: '项目', dataIndex: 'projectAddress', width: 200, isLongText: true },
   { title: '金额', dataIndex: 'amount', width: 120 },
-  { title: '来源', dataIndex: 'source', width: 120 },
-  { title: 'TxHash', dataIndex: 'txHash', width: 180 },
+  { title: '来源', dataIndex: 'source', width: 120, statusType: 'ledgerSource' },
+  { title: '交易哈希', dataIndex: 'txHash', width: 200, isLongText: true },
   { title: '时间', dataIndex: 'createdAt', width: 180 },
 ];
 

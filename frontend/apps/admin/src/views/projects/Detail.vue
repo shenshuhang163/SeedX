@@ -128,7 +128,7 @@
         >
           <template #bodyCell="{ column, record }">
             <template v-if="column.dataIndex === 'action'">
-              <StatusTag :value="record.action" category="txType" />
+              <StatusTag :value="record.action" category="operationLedgerAction" />
             </template>
           </template>
         </a-table>
@@ -161,14 +161,11 @@
             <template v-else-if="column.dataIndex === 'blockTime'">
               {{ formatTime(record.blockTime) }}
             </template>
-            <template
-              v-else-if="
-                ['amountStable', 'amountToken', 'price'].includes(column.dataIndex as string)
-              "
-            >
-              {{
-                formatAmount(record[column.dataIndex as 'amountStable' | 'amountToken' | 'price'])
-              }}
+            <template v-else-if="['amountStable', 'price'].includes(column.dataIndex as string)">
+              {{ formatAmount(record[column.dataIndex as 'amountStable' | 'price']) }}
+            </template>
+            <template v-else-if="column.dataIndex === 'amountToken'">
+              {{ formatDecimal(record.amountToken) }}
             </template>
           </template>
         </a-table>
@@ -219,14 +216,14 @@
                 formatTime(record[column.dataIndex as 'announceTime' | 'executeTime' | 'createdAt'])
               }}
             </template>
-            <template v-else-if="column.dataIndex === 'graduationPrice'">
-              {{ formatAmount(record.graduationPrice) }}
+            <template v-else-if="['graduationPrice', 'rCashMigrated'].includes(column.dataIndex as string)">
+              {{ formatAmount(record[column.dataIndex as 'graduationPrice' | 'rCashMigrated']) }}
             </template>
           </template>
         </a-table>
       </a-card>
 
-      <a-card v-if="poolEvents.length" class="!mt-3" title="池子事件">
+      <!-- <a-card v-if="poolEvents.length" class="!mt-3" title="池子事件">
         <a-table
           :columns="eventColumns"
           :data-source="poolEvents"
@@ -253,18 +250,15 @@
             <template v-else-if="column.dataIndex === 'blockTime'">
               {{ formatTime(record.blockTime) }}
             </template>
-            <template
-              v-else-if="
-                ['amountStable', 'amountToken', 'price'].includes(column.dataIndex as string)
-              "
-            >
-              {{
-                formatAmount(record[column.dataIndex as 'amountStable' | 'amountToken' | 'price'])
-              }}
+            <template v-else-if="['amountStable', 'price'].includes(column.dataIndex as string)">
+              {{ formatAmount(record[column.dataIndex as 'amountStable' | 'price']) }}
+            </template>
+            <template v-else-if="column.dataIndex === 'amountToken'">
+              {{ formatDecimal(record.amountToken) }}
             </template>
           </template>
         </a-table>
-      </a-card>
+      </a-card> -->
 
       <a-card v-if="data.feeIncomeLedger.length" class="!mt-3" title="费用收入账本">
         <a-table
@@ -314,7 +308,7 @@
               <StatusTag :value="record.status" category="ledgerStatus" />
             </template>
             <template v-else-if="column.dataIndex === 'action'">
-              <StatusTag :value="record.action" category="txType" />
+              <StatusTag :value="record.action" category="operationLedgerAction" />
             </template>
             <template v-else-if="column.dataIndex === 'actorRole'">
               <StatusTag :value="record.actorRole" category="actorRole" />
@@ -379,7 +373,7 @@
         </a-table>
       </a-card>
 
-      <a-card v-if="data.auditLogs.length" class="!mt-3" title="审计日志">
+      <!-- <a-card v-if="data.auditLogs.length" class="!mt-3" title="审计日志">
         <a-table
           :columns="auditColumns"
           :data-source="data.auditLogs"
@@ -408,7 +402,7 @@
             </template>
           </template>
         </a-table>
-      </a-card>
+      </a-card> -->
     </a-spin>
   </div>
 </template>
@@ -422,7 +416,7 @@ import { fetchProjectFull } from '../../api';
 import StatusTag from '../../components/StatusTag.vue';
 import { useClipboard } from '../../hooks';
 import type { ProjectFullData } from '../../types/admin';
-import { formatAmount } from '../../utils';
+import { formatAmount, formatDecimal, MONEY_DATA_INDEXES } from '../../utils';
 
 type KvRow = {
   key: string;
@@ -475,13 +469,13 @@ const kvColumns = [
 const eventColumns = [
   { title: '事件类型', dataIndex: 'eventType', width: 140 },
   { title: '摘要', dataIndex: 'summary', width: 240, ellipsis: true },
-  { title: '稳定币金额', dataIndex: 'amountStable', width: 140 },
-  { title: 'Token 金额', dataIndex: 'amountToken', width: 140 },
+  { title: '稳定币数量', dataIndex: 'amountStable', width: 140 },
+  { title: '代币数量', dataIndex: 'amountToken', width: 140 },
   { title: '价格', dataIndex: 'price', width: 120 },
-  { title: '价格来源', dataIndex: 'priceSource', width: 120 },
+  // { title: '价格来源', dataIndex: 'priceSource', width: 120 },
   { title: '操作人', dataIndex: 'actorAddress', width: 180 },
-  { title: 'TxHash', dataIndex: 'txHash', width: 180 },
-  { title: '区块', dataIndex: 'blockNumber', width: 120 },
+  { title: '交易哈希', dataIndex: 'txHash', width: 180 },
+  // { title: '区块', dataIndex: 'blockNumber', width: 120 },
   { title: '时间', dataIndex: 'blockTime', width: 180 },
 ];
 
@@ -505,8 +499,8 @@ const announcementColumns = [
   { title: '执行时间', dataIndex: 'executeTime', width: 180 },
   { title: '毕业价格', dataIndex: 'graduationPrice', width: 140 },
   { title: '迁移现金', dataIndex: 'rCashMigrated', width: 140 },
-  { title: '公告 TxHash', dataIndex: 'announceTxHash', width: 180, ellipsis: true },
-  { title: '执行 TxHash', dataIndex: 'executeTxHash', width: 180, ellipsis: true },
+  { title: '公告交易哈希', dataIndex: 'announceTxHash', width: 180, ellipsis: true },
+  { title: '执行交易哈希', dataIndex: 'executeTxHash', width: 180, ellipsis: true },
 ];
 
 const operationActionColumns = [
@@ -519,36 +513,36 @@ const feeIncomeColumns = [
   { title: '项目', dataIndex: 'projectAddress', width: 180 },
   { title: '收款人', dataIndex: 'recipientAddress', width: 180 },
   { title: '类型', dataIndex: 'incomeType', width: 120 },
-  { title: 'Token', dataIndex: 'tokenSymbol', width: 100 },
+  { title: '代币', dataIndex: 'tokenSymbol', width: 100 },
   { title: '金额', dataIndex: 'amount', width: 140 },
   { title: '来源', dataIndex: 'source', width: 120 },
-  { title: '来源 TxHash', dataIndex: 'sourceTxHash', width: 180, ellipsis: true },
-  { title: '区块时间', dataIndex: 'blockTime', width: 180 },
+  { title: '来源交易哈希', dataIndex: 'sourceTxHash', width: 180, ellipsis: true },
+  // { title: '区块时间', dataIndex: 'blockTime', width: 180 },
   { title: '创建时间', dataIndex: 'createdAt', width: 180 },
 ];
 
 const operationLedgerColumns = [
   { title: 'ID', dataIndex: 'id', width: 80 },
   { title: '操作人', dataIndex: 'actorAddress', width: 180 },
-  { title: '角色', dataIndex: 'actorRole', width: 120 },
-  { title: 'Action', dataIndex: 'action', width: 140 },
+  // { title: '角色', dataIndex: 'actorRole', width: 120 },
+  { title: '操作类型', dataIndex: 'action', width: 140 },
   { title: '项目', dataIndex: 'projectAddress', width: 180 },
   { title: '金额', dataIndex: 'amount', width: 140 },
-  { title: 'Token', dataIndex: 'tokenSymbol', width: 100 },
+  { title: '代币', dataIndex: 'tokenSymbol', width: 100 },
   { title: '状态', dataIndex: 'status', width: 100 },
   { title: '来源', dataIndex: 'source', width: 120 },
-  { title: '区块时间', dataIndex: 'blockTime', width: 180 },
+  // { title: '区块时间', dataIndex: 'blockTime', width: 180 },
   { title: '创建时间', dataIndex: 'createdAt', width: 180 },
 ];
 
 const incomeRecordColumns = [
   { title: 'ID', dataIndex: 'id', width: 80 },
-  { title: 'Income ID', dataIndex: 'incomeId', width: 180 },
+  // { title: 'Income ID', dataIndex: 'incomeId', width: 180 },
   { title: '项目', dataIndex: 'projectAddress', width: 180 },
   { title: '金额', dataIndex: 'amount', width: 140 },
   { title: '来源', dataIndex: 'source', width: 120 },
-  { title: 'TxHash', dataIndex: 'txHash', width: 180 },
-  { title: '区块时间', dataIndex: 'blockTime', width: 180 },
+  { title: '交易哈希', dataIndex: 'txHash', width: 180 },
+  // { title: '区块时间', dataIndex: 'blockTime', width: 180 },
   { title: '创建时间', dataIndex: 'createdAt', width: 180 },
 ];
 
@@ -559,7 +553,7 @@ const auditColumns = [
   { title: '目标类型', dataIndex: 'targetType', width: 120 },
   { title: '目标 ID', dataIndex: 'targetId', width: 160, ellipsis: true },
   // { title: '原因', dataIndex: 'reason', width: 180, ellipsis: true },
-  { title: 'TxHash', dataIndex: 'txHash', width: 180 },
+  { title: '交易哈希', dataIndex: 'txHash', width: 180, isLongText: true },
   { title: '时间', dataIndex: 'createdAt', width: 180 },
 ];
 
@@ -761,7 +755,8 @@ const formatFieldValue = (key: string, value: unknown): string => {
   if (value === null || value === undefined || value === '') return '-';
   if (typeof value === 'boolean') return value ? '是' : '否';
   if (TIME_FIELDS.has(key) && typeof value === 'string') return formatTime(value);
-  if (AMOUNT_FIELDS.has(key)) return formatAmount(value as string);
+  if (MONEY_DATA_INDEXES.has(key)) return formatAmount(value as string);
+  if (AMOUNT_FIELDS.has(key)) return formatDecimal(value as string);
   if (typeof value === 'number' || typeof value === 'bigint') return String(value);
   return String(value);
 };

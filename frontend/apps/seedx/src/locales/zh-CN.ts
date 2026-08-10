@@ -506,7 +506,7 @@ export default {
         review: '检查发布',
       },
       uploadingImage: '正在上传品牌图像...',
-      section3Nodes: '验证节点与档位参数',
+      section3Nodes: '节点参数',
       scaleTier: '项目毕业协议',
       tierHint:
         '请选择已启用的协议档位。节点数量/价格默认使用档位 default，可在范围内调整。节点预售时长由档位决定（{hours} 小时），不作为创建参数提交。',
@@ -532,8 +532,7 @@ export default {
       platformPct: '平台 %',
       feeTotal: '手续费合计',
       taxTotal: '盈利税合计',
-      splitRulesHint:
-        '合计须为 100.00%；地板 ≥ 50.00%；项目方+平台 ≤ 25.00%。',
+      splitRulesHint: '合计须为 100.00%；地板 ≥ 50.00%；项目方+平台 ≤ 25.00%。',
       altTokenTitle: '节点附带锁仓资产（可选）',
       altAddress: '资产合约地址',
       altPerNode: '每节点存入数量',
@@ -557,8 +556,7 @@ export default {
         buyRangeInvalid: '单笔买入最小须 ≥ 1 稳定币，且最大不得小于最小。',
         feeRangeInvalid: '买卖手续费须为 0.01%–5.00%，且步长 0.01%。',
         taxRangeInvalid: '盈利税须为 0%–30.00%，且步长 0.01%。',
-        splitInvalid:
-          '手续费/盈利税四路分配须合计 100.00%，地板 ≥ 50.00%，项目方+平台 ≤ 25.00%。',
+        splitInvalid: '手续费/盈利税四路分配须合计 100.00%，地板 ≥ 50.00%，项目方+平台 ≤ 25.00%。',
         lpSplitInvalid: '手续费非地板分配派生的 LP 创建者+平台须至少 10.00%。',
         altAddressInvalid: '请填写有效的附带锁仓资产合约地址。',
         altAmountInvalid: '每节点附带资产数量必须大于 0。',

@@ -20,6 +20,7 @@ export type StatusCategory =
   | 'targetType'
   | 'adminActionType'
   | 'graduationStatus'
+  | 'effectiveSource'
   | 'generic';
 
 export interface StatusMeta {
@@ -159,13 +160,13 @@ const TX_TYPE_MAP: StatusMap = {
   lock_node: { label: '锁定节点', color: 'orange' },
   claimunlocked: { label: '领取解锁', color: 'green' },
   claim_unlocked: { label: '领取解锁', color: 'green' },
-  claimalttoken: { label: '领取 Alt Token', color: 'green' },
-  claim_alt_token: { label: '领取 Alt Token', color: 'green' },
-  alttokenclaimed: { label: '领取 Alt Token', color: 'green' },
+  claimalttoken: { label: '领取附属代币', color: 'green' },
+  claim_alt_token: { label: '领取附属代币', color: 'green' },
+  alttokenclaimed: { label: '领取附属代币', color: 'green' },
   claimfees: { label: '领取手续费', color: 'green' },
   claim_fees: { label: '领取手续费', color: 'green' },
-  claimtaxes: { label: '领取税费', color: 'green' },
-  claim_taxes: { label: '领取税费', color: 'green' },
+  claimtaxes: { label: '领取盈利税', color: 'green' },
+  claim_taxes: { label: '领取盈利税', color: 'green' },
   createproposal: { label: '创建提案', color: 'purple' },
   create_proposal: { label: '创建提案', color: 'purple' },
   vote: { label: '投票', color: 'purple' },
@@ -207,6 +208,38 @@ const TX_TYPE_MAP: StatusMap = {
   transfer_out: { label: '转出', color: 'orange' },
   transferin: { label: '转入', color: 'cyan' },
   transfer_in: { label: '转入', color: 'cyan' },
+  deposit: { label: '历史存入抵押物', color: 'orange' },
+  withdraw: { label: '历史提取抵押物', color: 'orange' },
+  borrow: { label: '历史借款', color: 'orange' },
+  repay: { label: '历史还款', color: 'green' },
+  // 链上事件（eventType 归一化后）
+  approval: { label: '代币授权', color: 'default' },
+  costbasisupdated: { label: '成本基准更新', color: 'default' },
+  creationfeeupdated: { label: '项目创建费更新', color: 'blue' },
+  curvetablecommitmentregistered: { label: '曲线表承诺登记', color: 'blue' },
+  curvetableregistered: { label: '曲线表登记', color: 'blue' },
+  externalpoolmigrationcreated: { label: '外部池迁移创建', color: 'cyan' },
+  feesclaimed: { label: '领取手续费', color: 'green' },
+  floorratchet: { label: '地板价上调', color: 'blue' },
+  lpfeedistributed: { label: 'LP 手续费分配', color: 'default' },
+  nativereceived: { label: '收到原生币', color: 'orange' },
+  nodelocked: { label: '节点锁定', color: 'orange' },
+  productioncurvecreated: { label: '生产曲线创建', color: 'blue' },
+  profittaxcharged: { label: '盈利税计提', color: 'orange' },
+  refundclaimed: { label: '领取退款', color: 'green' },
+  scaletierupdated: { label: '规模档位更新', color: 'blue' },
+  scaletierversionupdated: { label: '规模档位版本更新', color: 'blue' },
+  signeradded: { label: '新增多签人', color: 'orange' },
+  signerremoved: { label: '移除多签人', color: 'orange' },
+  signerreplaced: { label: '替换多签人', color: 'orange' },
+  taxesclaimed: { label: '领取盈利税', color: 'green' },
+  thresholdupdated: { label: '多签阈值更新', color: 'orange' },
+  transactionapproved: { label: '多签交易批准', color: 'orange' },
+  transactionexecuted: { label: '多签交易执行', color: 'green' },
+  transactionsubmitted: { label: '多签交易提交', color: 'orange' },
+  transfer: { label: '代币转账', color: 'default' },
+  uniswapv4graduated: { label: 'Uniswap v4 毕业回调', color: 'cyan' },
+  unlockedclaimed: { label: '领取解锁代币', color: 'green' },
   // 操作账本
   fee_policy_updated: { label: '费率策略更新', color: 'blue' },
   feepolicyupdated: { label: '费率策略更新', color: 'blue' },
@@ -214,6 +247,8 @@ const TX_TYPE_MAP: StatusMap = {
   proposaltallied: { label: '提案计票', color: 'purple' },
   treasury_income: { label: '国库收入', color: 'green' },
   treasuryincome: { label: '国库收入', color: 'green' },
+  platformincomerecorded: { label: '平台收入入账', color: 'green' },
+  platform_income_recorded: { label: '平台收入入账', color: 'green' },
 };
 
 const OPERATION_LEDGER_ACTION_MAP: StatusMap = {
@@ -246,15 +281,39 @@ const OPERATION_LEDGER_ACTION_MAP: StatusMap = {
   graduationexecuted: { label: '毕业执行', color: 'green' },
   lp_fee_distributed: { label: 'LP 分账', color: 'default' },
   treasury_income: { label: '平台收入', color: 'green' },
+  platformincomerecorded: { label: '平台收入入账', color: 'green' },
+  platform_income_recorded: { label: '平台收入入账', color: 'green' },
   scaletierupdated: { label: '平台 Scale Tier 更新', color: 'blue' },
+  scaletierversionupdated: { label: '平台 Scale Tier 链上版本更新', color: 'blue' },
   creationfeeupdated: { label: '建项费更新', color: 'blue' },
   transactionsubmitted: { label: '多签交易提交', color: 'orange' },
   transactionapproved: { label: '多签交易批准', color: 'orange' },
   transactionexecuted: { label: '多签交易执行', color: 'green' },
   signeradded: { label: '多签签名人新增', color: 'orange' },
   signerremoved: { label: '多签签名人移除', color: 'orange' },
+  signerreplaced: { label: '多签签名人替换', color: 'orange' },
   thresholdupdated: { label: '多签阈值更新', color: 'orange' },
+  nativereceived: { label: '多签收到原生币', color: 'orange' },
+  uniswapv4graduated: { label: 'Uniswap v4 Adapter 毕业回调', color: 'cyan' },
   infinitygraduated: { label: 'Infinity Adapter 毕业回调', color: 'cyan' },
+  productioncurvecreated: { label: '生产曲线创建', color: 'blue' },
+  curvetableregistered: { label: '曲线表登记', color: 'blue' },
+  curvetablecommitmentregistered: { label: '曲线表承诺登记', color: 'blue' },
+  upsert_config: { label: '新增平台后端配置版本', color: 'blue' },
+  project_point_multiplier_upsert: { label: '修改项目积分倍率', color: 'blue' },
+  publish_announcement: { label: '发布平台公告', color: 'cyan' },
+  graylist_upsert: { label: '新增或更新灰/黑名单', color: 'orange' },
+  graylist_remove: { label: '移除灰/黑名单', color: 'default' },
+  admin_target_metadata_upsert: { label: '更新运营标签/风险备注', color: 'blue' },
+  support_reply: { label: '客服回复', color: 'blue' },
+  support_assign: { label: '客服分配', color: 'cyan' },
+  support_update_status: { label: '客服状态更新', color: 'orange' },
+  support_upsert_canned_reply: { label: '新增或更新快捷回复', color: 'blue' },
+  support_delete_canned_reply: { label: '删除快捷回复', color: 'red' },
+  admin_role_bind: { label: '授予管理员角色', color: 'green' },
+  admin_role_revoke: { label: '撤销管理员角色', color: 'red' },
+  admin_role_unbind: { label: '撤销管理员角色（管理元数据历史别名）', color: 'red' },
+  treasury_income_indexed: { label: '平台收入索引入库', color: 'green' },
 };
 
 const PRICE_SOURCE_MAP: StatusMap = {
@@ -281,8 +340,20 @@ const INCOME_TYPE_MAP: StatusMap = {
   fee: { label: '手续费', color: 'green' },
   tax: { label: '税费', color: 'orange' },
   buy_fee: { label: '买入手续费', color: 'green' },
+  buy_fee_floor: { label: '买入手续费（地板池）', color: 'default' },
+  buy_fee_node: { label: '买入手续费（节点）', color: 'cyan' },
+  buy_fee_issuer: { label: '买入手续费（项目方）', color: 'purple' },
+  buy_fee_platform: { label: '买入手续费（平台）', color: 'blue' },
   sell_fee: { label: '卖出手续费', color: 'red' },
+  sell_fee_floor: { label: '卖出手续费（地板池）', color: 'default' },
+  sell_fee_node: { label: '卖出手续费（节点）', color: 'cyan' },
+  sell_fee_issuer: { label: '卖出手续费（项目方）', color: 'purple' },
+  sell_fee_platform: { label: '卖出手续费（平台）', color: 'blue' },
   profit_tax: { label: '利润税', color: 'orange' },
+  profit_tax_floor: { label: '盈利税（地板池）', color: 'default' },
+  profit_tax_node: { label: '盈利税（节点）', color: 'cyan' },
+  profit_tax_issuer: { label: '盈利税（项目方）', color: 'purple' },
+  profit_tax_platform: { label: '盈利税（平台）', color: 'blue' },
   platform_fee: { label: '平台手续费', color: 'blue' },
   platform_income: { label: '平台收入', color: 'blue' },
   node_fee: { label: '节点手续费', color: 'cyan' },
@@ -302,6 +373,7 @@ const INCOME_TYPE_MAP: StatusMap = {
   lp_fee_platform: { label: 'LP 平台分成', color: 'blue' },
   trading_fee: { label: '交易手续费', color: 'green' },
   node_subscription: { label: '节点认购', color: 'cyan' },
+  project_creation_fee: { label: '项目创建费', color: 'purple' },
 };
 
 const LEDGER_SOURCE_MAP: StatusMap = {
@@ -321,11 +393,12 @@ const LEDGER_SOURCE_MAP: StatusMap = {
 
 const ACTOR_ROLE_MAP: StatusMap = {
   user: { label: '用户', color: 'blue' },
+  chain_user: { label: '链上用户', color: 'blue' },
   member: { label: '会员', color: 'blue' },
   issuer: { label: '发行方', color: 'purple' },
   creator: { label: '创建者', color: 'purple' },
   platform: { label: '平台', color: 'cyan' },
-  admin: { label: '管理员', color: 'orange' },
+  admin: { label: '后台管理员', color: 'orange' },
   operator: { label: '运营', color: 'orange' },
   node_holder: { label: '节点持有者', color: 'cyan' },
   nodeholder: { label: '节点持有者', color: 'cyan' },
@@ -384,6 +457,28 @@ const ADMIN_ACTION_TYPE_MAP: StatusMap = {
   read: { label: '已读', color: 'default' },
   metadata_update: { label: '元数据更新', color: 'blue' },
   status_change: { label: '状态变更', color: 'orange' },
+  // 管理员审计动作机器码
+  upsert_config: { label: '新增平台后端配置版本', color: 'blue' },
+  project_point_multiplier_upsert: { label: '修改项目积分倍率', color: 'blue' },
+  publish_announcement: { label: '发布平台公告', color: 'cyan' },
+  graylist_upsert: { label: '新增或更新灰/黑名单', color: 'orange' },
+  graylist_remove: { label: '移除灰/黑名单', color: 'default' },
+  admin_target_metadata_upsert: { label: '更新运营标签/风险备注', color: 'blue' },
+  support_reply: { label: '客服回复', color: 'blue' },
+  support_assign: { label: '客服分配', color: 'cyan' },
+  support_update_status: { label: '客服状态更新', color: 'orange' },
+  support_upsert_canned_reply: { label: '新增或更新快捷回复', color: 'blue' },
+  support_delete_canned_reply: { label: '删除快捷回复', color: 'red' },
+  admin_role_bind: { label: '授予管理员角色', color: 'green' },
+  admin_role_revoke: { label: '撤销管理员角色', color: 'red' },
+  admin_role_unbind: { label: '撤销管理员角色（管理元数据历史别名）', color: 'red' },
+  treasury_income_indexed: { label: '平台收入索引入库', color: 'green' },
+  // 客服会话审计动作机器码
+  create_conversation: { label: '用户创建客服会话', color: 'cyan' },
+  send_user_message: { label: '用户发送消息', color: 'blue' },
+  send_admin_message: { label: '管理员回复消息', color: 'blue' },
+  assign_conversation: { label: '分配处理人', color: 'cyan' },
+  update_status: { label: '更新会话状态', color: 'orange' },
 };
 
 const GRADUATION_STATUS_MAP: StatusMap = {
@@ -395,6 +490,12 @@ const GRADUATION_STATUS_MAP: StatusMap = {
   canceled: { label: '已取消', color: 'default' },
   failed: { label: '失败', color: 'red' },
   active: { label: '进行中', color: 'blue' },
+};
+
+const EFFECTIVE_SOURCE_MAP: StatusMap = {
+  project: { label: '项目覆盖', color: 'green' },
+  scale_tier: { label: 'Scale Tier', color: 'blue' },
+  default: { label: '默认', color: 'default' },
 };
 
 const CATEGORY_MAPS: Record<StatusCategory, StatusMap> = {
@@ -419,6 +520,7 @@ const CATEGORY_MAPS: Record<StatusCategory, StatusMap> = {
   targetType: TARGET_TYPE_MAP,
   adminActionType: ADMIN_ACTION_TYPE_MAP,
   graduationStatus: GRADUATION_STATUS_MAP,
+  effectiveSource: EFFECTIVE_SOURCE_MAP,
   generic: {},
 };
 
@@ -444,6 +546,7 @@ const GLOBAL_STATUS_MAP: StatusMap = {
   ...TARGET_TYPE_MAP,
   ...ADMIN_ACTION_TYPE_MAP,
   ...GRADUATION_STATUS_MAP,
+  ...EFFECTIVE_SOURCE_MAP,
 };
 
 function normalizeTxTypeKey(value: unknown): string {
@@ -457,7 +560,10 @@ function resolveTxTypeMeta(value: unknown): StatusMeta {
     return { label: '-', color: 'default' };
   }
 
-  const matched = TX_TYPE_MAP[normalized];
+  const matched =
+    TX_TYPE_MAP[normalized] ||
+    OPERATION_LEDGER_ACTION_MAP[normalized] ||
+    OPERATION_LEDGER_ACTION_MAP[normalizeKey(value)];
   if (matched) {
     return matched;
   }

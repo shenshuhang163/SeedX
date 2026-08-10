@@ -1,12 +1,8 @@
 <template>
   <div class="space-y-3">
-    <a-row :gutter="12">
-      <a-col :span="12">
-        <a-card title="角色列表">
-          <a-table :data-source="roles" :columns="roleColumns" :loading="loading" row-key="roleKey" />
-        </a-card>
-      </a-col>
-      <a-col :span="12">
+        <!-- <a-card title="角色列表">
+          <a-table :data-source="roles" :columns="roleColumns" :pagination="false" :loading="loading" row-key="roleKey" />
+        </a-card> -->
         <a-card title="角色绑定">
           <template #extra>
             <a-button type="primary" size="small" @click="openModal">绑定角色</a-button>
@@ -24,8 +20,6 @@
             </template>
           </a-table>
         </a-card>
-      </a-col>
-    </a-row>
   </div>
 </template>
 

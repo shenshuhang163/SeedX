@@ -40,11 +40,11 @@ import { useOffsetTable } from '../../hooks';
 const columns = [
   { title: '项目', dataIndex: 'projectAddress', width: 160, isLongText: true },
   { title: '用户', dataIndex: 'address', width: 160, isLongText: true },
-  { title: '类型', dataIndex: 'txType', width: 120, statusType: 'txType' },
-  { title: '稳定币金额', dataIndex: 'amountStable', width: 120 },
-  { title: 'Token 金额', dataIndex: 'amountToken', width: 120 },
-  { title: '区块', dataIndex: 'blockNumber', width: 150 },
-  { title: 'TxHash', dataIndex: 'txHash', width: 180, isLongText: true },
+  { title: '类型', dataIndex: 'txType', width: 150, statusType: 'txType' },
+  { title: '稳定币数量', dataIndex: 'amountStable', width: 120 },
+  { title: '代币数量', dataIndex: 'amountToken', width: 120 },
+  // { title: '区块', dataIndex: 'blockNumber', width: 150 },
+  { title: '交易哈希', dataIndex: 'txHash', width: 200, isLongText: true },
   { title: '时间', dataIndex: 'blockTime', width: 200 },
 ];
 

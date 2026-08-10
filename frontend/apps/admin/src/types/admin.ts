@@ -545,3 +545,44 @@ export interface MultisigTxParamsData {
   warnings: string[];
   snapshotBlock: number;
 }
+
+export interface AdminProjectPointMultiplierItem {
+  projectAddress: string;
+  tokenName: string;
+  tokenSymbol: string;
+  state: string;
+  scaleTier: string;
+  effectiveMultiplier: string;
+  effectiveSource: string;
+  projectMultiplier: string;
+  scaleTierMultiplier: string;
+  defaultMultiplier: string;
+  hasProjectOverride: boolean;
+  canModify: boolean;
+  currentVersion: number;
+  effectiveAt: string;
+  updatedBy: string;
+  scheduledMultiplier: string;
+  scheduledVersion: number;
+  scheduledEffectiveAt: string;
+  createdAt: string;
+}
+
+export interface AdminProjectPointMultiplierListResponse {
+  items: AdminProjectPointMultiplierItem[];
+  total: number;
+  limit: number;
+  offset: number;
+  defaultMultiplier: string;
+}
+
+export interface UpsertProjectPointMultiplierPayload {
+  multiplier: string;
+  effectiveAt?: string;
+}
+
+export interface AdminProjectPointMultiplierActionResponse {
+  executed: boolean;
+  config: PlatformConfigItem | null;
+  project: AdminProjectPointMultiplierItem;
+}

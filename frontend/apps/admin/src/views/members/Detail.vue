@@ -34,10 +34,14 @@
           <template v-else-if="column.dataIndex === 'blockTime'">
             {{ formatTime(record.blockTime) }}
           </template>
-          <template
-            v-else-if="['amountStable', 'amountToken'].includes(column.dataIndex as string)"
-          >
-            {{ formatAmount(record[column.dataIndex as 'amountStable' | 'amountToken']) }}
+          <template v-else-if="column.dataIndex === 'amountStable'">
+            {{ formatAmount(record.amountStable) }}
+          </template>
+          <template v-else-if="column.dataIndex === 'amountToken'">
+            {{ formatDecimal(record.amountToken) }}
+          </template>
+          <template v-else-if="column.dataIndex === 'price'">
+            {{ formatAmount(record.price) }}
           </template>
         </template>
       </a-table>
@@ -92,7 +96,7 @@ import { fetchMemberFull } from '../../api';
 import StatusTag from '../../components/StatusTag.vue';
 import { useClipboard } from '../../hooks';
 import type { MemberFullData } from '../../types/admin';
-import { formatAmount } from '../../utils';
+import { formatAmount, formatDecimal } from '../../utils';
 
 const route = useRoute();
 const address = route.params.address as string;
@@ -120,13 +124,13 @@ const formatLongText = (text?: string) => {
 
 const transactionColumns = [
   { title: '项目地址', dataIndex: 'projectAddress', width: 200, fixed: 'left' },
-  { title: 'Token', dataIndex: 'tokenSymbol', width: 150, fixed: 'left' },
+  { title: '代币', dataIndex: 'tokenSymbol', width: 150, fixed: 'left' },
   { title: '类型', dataIndex: 'txType', width: 150 },
-  { title: '稳定币金额', dataIndex: 'amountStable', width: 150 },
-  { title: 'Token 金额', dataIndex: 'amountToken', width: 150 },
+  { title: '稳定币数量', dataIndex: 'amountStable', width: 150 },
+  { title: '代币数量', dataIndex: 'amountToken', width: 150 },
   { title: '价格', dataIndex: 'price', width: 150 },
   { title: '摘要', dataIndex: 'summary', width: 300 },
-  { title: 'TxHash', dataIndex: 'txHash', width: 200 },
+  { title: '交易哈希', dataIndex: 'txHash', width: 200 },
   // { title: '区块', dataIndex: 'blockNumber', width: 90 },
   { title: '时间', dataIndex: 'blockTime', width: 200 },
 ];

@@ -74,7 +74,7 @@ export const routes = [
             path: '/members/detail/:address',
             name: 'memberDetail',
             hideInMenu: true,
-            meta: { title: '成员详情' },
+            meta: { title: '交易记录' },
             component: () => import('../views/members/Detail.vue'),
           },
         ],
@@ -173,11 +173,17 @@ export const routes = [
         meta: { icon: SettingsIcon, title: '系统管理' },
         component: RouterView,
         children: [
+          // {
+          //   path: '/system/configs',
+          //   name: 'systemConfigs',
+          //   meta: { title: '平台配置' },
+          //   component: () => import('../views/system/Configs.vue'),
+          // },
           {
-            path: '/system/configs',
-            name: 'systemConfigs',
-            meta: { title: '平台配置' },
-            component: () => import('../views/system/Configs.vue'),
+            path: '/system/project-multipliers',
+            name: 'systemProjectMultipliers',
+            meta: { title: '项目积分倍率' },
+            component: () => import('../views/system/ProjectMultipliers.vue'),
           },
           // {
           //   path: '/system/diagnostics',
@@ -200,7 +206,7 @@ export const routes = [
           {
             path: '/system/rbac',
             name: 'systemRbac',
-            meta: { title: 'RBAC' },
+            meta: { title: '权限管理' },
             component: () => import('../views/system/Rbac.vue'),
           },
           // {
@@ -215,6 +221,7 @@ export const routes = [
         path: '/audit',
         name: 'audit',
         meta: { icon: ClipboardListIcon, title: '审计日志' },
+        hideInMenu: true,
         component: RouterView,
         children: [
           // {

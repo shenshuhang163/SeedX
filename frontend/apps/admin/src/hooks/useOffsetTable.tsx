@@ -4,7 +4,7 @@ import { computed, h, onMounted, ref } from 'vue';
 import StatusTag from '../components/StatusTag.vue';
 import type { StatusCategory } from '../enums/statusLabels';
 import { useClipboard } from '../hooks';
-import { formatDecimal } from '../utils';
+import { formatAmount, formatDecimal, MONEY_DATA_INDEXES } from '../utils';
 
 const formatLongText = (text: unknown) => {
   if (!text) return '';
@@ -20,6 +20,7 @@ export type TableColumnProps = {
   isLink?: boolean;
   isLongText?: boolean;
   isDecimal?: boolean;
+  isMoney?: boolean;
   statusType?: StatusCategory | string;
 };
 
@@ -32,6 +33,7 @@ function formatColumns(columns: TableColumnProps[]) {
     isLink,
     isLongText,
     isDecimal,
+    isMoney,
   }: TableColumnProps) => {
     if (statusType) {
       return {
@@ -49,6 +51,8 @@ function formatColumns(columns: TableColumnProps[]) {
         'lastActiveAt',
         'blockTime',
         'publishedAt',
+        'effectiveAt',
+        'scheduledEffectiveAt',
       ].includes(dataIndex)
     ) {
       return {
@@ -57,7 +61,13 @@ function formatColumns(columns: TableColumnProps[]) {
       };
     }
 
-    if (['amountStable', 'amountToken'].includes(dataIndex) || isDecimal) {
+    if (isMoney || MONEY_DATA_INDEXES.has(dataIndex)) {
+      return {
+        customRender: ({ text }: { text: string }) => formatAmount(text),
+      };
+    }
+
+    if (dataIndex === 'amountToken' || isDecimal) {
       return {
         customRender: ({ text }: { text: string }) => formatDecimal(text),
       };
@@ -79,8 +89,14 @@ function formatColumns(columns: TableColumnProps[]) {
   };
 
   return columns.map((item) => {
-    const { statusType: _statusType, isLink: _isLink, isLongText: _isLongText, isDecimal: _isDecimal, ...column } =
-      item;
+    const {
+      statusType: _statusType,
+      isLink: _isLink,
+      isLongText: _isLongText,
+      isDecimal: _isDecimal,
+      isMoney: _isMoney,
+      ...column
+    } = item;
 
     return {
       align: 'center' as const,

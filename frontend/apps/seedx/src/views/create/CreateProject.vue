@@ -11,7 +11,7 @@
       <div class="seedx-page-rule" />
     </header>
 
-    <div class="seedx-panel flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+    <div class="seedx-panel !hidden flex flex-wrap items-center justify-between gap-4 px-5 py-4">
       <div
         v-for="(step, index) in createSteps"
         :key="step"
@@ -29,7 +29,9 @@
       </div>
     </div>
 
-    <div class="relative space-y-8 overflow-hidden rounded-[2px] border border-[#1b291e] bg-[#0b110d]/90 p-6 text-left sm:p-8">
+    <div
+      class="relative space-y-8 overflow-hidden rounded-[2px] border border-[#1b291e] bg-[#0b110d]/90 p-6 text-left sm:p-8"
+    >
       <a-form layout="vertical" :model="form" class="space-y-8">
         <div class="space-y-4 border-b border-white/5 pb-6">
           <div class="flex items-center gap-2">
@@ -38,450 +40,447 @@
             >
               1
             </span>
-            <h3 class="text-lg font-medium text-white !mb-0">
+            <h3 class="!mb-0 text-lg font-medium text-white">
               {{ t('launchpad.create.section1') }}
             </h3>
           </div>
 
-            <div class="grid grid-cols-1 gap-4 font-sans md:grid-cols-3">
-              <a-form-item class="mb-0 md:col-span-2" :label="t('launchpad.create.form.name')">
-                <a-input
-                  v-model:value="form.name"
-                  :placeholder="t('launchpad.create.form.namePlaceholder')"
-                  class="launchpad-input"
-                />
-              </a-form-item>
-              <a-form-item
-                class="mb-0"
-                :label="t('launchpad.create.form.symbol')"
-                :validate-status="symbolValidationStatus"
-                :help="symbolValidationHelp"
-              >
-                <a-input
-                  v-model:value="form.symbol"
-                  :maxlength="10"
-                  :placeholder="t('launchpad.create.form.symbolPlaceholder')"
-                  class="launchpad-input font-mono uppercase"
-                />
-              </a-form-item>
-            </div>
-
-            <a-form-item class="mb-0" :label="t('launchpad.create.form.pitch')">
+          <div class="grid grid-cols-1 gap-4 font-sans md:grid-cols-3">
+            <a-form-item class="mb-0 md:col-span-2" :label="t('launchpad.create.form.name')">
               <a-input
-                v-model:value="form.description"
-                :maxlength="160"
-                :placeholder="t('launchpad.create.form.pitchPlaceholder')"
+                v-model:value="form.name"
+                :placeholder="t('launchpad.create.form.namePlaceholder')"
                 class="launchpad-input"
               />
             </a-form-item>
-
-            <a-form-item class="mb-0" :label="t('launchpad.create.form.details')">
-              <a-textarea
-                v-model:value="form.details"
-                :rows="3"
-                :placeholder="t('launchpad.create.form.detailsPlaceholder')"
-                class="launchpad-input resize-none"
+            <a-form-item
+              class="mb-0"
+              :label="t('launchpad.create.form.symbol')"
+              :validate-status="symbolValidationStatus"
+              :help="symbolValidationHelp"
+            >
+              <a-input
+                v-model:value="form.symbol"
+                :maxlength="10"
+                :placeholder="t('launchpad.create.form.symbolPlaceholder')"
+                class="launchpad-input font-mono uppercase"
               />
             </a-form-item>
           </div>
 
-          <div class="space-y-4 border-b border-white/5 pb-6 font-sans">
-            <div class="flex items-center gap-2">
-              <span
-                class="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/20 font-mono text-xs font-bold text-emerald-300"
-              >
-                2
-              </span>
-              <h3 class="text-lg font-medium text-white !mb-0">
-                {{ t('launchpad.create.section2') }}
-              </h3>
-            </div>
-            <!-- <p class="text-xs text-slate-400">
+          <a-form-item class="mb-0" :label="t('launchpad.create.form.pitch')">
+            <a-input
+              v-model:value="form.description"
+              :maxlength="160"
+              :placeholder="t('launchpad.create.form.pitchPlaceholder')"
+              class="launchpad-input"
+            />
+          </a-form-item>
+
+          <a-form-item class="mb-0" :label="t('launchpad.create.form.details')">
+            <a-textarea
+              v-model:value="form.details"
+              :rows="3"
+              :placeholder="t('launchpad.create.form.detailsPlaceholder')"
+              class="launchpad-input resize-none"
+            />
+          </a-form-item>
+        </div>
+
+        <div class="space-y-4 border-b border-white/5 pb-6 font-sans">
+          <div class="flex items-center gap-2">
+            <span
+              class="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/20 font-mono text-xs font-bold text-emerald-300"
+            >
+              2
+            </span>
+            <h3 class="!mb-0 text-lg font-medium text-white">
+              {{ t('launchpad.create.section2') }}
+            </h3>
+          </div>
+          <!-- <p class="text-xs text-slate-400">
               {{ t('launchpad.create.section2Desc') }}
             </p> -->
 
-            <div
-              class="relative flex min-h-[160px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 transition-all"
-              :class="
-                dragActive
-                  ? 'border-sky-400 bg-sky-400/5'
-                  : brandImage
-                    ? 'border-emerald-500/30 bg-emerald-500/[0.02]'
-                    : 'border-white/10 bg-white/[0.01] hover:border-white/20'
-              "
-              @dragenter.prevent="dragActive = true"
-              @dragover.prevent="dragActive = true"
-              @dragleave.prevent="dragActive = false"
-              @drop.prevent="handleDrop"
-            >
-              <input
-                ref="logoInputRef"
-                type="file"
-                accept="image/jpeg,image/png,image/gif,image/webp"
-                class="absolute inset-0 z-20 h-full w-full cursor-pointer opacity-0"
-                :disabled="logoUploading"
-                @change="handleLogoUpload"
-              />
+          <div
+            class="relative flex min-h-[160px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 transition-all"
+            :class="
+              dragActive
+                ? 'border-sky-400 bg-sky-400/5'
+                : brandImage
+                  ? 'border-emerald-500/30 bg-emerald-500/[0.02]'
+                  : 'border-white/10 bg-white/[0.01] hover:border-white/20'
+            "
+            @dragenter.prevent="dragActive = true"
+            @dragover.prevent="dragActive = true"
+            @dragleave.prevent="dragActive = false"
+            @drop.prevent="handleDrop"
+          >
+            <input
+              ref="logoInputRef"
+              type="file"
+              accept="image/jpeg,image/png,image/gif,image/webp"
+              class="absolute inset-0 z-20 h-full w-full cursor-pointer opacity-0"
+              :disabled="logoUploading"
+              @change="handleLogoUpload"
+            />
 
-              <div
-                v-if="logoUploading"
-                class="relative z-30 flex flex-col items-center gap-3 text-center"
-              >
-                <Loader2 class="h-8 w-8 animate-spin text-sky-400" />
-                <div class="text-xs text-slate-400">
-                  {{ t('launchpad.create.uploadingImage') }}
-                </div>
+            <div
+              v-if="logoUploading"
+              class="relative z-30 flex flex-col items-center gap-3 text-center"
+            >
+              <Loader2 class="h-8 w-8 animate-spin text-sky-400" />
+              <div class="text-xs text-slate-400">
+                {{ t('launchpad.create.uploadingImage') }}
               </div>
-              <div
-                v-else-if="brandImage"
-                class="relative z-30 flex flex-col items-center gap-3 text-center"
-              >
-                <div class="group relative">
-                  <img
-                    :src="brandImage"
-                    alt="Brand Custom Logo"
-                    referrerpolicy="no-referrer"
-                    class="h-20 w-20 rounded-2xl border border-emerald-500/20 object-cover shadow-lg"
-                  />
-                  <button
-                    type="button"
-                    class="absolute -top-2 -right-2 z-40 rounded-full bg-red-600 p-1.5 text-white shadow-md transition-all hover:scale-110 hover:bg-red-700"
-                    @click.stop.prevent="clearBrandImage"
-                  >
-                    <Trash2 class="h-3.5 w-3.5" />
-                  </button>
-                </div>
-                <div class="text-slate-350 text-xs">
-                  <span class="font-bold text-emerald-400">●</span>
-                  {{ t('launchpad.create.brandLoaded') }}
-                </div>
+            </div>
+            <div
+              v-else-if="brandImage"
+              class="relative z-30 flex flex-col items-center gap-3 text-center"
+            >
+              <div class="group relative">
+                <img
+                  :src="brandImage"
+                  alt="Brand Custom Logo"
+                  referrerpolicy="no-referrer"
+                  class="h-20 w-20 rounded-2xl border border-emerald-500/20 object-cover shadow-lg"
+                />
+                <button
+                  type="button"
+                  class="absolute -top-2 -right-2 z-40 rounded-full bg-red-600 p-1.5 text-white shadow-md transition-all hover:scale-110 hover:bg-red-700"
+                  @click.stop.prevent="clearBrandImage"
+                >
+                  <Trash2 class="h-3.5 w-3.5" />
+                </button>
               </div>
-              <div
-                v-else
-                class="pointer-events-none flex flex-col items-center justify-center space-y-2 p-4 text-center"
-              >
-                <div class="rounded-full border border-white/15 bg-white/5 p-3">
-                  <Upload class="h-6 w-6 text-slate-400" />
-                </div>
-                <div class="text-slate-250 text-sm font-medium">
-                  <span class="font-semibold text-sky-300">
-                    {{ t('launchpad.create.clickUpload') }}
-                  </span>
-                  {{ t('launchpad.create.dragDrop') }}
-                </div>
-                <p class="font-mono text-[12px] text-slate-500">
-                  {{ t('launchpad.create.imageFormats') }}
-                </p>
+              <div class="text-slate-350 text-xs">
+                <span class="font-bold text-emerald-400">●</span>
+                {{ t('launchpad.create.brandLoaded') }}
               </div>
+            </div>
+            <div
+              v-else
+              class="pointer-events-none flex flex-col items-center justify-center space-y-2 p-4 text-center"
+            >
+              <div class="rounded-full border border-white/15 bg-white/5 p-3">
+                <Upload class="h-6 w-6 text-slate-400" />
+              </div>
+              <div class="text-slate-250 text-sm font-medium">
+                <span class="font-semibold text-sky-300">
+                  {{ t('launchpad.create.clickUpload') }}
+                </span>
+                {{ t('launchpad.create.dragDrop') }}
+              </div>
+              <p class="font-mono text-[12px] text-slate-500">
+                {{ t('launchpad.create.imageFormats') }}
+              </p>
             </div>
           </div>
+        </div>
 
-          <div class="space-y-4 border-b border-white/5 pb-6">
-            <div class="flex items-center gap-2">
-              <span
-                class="flex h-6 w-6 items-center justify-center rounded-full bg-amber-500/20 font-mono text-xs font-bold text-amber-400"
-              >
-                3
-              </span>
-              <h3 class="text-lg font-medium text-white !mb-0">
-                {{ t('launchpad.create.section3Nodes') }}
-              </h3>
-            </div>
-
-            <div
-              v-if="enabledTiers.length"
-              class="space-y-3 rounded-xl border border-white/10 bg-white/[0.02] p-3 font-sans text-xs text-slate-400"
+        <div class="space-y-4 border-b border-white/5 pb-6">
+          <div class="flex items-center gap-2">
+            <span
+              class="flex h-6 w-6 items-center justify-center rounded-full bg-amber-500/20 font-mono text-xs font-bold text-amber-400"
             >
-              <!-- <div class="flex items-start gap-2">
+              3
+            </span>
+            <h3 class="!mb-0 text-lg font-medium text-white">
+              {{ t('launchpad.create.section3Nodes') }}
+            </h3>
+          </div>
+
+          <div
+            v-if="enabledTiers.length"
+            class="space-y-3 rounded-xl border border-white/10 bg-white/[0.02] p-3 font-sans text-xs text-slate-400"
+          >
+            <!-- <div class="flex items-start gap-2">
                 <Lock class="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
                 <div>
                   {{ t('launchpad.create.tierHint', { hours: tierNodeSaleDurationHours }) }}
                 </div>
               </div> -->
-              <a-form-item class="mb-0" :label="t('launchpad.create.scaleTier')">
-                <a-select
-                  v-model:value="selectedScaleTier"
-                  class="w-full"
-                  :options="tierSelectOptions"
-                  disabled
-                />
-              </a-form-item>
-            </div>
-            <div
-              v-else
-              class="rounded-xl border border-red-500/20 bg-red-500/10 p-3 font-sans text-xs text-red-300"
-            >
-              {{ t('launchpad.create.tierNotLoaded') }}
-            </div>
+            <a-form-item class="mb-0" :label="t('launchpad.create.scaleTier')">
+              <a-select
+                v-model:value="selectedScaleTier"
+                class="w-full"
+                :options="tierSelectOptions"
+                disabled
+              />
+            </a-form-item>
+          </div>
+          <div
+            v-else
+            class="rounded-xl border border-red-500/20 bg-red-500/10 p-3 font-sans text-xs text-red-300"
+          >
+            {{ t('launchpad.create.tierNotLoaded') }}
+          </div>
 
-            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <a-form-item class="mb-0" :label="t('launchpad.create.form.node.price')">
-                <a-input-number
-                  v-model:value="form.nodePrice"
-                  :min="tierMinNodePrice"
-                  :max="tierMaxNodePrice"
-                  :step="1"
-                  class="launchpad-input w-full"
-                  :placeholder="String(tierDefaultNodePrice)"
-                />
-                <div class="mt-1 font-mono text-[12px] text-slate-500">
-                  {{
-                    t('launchpad.create.nodePriceRange', {
-                      min: tierMinNodePrice,
-                      max: tierMaxNodePrice,
-                      default: tierDefaultNodePrice,
-                      symbol: store.stableTokenSymbol,
-                    })
-                  }}
-                </div>
-              </a-form-item>
-              <a-form-item class="mb-0" :label="t('launchpad.create.form.node.total')">
-                <a-input-number
-                  v-model:value="form.nodeCount"
-                  :min="tierMinNodeCount"
-                  :max="tierMaxNodeCount"
-                  :step="1"
-                  class="launchpad-input w-full"
-                  :placeholder="String(tierDefaultNodeCount)"
-                />
-                <div class="mt-1 font-mono text-[12px] text-slate-500">
-                  {{
-                    t('launchpad.create.nodeCountRange', {
-                      min: tierMinNodeCount,
-                      max: tierMaxNodeCount,
-                      default: tierDefaultNodeCount,
-                    })
-                  }}
-                </div>
-              </a-form-item>
-              <!-- <div
+          <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <a-form-item class="mb-0" :label="t('launchpad.create.form.node.price')">
+              <a-input-number
+                v-model:value="form.nodePrice"
+                :min="tierMinNodePrice"
+                :max="tierMaxNodePrice"
+                :step="1"
+                class="launchpad-input w-full"
+                :placeholder="String(tierDefaultNodePrice)"
+              />
+              <div class="mt-1 font-mono text-[12px] text-slate-500">
+                {{
+                  t('launchpad.create.nodePriceRange', {
+                    min: tierMinNodePrice,
+                    max: tierMaxNodePrice,
+                    default: tierDefaultNodePrice,
+                    symbol: store.stableTokenSymbol,
+                  })
+                }}
+              </div>
+            </a-form-item>
+            <a-form-item class="mb-0" :label="t('launchpad.create.form.node.total')">
+              <a-input-number
+                v-model:value="form.nodeCount"
+                :min="tierMinNodeCount"
+                :max="tierMaxNodeCount"
+                :step="1"
+                class="launchpad-input w-full"
+                :placeholder="String(tierDefaultNodeCount)"
+              />
+              <div class="mt-1 font-mono text-[12px] text-slate-500">
+                {{
+                  t('launchpad.create.nodeCountRange', {
+                    min: tierMinNodeCount,
+                    max: tierMaxNodeCount,
+                    default: tierDefaultNodeCount,
+                  })
+                }}
+              </div>
+            </a-form-item>
+            <!-- <div
                 class="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2 font-sans text-[12px] text-slate-400 md:col-span-2"
               >
                 {{ t('launchpad.create.pledgeNote') }}
               </div> -->
-            </div>
-
-            <div
-              class="hidden flex gap-3 rounded-xl border border-amber-400/10 bg-amber-500/5 p-4 font-sans text-xs leading-relaxed text-slate-300"
-            >
-              <Cpu class="h-5 w-5 shrink-0 text-amber-400" />
-              <div>
-                <span class="font-semibold text-white">
-                  {{ t('launchpad.create.nodeBacking') }}
-                </span>
-                {{ t('launchpad.create.nodeBackingDesc1') }}
-                <span class="font-bold text-amber-300">
-                  ${{ tierNodeFund.toLocaleString() }} USD
-                </span>
-                {{ t('launchpad.create.nodeBackingDesc2') }}
-              </div>
-            </div>
           </div>
 
-          <div class="space-y-4 border-b border-white/5 pb-6">
-            <div class="flex items-center gap-2">
-              <span
-                class="bg-sky-450/20 flex h-6 w-6 items-center justify-center rounded-full font-mono text-xs font-bold text-sky-300"
-              >
-                4
+          <div
+            class="flex hidden gap-3 rounded-xl border border-amber-400/10 bg-amber-500/5 p-4 font-sans text-xs leading-relaxed text-slate-300"
+          >
+            <Cpu class="h-5 w-5 shrink-0 text-amber-400" />
+            <div>
+              <span class="font-semibold text-white">
+                {{ t('launchpad.create.nodeBacking') }}
               </span>
-              <h3 class="text-lg font-medium text-white !mb-0">
-                {{ t('launchpad.create.advancedTitle') }}
-              </h3>
+              {{ t('launchpad.create.nodeBackingDesc1') }}
+              <span class="font-bold text-amber-300">${{ tierNodeFund.toLocaleString() }} USD</span>
+              {{ t('launchpad.create.nodeBackingDesc2') }}
             </div>
-            <p class="font-mono text-[13px] text-slate-400">
-              {{ t('launchpad.create.feeRangeHint') }}
-            </p>
+          </div>
+        </div>
 
-            <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
-              <a-form-item class="mb-0" :label="t('launchpad.create.buyFee')">
-                <a-input-number
-                  v-model:value="form.buyFeeRatePct"
-                  :min="0.01"
-                  :max="5"
-                  :step="0.01"
-                  :precision="2"
-                  class="launchpad-input w-full"
-                />
-              </a-form-item>
-              <a-form-item class="mb-0" :label="t('launchpad.create.sellFee')">
-                <a-input-number
-                  v-model:value="form.sellFeeRatePct"
-                  :min="0.01"
-                  :max="5"
-                  :step="0.01"
-                  :precision="2"
-                  class="launchpad-input w-full"
-                />
-              </a-form-item>
-              <a-form-item class="mb-0" :label="t('launchpad.create.profitTax')">
-                <a-input-number
-                  v-model:value="form.profitTaxRatePct"
-                  :min="0"
-                  :max="30"
-                  :step="0.01"
-                  :precision="2"
-                  class="launchpad-input w-full"
-                />
-              </a-form-item>
-              <a-form-item class="mb-0" :label="t('launchpad.create.minBuy')">
-                <a-input-number
-                  v-model:value="form.minSingleBuy"
-                  :min="1"
-                  :step="1"
-                  class="launchpad-input w-full"
-                />
-              </a-form-item>
-              <a-form-item class="mb-0" :label="t('launchpad.create.maxBuy')">
-                <a-input-number
-                  v-model:value="form.maxSingleBuy"
-                  :min="1"
-                  :step="1"
-                  class="launchpad-input w-full"
-                />
-              </a-form-item>
-            </div>
-         
-
-            <div class="space-y-3 rounded-xl border border-white/10 bg-white/[0.02] p-4">
-              <div class="font-sans text-sm text-slate-200">
-                {{ t('launchpad.create.feeSplitTitle') }}
-              </div>
-              <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
-                <a-form-item class="mb-0" :label="t('launchpad.create.floorPct')">
-                  <a-input-number
-                    v-model:value="form.feeFloorPct"
-                    :min="50"
-                    :max="100"
-                    :step="0.01"
-                    :precision="2"
-                    class="launchpad-input w-full"
-                  />
-                </a-form-item>
-                <a-form-item class="mb-0" :label="t('launchpad.create.nodePct')">
-                  <a-input-number
-                    v-model:value="form.feeNodePct"
-                    :min="0"
-                    :max="50"
-                    :step="0.01"
-                    :precision="2"
-                    class="launchpad-input w-full"
-                  />
-                </a-form-item>
-                <a-form-item class="mb-0" :label="t('launchpad.create.issuerPct')">
-                  <a-input-number
-                    v-model:value="form.feeIssuerPct"
-                    :min="0"
-                    :max="25"
-                    :step="0.01"
-                    :precision="2"
-                    class="launchpad-input w-full"
-                  />
-                </a-form-item>
-                <a-form-item class="mb-0" :label="t('launchpad.create.platformPct')">
-                  <a-input-number
-                    v-model:value="form.feePlatformPct"
-                    :min="0"
-                    :max="25"
-                    :step="0.01"
-                    :precision="2"
-                    class="launchpad-input w-full"
-                  />
-                </a-form-item>
-              </div>
-              <div
-                class="font-mono text-[12px]"
-                :class="feeSplitValid ? 'text-emerald-400' : 'text-rose-400'"
-              >
-                {{ t('launchpad.create.feeTotal') }}: {{ feeSplitTotalPct.toFixed(2) }}% / 100.00%
-              </div>
-            </div>
-
-            <div class="space-y-3 rounded-xl border border-white/10 bg-white/[0.02] p-4">
-              <div class="font-sans text-sm text-slate-200">
-                {{ t('launchpad.create.taxSplitTitle') }}
-              </div>
-              <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
-                <a-form-item class="mb-0" :label="t('launchpad.create.floorPct')">
-                  <a-input-number
-                    v-model:value="form.taxFloorPct"
-                    :min="50"
-                    :max="100"
-                    :step="0.01"
-                    :precision="2"
-                    class="launchpad-input w-full"
-                  />
-                </a-form-item>
-                <a-form-item class="mb-0" :label="t('launchpad.create.nodePct')">
-                  <a-input-number
-                    v-model:value="form.taxNodePct"
-                    :min="0"
-                    :max="50"
-                    :step="0.01"
-                    :precision="2"
-                    class="launchpad-input w-full"
-                  />
-                </a-form-item>
-                <a-form-item class="mb-0" :label="t('launchpad.create.issuerPct')">
-                  <a-input-number
-                    v-model:value="form.taxIssuerPct"
-                    :min="0"
-                    :max="25"
-                    :step="0.01"
-                    :precision="2"
-                    class="launchpad-input w-full"
-                  />
-                </a-form-item>
-                <a-form-item class="mb-0" :label="t('launchpad.create.platformPct')">
-                  <a-input-number
-                    v-model:value="form.taxPlatformPct"
-                    :min="0"
-                    :max="25"
-                    :step="0.01"
-                    :precision="2"
-                    class="launchpad-input w-full"
-                  />
-                </a-form-item>
-              </div>
-              <div
-                class="font-mono text-[12px]"
-                :class="taxSplitValid ? 'text-emerald-400' : 'text-rose-400'"
-              >
-                {{ t('launchpad.create.taxTotal') }}: {{ taxSplitTotalPct.toFixed(2) }}% / 100.00%
-              </div>
-              <p class="font-mono text-[12px] text-slate-500">
-                {{ t('launchpad.create.splitRulesHint') }}
-              </p>
-            </div>
-
-            <div
-              class="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3"
+        <div class="space-y-4 border-b border-white/5 pb-6">
+          <div class="flex items-center gap-2">
+            <span
+              class="bg-sky-450/20 flex h-6 w-6 items-center justify-center rounded-full font-mono text-xs font-bold text-sky-300"
             >
-              <div class="font-sans text-sm text-slate-300">
-                {{ t('launchpad.create.altTokenTitle') }}
-              </div>
-              <a-switch v-model:checked="form.altTokenEnabled" />
+              4
+            </span>
+            <h3 class="!mb-0 text-lg font-medium text-white">
+              {{ t('launchpad.create.advancedTitle') }}
+            </h3>
+          </div>
+          <p class="font-mono text-[13px] text-slate-400">
+            {{ t('launchpad.create.feeRangeHint') }}
+          </p>
+
+          <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <a-form-item class="mb-0" :label="t('launchpad.create.buyFee')">
+              <a-input-number
+                v-model:value="form.buyFeeRatePct"
+                :min="0.01"
+                :max="5"
+                :step="0.01"
+                :precision="2"
+                class="launchpad-input w-full"
+              />
+            </a-form-item>
+            <a-form-item class="mb-0" :label="t('launchpad.create.sellFee')">
+              <a-input-number
+                v-model:value="form.sellFeeRatePct"
+                :min="0.01"
+                :max="5"
+                :step="0.01"
+                :precision="2"
+                class="launchpad-input w-full"
+              />
+            </a-form-item>
+            <a-form-item class="mb-0" :label="t('launchpad.create.profitTax')">
+              <a-input-number
+                v-model:value="form.profitTaxRatePct"
+                :min="0"
+                :max="30"
+                :step="0.01"
+                :precision="2"
+                class="launchpad-input w-full"
+              />
+            </a-form-item>
+            <a-form-item class="mb-0" :label="t('launchpad.create.minBuy')">
+              <a-input-number
+                v-model:value="form.minSingleBuy"
+                :min="1"
+                :step="1"
+                class="launchpad-input w-full"
+              />
+            </a-form-item>
+            <a-form-item class="mb-0" :label="t('launchpad.create.maxBuy')">
+              <a-input-number
+                v-model:value="form.maxSingleBuy"
+                :min="1"
+                :step="1"
+                class="launchpad-input w-full"
+              />
+            </a-form-item>
+          </div>
+
+          <div class="space-y-3 rounded-xl border border-white/10 bg-white/[0.02] p-4">
+            <div class="font-sans text-sm text-slate-200">
+              {{ t('launchpad.create.feeSplitTitle') }}
             </div>
-            <div v-if="form.altTokenEnabled" class="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <a-form-item class="mb-0 md:col-span-2" :label="t('launchpad.create.altAddress')">
-                <a-input
-                  v-model:value="form.altTokenAddress"
-                  :placeholder="t('launchpad.create.form.altAddressPlaceholder')"
-                  class="launchpad-input font-mono"
-                />
-              </a-form-item>
-              <a-form-item class="mb-0" :label="t('launchpad.create.altPerNode')">
+            <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <a-form-item class="mb-0" :label="t('launchpad.create.floorPct')">
                 <a-input-number
-                  v-model:value="form.altTokenPerNode"
-                  :min="0"
-                  :step="1"
+                  v-model:value="form.feeFloorPct"
+                  :min="50"
+                  :max="100"
+                  :step="0.01"
+                  :precision="2"
                   class="launchpad-input w-full"
                 />
               </a-form-item>
+              <a-form-item class="mb-0" :label="t('launchpad.create.nodePct')">
+                <a-input-number
+                  v-model:value="form.feeNodePct"
+                  :min="0"
+                  :max="50"
+                  :step="0.01"
+                  :precision="2"
+                  class="launchpad-input w-full"
+                />
+              </a-form-item>
+              <a-form-item class="mb-0" :label="t('launchpad.create.issuerPct')">
+                <a-input-number
+                  v-model:value="form.feeIssuerPct"
+                  :min="0"
+                  :max="25"
+                  :step="0.01"
+                  :precision="2"
+                  class="launchpad-input w-full"
+                />
+              </a-form-item>
+              <a-form-item class="mb-0" :label="t('launchpad.create.platformPct')">
+                <a-input-number
+                  v-model:value="form.feePlatformPct"
+                  :min="0"
+                  :max="25"
+                  :step="0.01"
+                  :precision="2"
+                  class="launchpad-input w-full"
+                />
+              </a-form-item>
+            </div>
+            <div
+              class="font-mono text-[12px]"
+              :class="feeSplitValid ? 'text-emerald-400' : 'text-rose-400'"
+            >
+              {{ t('launchpad.create.feeTotal') }}: {{ feeSplitTotalPct.toFixed(2) }}% / 100.00%
             </div>
           </div>
 
-          <!-- <div class="space-y-4">
+          <div class="space-y-3 rounded-xl border border-white/10 bg-white/[0.02] p-4">
+            <div class="font-sans text-sm text-slate-200">
+              {{ t('launchpad.create.taxSplitTitle') }}
+            </div>
+            <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <a-form-item class="mb-0" :label="t('launchpad.create.floorPct')">
+                <a-input-number
+                  v-model:value="form.taxFloorPct"
+                  :min="50"
+                  :max="100"
+                  :step="0.01"
+                  :precision="2"
+                  class="launchpad-input w-full"
+                />
+              </a-form-item>
+              <a-form-item class="mb-0" :label="t('launchpad.create.nodePct')">
+                <a-input-number
+                  v-model:value="form.taxNodePct"
+                  :min="0"
+                  :max="50"
+                  :step="0.01"
+                  :precision="2"
+                  class="launchpad-input w-full"
+                />
+              </a-form-item>
+              <a-form-item class="mb-0" :label="t('launchpad.create.issuerPct')">
+                <a-input-number
+                  v-model:value="form.taxIssuerPct"
+                  :min="0"
+                  :max="25"
+                  :step="0.01"
+                  :precision="2"
+                  class="launchpad-input w-full"
+                />
+              </a-form-item>
+              <a-form-item class="mb-0" :label="t('launchpad.create.platformPct')">
+                <a-input-number
+                  v-model:value="form.taxPlatformPct"
+                  :min="0"
+                  :max="25"
+                  :step="0.01"
+                  :precision="2"
+                  class="launchpad-input w-full"
+                />
+              </a-form-item>
+            </div>
+            <div
+              class="font-mono text-[12px]"
+              :class="taxSplitValid ? 'text-emerald-400' : 'text-rose-400'"
+            >
+              {{ t('launchpad.create.taxTotal') }}: {{ taxSplitTotalPct.toFixed(2) }}% / 100.00%
+            </div>
+            <p class="font-mono text-[12px] text-slate-500">
+              {{ t('launchpad.create.splitRulesHint') }}
+            </p>
+          </div>
+
+          <div
+            class="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3"
+          >
+            <div class="font-sans text-sm text-slate-300">
+              {{ t('launchpad.create.altTokenTitle') }}
+            </div>
+            <a-switch v-model:checked="form.altTokenEnabled" />
+          </div>
+          <div v-if="form.altTokenEnabled" class="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <a-form-item class="mb-0 md:col-span-2" :label="t('launchpad.create.altAddress')">
+              <a-input
+                v-model:value="form.altTokenAddress"
+                :placeholder="t('launchpad.create.form.altAddressPlaceholder')"
+                class="launchpad-input font-mono"
+              />
+            </a-form-item>
+            <a-form-item class="mb-0" :label="t('launchpad.create.altPerNode')">
+              <a-input-number
+                v-model:value="form.altTokenPerNode"
+                :min="0"
+                :step="1"
+                class="launchpad-input w-full"
+              />
+            </a-form-item>
+          </div>
+        </div>
+
+        <!-- <div class="space-y-4">
             <div class="flex items-center gap-2">
               <span
                 class="bg-sky-450/20 flex h-6 w-6 items-center justify-center rounded-full font-mono text-xs font-bold text-sky-300"
@@ -530,36 +529,36 @@
               </div>
             </div>
           </div> -->
-        </a-form>
+      </a-form>
 
-        <div class="space-y-4 border-t border-white/5 pt-6">
-          <div
-            v-if="!walletConnected"
-            class="flex flex-col items-center justify-between gap-4 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-left sm:flex-row"
-          >
-            <div class="text-slate-350 flex gap-2.5 text-xs">
-              <AlertOctagon class="h-5 w-5 shrink-0 text-red-400" />
-              <div>
-                <span class="font-bold text-white">
-                  {{ t('launchpad.create.walletDisconnected') }}
-                </span>
-                {{ t('launchpad.create.form.dis._self') }}
-              </div>
-            </div>
-            <button
-              type="button"
-              :disabled="walletConnecting"
-              class="cursor-pointer rounded-[1px] border border-[#b8ff47] bg-[#b8ff47] px-4 py-2 font-mono text-xs font-bold whitespace-nowrap text-[#070a08] transition-all hover:bg-[#d3ff8f] disabled:cursor-not-allowed disabled:opacity-50"
-              @click="handleConnectWallet"
-            >
-              <span v-if="walletConnecting" class="flex items-center gap-1.5">
-                <Loader2 class="h-3.5 w-3.5 animate-spin" />
-                {{ t('launchpad.create.form.dis.btn') }}
+      <div class="space-y-4 border-t border-white/5 pt-6">
+        <div
+          v-if="!walletConnected"
+          class="flex flex-col items-center justify-between gap-4 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-left sm:flex-row"
+        >
+          <div class="text-slate-350 flex gap-2.5 text-xs">
+            <AlertOctagon class="h-5 w-5 shrink-0 text-red-400" />
+            <div>
+              <span class="font-bold text-white">
+                {{ t('launchpad.create.walletDisconnected') }}
               </span>
-              <span v-else>{{ t('launchpad.create.form.dis.btn') }}</span>
-            </button>
+              {{ t('launchpad.create.form.dis._self') }}
+            </div>
           </div>
-          <!-- <div
+          <button
+            type="button"
+            :disabled="walletConnecting"
+            class="cursor-pointer rounded-[1px] border border-[#b8ff47] bg-[#b8ff47] px-4 py-2 font-mono text-xs font-bold whitespace-nowrap text-[#070a08] transition-all hover:bg-[#d3ff8f] disabled:cursor-not-allowed disabled:opacity-50"
+            @click="handleConnectWallet"
+          >
+            <span v-if="walletConnecting" class="flex items-center gap-1.5">
+              <Loader2 class="h-3.5 w-3.5 animate-spin" />
+              {{ t('launchpad.create.form.dis.btn') }}
+            </span>
+            <span v-else>{{ t('launchpad.create.form.dis.btn') }}</span>
+          </button>
+        </div>
+        <!-- <div
             v-else
             class="text-slate-350 flex gap-2.5 rounded-xl border border-emerald-500/10 bg-emerald-500/5 p-4 text-left text-xs"
           >
@@ -572,39 +571,31 @@
             </div>
           </div> -->
 
-          <button
-            type="button"
-            :disabled="loading || !walletConnected"
-            class="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl py-4 text-sm font-bold tracking-wide transition-all"
-            :class="
-              loading || !walletConnected
-                ? 'text-slate-450 cursor-not-allowed bg-slate-700 opacity-50'
-                : 'shadow-sky-450/10 bg-gradient-to-r from-sky-300 via-emerald-300 to-amber-300 text-slate-900 shadow-lg hover:opacity-95 active:scale-98'
-            "
-            @click="triggerLaunchSimulation"
-          >
-            <span class="flex items-center justify-center gap-1.5">
-              <Loader2 v-if="loading" class="h-4 w-4 shrink-0 animate-spin" />
-              <Sparkles v-else class="h-4 w-4 shrink-0" />
-              {{ loading ? loadStatus : t('launchpad.create.deployBtn') }}
-            </span>
-          </button>
-        </div>
+        <button
+          type="button"
+          :disabled="loading || !walletConnected"
+          class="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl py-4 text-sm font-bold tracking-wide transition-all"
+          :class="
+            loading || !walletConnected
+              ? 'text-slate-450 cursor-not-allowed bg-slate-700 opacity-50'
+              : 'shadow-sky-450/10 bg-gradient-to-r from-sky-300 via-emerald-300 to-amber-300 text-slate-900 shadow-lg hover:opacity-95 active:scale-98'
+          "
+          @click="triggerLaunchSimulation"
+        >
+          <span class="flex items-center justify-center gap-1.5">
+            <Loader2 v-if="loading" class="h-4 w-4 shrink-0 animate-spin" />
+            <Sparkles v-else class="h-4 w-4 shrink-0" />
+            {{ loading ? loadStatus : t('launchpad.create.deployBtn') }}
+          </span>
+        </button>
       </div>
     </div>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { message, Modal } from 'ant-design-vue';
-import {
-  AlertOctagon,
-  Cpu,
-  Loader2,
-  Lock,
-  Sparkles,
-  Trash2,
-  Upload,
-} from 'lucide-vue-next';
+import { AlertOctagon, Cpu, Loader2, Lock, Sparkles, Trash2, Upload } from 'lucide-vue-next';
 import { storeToRefs } from 'pinia';
 import { computed, h, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -993,9 +984,7 @@ function triggerLaunchSimulation() {
   // 手续费非地板三项归一化后的 LP creator+platform ≥ 1000 bps
   const nonFloor = feeNodeBps + feeIssuerBps + feePlatformBps;
   if (nonFloor > 0) {
-    const lpCreatorPlusPlatform = Math.floor(
-      ((feeIssuerBps + feePlatformBps) * 10000) / nonFloor,
-    );
+    const lpCreatorPlusPlatform = Math.floor(((feeIssuerBps + feePlatformBps) * 10000) / nonFloor);
     if (lpCreatorPlusPlatform < 1000) {
       message.warning(t('launchpad.create.messages.lpSplitInvalid'));
       return;
