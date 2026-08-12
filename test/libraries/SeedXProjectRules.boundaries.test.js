@@ -110,15 +110,17 @@ describe("SeedXProjectRules boundaries", function () {
   it("bounds inverse curve searches before an oversized trade", async function () {
     const { rules, curve } = await deployFixture();
     const curveAddress = await curve.getAddress();
-    await expect(rules.boundedTokensForCash(curveAddress, 99, 1, WAD))
+    await expect(rules.boundedTokensForCash(curveAddress, 99, 1, WAD, 100))
       .to.be.revertedWithCustomError(rules, "SingleTradeLimit");
 
     const supply = units("100");
-    const maxOut = supply / 100n;
-    const maxCost = await curve.buyCost(supply, maxOut, WAD);
-    expect(await rules.boundedTokensForCash(curveAddress, supply, maxCost, WAD)).to.equal(maxOut);
-    await expect(rules.boundedTokensForCash(curveAddress, supply, maxCost + 1n, WAD))
-      .to.be.revertedWithCustomError(rules, "SingleTradeLimit");
+    for (const bps of [100n, 500n]) {
+      const maxOut = supply * bps / 10_000n;
+      const maxCost = await curve.buyCost(supply, maxOut, WAD);
+      expect(await rules.boundedTokensForCash(curveAddress, supply, maxCost, WAD, bps)).to.equal(maxOut);
+      await expect(rules.boundedTokensForCash(curveAddress, supply, maxCost + 1n, WAD, bps))
+        .to.be.revertedWithCustomError(rules, "SingleTradeLimit");
+    }
   });
 
   it("enforces governance hard caps, granularity, lifecycle, and adjustment limits", async function () {

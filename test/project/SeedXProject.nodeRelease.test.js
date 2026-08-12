@@ -20,7 +20,7 @@ function parsedEvent(receipt, contract, eventName) {
     .find((event) => event?.name === eventName);
 }
 
-async function deployNodeFixture() {
+async function deployNodeFixture(configOverrides = {}) {
   const [issuer, platform, node, user, donor] = await ethers.getSigners();
 
   const USDT = await ethers.getContractFactory("MockUSDT");
@@ -52,6 +52,9 @@ async function deployNodeFixture() {
     fOpen: units("0.001"),
     nodeSaleDuration: 7 * DAY,
     maxNodePurchaseBps: 200,
+    maxSingleTradeBps: 100,
+    nodeVestingCliffDuration: 30 * DAY,
+    nodeVestingTotalDuration: 365 * DAY,
     governanceVotingPeriod: 7 * DAY,
     governanceTimelock: DAY,
     graduationMinTradingDuration: 180 * DAY,
@@ -71,7 +74,8 @@ async function deployNodeFixture() {
     taxNodeBps: 1500,
     taxIssuerBps: 750,
     taxPlatformBps: 750,
-    curveParamsHash: ethers.keccak256(ethers.toUtf8Bytes("standard"))
+    curveParamsHash: ethers.keccak256(ethers.toUtf8Bytes("standard")),
+    ...configOverrides
   };
   const { project } = await deploySeedXProject();
   await project.initialize(config);
@@ -90,10 +94,41 @@ async function deployNodeFixture() {
   await usdt.mint(user.address, units("1000000"));
   await usdt.connect(user).approve(await project.getAddress(), ethers.MaxUint256);
 
-  return { project, usdt, alt, node, user, donor };
+  return { project, usdt, alt, node, user, donor, config };
 }
 
 describe("SeedXProject node release and active lock", function () {
+  it("uses the frozen vesting durations at exact cliff and total boundaries", async function () {
+    const cliff = 1_000;
+    const total = 10_000;
+    const { project, node } = await deployNodeFixture({
+      nodeVestingCliffDuration: cliff,
+      nodeVestingTotalDuration: total
+    });
+    const start = Number(await project.presaleLockStart());
+    const nodeInfo = await project.nodes(node.address);
+    const altLocked = await project.altTokenLocked(node.address);
+
+    for (const [elapsed, expected] of [
+      [cliff - 1, 0n],
+      [cliff, 0n],
+      [cliff + 1, nodeInfo.totalLocked / BigInt(total - cliff)],
+      [(cliff + total) / 2, nodeInfo.totalLocked / 2n],
+      [total - 1, nodeInfo.totalLocked * BigInt(total - cliff - 1) / BigInt(total - cliff)],
+      [total, nodeInfo.totalLocked]
+    ]) {
+      await network.provider.send("evm_setNextBlockTimestamp", [start + elapsed]);
+      await network.provider.send("evm_mine");
+      expect(await project.claimableUnlocked(node.address), `elapsed=${elapsed}`).to.equal(expected);
+      expect(await project.claimableAltToken(node.address), `alt elapsed=${elapsed}`)
+        .to.equal(altLocked * expected / nodeInfo.totalLocked);
+    }
+
+    await expect(project.connect(node).claimUnlocked())
+      .to.emit(project, "UnlockedClaimed")
+      .withArgs(node.address, nodeInfo.totalLocked, 0);
+  });
+
   it("rejects claim during cliff and releases linearly after cliff", async function () {
     const { project, alt, node } = await deployNodeFixture();
 

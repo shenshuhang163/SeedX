@@ -38,7 +38,7 @@ const DEPLOYMENT_GAS_UNITS = 33_000_000n;
 const MIN_REMAINING_GAS_UNITS = 6_000_000n;
 const OWNER_GAS_BUFFER = ethers.parseEther("0.001");
 const FAUCET_TX_HASH = process.env.SEPOLIA_FAUCET_TX_HASH || null;
-const PUBLIC_RPC = "https://sepolia.drpc.org";
+const PUBLIC_RPC = "https://ethereum-sepolia-rpc.publicnode.com";
 const OFFICIAL_UNISWAP_V4 = Object.freeze({
   poolManager: "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543",
   positionManager: "0x429ba70129df741B2Ca2a85BC3A2a3328e5c09b4",
@@ -49,7 +49,7 @@ const OFFICIAL_UNISWAP_V4 = Object.freeze({
   poolSwapTest: "0x9B6b46e2c869aa39918Db7f52f5557FE577B6eEe",
   poolModifyLiquidityTest: "0x0C478023803a644c94c4CE1C1e7b9A087e411B0A"
 });
-const PROGRESS_VERSION = 1;
+const PROGRESS_VERSION = 2;
 const PLATFORM_STEP_KEY = "deploy-SeedXPlatform";
 let progress;
 
@@ -189,6 +189,7 @@ function initializeProgress(network, ownerAddress, sourceBundleHash) {
   };
   progress.steps ||= {};
   progress.projectPlans ||= {};
+  progress.contractFixes ||= {};
 
   if (progress.status === "completed") {
     if (!fs.existsSync(OUTPUT_PATH) || !completedOutputIsPublic()) {
@@ -485,6 +486,36 @@ function deploymentRecord(deployment) {
     blockNumber: deployment.blockNumber,
     gasUsed: deployment.gasUsed
   };
+}
+
+async function advanceOrWaitUntil(timestamp) {
+  while (true) {
+    const latest = await ethers.provider.getBlock("latest");
+    if (latest.timestamp >= timestamp) return latest.timestamp;
+    if (LOCAL_FORK) {
+      await hre.network.provider.send("evm_setNextBlockTimestamp", [timestamp]);
+      await hre.network.provider.send("evm_mine");
+      continue;
+    }
+    const remaining = timestamp - latest.timestamp;
+    console.log(`Waiting ${remaining}s for accelerated node cliff`);
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.min(remaining, 10) * 1000)
+    );
+  }
+}
+
+function parseEvent(receipt, contract, eventName) {
+  for (const log of receipt.logs) {
+    if (log.address.toLowerCase() !== contract.target.toLowerCase()) continue;
+    try {
+      const event = contract.interface.parseLog(log);
+      if (event?.name === eventName) return event;
+    } catch {
+      // Ignore unrelated logs.
+    }
+  }
+  throw new Error(`${eventName} event missing from ${receipt.hash}`);
 }
 
 async function ensureWallet(account, provider) {
@@ -816,8 +847,11 @@ async function main() {
   const curve = await ethers.getContractAt("CurveTable", curveAddress, owner);
   const curvePointsHash = await curve.pointsHash();
   const scaleTier = ethers.id(SCALE_TIER_NAME);
+  const maxSingleTradeBps = 500;
   const timeConfig = {
     nodeSaleDuration: 7 * 24 * 60 * 60,
+    nodeVestingCliffDuration: 120,
+    nodeVestingTotalDuration: 1_200,
     governanceVotingPeriod: 60,
     governanceTimelock: 60,
     graduationMinTradingDuration: 1,
@@ -840,7 +874,10 @@ async function main() {
         usd6("100"),
         usd6("150"),
         10_000,
+        maxSingleTradeBps,
         timeConfig.nodeSaleDuration,
+        timeConfig.nodeVestingCliffDuration,
+        timeConfig.nodeVestingTotalDuration,
         timeConfig.governanceVotingPeriod,
         timeConfig.governanceTimelock,
         timeConfig.graduationMinTradingDuration,
@@ -884,16 +921,190 @@ async function main() {
     creationFee
   );
   const trading = await ethers.getContractAt("SeedXProject", tradingProject.address, owner);
+  const nodeSubscriber = users[0];
   const approveNodes = await waitFor(
     "Approve USDGTest node subscription",
     "approve-usdgtest-node-subscription",
-    () => stable.contract.connect(owner).approve(tradingProject.address, usd6("10000"))
+    () => stable.contract.connect(nodeSubscriber).approve(tradingProject.address, usd6("10000"))
   );
   const subscribeNodes = await waitFor(
     "Subscribe 100 nodes and start trading",
     "subscribe-100-nodes",
-    () => trading.connect(owner).subscribeNode(100)
+    () => trading.connect(nodeSubscriber).subscribeNode(100)
   );
+  const nodePositionAtSubscription = await trading.nodes(nodeSubscriber.address, {
+    blockTag: subscribeNodes.blockNumber
+  });
+  const claimableAtSubscription = await trading.claimableUnlocked(
+    nodeSubscriber.address,
+    { blockTag: subscribeNodes.blockNumber }
+  );
+  const presaleLockStartAtSubscription = await trading.presaleLockStart({
+    blockTag: subscribeNodes.blockNumber
+  });
+  const subscriptionBlock = await provider.getBlock(subscribeNodes.blockNumber);
+  const frozenTradeAndVesting = await trading.tradeAndVestingConfig();
+  if (
+    claimableAtSubscription !== 0n ||
+    nodePositionAtSubscription.totalLocked === 0n ||
+    nodePositionAtSubscription.isPresaleNode !== true ||
+    subscriptionBlock.timestamp !== Number(presaleLockStartAtSubscription) ||
+    subscriptionBlock.timestamp >=
+      Number(presaleLockStartAtSubscription) +
+        timeConfig.nodeVestingCliffDuration
+  ) {
+    throw new Error("UserA node vesting is not zero at the subscription block");
+  }
+  if (
+    frozenTradeAndVesting.maxSingleTradeBps !== BigInt(maxSingleTradeBps) ||
+    frozenTradeAndVesting.nodeVestingCliffDuration !==
+      BigInt(timeConfig.nodeVestingCliffDuration) ||
+    frozenTradeAndVesting.nodeVestingTotalDuration !==
+      BigInt(timeConfig.nodeVestingTotalDuration)
+  ) {
+    throw new Error("SXSG frozen trade and vesting config mismatch");
+  }
+  progress.contractFixes.config = {
+    maxSingleTradeBps: frozenTradeAndVesting.maxSingleTradeBps.toString(),
+    nodeVestingCliffDuration:
+      frozenTradeAndVesting.nodeVestingCliffDuration.toString(),
+    nodeVestingTotalDuration:
+      frozenTradeAndVesting.nodeVestingTotalDuration.toString()
+  };
+  progress.contractFixes.vesting ||= {};
+  progress.contractFixes.vesting.beforeCliff ||= {
+    nodeSubscriber: nodeSubscriber.address,
+    blockNumber: subscribeNodes.blockNumber,
+    blockTimestamp: subscriptionBlock.timestamp,
+    lockStart: presaleLockStartAtSubscription.toString(),
+    totalLocked: nodePositionAtSubscription.totalLocked.toString(),
+    claimableUnlocked: claimableAtSubscription.toString(),
+    cliffDuration: timeConfig.nodeVestingCliffDuration,
+    totalDuration: timeConfig.nodeVestingTotalDuration
+  };
+  saveProgress();
+
+  let partialVestingPlan =
+    progress.contractFixes.vesting.beforePartialClaim;
+  if (!partialVestingPlan) {
+    const cliffEnds =
+      Number(presaleLockStartAtSubscription) +
+      timeConfig.nodeVestingCliffDuration;
+    const partialClaimTarget =
+      cliffEnds +
+      Math.floor(
+        (timeConfig.nodeVestingTotalDuration -
+          timeConfig.nodeVestingCliffDuration) /
+          10
+      );
+    const vestingEnds =
+      Number(presaleLockStartAtSubscription) +
+      timeConfig.nodeVestingTotalDuration;
+    const latest = await provider.getBlock("latest");
+    if (latest.timestamp >= vestingEnds) {
+      throw new Error(
+        "Accelerated node vesting is already complete; use a fresh deployment"
+      );
+    }
+    await advanceOrWaitUntil(partialClaimTarget);
+    const positionBeforeClaim = await trading.nodes(nodeSubscriber.address);
+    const claimableBeforeClaim = await trading.claimableUnlocked(
+      nodeSubscriber.address
+    );
+    if (
+      claimableBeforeClaim === 0n ||
+      claimableBeforeClaim >=
+        positionBeforeClaim.totalLocked - positionBeforeClaim.claimed
+    ) {
+      throw new Error("UserA does not have a partial vesting amount after cliff");
+    }
+    partialVestingPlan = {
+      lockStart: presaleLockStartAtSubscription.toString(),
+      totalLocked: positionBeforeClaim.totalLocked.toString(),
+      claimedBefore: positionBeforeClaim.claimed.toString(),
+      observedClaimable: claimableBeforeClaim.toString(),
+      tokenBalanceBefore: (
+        await trading.balanceOf(nodeSubscriber.address)
+      ).toString(),
+      supplyNodeBefore: (await trading.supplyNode()).toString()
+    };
+    progress.contractFixes.vesting.beforePartialClaim = partialVestingPlan;
+    saveProgress();
+  }
+  if (!progress.steps["claim-partial-usera-node-vesting"]?.txHash) {
+    const latest = await provider.getBlock("latest");
+    if (
+      latest.timestamp >=
+      Number(partialVestingPlan.lockStart) +
+        timeConfig.nodeVestingTotalDuration
+    ) {
+      throw new Error(
+        "Accelerated node vesting completed before partial claim; use a fresh deployment"
+      );
+    }
+  }
+  const partialUnlock = await waitFor(
+    "Claim partial UserA node vesting",
+    "claim-partial-usera-node-vesting",
+    () => trading.connect(nodeSubscriber).claimUnlocked()
+  );
+  const partialUnlockReceipt = await provider.getTransactionReceipt(
+    partialUnlock.txHash
+  );
+  const partialUnlockBlock = await provider.getBlock(partialUnlock.blockNumber);
+  const unlocked = parseEvent(
+    partialUnlockReceipt,
+    trading,
+    "UnlockedClaimed"
+  );
+  const elapsed =
+    BigInt(partialUnlockBlock.timestamp) - BigInt(partialVestingPlan.lockStart);
+  const expectedVested =
+    BigInt(partialVestingPlan.totalLocked) *
+    (elapsed - BigInt(timeConfig.nodeVestingCliffDuration)) /
+    BigInt(
+      timeConfig.nodeVestingTotalDuration -
+        timeConfig.nodeVestingCliffDuration
+    );
+  const expectedPartialClaim =
+    expectedVested - BigInt(partialVestingPlan.claimedBefore);
+  const positionAfterPartialClaim = await trading.nodes(nodeSubscriber.address, {
+    blockTag: partialUnlock.blockNumber
+  });
+  const tokenBalanceAfterPartialClaim = await trading.balanceOf(
+    nodeSubscriber.address,
+    { blockTag: partialUnlock.blockNumber }
+  );
+  const supplyNodeAfterPartialClaim = await trading.supplyNode({
+    blockTag: partialUnlock.blockNumber
+  });
+  if (
+    expectedPartialClaim <= 0n ||
+    expectedVested >= BigInt(partialVestingPlan.totalLocked) ||
+    unlocked.args.tokenAmount !== expectedPartialClaim ||
+    positionAfterPartialClaim.claimed -
+        BigInt(partialVestingPlan.claimedBefore) !==
+      expectedPartialClaim ||
+    tokenBalanceAfterPartialClaim -
+        BigInt(partialVestingPlan.tokenBalanceBefore) !==
+      expectedPartialClaim ||
+    BigInt(partialVestingPlan.supplyNodeBefore) -
+        supplyNodeAfterPartialClaim !==
+      expectedPartialClaim
+  ) {
+    throw new Error("Partial UserA node vesting verification failed");
+  }
+  progress.contractFixes.vesting.partialClaim = {
+    txHash: partialUnlock.txHash,
+    blockNumber: partialUnlock.blockNumber,
+    blockTimestamp: partialUnlockBlock.timestamp,
+    claimedAmount: expectedPartialClaim.toString(),
+    claimedAfter: positionAfterPartialClaim.claimed.toString(),
+    totalLocked: positionAfterPartialClaim.totalLocked.toString(),
+    tokenBalanceAfter: tokenBalanceAfterPartialClaim.toString(),
+    supplyNodeAfter: supplyNodeAfterPartialClaim.toString()
+  };
+  saveProgress();
 
   const userB = users[1];
   const approveTrade = await waitFor(
@@ -924,7 +1135,7 @@ async function main() {
       await provider.getCode(address)
     );
   }
-  const protocolVersion = `seedx_sepolia_20260726_${sourceBundleHash.slice(2, 10)}`;
+  const protocolVersion = `seedx_sepolia_20260812_${sourceBundleHash.slice(2, 10)}`;
   const ownerBalanceAfter = await provider.getBalance(owner.address);
   const accountBalances = [];
   for (const account of [accounts.owner, ...accounts.users]) {
@@ -1021,6 +1232,8 @@ async function main() {
       fOpen: usd6("0.001").toString(),
       nodeCount: 100,
       nodePrice: usd6("100").toString(),
+      nodeSubscriber: nodeSubscriber.address,
+      maxSingleTradeBps,
       timeConfig,
       graduationVenue: GRADUATION_VENUE_UNISWAP_V4,
       poolFee: POOL_FEE,
@@ -1038,6 +1251,10 @@ async function main() {
     verification: {
       nodeSaleProjectState: Number(await nodeSale.projectState()),
       tradingProjectState: Number(await trading.projectState()),
+      contractFixes: {
+        config: progress.contractFixes.config,
+        vesting: progress.contractFixes.vesting
+      },
       preGraduationTrade: {
         buyCashIn: usd6("10").toString(),
         userBTokenBalance: boughtBalance.toString()
@@ -1061,6 +1278,9 @@ async function main() {
       createGraduationProject: tradingProject,
       approveNodes,
       subscribeNodes,
+      contractFixes: {
+        partialNodeUnlock: partialUnlock
+      },
       preGraduationTrade: { approveTrade, buy }
     },
     nativeBalance: {

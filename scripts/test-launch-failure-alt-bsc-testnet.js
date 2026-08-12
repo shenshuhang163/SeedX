@@ -17,6 +17,8 @@ const NODE_COUNT = 100n;
 const NODE_PRICE = ethers.parseUnits("100", 18);
 const ALT_TOKEN_PER_NODE = ethers.parseUnits("10", 18);
 const NODE_SALE_DURATION = 45;
+const NODE_VESTING_CLIFF_DURATION = 30 * 24 * 60 * 60;
+const NODE_VESTING_TOTAL_DURATION = 365 * 24 * 60 * 60;
 const DEBUG_SCALE_TIER = ethers.id("standard-debug");
 
 function normalizePrivateKey(value) {
@@ -295,7 +297,10 @@ async function main() {
       NODE_PRICE,
       NODE_PRICE,
       10_000,
+      100,
       NODE_SALE_DURATION,
+      NODE_VESTING_CLIFF_DURATION,
+      NODE_VESTING_TOTAL_DURATION,
       1,
       1,
       1,

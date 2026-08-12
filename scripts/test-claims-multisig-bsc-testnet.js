@@ -8,7 +8,6 @@ const ROOT = path.join(__dirname, "..");
 const DEPLOYMENT_PATH = path.join(ROOT, "deployments", "bsc-testnet.json");
 const CREDENTIAL_PATH = path.join(ROOT, "BSC测试网部署.md");
 const BSC_TESTNET_CHAIN_ID = 97n;
-const WAD = 10n ** 18n;
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -50,47 +49,13 @@ async function sendAndWait(label, transactionPromise) {
 }
 
 async function claimSnapshot(project, stableToken, account) {
-  const [
-    stableBalance,
-    directFees,
-    directTaxes,
-    nodeFees,
-    nodeTaxes,
-    node,
-    nodeFeeDebt,
-    nodeTaxDebt,
-    accFeePerNode,
-    accTaxPerNode
-  ] = await Promise.all([
+  const [stableBalance, totalFees, totalTaxes] = await Promise.all([
     stableToken.balanceOf(account),
     project.claimableFees(account),
-    project.claimableTaxes(account),
-    project.claimableNodeFees(account),
-    project.claimableNodeTaxes(account),
-    project.nodes(account),
-    project.nodeFeeDebt(account),
-    project.nodeTaxDebt(account),
-    project.accFeePerNode(),
-    project.accTaxPerNode()
+    project.claimableTaxes(account)
   ]);
 
-  const unreleasedNode = node.totalLocked > node.claimed ? node.totalLocked - node.claimed : 0n;
-  const accruedNodeFees = unreleasedNode * accFeePerNode / WAD;
-  const accruedNodeTaxes = unreleasedNode * accTaxPerNode / WAD;
-  const pendingNodeFees = accruedNodeFees > nodeFeeDebt ? accruedNodeFees - nodeFeeDebt : 0n;
-  const pendingNodeTaxes = accruedNodeTaxes > nodeTaxDebt ? accruedNodeTaxes - nodeTaxDebt : 0n;
-
-  return {
-    stableBalance,
-    directFees,
-    directTaxes,
-    nodeFees,
-    nodeTaxes,
-    pendingNodeFees,
-    pendingNodeTaxes,
-    totalFees: directFees + nodeFees + pendingNodeFees,
-    totalTaxes: directTaxes + nodeTaxes + pendingNodeTaxes
-  };
+  return { stableBalance, totalFees, totalTaxes };
 }
 
 function serializableSnapshot(snapshot) {
@@ -396,8 +361,8 @@ async function main() {
   };
 
   const finalNode = await claimSnapshot(project, stableToken, node.address);
-  assert(finalNode.directFees === 0n && finalNode.nodeFees === 0n && finalNode.pendingNodeFees === 0n, "Node fee mappings were not cleared");
-  assert(finalNode.directTaxes === 0n && finalNode.nodeTaxes === 0n && finalNode.pendingNodeTaxes === 0n, "Node tax mappings were not cleared");
+  assert(finalNode.totalFees === 0n, "Node fee claimable amount was not cleared");
+  assert(finalNode.totalTaxes === 0n, "Node tax claimable amount was not cleared");
 
   const outputPath = path.join(
     ROOT,

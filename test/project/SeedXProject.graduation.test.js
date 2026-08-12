@@ -42,6 +42,9 @@ async function deployGraduationFixture(
     fOpen: units("0.001"),
     nodeSaleDuration: 7 * DAY,
     maxNodePurchaseBps: 200,
+    maxSingleTradeBps: 100,
+    nodeVestingCliffDuration: 30 * DAY,
+    nodeVestingTotalDuration: 365 * DAY,
     governanceVotingPeriod: 7 * DAY,
     governanceTimelock: DAY,
     graduationMinTradingDuration: 180 * DAY,
@@ -90,7 +93,7 @@ describe("SeedXProject graduation", function () {
 
     await project.connect(feePayer).buy(units("100"), 0);
     await project.connect(feePayer).pledgeBuy(units("10000"), units("50000"), ethers.MaxUint256);
-    expect(await project.pledgedAmount(feePayer.address)).to.equal(units("10000"));
+    expect((await project.pledgePosition(feePayer.address)).amount).to.equal(units("10000"));
 
     await expect(project.connect(caller).triggerGraduation()).to.be.revertedWithCustomError(project, "GraduationNotReady");
 
@@ -103,8 +106,9 @@ describe("SeedXProject graduation", function () {
 
     await expect(project.connect(feePayer).unpledge(units("5000"))).to.emit(project, "Unpledged");
     expect(await project.projectState()).to.equal(3n);
-    expect(await project.pledgedAmount(feePayer.address)).to.equal(units("5000"));
-    expect(await project.pledgeDebt(feePayer.address)).to.equal(units("5"));
+    const partialPosition = await project.pledgePosition(feePayer.address);
+    expect(partialPosition.amount).to.equal(units("5000"));
+    expect(partialPosition.debt).to.equal(units("5"));
 
     await expect(project.executeGraduation()).to.be.revertedWithCustomError(project, "GraduationNotReady");
     await network.provider.send("evm_increaseTime", [7 * DAY + 1]);
@@ -116,9 +120,10 @@ describe("SeedXProject graduation", function () {
 
     expect(await project.projectState()).to.equal(4n);
     expect(await project.supplyPledged()).to.equal(0n);
-    expect(await project.pledgedAmount(feePayer.address)).to.equal(0n);
-    expect(await project.pledgeDebt(feePayer.address)).to.equal(0n);
-    expect(await project.pledgeCostBasis(feePayer.address)).to.equal(0n);
+    const graduatedPosition = await project.pledgePosition(feePayer.address);
+    expect(graduatedPosition.amount).to.equal(0n);
+    expect(graduatedPosition.debt).to.equal(0n);
+    expect(graduatedPosition.costBasis).to.equal(0n);
     expect(await project.reserveCash()).to.equal(0n);
     expect(await usdt.allowance(await project.getAddress(), await adapter.getAddress())).to.equal(0n);
     const poolId = await project.graduatedPoolId();
@@ -143,7 +148,7 @@ describe("SeedXProject graduation", function () {
       supply: await project.totalSupply(),
       pledged: await project.supplyPledged(),
       debt: await project.totalPledgeDebt(),
-      userPledged: await project.pledgedAmount(feePayer.address),
+      userPledgePosition: await project.pledgePosition(feePayer.address),
       reserve: await project.reserveCash(),
       floorPool: await project.floorPool(),
       stable: await usdt.balanceOf(projectAddress),
@@ -164,7 +169,10 @@ describe("SeedXProject graduation", function () {
       expect(await project.totalSupply()).to.equal(before.supply);
       expect(await project.supplyPledged()).to.equal(before.pledged);
       expect(await project.totalPledgeDebt()).to.equal(before.debt);
-      expect(await project.pledgedAmount(feePayer.address)).to.equal(before.userPledged);
+      const position = await project.pledgePosition(feePayer.address);
+      expect(position.amount).to.equal(before.userPledgePosition.amount);
+      expect(position.debt).to.equal(before.userPledgePosition.debt);
+      expect(position.costBasis).to.equal(before.userPledgePosition.costBasis);
       expect(await project.reserveCash()).to.equal(before.reserve);
       expect(await project.floorPool()).to.equal(before.floorPool);
       expect(await usdt.balanceOf(projectAddress)).to.equal(before.stable);
@@ -218,12 +226,8 @@ describe("SeedXProject graduation", function () {
     const issuerTax = await project.claimableTaxes(issuer.address);
     const platformFee = await project.claimableFees(platform.address);
     const platformTax = await project.claimableTaxes(platform.address);
-    const nodeInfo = await project.nodes(firstNode.address);
-    const nodeUnreleased = nodeInfo.totalLocked - nodeInfo.claimed;
-    const nodeFee = nodeUnreleased * await project.accFeePerNode() / units("1")
-      - await project.nodeFeeDebt(firstNode.address);
-    const nodeTax = nodeUnreleased * await project.accTaxPerNode() / units("1")
-      - await project.nodeTaxDebt(firstNode.address);
+    const nodeFee = await project.claimableFees(firstNode.address);
+    const nodeTax = await project.claimableTaxes(firstNode.address);
     expect(issuerFee).to.be.gt(0n);
     expect(issuerTax).to.be.gt(0n);
     expect(platformFee).to.be.gt(0n);

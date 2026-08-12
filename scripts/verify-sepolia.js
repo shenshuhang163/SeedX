@@ -77,6 +77,19 @@ async function requireSuccessfulTransaction(deployment, dottedPath) {
   return receipt;
 }
 
+function requireEvent(receipt, contract, eventName) {
+  for (const log of receipt.logs) {
+    if (!sameAddress(log.address, contract.target)) continue;
+    try {
+      const event = contract.interface.parseLog(log);
+      if (event?.name === eventName) return event;
+    } catch {
+      // Ignore unrelated logs from the same transaction.
+    }
+  }
+  fail(`${eventName} is missing from ${receipt.hash}`);
+}
+
 async function main() {
   if (!fs.existsSync(DEPLOYMENT_PATH)) {
     fail(`Missing live Sepolia deployment record: ${DEPLOYMENT_PATH}`);
@@ -181,11 +194,15 @@ async function main() {
   const activeLiquidity = await stateView.getLiquidity(poolId);
   const dependencyCodeHashes = await adapter.dependencyCodeHashes();
   const scaleTier = await platform.scaleTiers(deployment.params.scaleTier);
+  const projectTradeAndVesting = await graduated.tradeAndVestingConfig();
   const permit2Allowance = await permit2.allowance(
     adapter.target,
     stable.target,
     positionManager.target
   );
+  const nodeSubscriber = deployment.params.nodeSubscriber;
+  const nodeSubscriberPosition = await graduated.nodes(nodeSubscriber);
+  const ownerNodePosition = await graduated.nodes(deployment.accounts.owner.address);
   const thirdPartyTokenId =
     deployment.graduationVerification.thirdPartyLp.mint.tokenId;
   const graduatedTotalSupply = await graduated.totalSupply();
@@ -206,6 +223,22 @@ async function main() {
     projectImplementation: await platform.projectImplementation(),
     scaleTierCurve: scaleTier.curveTable,
     scaleTierAdapter: scaleTier.graduationAdapter,
+    scaleTierMaxSingleTradeBps: Number(scaleTier.maxSingleTradeBps),
+    scaleTierNodeVestingCliffDuration: Number(
+      scaleTier.nodeVestingCliffDuration
+    ),
+    scaleTierNodeVestingTotalDuration: Number(
+      scaleTier.nodeVestingTotalDuration
+    ),
+    projectMaxSingleTradeBps: Number(
+      projectTradeAndVesting.maxSingleTradeBps
+    ),
+    projectNodeVestingCliffDuration: Number(
+      projectTradeAndVesting.nodeVestingCliffDuration
+    ),
+    projectNodeVestingTotalDuration: Number(
+      projectTradeAndVesting.nodeVestingTotalDuration
+    ),
     scaleTierEnabled: scaleTier.enabled,
     curveRegistered: await registry.isRegistered(
       curve.target,
@@ -241,6 +274,20 @@ async function main() {
     graduationStableBalance: (
       await stable.balanceOf(graduated.target)
     ).toString(),
+    nodeSubscriber,
+    nodeSubscriberClaimableFees: (
+      await graduated.claimableFees(nodeSubscriber)
+    ).toString(),
+    nodeSubscriberClaimableTaxes: (
+      await graduated.claimableTaxes(nodeSubscriber)
+    ).toString(),
+    nodeSubscriberStableBalance: (
+      await stable.balanceOf(nodeSubscriber)
+    ).toString(),
+    nodeSubscriberLocked: nodeSubscriberPosition.totalLocked.toString(),
+    nodeSubscriberClaimed: nodeSubscriberPosition.claimed.toString(),
+    nodeSubscriberIsPresaleNode: nodeSubscriberPosition.isPresaleNode,
+    ownerNodeLocked: ownerNodePosition.totalLocked.toString(),
     poolId,
     sqrtPriceX96: slot0.sqrtPriceX96.toString(),
     activeLiquidity: activeLiquidity.toString(),
@@ -289,6 +336,32 @@ async function main() {
     ) ||
     !sameAddress(checks.scaleTierCurve, curve.target) ||
     !sameAddress(checks.scaleTierAdapter, adapter.target) ||
+    checks.scaleTierMaxSingleTradeBps !== 500 ||
+    checks.scaleTierMaxSingleTradeBps !==
+      Number(deployment.params.maxSingleTradeBps) ||
+    checks.scaleTierNodeVestingCliffDuration !== 120 ||
+    checks.scaleTierNodeVestingCliffDuration !==
+      Number(deployment.params.timeConfig.nodeVestingCliffDuration) ||
+    checks.scaleTierNodeVestingTotalDuration !== 1200 ||
+    checks.scaleTierNodeVestingTotalDuration !==
+      Number(deployment.params.timeConfig.nodeVestingTotalDuration) ||
+    checks.projectMaxSingleTradeBps !== checks.scaleTierMaxSingleTradeBps ||
+    checks.projectMaxSingleTradeBps !==
+      Number(deployment.verification.contractFixes.config.maxSingleTradeBps) ||
+    checks.projectNodeVestingCliffDuration !==
+      checks.scaleTierNodeVestingCliffDuration ||
+    checks.projectNodeVestingCliffDuration !==
+      Number(
+        deployment.verification.contractFixes.config
+          .nodeVestingCliffDuration
+      ) ||
+    checks.projectNodeVestingTotalDuration !==
+      checks.scaleTierNodeVestingTotalDuration ||
+    checks.projectNodeVestingTotalDuration !==
+      Number(
+        deployment.verification.contractFixes.config
+          .nodeVestingTotalDuration
+      ) ||
     checks.scaleTierEnabled !== true ||
     checks.curveRegistered !== true ||
     !equalHash(checks.curveParamsHash, deployment.params.curveParamsHash) ||
@@ -331,7 +404,24 @@ async function main() {
     checks.graduationClassifiedSupply !==
       deployment.graduationVerification.lpFeeDistribution.classifiedSupplyAfter ||
     checks.graduationStableBalance !==
-      deployment.graduationVerification.lpFeeDistribution.projectStableAfter ||
+      deployment.graduationVerification.lpFeeDistribution
+        .projectStableAfterNodeClaim ||
+    !sameAddress(checks.nodeSubscriber, deployment.accounts.users[0].address) ||
+    !sameAddress(
+      checks.nodeSubscriber,
+      deployment.graduationVerification.lpFeeDistribution.nodeSubscriber
+    ) ||
+    checks.nodeSubscriberClaimableFees !==
+      deployment.graduationVerification.lpFeeDistribution.nodeClaim
+        .claimableAfter ||
+    checks.nodeSubscriberClaimableTaxes !== "0" ||
+    checks.nodeSubscriberStableBalance !==
+      deployment.graduationVerification.lpFeeDistribution.nodeClaim.stableAfter ||
+    BigInt(checks.nodeSubscriberLocked) === 0n ||
+    checks.nodeSubscriberClaimed !==
+      deployment.verification.contractFixes.vesting.partialClaim.claimedAfter ||
+    checks.nodeSubscriberIsPresaleNode !== true ||
+    checks.ownerNodeLocked !== "0" ||
     slot0.sqrtPriceX96 === 0n ||
     activeLiquidity === 0n ||
     !sameAddress(position.project, graduated.target) ||
@@ -386,14 +476,77 @@ async function main() {
     "transactions.createGraduationProject.creation",
     "transactions.graduation.trigger",
     "transactions.graduation.execute",
+    "transactions.graduation.contractFixes.tradeLimitApproval",
+    "transactions.graduation.contractFixes.tradeLimitBoundary",
+    "transactions.graduation.contractFixes.zeroCostTransfer",
+    "transactions.graduation.contractFixes.profitTaxSell",
+    "transactions.graduation.contractFixes.nodeClaimTaxes",
+    "transactions.contractFixes.partialNodeUnlock",
     "transactions.graduation.thirdPartyLp.mint",
     "transactions.graduation.thirdPartyLp.remove",
     "transactions.graduation.collectAndDistribute",
+    "transactions.graduation.nodeClaimFees",
     "graduationVerification.swaps.tokenToStable.execution",
     "graduationVerification.swaps.stableToToken.execution"
   ];
+  const criticalReceipts = {};
   for (const dottedPath of criticalTransactions) {
-    await requireSuccessfulTransaction(deployment, dottedPath);
+    criticalReceipts[dottedPath] = await requireSuccessfulTransaction(
+      deployment,
+      dottedPath
+    );
+  }
+  const boundaryEvent = requireEvent(
+    criticalReceipts[
+      "transactions.graduation.contractFixes.tradeLimitBoundary"
+    ],
+    graduated,
+    "PledgeCreated"
+  );
+  const taxEvent = requireEvent(
+    criticalReceipts["transactions.graduation.contractFixes.profitTaxSell"],
+    graduated,
+    "ProfitTaxCharged"
+  );
+  const taxClaimEvent = requireEvent(
+    criticalReceipts["transactions.graduation.contractFixes.nodeClaimTaxes"],
+    graduated,
+    "TaxesClaimed"
+  );
+  const unlockEvent = requireEvent(
+    criticalReceipts["transactions.contractFixes.partialNodeUnlock"],
+    graduated,
+    "UnlockedClaimed"
+  );
+  const feeClaimReceipt =
+    criticalReceipts["transactions.graduation.nodeClaimFees"];
+  const feeClaimEvent = requireEvent(
+    feeClaimReceipt,
+    graduated,
+    "FeesClaimed"
+  );
+  const fixEvidence = deployment.verification.contractFixes;
+  const feeClaimEvidence =
+    deployment.graduationVerification.lpFeeDistribution.nodeClaim;
+  const feeClaimTransaction = deployment.transactions.graduation.nodeClaimFees;
+  if (
+    boundaryEvent.args.boughtToken !==
+      BigInt(fixEvidence.tradeLimit.boundary.boughtToken) ||
+    taxEvent.args.costBasisPortion !== 0n ||
+    taxEvent.args.tax !== BigInt(fixEvidence.profitTax.result.tax) ||
+    taxEvent.args.nodePart !== BigInt(fixEvidence.profitTax.result.nodePart) ||
+    taxClaimEvent.args.amount !==
+      BigInt(fixEvidence.profitTax.result.nodeClaimed) ||
+    unlockEvent.args.tokenAmount !==
+      BigInt(fixEvidence.vesting.partialClaim.claimedAmount) ||
+    !sameAddress(feeClaimEvent.args.user, checks.nodeSubscriber) ||
+    feeClaimEvent.args.amount !== BigInt(feeClaimEvidence.claimedAmount) ||
+    !equalHash(feeClaimEvidence.txHash, feeClaimReceipt.hash) ||
+    !equalHash(feeClaimTransaction.txHash, feeClaimReceipt.hash) ||
+    Number(feeClaimEvidence.blockNumber) !== feeClaimReceipt.blockNumber ||
+    Number(feeClaimTransaction.blockNumber) !== feeClaimReceipt.blockNumber
+  ) {
+    fail("Sepolia contract-fix transaction events do not match the manifest");
   }
 
   console.log(

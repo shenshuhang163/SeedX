@@ -115,6 +115,9 @@ async function deployAccountingFixture() {
     fOpen: units("0.001"),
     nodeSaleDuration: 7 * DAY,
     maxNodePurchaseBps: 200,
+    maxSingleTradeBps: 100,
+    nodeVestingCliffDuration: 30 * DAY,
+    nodeVestingTotalDuration: 365 * DAY,
     governanceVotingPeriod: 7 * DAY,
     governanceTimelock: DAY,
     graduationMinTradingDuration: 180 * DAY,
@@ -178,40 +181,18 @@ async function deployAccountingFixture() {
   };
 }
 
-async function outstandingPayoutFor(project, account, accFeePerNode, accTaxPerNode) {
-  const [fees, taxes, nodeFees, nodeTaxes, feeDebt, taxDebt, nodeInfo] = await Promise.all([
+async function outstandingPayoutFor(project, account) {
+  const [fees, taxes] = await Promise.all([
     project.claimableFees(account),
-    project.claimableTaxes(account),
-    project.claimableNodeFees(account),
-    project.claimableNodeTaxes(account),
-    project.nodeFeeDebt(account),
-    project.nodeTaxDebt(account),
-    project.nodes(account)
+    project.claimableTaxes(account)
   ]);
-
-  const unreleased = nodeInfo.totalLocked - nodeInfo.claimed;
-  const accruedFees = unreleased * accFeePerNode / WAD;
-  const accruedTaxes = unreleased * accTaxPerNode / WAD;
-  const pendingFees = accruedFees > feeDebt ? accruedFees - feeDebt : 0n;
-  const pendingTaxes = accruedTaxes > taxDebt ? accruedTaxes - taxDebt : 0n;
-
-  return fees + taxes + nodeFees + nodeTaxes + pendingFees + pendingTaxes;
+  return fees + taxes;
 }
 
 async function expectedClaim(project, account, kind) {
-  const feeClaim = kind === "fees";
-  const [direct, nodeClaimable, accumulator, debt, nodeInfo] = await Promise.all([
-    feeClaim ? project.claimableFees(account) : project.claimableTaxes(account),
-    feeClaim ? project.claimableNodeFees(account) : project.claimableNodeTaxes(account),
-    feeClaim ? project.accFeePerNode() : project.accTaxPerNode(),
-    feeClaim ? project.nodeFeeDebt(account) : project.nodeTaxDebt(account),
-    project.nodes(account)
-  ]);
-
-  const unreleased = nodeInfo.totalLocked - nodeInfo.claimed;
-  const accrued = unreleased * accumulator / WAD;
-  const pending = accrued > debt ? accrued - debt : 0n;
-  return direct + nodeClaimable + pending;
+  return kind === "fees"
+    ? project.claimableFees(account)
+    : project.claimableTaxes(account);
 }
 
 async function assertAccountingInvariants(fixture, step) {
@@ -225,9 +206,7 @@ async function assertAccountingInvariants(fixture, step) {
     floorPool,
     floorPrice,
     reserveCash,
-    stableBalance,
-    accFeePerNode,
-    accTaxPerNode
+    stableBalance
   ] = await Promise.all([
     project.totalSupply(),
     project.supplyUserTotal(),
@@ -236,9 +215,7 @@ async function assertAccountingInvariants(fixture, step) {
     project.floorPool(),
     project.floorPrice(),
     project.reserveCash(),
-    usdt.balanceOf(projectAddress),
-    project.accFeePerNode(),
-    project.accTaxPerNode()
+    usdt.balanceOf(projectAddress)
   ]);
 
   expect(
@@ -257,9 +234,7 @@ async function assertAccountingInvariants(fixture, step) {
   expect(reserveCash, `${step}: reserve cash must cover the curve cash liability`).to.be.gte(cashLiability);
 
   const outstandingPayouts = await Promise.all(
-    payoutAddresses.map((account) =>
-      outstandingPayoutFor(project, account, accFeePerNode, accTaxPerNode)
-    )
+    payoutAddresses.map((account) => outstandingPayoutFor(project, account))
   );
   const knownUnclaimed = outstandingPayouts.reduce((sum, amount) => sum + amount, 0n);
   expect(
@@ -351,16 +326,18 @@ describe("SeedXProject production accounting", function () {
       "pledge-buy",
       project.connect(buyer).pledgeBuy(units("10000"), units("50000"), ethers.MaxUint256)
     );
-    expect(await project.pledgedAmount(buyer.address)).to.equal(units("10000"));
-    expect(await project.pledgeDebt(buyer.address)).to.be.gt(0n);
+    let position = await project.pledgePosition(buyer.address);
+    expect(position.amount).to.equal(units("10000"));
+    expect(position.debt).to.be.gt(0n);
 
     await executeAndCheck(
       fixture,
       "partial unpledge",
       project.connect(buyer).unpledge(units("2500"))
     );
-    expect(await project.pledgedAmount(buyer.address)).to.equal(units("7500"));
-    expect(await project.pledgeDebt(buyer.address)).to.be.gt(0n);
+    position = await project.pledgePosition(buyer.address);
+    expect(position.amount).to.equal(units("7500"));
+    expect(position.debt).to.be.gt(0n);
 
     for (const [role, signer] of [
       ["issuer", issuer],
@@ -381,7 +358,7 @@ describe("SeedXProject production accounting", function () {
 
   it("stops allocating new fees and taxes to a fully released presale node", async function () {
     const fixture = await loadFixture(deployAccountingFixture);
-    const { project, presaleNode } = fixture;
+    const { project, presaleNode, nodeAccounts } = fixture;
 
     await assertAccountingInvariants(fixture, "release sequence initial state");
     await createZeroCostProfit(fixture, units("100"), units("20000"), "pre-release rewards");
@@ -401,11 +378,12 @@ describe("SeedXProject production accounting", function () {
     expect(await expectedClaim(project, presaleNode.address, "fees")).to.equal(0n);
     expect(await expectedClaim(project, presaleNode.address, "taxes")).to.equal(0n);
 
-    const feeAccumulatorBefore = await project.accFeePerNode();
-    const taxAccumulatorBefore = await project.accTaxPerNode();
+    const activeNode = nodeAccounts[1];
+    const activeFeeBefore = await project.claimableFees(activeNode.address);
+    const activeTaxBefore = await project.claimableTaxes(activeNode.address);
     await createZeroCostProfit(fixture, units("20"), units("5000"), "post-release rewards");
-    expect(await project.accFeePerNode()).to.be.gt(feeAccumulatorBefore);
-    expect(await project.accTaxPerNode()).to.be.gt(taxAccumulatorBefore);
+    expect(await project.claimableFees(activeNode.address)).to.be.gt(activeFeeBefore);
+    expect(await project.claimableTaxes(activeNode.address)).to.be.gt(activeTaxBefore);
     expect(await expectedClaim(project, presaleNode.address, "fees")).to.equal(0n);
     expect(await expectedClaim(project, presaleNode.address, "taxes")).to.equal(0n);
 

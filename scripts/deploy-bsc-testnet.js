@@ -260,8 +260,11 @@ async function main() {
     maxNodePrice: units("150")
   };
   const maxNodePurchaseBps = 10_000;
+  const maxSingleTradeBps = 100;
   const timeConfig = {
     nodeSaleDuration: 7 * 24 * 60 * 60,
+    nodeVestingCliffDuration: 30 * 24 * 60 * 60,
+    nodeVestingTotalDuration: 365 * 24 * 60 * 60,
     governanceVotingPeriod: 5 * 60,
     governanceTimelock: 60,
     graduationMinTradingDuration: 10 * 60,
@@ -317,7 +320,10 @@ async function main() {
         nodeSizing.defaultNodePrice,
         nodeSizing.maxNodePrice,
         maxNodePurchaseBps,
+        maxSingleTradeBps,
         timeConfig.nodeSaleDuration,
+        timeConfig.nodeVestingCliffDuration,
+        timeConfig.nodeVestingTotalDuration,
         timeConfig.governanceVotingPeriod,
         timeConfig.governanceTimelock,
         timeConfig.graduationMinTradingDuration,
@@ -490,6 +496,7 @@ async function main() {
         maxNodePrice: nodeSizing.maxNodePrice.toString()
       },
       maxNodePurchaseBps,
+      maxSingleTradeBps,
       timeConfig,
       infinityPoolFee: PANCAKE_INFINITY_POOL_FEE,
       infinityTickSpacing: PANCAKE_INFINITY_TICK_SPACING,

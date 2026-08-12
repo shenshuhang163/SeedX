@@ -314,8 +314,11 @@ async function main() {
   const curve = await ethers.getContractAt("CurveTable", curveAddress, owner);
   const curvePointsHash = await curve.pointsHash();
   const scaleTier = ethers.id(SCALE_TIER_NAME);
+  const maxSingleTradeBps = 100;
   const timeConfig = {
     nodeSaleDuration: 7 * 24 * 60 * 60,
+    nodeVestingCliffDuration: 30 * 24 * 60 * 60,
+    nodeVestingTotalDuration: 365 * 24 * 60 * 60,
     governanceVotingPeriod: 5 * 60,
     governanceTimelock: 60,
     graduationMinTradingDuration: 10 * 365 * 24 * 60 * 60,
@@ -336,7 +339,10 @@ async function main() {
       usd6("100"),
       usd6("150"),
       10_000,
+      maxSingleTradeBps,
       timeConfig.nodeSaleDuration,
+      timeConfig.nodeVestingCliffDuration,
+      timeConfig.nodeVestingTotalDuration,
       timeConfig.governanceVotingPeriod,
       timeConfig.governanceTimelock,
       timeConfig.graduationMinTradingDuration,
@@ -511,6 +517,7 @@ async function main() {
       fOpen: usd6("0.001").toString(),
       nodeCount: 100,
       nodePrice: usd6("100").toString(),
+      maxSingleTradeBps,
       timeConfig,
       graduationVenue: GRADUATION_VENUE_UNISWAP_V4,
       poolFee: POOL_FEE,

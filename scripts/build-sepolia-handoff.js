@@ -9,7 +9,6 @@ const {
 const { computeSourceBundleHash } = require("./lib/source-bundle");
 const {
   validateDeploymentRecord,
-  validateTestAccounts,
   withoutSecrets
 } = require("./lib/sepolia-handoff");
 const {
@@ -18,11 +17,6 @@ const {
 
 const ROOT = path.join(__dirname, "..");
 const DEPLOYMENT_PATH = path.join(ROOT, "deployments", "sepolia.json");
-const ACCOUNT_PATH = path.join(
-  ROOT,
-  "deployments",
-  "sepolia-test-accounts.json"
-);
 const HANDOFF_ROOT = path.join(ROOT, "handoff");
 
 const ROOT_FILES = Object.freeze([
@@ -50,7 +44,9 @@ const SCRIPT_FILES = Object.freeze([
   "scripts/lib/uniswap-v4-hook.js"
 ]);
 const DOC_FILES = Object.freeze([
-  "docs/SeedX_Sepolia_Testnet_Integration.md"
+  "docs/SeedX_Sepolia_Testnet_Integration.md",
+  "docs/SeedX_Sepolia_Contract_Changes_20260812.md",
+  "requirement/requirements1.md"
 ]);
 
 function run(command, args, cwd = ROOT) {
@@ -113,7 +109,7 @@ function renderReadme(deployment) {
   const uniswap = deployment.officialUniswapV4;
   return `# SeedX Ethereum Sepolia Testnet Handoff
 
-This is an internal test-only, runnable Hardhat package for the SeedX contracts deployed on Ethereum Sepolia, including graduation migration to official Uniswap v4.
+This is a keyless, test-only Hardhat verification package for the SeedX contracts deployed on Ethereum Sepolia, including graduation migration to official Uniswap v4.
 
 ## Verified deployment
 
@@ -163,7 +159,7 @@ Run \`shasum -a 256 -c SHA256SUMS.txt\` before installing dependencies.
 
 ## Credentials
 
-The requested internal Sepolia test keys exist only in \`deployments/sepolia-test-accounts.json\`. They are intentionally absent from \`deployments/sepolia.json\`, this README, configuration samples, ABI files and logs. Never commit or publish this handoff ZIP, and never send mainnet assets to these accounts.
+No private key, mnemonic, keystore or test-account credential file is included. Read-only chain verification needs only \`SEPOLIA_RPC\`. Deployment and transaction scripts require separately supplied internal test credentials; recipients must obtain them through an approved secret-management channel and must never reuse testnet accounts on mainnet.
 
 ## Scope
 
@@ -180,15 +176,9 @@ function main() {
       "Missing deployments/sepolia.json; complete the live Sepolia deployment and graduation verification first"
     );
   }
-  if (!fs.existsSync(ACCOUNT_PATH)) {
-    throw new Error("Missing deployments/sepolia-test-accounts.json");
-  }
-
   const deployment = JSON.parse(fs.readFileSync(DEPLOYMENT_PATH, "utf8"));
-  const testAccounts = JSON.parse(fs.readFileSync(ACCOUNT_PATH, "utf8"));
-  validateTestAccounts(testAccounts);
   const sourceBundleHash = computeSourceBundleHash(ROOT);
-  validateDeploymentRecord(deployment, { sourceBundleHash, testAccounts });
+  validateDeploymentRecord(deployment, { sourceBundleHash });
 
   const name = handoffName(deployment);
   const output = path.join(HANDOFF_ROOT, "builds", name);
@@ -224,16 +214,6 @@ function main() {
       path.join(output, "deployments", "sepolia.json"),
       `${JSON.stringify(packagedDeployment, null, 2)}\n`
     );
-    copy(
-      output,
-      "deployments/sepolia-test-accounts.json",
-      "deployments/sepolia-test-accounts.json"
-    );
-    fs.chmodSync(
-      path.join(output, "deployments", "sepolia-test-accounts.json"),
-      0o600
-    );
-
     exportSepoliaAbis(path.join(output, "abi"));
     writeIntegrationConfig(
       packagedDeployment,
@@ -251,7 +231,8 @@ function main() {
     run(process.execPath, [
       path.join(ROOT, "scripts", "verify-sepolia-handoff.js"),
       zipPath,
-      "--full"
+      "--full",
+      "--chain"
     ]);
   } catch (error) {
     fs.rmSync(output, { recursive: true, force: true });

@@ -73,6 +73,9 @@ describe("SeedXProject + PancakeInfinityCLGraduationAdapter integration", functi
       fOpen: units("0.001"),
       nodeSaleDuration: 7 * 24 * 60 * 60,
       maxNodePurchaseBps: 10_000,
+      maxSingleTradeBps: 100,
+      nodeVestingCliffDuration: 30 * 24 * 60 * 60,
+      nodeVestingTotalDuration: 365 * 24 * 60 * 60,
       governanceVotingPeriod: 1,
       governanceTimelock: 1,
       graduationMinTradingDuration: 1,
@@ -179,7 +182,7 @@ describe("SeedXProject + PancakeInfinityCLGraduationAdapter integration", functi
       const creatorPart = distributed * 2_500n / 10_000n;
       const nodePart = distributed * 5_000n / 10_000n;
       const platformPart = distributed - creatorPart - nodePart;
-      expect(await project.claimableFees(issuer.address)).to.equal(creatorPart);
+      expect(await project.claimableFees(issuer.address)).to.equal(creatorPart + nodePart);
       expect(await project.claimableFees(platform.address)).to.equal(platformPart);
 
       const issuerBefore = await stable.balanceOf(issuer.address);

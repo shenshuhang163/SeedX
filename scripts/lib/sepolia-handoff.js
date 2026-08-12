@@ -1,4 +1,4 @@
-const { Wallet, ZeroAddress, getAddress } = require("ethers");
+const { Wallet, ZeroAddress, getAddress, id } = require("ethers");
 
 const SEPOLIA_CHAIN_ID = 11155111;
 const EXPECTED_HOOK_FLAGS = 0x2200n;
@@ -186,7 +186,7 @@ function validateDeploymentRecord(deployment, options = {}) {
   ) {
     fail("Current source bundle does not match deployments/sepolia.json");
   }
-  const expectedProtocolVersion = `seedx_sepolia_20260726_${deployment.build.sourceBundleHash.slice(2, 10)}`;
+  const expectedProtocolVersion = `seedx_sepolia_20260812_${deployment.build.sourceBundleHash.slice(2, 10)}`;
   if (
     deployment.protocolVersion !== expectedProtocolVersion ||
     asBigInt(deployment.deploymentStartBlock, "deploymentStartBlock") <= 0n ||
@@ -214,14 +214,96 @@ function validateDeploymentRecord(deployment, options = {}) {
   if (
     Number(deployment.params?.stableDecimals) !== 6 ||
     Number(deployment.params?.stableUnit) !== 1_000_000 ||
+    Number(deployment.params?.maxSingleTradeBps) !== 500 ||
+    Number(deployment.params?.timeConfig?.nodeVestingCliffDuration) !== 120 ||
+    Number(deployment.params?.timeConfig?.nodeVestingTotalDuration) !== 1200 ||
     Number(deployment.params?.graduationVenue) !== 1 ||
     Number(deployment.params?.poolFee) !== 3000 ||
     Number(deployment.params?.tickSpacing) !== 60
   ) {
     fail("Sepolia stable-token or Uniswap v4 parameters are unexpected");
   }
+  const nodeSubscriber = normalizedAddress(
+    deployment.params?.nodeSubscriber,
+    "params.nodeSubscriber"
+  );
+  if (
+    !Array.isArray(deployment.accounts?.users) ||
+    deployment.accounts.users.length !== 4 ||
+    !sameAddress(nodeSubscriber, deployment.accounts.users[0]?.address)
+  ) {
+    fail("Sepolia node subscriber must be deployment UserA");
+  }
   if (asBigInt(deployment.params?.hookFlags, "params.hookFlags") !== EXPECTED_HOOK_FLAGS) {
     fail("params.hookFlags is not the required Uniswap v4 hook mask");
+  }
+
+  const fixes = deployment.verification?.contractFixes;
+  if (
+    Number(fixes?.config?.maxSingleTradeBps) !== 500 ||
+    Number(fixes?.config?.nodeVestingCliffDuration) !== 120 ||
+    Number(fixes?.config?.nodeVestingTotalDuration) !== 1200
+  ) {
+    fail("Sepolia Project frozen trade and vesting config evidence is invalid");
+  }
+  const tradeLimit = fixes?.tradeLimit;
+  const limitPlan = tradeLimit?.plan;
+  if (
+    Number(limitPlan?.maxSingleTradeBps) !== 500 ||
+    asBigInt(limitPlan?.boundaryAmount, "contractFixes.tradeLimit.boundaryAmount") !==
+      asBigInt(limitPlan?.supplyBefore, "contractFixes.tradeLimit.supplyBefore") *
+        500n /
+        10_000n ||
+    asBigInt(tradeLimit?.boundary?.boughtToken) !==
+      asBigInt(limitPlan?.boundaryAmount) ||
+    asBigInt(tradeLimit?.boundary?.supplyAfter) !==
+      asBigInt(limitPlan?.supplyBefore) + asBigInt(limitPlan?.boundaryAmount) ||
+    asBigInt(tradeLimit?.overLimit?.supplyBefore) !==
+      asBigInt(limitPlan?.supplyBefore) ||
+    asBigInt(tradeLimit?.overLimit?.attemptedAmount) !==
+      asBigInt(tradeLimit?.overLimit?.supplyBefore) * 500n / 10_000n + 1n ||
+    tradeLimit?.overLimit?.errorName !== "SingleTradeLimit" ||
+    tradeLimit?.overLimit?.selector !== id("SingleTradeLimit()").slice(0, 10)
+  ) {
+    fail("Sepolia 5% single-trade boundary evidence is invalid");
+  }
+  const profitTax = fixes?.profitTax;
+  const taxResult = profitTax?.result;
+  requirePositive(taxResult?.gross, "contractFixes.profitTax.gross");
+  requirePositive(taxResult?.tax, "contractFixes.profitTax.tax");
+  requirePositive(taxResult?.nodePart, "contractFixes.profitTax.nodePart");
+  requirePositive(taxResult?.nodeClaimed, "contractFixes.profitTax.nodeClaimed");
+  if (
+    asBigInt(taxResult.costBasisPortion) !== 0n ||
+    asBigInt(taxResult.profit) !== asBigInt(taxResult.gross) ||
+    asBigInt(taxResult.nodeClaimed) > asBigInt(taxResult.nodePart) ||
+    asBigInt(taxResult.nodeClaimableAfter) !== 0n ||
+    !sameAddress(taxResult.seller, deployment.accounts.users[2].address)
+  ) {
+    fail("Sepolia zero-cost transfer profit-tax evidence is invalid");
+  }
+  const vesting = fixes?.vesting;
+  const beforeCliff = vesting?.beforeCliff;
+  const beforePartial = vesting?.beforePartialClaim;
+  const partialClaim = vesting?.partialClaim;
+  if (
+    !sameAddress(beforeCliff?.nodeSubscriber, nodeSubscriber) ||
+    asBigInt(beforeCliff?.claimableUnlocked) !== 0n ||
+    Number(beforeCliff?.cliffDuration) !== 120 ||
+    Number(beforeCliff?.totalDuration) !== 1200 ||
+    asBigInt(beforeCliff?.blockTimestamp) >=
+      asBigInt(beforeCliff?.lockStart) + 120n ||
+    asBigInt(partialClaim?.claimedAmount) <= 0n ||
+    asBigInt(partialClaim?.claimedAfter) -
+        asBigInt(beforePartial?.claimedBefore) !==
+      asBigInt(partialClaim?.claimedAmount) ||
+    asBigInt(beforePartial?.supplyNodeBefore) -
+        asBigInt(partialClaim?.supplyNodeAfter) !==
+      asBigInt(partialClaim?.claimedAmount) ||
+    asBigInt(partialClaim?.claimedAfter) >=
+      asBigInt(partialClaim?.totalLocked)
+  ) {
+    fail("Sepolia accelerated node-vesting evidence is invalid");
   }
 
   const seenContracts = new Set();
@@ -353,10 +435,49 @@ function validateDeploymentRecord(deployment, options = {}) {
     fail("LP fee burn evidence does not match the total-supply delta");
   }
   if (
-    asBigInt(fees.projectStableAfter) - asBigInt(fees.projectStableBefore) !==
+    asBigInt(fees.projectStableAfterDistribution) -
+        asBigInt(fees.projectStableBefore) !==
     asBigInt(fees.distributedStable)
   ) {
     fail("LP fee stable distribution does not match the Project balance delta");
+  }
+  if (
+    !sameAddress(fees.nodeSubscriber, nodeSubscriber) ||
+    asBigInt(fees.issuerClaimableAfter) -
+        asBigInt(fees.issuerClaimableBefore) !==
+      asBigInt(fees.creatorPart) ||
+    asBigInt(fees.nodeClaimableAfterDistribution) -
+        asBigInt(fees.nodeClaimableBefore) !==
+      asBigInt(fees.nodePart) ||
+    asBigInt(fees.platformClaimableAfter) -
+        asBigInt(fees.platformClaimableBefore) !==
+      asBigInt(fees.platformPart)
+  ) {
+    fail("LP fee recipient deltas do not match creator, node and platform parts");
+  }
+  const nodeClaim = fees.nodeClaim;
+  const nodeClaimTransaction = deployment.transactions?.graduation?.nodeClaimFees;
+  requirePositive(nodeClaim?.claimedAmount, "lpFeeDistribution.nodeClaim.claimedAmount");
+  requireZero(nodeClaim?.claimableAfter, "lpFeeDistribution.nodeClaim.claimableAfter");
+  if (
+    asBigInt(nodeClaim.claimedAmount) !==
+      asBigInt(fees.nodeClaimableAfterDistribution) ||
+    asBigInt(nodeClaim.stableAfter) - asBigInt(nodeClaim.stableBefore) !==
+      asBigInt(nodeClaim.claimedAmount) ||
+    asBigInt(fees.projectStableAfterDistribution) -
+        asBigInt(fees.projectStableAfterNodeClaim) !==
+      asBigInt(nodeClaim.claimedAmount) ||
+    !/^0x[0-9a-fA-F]{64}$/.test(nodeClaim.txHash || "") ||
+    nodeClaim.txHash.toLowerCase() !==
+      String(nodeClaimTransaction?.txHash || "").toLowerCase() ||
+    asBigInt(nodeClaim.blockNumber, "lpFeeDistribution.nodeClaim.blockNumber") <= 0n ||
+    asBigInt(nodeClaim.blockNumber) !==
+      asBigInt(
+        nodeClaimTransaction?.blockNumber,
+        "transactions.graduation.nodeClaimFees.blockNumber"
+      )
+  ) {
+    fail("UserA node fee claim evidence is invalid");
   }
 
   const accounting = graduation.accountingAfterGraduation;

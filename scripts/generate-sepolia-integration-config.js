@@ -38,6 +38,16 @@ function buildIntegrationConfig(deployment) {
       graduationAdapter: contracts.uniswapV4GraduationAdapter,
       uniswapV4Hook: contracts.seedXUniswapV4Hook
     },
+    scaleTier: {
+      name: deployment.params.scaleTierName,
+      id: deployment.params.scaleTier,
+      maxSingleTradeBps: deployment.params.maxSingleTradeBps,
+      nodeSaleDuration: deployment.params.timeConfig.nodeSaleDuration,
+      nodeVestingCliffDuration:
+        deployment.params.timeConfig.nodeVestingCliffDuration,
+      nodeVestingTotalDuration:
+        deployment.params.timeConfig.nodeVestingTotalDuration
+    },
     projects: {
       nodeSale: {
         symbol: "SXSN",
@@ -46,9 +56,19 @@ function buildIntegrationConfig(deployment) {
       graduation: {
         symbol: "SXSG",
         address: contracts.demoGraduationProjectSXSG,
+        nodeSubscriber: deployment.params.nodeSubscriber,
         poolId: deployment.graduationVerification.poolId,
         lpNftTokenId: deployment.graduationVerification.tokenId
       }
+    },
+    projectReadApi: {
+      pledgePosition: "pledgePosition(address):(uint256,uint256,uint256)",
+      tradeAndVestingConfig:
+        "tradeAndVestingConfig():(uint16,uint256,uint256)",
+      claimableFees: "claimableFees(address):uint256",
+      claimableTaxes: "claimableTaxes(address):uint256",
+      parameterSource:
+        "Read each Project's frozen maxSingleTradeBps and node vesting durations from tradeAndVestingConfig(); use SeedXPlatform.scaleTiers(scaleTier) only for current Tier defaults."
     },
     officialUniswapV4: {
       poolManager: uniswap.poolManager,

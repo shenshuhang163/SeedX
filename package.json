@@ -17,7 +17,7 @@
     "verify:robinhood-testnet": "hardhat run scripts/verify-robinhood-testnet.js --network robinhoodTestnet",
     "verify:sepolia": "hardhat run scripts/verify-sepolia.js --network sepolia",
     "test:sepolia-graduation": "hardhat run scripts/test-sepolia-graduation.js --network sepolia",
-    "test:sepolia-fork": "SEPOLIA_FORK_RPC=${SEPOLIA_FORK_RPC:-https://sepolia.drpc.org} SEEDX_LOCAL_FORK=1 hardhat run scripts/test-sepolia-fork-e2e.js --network hardhat",
+    "test:sepolia-fork": "SEPOLIA_FORK_RPC=${SEPOLIA_FORK_RPC:-https://sepolia.gateway.tenderly.co} SEEDX_LOCAL_FORK=1 hardhat run scripts/test-sepolia-fork-e2e.js --network hardhat",
     "test:infinity-swaps": "hardhat run scripts/test-infinity-swaps-bsc-testnet.js",
     "test:post-fee-node-lock": "hardhat run scripts/test-post-fee-node-lock-bsc-testnet.js",
     "verify:bsc-testnet": "hardhat run scripts/verify-bsc-testnet.js --network bscTestnet",

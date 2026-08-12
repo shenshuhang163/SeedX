@@ -109,6 +109,9 @@ productionCurveDescribe("SeedXProject production curve integration", function ()
       fOpen: units("0.001"),
       nodeSaleDuration: 7 * DAY,
       maxNodePurchaseBps: 200,
+      maxSingleTradeBps: 100,
+      nodeVestingCliffDuration: 30 * DAY,
+      nodeVestingTotalDuration: 365 * DAY,
       governanceVotingPeriod: 7 * DAY,
       governanceTimelock: DAY,
       graduationMinTradingDuration: 180 * DAY,
@@ -163,14 +166,16 @@ productionCurveDescribe("SeedXProject production curve integration", function ()
     const pledgeReceipt = await (
       await project.connect(buyer).pledgeBuy(units("20000"), units("50000"), ethers.MaxUint256)
     ).wait();
-    expect(await project.pledgedAmount(buyer.address)).to.equal(units("20000"));
-    expect(await project.pledgeDebt(buyer.address)).to.equal(units("20"));
+    let position = await project.pledgePosition(buyer.address);
+    expect(position.amount).to.equal(units("20000"));
+    expect(position.debt).to.equal(units("20"));
     expect(pledgeReceipt.gasUsed).to.be.lt(1_750_000n);
     await assertTradingAccounting(project, stable, curve, "production-curve pledge-buy");
 
     const unpledgeReceipt = await (await project.connect(buyer).unpledge(units("5000"))).wait();
-    expect(await project.pledgedAmount(buyer.address)).to.equal(units("15000"));
-    expect(await project.pledgeDebt(buyer.address)).to.equal(units("15"));
+    position = await project.pledgePosition(buyer.address);
+    expect(position.amount).to.equal(units("15000"));
+    expect(position.debt).to.equal(units("15"));
     expect(unpledgeReceipt.gasUsed).to.be.lt(1_250_000n);
     await assertTradingAccounting(project, stable, curve, "production-curve partial unpledge");
 

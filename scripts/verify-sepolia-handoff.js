@@ -9,8 +9,7 @@ const {
 const { computeSourceBundleHash } = require("./lib/source-bundle");
 const {
   containsSecretField,
-  validateDeploymentRecord,
-  validateTestAccounts
+  validateDeploymentRecord
 } = require("./lib/sepolia-handoff");
 
 const REQUIRED_FILES = Object.freeze([
@@ -24,8 +23,9 @@ const REQUIRED_FILES = Object.freeze([
   "package.json",
   "config/sepolia-integration.json",
   "deployments/sepolia.json",
-  "deployments/sepolia-test-accounts.json",
+  "docs/SeedX_Sepolia_Contract_Changes_20260812.md",
   "docs/SeedX_Sepolia_Testnet_Integration.md",
+  "requirement/requirements1.md",
   "scripts/build-sepolia-handoff.js",
   "scripts/check-release.js",
   "scripts/create-handoff-zip.py",
@@ -59,6 +59,7 @@ const FORBIDDEN_PATHS = Object.freeze([
   "deployments/sepolia-fork.json",
   "deployments/sepolia-fork-progress.json",
   "deployments/sepolia-progress.json",
+  "deployments/sepolia-test-accounts.json",
   "handoff/builds",
   "handoff/packages"
 ]);
@@ -136,29 +137,21 @@ function validateStructure(root) {
   }
 }
 
-function validateCredentialIsolation(root, deployment, testAccounts) {
-  const { accounts } = validateTestAccounts(testAccounts);
+function validateCredentialIsolation(root, deployment) {
   validateDeploymentRecord(deployment, {
-    sourceBundleHash: computeSourceBundleHash(root),
-    testAccounts
-  });
-  const credentialPath = path.join(
-    root,
-    "deployments",
-    "sepolia-test-accounts.json"
-  );
-  const normalizedSecrets = accounts.flatMap((account) => {
-    const key = account.privateKey.toLowerCase();
-    return [key, key.startsWith("0x") ? key.slice(2) : key];
+    sourceBundleHash: computeSourceBundleHash(root)
   });
   for (const file of filesUnder(root)) {
-    if (path.resolve(file) === path.resolve(credentialPath)) continue;
     const buffer = fs.readFileSync(file);
     if (buffer.includes(0)) continue;
-    const content = buffer.toString("utf8").toLowerCase();
-    if (normalizedSecrets.some((secret) => secret && content.includes(secret))) {
+    const content = buffer.toString("utf8");
+    if (
+      /(?:privateKey|mnemonic|seedPhrase|secret)\s*[:=]\s*["'](?:0x)?[0-9a-fA-F]{64}["']/i.test(
+        content
+      )
+    ) {
       throw new Error(
-        `Sepolia private key was copied outside the credential file: ${path.relative(root, file)}`
+        `Embedded credential detected in handoff: ${path.relative(root, file)}`
       );
     }
     if (path.extname(file) === ".json") {
@@ -178,13 +171,7 @@ function verifyHandoffDirectory(root) {
   const deployment = JSON.parse(
     fs.readFileSync(path.join(root, "deployments", "sepolia.json"), "utf8")
   );
-  const testAccounts = JSON.parse(
-    fs.readFileSync(
-      path.join(root, "deployments", "sepolia-test-accounts.json"),
-      "utf8"
-    )
-  );
-  validateCredentialIsolation(root, deployment, testAccounts);
+  validateCredentialIsolation(root, deployment);
   const integrationConfig = JSON.parse(
     fs.readFileSync(path.join(root, "config", "sepolia-integration.json"), "utf8")
   );
