@@ -12,10 +12,11 @@
 
 ## 2. 单笔供应量上限
 
-- `ScaleTierConfig` 新增 `uint16 maxSingleTradeBps`，合法范围为 1–500 bps。
-- 普通买入、普通卖出和质押加仓均按交易前 `totalSupply` 计算：`maxTokenAmount = totalSupplyBefore * maxSingleTradeBps / 10_000`。
+- `ScaleTierConfig` 新增 `uint16 maxSingleTradeBps`，合法范围为 1–10,000 bps。1–9,999 按交易前 `totalSupply` 计算正常比例上限：`maxTokenAmount = totalSupplyBefore * maxSingleTradeBps / 10_000`。
+- `10,000` 是关闭该供应量比例上限的 sentinel（不是 100% 上限），普通买入、普通卖出和质押加仓均跳过这一项检查；该值仅允许用于 `productionTable == false` 的非生产/debug Tier，`productionTable == true` 的生产曲线 Tier 仍必须 ≤ 500 bps。
 - 该值由 Platform 管理员配置 Tier；创建 Project 时固化到 Project，Issuer 不能输入，项目创建后不能修改。
-- Sepolia 加速测试 Tier 使用 `500`（5%）；生产式测试 fixture 使用 `100`（1%）。5% 仅用于测试交易和 K 线，不代表生产参数审批。
+- Sepolia 加速测试 Tier 使用 `10,000` sentinel，方便执行大额测试交易和观察 K 线；生产式测试 fixture 使用 `100`（1%）。Sepolia 值不代表生产参数审批。
+- 关闭供应量比例上限不会关闭稳定币 `minSingleBuy` / `maxSingleBuy`、账户余额与授权、曲线报价、滑点、储备覆盖、质押 20% 自付比例、70% 总质押率及其他交易条件。
 - Project 通过 `tradeAndVestingConfig()`返回创建时固化的 `maxSingleTradeBps`；Platform Tier getter 只代表当前默认值，不能用于推断旧 Project。
 
 ## 3. 节点释放周期

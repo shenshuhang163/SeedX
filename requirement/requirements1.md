@@ -72,7 +72,7 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 9. IF 请求中的 Token 符号已被同一 Platform 上已创建且未废弃的 Project 占用，THEN THE Platform SHALL 拒绝项目创建并返回指示 Token 符号重复的拒绝结果，且不创建任何链上状态。
 10. THE Platform SHALL 校验附带锁仓参数的一致性：IF `alt_token_address == 零地址` 且 `alt_token_per_node != 0`，或 `alt_token_address != 零地址` 且 `alt_token_per_node == 0`，或 `alt_token_address != 零地址` 且 `alt_token_address` 不是合约地址（`code.length == 0`），或 `alt_token_address` 等于本项目 Token 地址或所选稳定币地址，THEN THE Platform SHALL 拒绝项目创建并返回指示附带锁仓参数非法的拒绝结果，且不创建任何链上状态。
 11. THE Platform SHALL 在部署时拒绝无代码的 Project implementation，并在收取创建费和登记项目之前校验 clone 初始化后的 issuer、stableToken 与 curveTable；任一校验失败时整笔创建交易回滚。
-12. THE Platform 管理员 SHALL 可按 Scale_Tier 配置 `max_single_trade_bps`（1–500 bps）、`node_vesting_cliff_duration`（> 0）与 `node_vesting_total_duration`（> cliff），并使 Tier version 递增；Project 创建时 SHALL 按调用方提交的 `expectedTierVersion` 防止并发配置变化，并将当时值永久固化。生产式默认值为 100 bps、30 天 cliff、365 天总周期；加速测试 Tier 必须使用不同的环境标识，且不得被解释为生产参数。
+12. THE Platform 管理员 SHALL 可按 Scale_Tier 配置 `max_single_trade_bps`（1–10,000 bps）、`node_vesting_cliff_duration`（> 0）与 `node_vesting_total_duration`（> cliff），并使 Tier version 递增；其中 1–9,999 bps 表示按交易前总供应量计算的正常比例上限，10,000 是关闭该供应量比例上限的 sentinel（不是 100% 上限），且仅允许用于 `productionTable == false` 的非生产/debug Tier；`productionTable == true` 的生产曲线 Tier 仍必须 ≤ 500 bps。Project 创建时 SHALL 按调用方提交的 `expectedTierVersion` 防止并发配置变化，并将当时值永久固化。生产式默认值为 100 bps、30 天 cliff、365 天总周期；Sepolia 加速测试 Tier 使用 10,000 sentinel、120 秒 cliff、1200 秒总周期。关闭供应量比例上限不绕过 `min_single_buy` / `max_single_buy`、余额与授权、曲线报价、滑点、储备覆盖、质押自付比例、总质押率或其他交易约束；加速测试 Tier 必须使用不同的环境标识，且不得被解释为生产参数。
 
 ### Requirement 2：AVM 联合价格曲线链上实现
 
@@ -90,7 +90,7 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 8. THE AVM_Curve SHALL 在所有买入、卖出、反解以及面积计算中使用 `P_eff(x) = max(P_raw(x), F)` 作为有效价格，而非 `P_raw(x)`。
 9. WHEN F 通过棘轮机制上调至新值 F_new，THE AVM_Curve SHALL 基于 `P_eff(x) = max(P_raw(x), F_new)` 重新计算曲线面积 `A(S)`，且在此之后所有 `buyCost`、`sellReturn` 与反解调用 SHALL 引用更新后的有效价格。
 10. IF 任一调用 `buyCost`、`sellReturn` 或反解函数时输入参数违反其定义域（包含但不限于 `N = 0`、`S_old + N` 触发 uint256 溢出、`N > S_old`、或负数 `S_old`），THEN THE AVM_Curve SHALL 拒绝该调用并返回错误指示，不产生任何状态变更与代币转移。
-11. WHEN 普通买入需要反解 Token 数量时，THE Project SHALL 先计算 `max_token_out = floor(S_total_before × max_single_trade_bps / 10_000)` 对应的最大合法曲线成本；若本次净现金超过该成本，必须在执行完整反解前拒绝，以限制曲线上的无效调用 Gas。
+11. WHEN 普通买入需要反解 Token 数量且 `max_single_trade_bps < 10_000` 时，THE Project SHALL 先计算 `max_token_out = floor(S_total_before × max_single_trade_bps / 10_000)` 对应的最大合法曲线成本；若本次净现金超过该成本，必须在执行完整反解前拒绝，以限制曲线上的无效调用 Gas。WHEN `max_single_trade_bps == 10_000` 时，THE Project SHALL 跳过该供应量比例预检并直接按完整输入执行曲线反解。
 
 ### Requirement 3：节点预售
 
@@ -124,7 +124,7 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 9. WHEN 买入被接受，THE Project SHALL 记录 `buyer` 的钱包平均成本：`cost_basis[buyer] += USDC_in`，`balance[buyer] += token_out`。
 10. WHEN 本笔交易所有状态更新完成后，THE Project SHALL 计算 `F_candidate = floor(Floor_Pool / S_redeemable)`；IF `F_candidate ≥ F_tx × 1.20`（即达到 20% 自动棘轮阈值），THEN THE Project SHALL 更新 `F = F_candidate`；ELSE F 保持 F_tx 不变。
 11. IF 买入完成后 `R_cash < L_cash`（其中 L_cash 使用最终 F 计算），THEN THE Project SHALL 回滚交易并返回储备低于负债错误，且不修改任何账户余额与协议状态。
-12. IF 单笔买入的 `token_out > floor(S_total_before × max_single_trade_bps / 10_000)`，THEN THE Project SHALL 在执行任何状态变更前拒绝交易并返回需拆分交易的单笔上限错误。
+12. IF `max_single_trade_bps < 10_000` 且单笔买入的 `token_out > floor(S_total_before × max_single_trade_bps / 10_000)`，THEN THE Project SHALL 在执行任何状态变更前拒绝交易并返回需拆分交易的单笔上限错误；IF `max_single_trade_bps == 10_000`，THEN THE Project SHALL 不执行该供应量比例上限检查，但 Criteria 2、3、5、11 及其他买入约束仍全部生效。
 
 ### Requirement 5：普通卖出
 
@@ -135,7 +135,7 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 1. WHILE Project 处于 `trading` 状态，THE Project SHALL 接受用户的卖出请求并按顺序执行参数校验、费用计算、余额更新与结算。
 2. WHEN 用户提交卖出请求并附带 `token_in`（要求 `token_in > 0`）与 `min_usdc_out`（要求 `min_usdc_out ≥ 0`），THE Project SHALL 计算 `gross_return = sellReturn(S_total, token_in)`。
 3. IF `token_in ≤ 0` 或 `token_in > S_user[seller]`（即超过用户钱包当前可自由卖出 Token 数量），THEN THE Project SHALL 拒绝该卖出请求，不修改任何账户或池子余额，并向调用方返回指示 `token_in` 参数无效或超出可卖出数量的错误。
-4. IF 单笔卖出 `token_in > floor(S_total_before × max_single_trade_bps / 10_000)`，THEN THE Project SHALL 拒绝该卖出请求，不修改任何账户或池子余额，并向调用方返回指示需拆分交易的单笔上限错误。
+4. IF `max_single_trade_bps < 10_000` 且单笔卖出 `token_in > floor(S_total_before × max_single_trade_bps / 10_000)`，THEN THE Project SHALL 拒绝该卖出请求，不修改任何账户或池子余额，并向调用方返回指示需拆分交易的单笔上限错误；IF `max_single_trade_bps == 10_000`，THEN THE Project SHALL 不执行该供应量比例上限检查，但余额、曲线回款、滑点与储备覆盖等其他卖出约束仍全部生效。
 5. WHEN 卖出被接受，THE Project SHALL 计算 `sell_fee = gross_return × 卖出手续费率`、`cost_basis_portion = avg_cost[seller] × token_in`、`profit = max(0, gross_return − cost_basis_portion)`、`profit_tax = profit × 盈利税率`。
 6. WHEN 卖出被接受，THE Project SHALL 快照 `F_tx = F_current`（本笔交易全程使用 F_tx 定价），且当 `user_receive = gross_return − sell_fee − profit_tax ≥ min_usdc_out` 时，将 `user_receive` 的 USDC 支付给卖出地址。
 7. WHEN 卖出被接受，THE Project SHALL 执行 `S_total -= token_in`、`S_user[seller] -= token_in`、`S_redeemable -= token_in`、`Floor_Pool -= F_tx × token_in`、`R_cash -= user_receive`，并 burn 对应 Token。
@@ -153,7 +153,7 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 #### Acceptance Criteria
 
 1. WHEN 用户提交质押加仓请求并附带 `C`（质押数量）与 `N`（新买数量），THE Project SHALL 校验 `C > 0`、`N > 0`、`C ≤ S_user[user]` 且 `C ≤ N`（即质押数量大于 0 且不大于新买数量，体现 1:1 杠杆约束）。
-2. IF Criterion 1 中的任一校验不成立，或 `N > floor(S_total_before × max_single_trade_bps / 10_000)`，THEN THE Project SHALL 拒绝该请求、保持所有状态变量不变、并返回指示具体失败原因（数量非正、`S_user[user]` 不足、违反 `C ≤ N` 约束或超过 Tier 单笔上限）的错误响应。
+2. IF Criterion 1 中的任一校验不成立，或（`max_single_trade_bps < 10_000` 且 `N > floor(S_total_before × max_single_trade_bps / 10_000)`），THEN THE Project SHALL 拒绝该请求、保持所有状态变量不变、并返回指示具体失败原因（数量非正、`S_user[user]` 不足、违反 `C ≤ N` 约束或超过 Tier 单笔上限）的错误响应。IF `max_single_trade_bps == 10_000`，THEN THE Project SHALL 不执行该供应量比例上限检查，但质押余额、`C ≤ N`、曲线成本、20% 自付比例、70% 总质押率、储备覆盖与其他质押约束仍全部生效。
 3. WHEN 质押加仓请求通过 Criterion 1 的全部校验，THE Project SHALL 计算 `borrow_limit = C × F × LTV`（默认 `LTV = 100%`）与 `curve_cost = buyCost(S_total, N)`。
 4. WHEN 质押加仓请求通过 Criterion 1 的全部校验，THE Project SHALL 计算 `加仓手续费 = curve_cost × 买入手续费率`、`borrowed = min(borrow_limit, curve_cost)` 与 `user_pay = curve_cost − borrowed + 加仓手续费`；质押加仓不设独立费率，统一按买入手续费率对 `curve_cost` 收费。
 5. IF `user_pay < curve_cost × 20%`，THEN THE Project SHALL 拒绝该质押加仓请求、保持所有状态变量不变、并返回指示「自付比例低于 20% 阈值」的错误响应，以避免纯信用拉盘。

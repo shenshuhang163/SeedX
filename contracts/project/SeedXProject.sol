@@ -356,7 +356,10 @@ contract SeedXProject is SeedXERC20 {
         if (projectState != ProjectState.Trading) revert InvalidState();
         if (tokenIn == 0 || tokenIn > balanceOf(msg.sender)) revert InvalidTradeAmount();
         uint256 supplyBefore = totalSupply();
-        if (tokenIn > supplyBefore.mulDiv(_maxSingleTradeBps, BPS_DENOMINATOR)) revert SingleTradeLimit();
+        if (
+            _maxSingleTradeBps < BPS_DENOMINATOR
+                && tokenIn > supplyBefore.mulDiv(_maxSingleTradeBps, BPS_DENOMINATOR)
+        ) revert SingleTradeLimit();
 
         uint256 fTx = floorPrice;
         _assertCodeHash(curveTable, _curveCodeHash);
@@ -419,7 +422,10 @@ contract SeedXProject is SeedXERC20 {
         if (userPay < curveCost * 20 / 100) revert SelfPayTooLow();
         if (userPay > maxUserPay) revert SlippageExceeded();
         if (curveCost + fee < minSingleBuy || curveCost + fee > maxSingleBuy) revert InvalidTradeAmount();
-        if (buyToken > supplyBefore.mulDiv(_maxSingleTradeBps, BPS_DENOMINATOR)) revert SingleTradeLimit();
+        if (
+            _maxSingleTradeBps < BPS_DENOMINATOR
+                && buyToken > supplyBefore.mulDiv(_maxSingleTradeBps, BPS_DENOMINATOR)
+        ) revert SingleTradeLimit();
 
         _pullStable(msg.sender, userPay);
         (uint256 pledgedCost, uint256 pledgedZeroCost) = _consumeCostAccounting(msg.sender, pledgeToken);

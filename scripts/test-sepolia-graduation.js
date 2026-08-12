@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const hre = require("hardhat");
 const { HOOK_FLAGS, ALL_HOOK_MASK } = require("./lib/uniswap-v4-hook");
+const { computeSourceBundleHash } = require("./lib/source-bundle");
 
 const { ethers } = hre;
 
@@ -994,33 +995,40 @@ async function verifyContractFixes({
   let limitPlan = progress.tradeLimit?.plan;
   if (!limitPlan) {
     const supplyBefore = await project.totalSupply();
-    const boundaryAmount =
-      supplyBefore * BigInt(deployment.params.maxSingleTradeBps) / 10_000n;
-    const overLimitAmount = boundaryAmount + 1n;
+    // Exceed the pre-trade supply while staying inside the debug curve's flat segment.
+    const requestedTokenBps = 15_000n;
+    const requestedTokenAmount = supplyBefore * requestedTokenBps / 10_000n;
     const userBBalance = await project.balanceOf(userB.address);
-    const pledgeToken = userBBalance / 2n < boundaryAmount
+    const pledgeToken = userBBalance / 2n < requestedTokenAmount
       ? userBBalance / 2n
-      : boundaryAmount;
+      : requestedTokenAmount;
     const floorPrice = await project.floorPrice();
-    const curveCost = await curve.buyCost(supplyBefore, boundaryAmount, floorPrice);
+    const curveCost = await curve.buyCost(
+      supplyBefore,
+      requestedTokenAmount,
+      floorPrice
+    );
     const buyFeeRate = await project.buyFeeRate();
     const fee = (curveCost * buyFeeRate + 999_999n) / 1_000_000n;
     const borrowLimit = pledgeToken * floorPrice / 10n ** 18n;
     const borrowed = borrowLimit < curveCost ? borrowLimit : curveCost;
     const userPay = curveCost - borrowed + fee;
     if (
-      boundaryAmount === 0n ||
+      BigInt(deployment.params.maxSingleTradeBps) !== 10_000n ||
+      requestedTokenAmount <= supplyBefore ||
       pledgeToken === 0n ||
       pledgeToken > userBBalance ||
-      userPay < curveCost * 20n / 100n
+      userPay < curveCost * 20n / 100n ||
+      curveCost + fee > await project.maxSingleBuy() ||
+      userPay > await stable.balanceOf(userB.address)
     ) {
-      throw new Error("UserB cannot execute the 5% pledge-buy boundary proof");
+      throw new Error("UserB cannot execute the disabled trade-limit proof");
     }
     limitPlan = {
       maxSingleTradeBps: deployment.params.maxSingleTradeBps,
       supplyBefore: supplyBefore.toString(),
-      boundaryAmount: boundaryAmount.toString(),
-      overLimitAmount: overLimitAmount.toString(),
+      requestedTokenBps: requestedTokenBps.toString(),
+      requestedTokenAmount: requestedTokenAmount.toString(),
       pledgeToken: pledgeToken.toString(),
       curveCost: curveCost.toString(),
       fee: fee.toString(),
@@ -1032,64 +1040,56 @@ async function verifyContractFixes({
   }
   const limitApproval = await checkpointedTransaction(
     deployment,
-    ["transactions", "graduation", "contractFixes", "tradeLimitApproval"],
-    "Approve 5% boundary pledge-buy",
+    ["transactions", "graduation", "contractFixes", "disabledLimitApproval"],
+    "Approve disabled-limit pledge-buy",
     () =>
       stable
         .connect(userB)
         .approve(project.target, BigInt(limitPlan.userPay))
   );
-  if (!progress.tradeLimit.overLimit) {
-    const overLimit = await expectCustomError(
-      () =>
-        project
-          .connect(userB)
-          .pledgeBuy.staticCall(
-            BigInt(limitPlan.pledgeToken),
-            BigInt(limitPlan.overLimitAmount),
-            ethers.MaxUint256
-          ),
-      project,
-      "SingleTradeLimit"
-    );
-    progress.tradeLimit.overLimit = {
-      supplyBefore: limitPlan.supplyBefore,
-      attemptedAmount: limitPlan.overLimitAmount,
-      testedAtBlock: limitApproval.blockNumber,
-      ...overLimit
-    };
-    saveDeployment(deployment);
-  }
-  const boundaryBuy = await checkpointedTransaction(
+  const disabledLimitBuy = await checkpointedTransaction(
     deployment,
-    ["transactions", "graduation", "contractFixes", "tradeLimitBoundary"],
-    "Execute exact 5% pledge-buy boundary",
-    () =>
-      project.connect(userB).pledgeBuy(
+    ["transactions", "graduation", "contractFixes", "disabledLimitTrade"],
+    "Execute greater-than-100% disabled-limit pledge-buy",
+    async () => {
+      const buyer = project.connect(userB);
+      const args = [
         BigInt(limitPlan.pledgeToken),
-        BigInt(limitPlan.boundaryAmount),
+        BigInt(limitPlan.requestedTokenAmount),
         BigInt(limitPlan.userPay)
-      )
+      ];
+      await buyer.pledgeBuy.staticCall(...args);
+      const gasEstimate = await buyer.pledgeBuy.estimateGas(...args);
+      return buyer.pledgeBuy(...args, {
+        gasLimit: (gasEstimate * 130n + 99n) / 100n
+      });
+    }
   );
-  const boundaryPledge = parseEvent(boundaryBuy.receipt, project, "PledgeCreated");
-  const supplyAfterBoundary = await project.totalSupply({
-    blockTag: boundaryBuy.blockNumber
+  const disabledLimitPledge = parseEvent(
+    disabledLimitBuy.receipt,
+    project,
+    "PledgeCreated"
+  );
+  const supplyAfterDisabledLimit = await project.totalSupply({
+    blockTag: disabledLimitBuy.blockNumber
   });
   if (
-    boundaryPledge.args.boughtToken !== BigInt(limitPlan.boundaryAmount) ||
-    supplyAfterBoundary - BigInt(limitPlan.supplyBefore) !==
-      BigInt(limitPlan.boundaryAmount)
+    disabledLimitPledge.args.boughtToken !==
+      BigInt(limitPlan.requestedTokenAmount) ||
+    disabledLimitPledge.args.boughtToken <= BigInt(limitPlan.supplyBefore) ||
+    supplyAfterDisabledLimit - BigInt(limitPlan.supplyBefore) !==
+      BigInt(limitPlan.requestedTokenAmount)
   ) {
-    throw new Error("Exact 5% pledge-buy boundary proof failed");
+    throw new Error("Disabled single-trade percentage-limit proof failed");
   }
-  progress.tradeLimit.boundary = {
-    supplyAfter: supplyAfterBoundary.toString(),
-    boughtToken: boundaryPledge.args.boughtToken.toString(),
-    pledgedToken: boundaryPledge.args.pledgedToken.toString(),
-    userPay: boundaryPledge.args.userPay.toString(),
+  progress.tradeLimit.disabled = {
+    supplyAfter: supplyAfterDisabledLimit.toString(),
+    boughtToken: disabledLimitPledge.args.boughtToken.toString(),
+    pledgedToken: disabledLimitPledge.args.pledgedToken.toString(),
+    userPay: disabledLimitPledge.args.userPay.toString(),
     approvalTxHash: limitApproval.txHash,
-    txHash: boundaryBuy.txHash,
-    blockNumber: boundaryBuy.blockNumber
+    txHash: disabledLimitBuy.txHash,
+    blockNumber: disabledLimitBuy.blockNumber
   };
   saveDeployment(deployment);
 
@@ -1255,6 +1255,13 @@ async function verifyContractFixes({
 
 async function main() {
   const deployment = JSON.parse(fs.readFileSync(DEPLOYMENT_PATH, "utf8"));
+  const currentSourceBundleHash = computeSourceBundleHash(ROOT);
+  if (
+    deployment.build?.sourceBundleHash?.toLowerCase() !==
+    currentSourceBundleHash.toLowerCase()
+  ) {
+    throw new Error("Sepolia deployment source bundle does not match the current contracts");
+  }
   if (deployment.status.graduationVerified) {
     console.log(`Graduation is already verified in ${DEPLOYMENT_PATH}`);
     return;
@@ -1344,12 +1351,20 @@ async function main() {
   let state = await project.projectState();
   if (state === 2n) {
     const tradingStartedAt = Number(await project.tradingStartedAt());
-    const buyBlock = await ethers.provider.getBlock(
-      deployment.transactions.preGraduationTrade.buy.blockNumber
+    const volumeTransactionBlocks = await Promise.all(
+      [
+        deployment.transactions.preGraduationTrade.buy.blockNumber,
+        deployment.transactions.graduation.contractFixes.disabledLimitTrade
+          .blockNumber,
+        deployment.transactions.graduation.contractFixes.profitTaxSell.blockNumber
+      ].map((blockNumber) => ethers.provider.getBlock(blockNumber))
+    );
+    const latestVolumeTimestamp = Math.max(
+      ...volumeTransactionBlocks.map((block) => block.timestamp)
     );
     const eligibleAt = Math.max(
       tradingStartedAt + deployment.params.timeConfig.graduationMinTradingDuration,
-      buyBlock.timestamp + deployment.params.timeConfig.graduationVolumeWindow + 2
+      latestVolumeTimestamp + deployment.params.timeConfig.graduationVolumeWindow + 2
     );
     await advanceOrWaitUntil(eligibleAt);
     await checkpointedTransaction(

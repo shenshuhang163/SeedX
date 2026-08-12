@@ -475,7 +475,7 @@ describe("SeedXPlatform boundary coverage", function () {
         ["max node purchase rounds to zero nodes", { maxNodePurchaseBps: 99 }],
         ["max node purchase above bps upper bound", { maxNodePurchaseBps: 10_001 }],
         ["zero max single trade bps", { maxSingleTradeBps: 0 }],
-        ["max single trade above bps upper bound", { maxSingleTradeBps: 501 }],
+        ["max single trade above bps upper bound", { maxSingleTradeBps: 10_001 }],
         ["zero node sale duration", { nodeSaleDuration: 0 }],
         ["zero node vesting cliff", { nodeVestingCliffDuration: 0 }],
         ["node vesting total equals cliff", {
@@ -526,7 +526,7 @@ describe("SeedXPlatform boundary coverage", function () {
         defaultNodeCount: 200,
         defaultNodePrice: units("150"),
         maxNodePurchaseBps: 10_000,
-        maxSingleTradeBps: 500
+        maxSingleTradeBps: 10_000
       };
 
       await setScaleTier(fixture, lowerTier, lowerBounds);
@@ -550,7 +550,7 @@ describe("SeedXPlatform boundary coverage", function () {
       expect(upper.defaultNodeCount).to.equal(upper.maxNodeCount);
       expect(upper.defaultNodePrice).to.equal(upper.maxNodePrice);
       expect(upper.maxNodePurchaseBps).to.equal(10_000n);
-      expect(upper.maxSingleTradeBps).to.equal(500n);
+      expect(upper.maxSingleTradeBps).to.equal(10_000n);
       expect(await fixture.platform.scaleTierVersion(lowerTier)).to.equal(1n);
       expect(await fixture.platform.scaleTierVersion(upperTier)).to.equal(1n);
     });
@@ -562,10 +562,18 @@ describe("SeedXPlatform boundary coverage", function () {
       const pointsHash = await curve.pointsHash();
       const tier = ethers.id("production-tier");
 
+      await expectTierFailureWithoutVersionChange(fixture, "unsafe production trade limit", {
+        curveTable: await curve.getAddress(),
+        curveParamsHash: paramsHash,
+        curvePointsHash: pointsHash,
+        maxSingleTradeBps: 501
+      });
+
       await expect(setScaleTier(fixture, tier, {
         curveTable: await curve.getAddress(),
         curveParamsHash: paramsHash,
-        curvePointsHash: pointsHash
+        curvePointsHash: pointsHash,
+        maxSingleTradeBps: 500
       })).to.emit(fixture.platform, "ScaleTierVersionUpdated").withArgs(tier, 1n);
       expect(await fixture.platform.curveCodeHashByTier(tier)).to.equal(
         ethers.keccak256(await ethers.provider.getCode(await curve.getAddress()))
@@ -899,14 +907,14 @@ describe("SeedXPlatform boundary coverage", function () {
       await fixture.platform.connect(fixture.platformAdmin).setScaleTier(
         ...tierArguments(STANDARD_TIER, validTierConfig(fixture, {
           maxNodePurchaseBps: 10_000,
-          maxSingleTradeBps: 500,
+          maxSingleTradeBps: 10_000,
           nodeVestingCliffDuration: 1,
           nodeVestingTotalDuration: 2
         }))
       );
 
       const updatedTier = await fixture.platform.scaleTiers(STANDARD_TIER);
-      expect(updatedTier.maxSingleTradeBps).to.equal(500n);
+      expect(updatedTier.maxSingleTradeBps).to.equal(10_000n);
       expect(updatedTier.nodeVestingCliffDuration).to.equal(1n);
       expect(updatedTier.nodeVestingTotalDuration).to.equal(2n);
       expect(await project.curveTable()).to.equal(curveBefore);

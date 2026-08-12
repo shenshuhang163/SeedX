@@ -336,7 +336,7 @@ async function main() {
     ) ||
     !sameAddress(checks.scaleTierCurve, curve.target) ||
     !sameAddress(checks.scaleTierAdapter, adapter.target) ||
-    checks.scaleTierMaxSingleTradeBps !== 500 ||
+    checks.scaleTierMaxSingleTradeBps !== 10_000 ||
     checks.scaleTierMaxSingleTradeBps !==
       Number(deployment.params.maxSingleTradeBps) ||
     checks.scaleTierNodeVestingCliffDuration !== 120 ||
@@ -476,8 +476,8 @@ async function main() {
     "transactions.createGraduationProject.creation",
     "transactions.graduation.trigger",
     "transactions.graduation.execute",
-    "transactions.graduation.contractFixes.tradeLimitApproval",
-    "transactions.graduation.contractFixes.tradeLimitBoundary",
+    "transactions.graduation.contractFixes.disabledLimitApproval",
+    "transactions.graduation.contractFixes.disabledLimitTrade",
     "transactions.graduation.contractFixes.zeroCostTransfer",
     "transactions.graduation.contractFixes.profitTaxSell",
     "transactions.graduation.contractFixes.nodeClaimTaxes",
@@ -496,12 +496,19 @@ async function main() {
       dottedPath
     );
   }
-  const boundaryEvent = requireEvent(
+  const disabledLimitEvent = requireEvent(
     criticalReceipts[
-      "transactions.graduation.contractFixes.tradeLimitBoundary"
+      "transactions.graduation.contractFixes.disabledLimitTrade"
     ],
     graduated,
     "PledgeCreated"
+  );
+  const disabledLimitApprovalEvent = requireEvent(
+    criticalReceipts[
+      "transactions.graduation.contractFixes.disabledLimitApproval"
+    ],
+    stable,
+    "Approval"
   );
   const taxEvent = requireEvent(
     criticalReceipts["transactions.graduation.contractFixes.profitTaxSell"],
@@ -526,12 +533,111 @@ async function main() {
     "FeesClaimed"
   );
   const fixEvidence = deployment.verification.contractFixes;
+  const tradeLimitEvidence = fixEvidence.tradeLimit;
+  const limitPlan = tradeLimitEvidence?.plan;
+  const disabledLimit = tradeLimitEvidence?.disabled;
+  const disabledLimitApprovalReceipt =
+    criticalReceipts[
+      "transactions.graduation.contractFixes.disabledLimitApproval"
+    ];
+  const disabledLimitReceipt =
+    criticalReceipts[
+      "transactions.graduation.contractFixes.disabledLimitTrade"
+    ];
+  const disabledLimitApprovalTransaction = getPath(
+    deployment,
+    "transactions.graduation.contractFixes.disabledLimitApproval"
+  );
+  const disabledLimitTransaction = getPath(
+    deployment,
+    "transactions.graduation.contractFixes.disabledLimitTrade"
+  );
+  const disabledLimitSupplyAfter = await graduated.totalSupply({
+    blockTag: disabledLimitReceipt.blockNumber
+  });
+  const disabledLimitSupplyBefore = await graduated.totalSupply({
+    blockTag: disabledLimitReceipt.blockNumber - 1
+  });
+  const supplyBeforeDisabledLimit = BigInt(limitPlan?.supplyBefore);
+  const requestedTokenAmount = BigInt(limitPlan?.requestedTokenAmount);
+  const requestedTokenBps = BigInt(limitPlan?.requestedTokenBps);
+  const boughtToken = BigInt(disabledLimit?.boughtToken);
+  const pledgedToken = BigInt(disabledLimit?.pledgedToken);
+  const userPay = BigInt(disabledLimit?.userPay);
+  const curveCost = await curve.buyCost(
+    disabledLimitSupplyBefore,
+    requestedTokenAmount,
+    disabledLimitEvent.args.floorPrice,
+    { blockTag: disabledLimitReceipt.blockNumber - 1 }
+  );
+  const buyFeeRate = await graduated.buyFeeRate({
+    blockTag: disabledLimitReceipt.blockNumber - 1
+  });
+  const fee = (curveCost * buyFeeRate + 999_999n) / 1_000_000n;
+  const borrowLimit = pledgedToken * disabledLimitEvent.args.floorPrice / 10n ** 18n;
+  const borrowed = borrowLimit < curveCost ? borrowLimit : curveCost;
+  const expectedUserPay = curveCost - borrowed + fee;
+  if (
+    Number(limitPlan?.maxSingleTradeBps) !== 10_000 ||
+    disabledLimitSupplyBefore !== supplyBeforeDisabledLimit ||
+    requestedTokenBps !== 15_000n ||
+    requestedTokenAmount !==
+      supplyBeforeDisabledLimit * requestedTokenBps / 10_000n ||
+    requestedTokenAmount <= supplyBeforeDisabledLimit ||
+    boughtToken !== requestedTokenAmount ||
+    boughtToken <= supplyBeforeDisabledLimit ||
+    pledgedToken !== BigInt(limitPlan?.pledgeToken) ||
+    userPay !== BigInt(limitPlan?.userPay) ||
+    curveCost !== BigInt(limitPlan?.curveCost) ||
+    fee !== BigInt(limitPlan?.fee) ||
+    borrowed !== BigInt(limitPlan?.borrowed) ||
+    expectedUserPay !== userPay ||
+    disabledLimitEvent.args.boughtToken !== boughtToken ||
+    disabledLimitEvent.args.pledgedToken !== pledgedToken ||
+    disabledLimitEvent.args.userPay !== userPay ||
+    disabledLimitEvent.args.borrowed !== borrowed ||
+    disabledLimitApprovalEvent.args.value !== userPay ||
+    !sameAddress(
+      disabledLimitApprovalEvent.args.owner,
+      deployment.accounts.users[1].address
+    ) ||
+    !sameAddress(
+      disabledLimitApprovalEvent.args.spender,
+      graduated.target
+    ) ||
+    !sameAddress(
+      disabledLimitEvent.args.user,
+      deployment.accounts.users[1].address
+    ) ||
+    BigInt(disabledLimit?.supplyAfter) !==
+      supplyBeforeDisabledLimit + boughtToken ||
+    disabledLimitSupplyAfter !== BigInt(disabledLimit?.supplyAfter) ||
+    !equalHash(
+      disabledLimit?.approvalTxHash,
+      disabledLimitApprovalReceipt.hash
+    ) ||
+    !equalHash(disabledLimit?.txHash, disabledLimitReceipt.hash) ||
+    !equalHash(
+      disabledLimitApprovalTransaction.txHash,
+      disabledLimitApprovalReceipt.hash
+    ) ||
+    !equalHash(
+      disabledLimitTransaction.txHash,
+      disabledLimitReceipt.hash
+    ) ||
+    Number(disabledLimit?.blockNumber) !== disabledLimitReceipt.blockNumber ||
+    Number(disabledLimitTransaction.blockNumber) !==
+      disabledLimitReceipt.blockNumber ||
+    Number(disabledLimitApprovalTransaction.blockNumber) !==
+      disabledLimitApprovalReceipt.blockNumber ||
+    disabledLimitApprovalReceipt.blockNumber > disabledLimitReceipt.blockNumber
+  ) {
+    fail("Sepolia disabled single-trade limit evidence is invalid");
+  }
   const feeClaimEvidence =
     deployment.graduationVerification.lpFeeDistribution.nodeClaim;
   const feeClaimTransaction = deployment.transactions.graduation.nodeClaimFees;
   if (
-    boundaryEvent.args.boughtToken !==
-      BigInt(fixEvidence.tradeLimit.boundary.boughtToken) ||
     taxEvent.args.costBasisPortion !== 0n ||
     taxEvent.args.tax !== BigInt(fixEvidence.profitTax.result.tax) ||
     taxEvent.args.nodePart !== BigInt(fixEvidence.profitTax.result.nodePart) ||

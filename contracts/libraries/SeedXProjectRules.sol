@@ -84,7 +84,7 @@ library SeedXProjectRules {
                 || config.fOpen == 0 || config.nodeSaleDuration == 0 || config.maxNodePurchaseBps == 0
                 || config.maxNodePurchaseBps > BPS_DENOMINATOR
                 || config.nodeCount * config.maxNodePurchaseBps / BPS_DENOMINATOR == 0
-                || config.maxSingleTradeBps == 0 || config.maxSingleTradeBps > 500
+                || config.maxSingleTradeBps == 0 || config.maxSingleTradeBps > BPS_DENOMINATOR
                 || config.nodeVestingCliffDuration == 0
                 || config.nodeVestingTotalDuration <= config.nodeVestingCliffDuration
                 || config.governanceVotingPeriod == 0 || config.governanceTimelock == 0
@@ -99,6 +99,9 @@ library SeedXProjectRules {
             config.stableToken.code.length == 0 || config.curveTable.code.length == 0
                 || config.graduationAdapter.code.length == 0
         ) {
+            revert InvalidConfig();
+        }
+        if (config.maxSingleTradeBps > 500 && ICurveTable(config.curveTable).productionTable()) {
             revert InvalidConfig();
         }
         uint8 stableDecimals = IERC20Metadata(config.stableToken).decimals();
@@ -172,6 +175,9 @@ library SeedXProjectRules {
         uint256 floorPrice,
         uint16 maxSingleTradeBps
     ) external view returns (uint256 tokenOut) {
+        if (maxSingleTradeBps == BPS_DENOMINATOR) {
+            return ICurveTable(curveTable).tokensForCash(currentSupply, cashAmount, floorPrice);
+        }
         uint256 maxTokenOut = currentSupply.mulDiv(maxSingleTradeBps, BPS_DENOMINATOR);
         if (
             maxTokenOut == 0
@@ -351,7 +357,9 @@ library SeedXProjectRules {
             uint256 maxRemainder = floorPrice.mulDiv(redeemable, 5 * WAD, Math.Rounding.Floor) + redeemable;
             if (floorRemainder >= maxRemainder) revert InvariantViolation(2);
         }
-        uint256 liability = ICurveTable(curveTable).effectiveAreaBetween(0, tokenSupply, floorPrice);
+        uint256 liability = tokenSupply == 0
+            ? 0
+            : ICurveTable(curveTable).effectiveAreaBetween(0, tokenSupply, floorPrice);
         uint256 pledgedCredit = floorPrice * supplyPledged / WAD;
         uint256 lCash = liability > pledgedCredit ? liability - pledgedCredit : 0;
         if (reserveCash < lCash) revert InvariantViolation(3);

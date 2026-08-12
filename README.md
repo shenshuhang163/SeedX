@@ -54,8 +54,11 @@ testnet account on mainnet.
 The deployment recorded in `deployments/sepolia.json` is validated on Ethereum
 Sepolia against official Uniswap v4. It is not a Robinhood mainnet deployment
 manifest or final production-parameter approval. Sepolia uses accelerated
-test-only limits (`500` bps per trade, `120` seconds cliff and `1200` seconds
-total node vesting).
+test-only limits (`maxSingleTradeBps=10000`, which is the sentinel that disables
+only the pre-supply percentage cap on its non-production/debug Tier, plus a
+`120`-second cliff and `1200`-second total node vesting). The cash-denominated
+single-buy bounds, balances, curve pricing, slippage, reserve and pledge
+constraints remain active. Production-table Tiers remain capped at `500` bps.
 
 `deployments/robinhood-testnet.json` records an earlier, different source
 bundle. Its verification and handoff commands are historical and are not

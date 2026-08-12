@@ -256,7 +256,7 @@ contract SeedXPlatform {
                 maxNodePurchaseBps > 10_000 ||
                 minNodeCount * maxNodePurchaseBps / 10_000 == 0 ||
                 maxSingleTradeBps == 0 ||
-                maxSingleTradeBps > 500 ||
+                maxSingleTradeBps > 10_000 ||
                 nodeSaleDuration == 0 ||
                 nodeVestingCliffDuration == 0 ||
                 nodeVestingTotalDuration <= nodeVestingCliffDuration ||
@@ -278,7 +278,8 @@ contract SeedXPlatform {
                 ICurveTable(curveTable).paramsHash() != curveParamsHash ||
                 ICurveTable(curveTable).pointsHash() != curvePointsHash ||
                 ICurveTable(curveTable).rawPriceAtSupply(0) != fOpen ||
-                (ICurveTable(curveTable).productionTable() && ICurveTable(curveTable).pointCount() < 513)
+                (ICurveTable(curveTable).productionTable()
+                    && (ICurveTable(curveTable).pointCount() < 513 || maxSingleTradeBps > 500))
             ) revert InvalidConfig();
             _validateLaunchFeasibility(curveTable, fOpen, defaultNodeCount, defaultNodePrice);
             _validateLaunchFeasibility(curveTable, fOpen, maxNodeCount, maxNodePrice);

@@ -271,6 +271,56 @@ describe("SeedXProject trading", function () {
     }
   });
 
+  it("disables the supply-percentage limit at 10000 bps on a debug curve", async function () {
+    const flatPrices = [units("0.001"), units("0.001"), units("0.001"), units("0.001")];
+    const { project, curve, buyer, config } = await deployTradingFixture({
+      maxNodePurchaseBps: 10_000,
+      maxSingleTradeBps: 10_000
+    }, flatPrices, true);
+
+    const supplyBeforeBuy = await project.totalSupply();
+    const buyToken = supplyBeforeBuy * 3n / 2n;
+    const net = await curve.buyCost(supplyBeforeBuy, buyToken, await project.floorPrice());
+    const cashIn = cashInForExactNet(net, config.buyFeeRate);
+    const balanceBeforeBuy = await project.balanceOf(buyer.address);
+    await project.connect(buyer).buy(cashIn, buyToken);
+    expect(await project.balanceOf(buyer.address) - balanceBeforeBuy).to.equal(buyToken);
+    expect(buyToken).to.be.gt(supplyBeforeBuy);
+
+    const supplyBeforePledge = await project.totalSupply();
+    const pledgeBuyToken = supplyBeforePledge * 6n / 5n;
+    const pledgeToken = (await project.balanceOf(buyer.address)) / 2n;
+    await expect(
+      project.connect(buyer).pledgeBuy(pledgeToken, pledgeBuyToken, ethers.MaxUint256)
+    ).to.emit(project, "PledgeCreated");
+    expect(pledgeBuyToken).to.be.gt(supplyBeforePledge);
+
+    const sellAmount = await project.balanceOf(buyer.address);
+    await expect(project.connect(buyer).sell(sellAmount, 0)).to.emit(project, "Sell");
+    expect(await project.balanceOf(buyer.address)).to.equal(0n);
+  });
+
+  it("allows a sentinel project to sell the full supply and trade again from zero", async function () {
+    const flatPrices = [units("0.001"), units("0.001"), units("0.001"), units("0.001")];
+    const { project, buyer, node, config } = await deployTradingFixture({
+      maxNodePurchaseBps: 10_000,
+      maxSingleTradeBps: 10_000
+    }, flatPrices, true);
+
+    await network.provider.send("evm_increaseTime", [config.nodeVestingTotalDuration + 1]);
+    await network.provider.send("evm_mine");
+    await project.connect(node).claimUnlocked();
+    const releasedSupply = await project.balanceOf(node.address);
+    expect(releasedSupply).to.equal(await project.totalSupply());
+    await project.connect(node).transfer(buyer.address, releasedSupply);
+
+    await expect(project.connect(buyer).sell(releasedSupply, 0)).to.emit(project, "Sell");
+    expect(await project.totalSupply()).to.equal(0n);
+
+    await expect(project.connect(buyer).buy(units("100"), 0)).to.emit(project, "Buy");
+    expect(await project.totalSupply()).to.be.gt(0n);
+  });
+
   it("rejects contract callers even while their constructor is running", async function () {
     const { project } = await deployTradingFixture();
     const ConstructorCaller = await ethers.getContractFactory("ConstructorCaller");

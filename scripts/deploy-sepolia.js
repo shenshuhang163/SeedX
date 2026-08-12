@@ -49,7 +49,7 @@ const OFFICIAL_UNISWAP_V4 = Object.freeze({
   poolSwapTest: "0x9B6b46e2c869aa39918Db7f52f5557FE577B6eEe",
   poolModifyLiquidityTest: "0x0C478023803a644c94c4CE1C1e7b9A087e411B0A"
 });
-const PROGRESS_VERSION = 2;
+const PROGRESS_VERSION = 3;
 const PLATFORM_STEP_KEY = "deploy-SeedXPlatform";
 let progress;
 
@@ -847,7 +847,7 @@ async function main() {
   const curve = await ethers.getContractAt("CurveTable", curveAddress, owner);
   const curvePointsHash = await curve.pointsHash();
   const scaleTier = ethers.id(SCALE_TIER_NAME);
-  const maxSingleTradeBps = 500;
+  const maxSingleTradeBps = 10_000;
   const timeConfig = {
     nodeSaleDuration: 7 * 24 * 60 * 60,
     nodeVestingCliffDuration: 120,

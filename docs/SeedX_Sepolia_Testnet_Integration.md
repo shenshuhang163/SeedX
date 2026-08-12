@@ -56,7 +56,7 @@ npm run verify:sepolia
 
 - 测试稳定币是 `USDGTest`，本次部署精度为 6；应用必须从 `SeedXPlatform.stableDecimals()`、`stableUnit()` 或部署配置读取精度，再调用 `parseUnits`，不得把 6 写死为协议常量。
 - 项目代币精度为 18。
-- Sepolia Tier 的单笔 Token 上限是交易前总供应量的 5%（`maxSingleTradeBps=500`），节点释放为 120 秒 cliff、1200 秒总周期；这些是加速测试参数，不是生产参数。
+- Sepolia 非生产/debug Tier 使用 `maxSingleTradeBps=10000` sentinel，关闭普通买入、普通卖出和质押加仓的交易前总供应量比例上限（不是 100% 上限）；稳定币 `minSingleBuy` / `maxSingleBuy`、余额与授权、曲线报价、滑点、储备覆盖、质押 20% 自付比例、70% 总质押率及其他交易条件仍生效。`productionTable=true` 的生产曲线 Tier 仍必须 ≤ 500 bps。节点释放为 120 秒 cliff、1200 秒总周期；这些是加速测试参数，不是生产参数。
 - 质押聚合状态通过 `pledgePosition(address)`读取；节点手续费与盈利税通过 `claimableFees(address)`、`claimableTaxes(address)`读取，不再依赖内部 accumulator/debt getter。
 - 每个 Project 已固化的单笔上限和节点释放时长通过 `tradeAndVestingConfig()`读取；`SeedXPlatform.scaleTiers(scaleTier)`仅代表当前 Tier 默认值，Tier 后续更新不追溯旧 Project。
 - 毕业前交易调用 `SeedXProject`；毕业后 Swap 通过官方 Universal Router。

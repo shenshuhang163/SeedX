@@ -114,13 +114,18 @@ describe("SeedXProjectRules boundaries", function () {
       .to.be.revertedWithCustomError(rules, "SingleTradeLimit");
 
     const supply = units("100");
-    for (const bps of [100n, 500n]) {
+    for (const bps of [100n, 500n, 9_999n]) {
       const maxOut = supply * bps / 10_000n;
       const maxCost = await curve.buyCost(supply, maxOut, WAD);
       expect(await rules.boundedTokensForCash(curveAddress, supply, maxCost, WAD, bps)).to.equal(maxOut);
       await expect(rules.boundedTokensForCash(curveAddress, supply, maxCost + 1n, WAD, bps))
         .to.be.revertedWithCustomError(rules, "SingleTradeLimit");
     }
+
+    const disabledLimitCash = units("250");
+    expect(
+      await rules.boundedTokensForCash(curveAddress, supply, disabledLimitCash, WAD, 10_000)
+    ).to.equal(units("250"));
   });
 
   it("enforces governance hard caps, granularity, lifecycle, and adjustment limits", async function () {
