@@ -112,9 +112,25 @@ async function checkpointedTransaction(
       console.log(`${label}: waiting for submitted transaction ${record.txHash}`);
       receipt = await ethers.provider.waitForTransaction(record.txHash, 1, 300_000);
     }
-  } else {
+    if (receipt?.status !== 1) {
+      const failedAttempt = {
+        ...record,
+        ...transactionRecord(receipt, { status: "failed" })
+      };
+      record = {
+        failedAttempts: [...(record.failedAttempts || []), failedAttempt]
+      };
+      setNested(deployment, pathParts, record);
+      saveDeployment(deployment);
+      console.log(`${label}: retrying after failed transaction ${receipt.hash}`);
+      receipt = null;
+    }
+  }
+
+  if (!receipt) {
     const transaction = await transactionFactory();
     record = {
+      ...record,
       txHash: transaction.hash,
       status: "submitted",
       submittedAt: new Date().toISOString()
@@ -1135,7 +1151,14 @@ async function verifyContractFixes({
     deployment,
     ["transactions", "graduation", "contractFixes", "profitTaxSell"],
     "Sell UserC zero-cost SXSG and charge profit tax",
-    () => project.connect(userC).sell(BigInt(taxPlan.transferAmount), 0)
+    async () => {
+      const seller = project.connect(userC);
+      const amount = BigInt(taxPlan.transferAmount);
+      const gasEstimate = await seller.sell.estimateGas(amount, 0);
+      return seller.sell(amount, 0, {
+        gasLimit: (gasEstimate * 130n + 99n) / 100n
+      });
+    }
   );
   const profitTax = parseEvent(
     taxedSell.receipt,
