@@ -1,7 +1,7 @@
 {
-  "protocolVersion": "seedx_sepolia_20260812_65fb8f0b",
-  "sourceBundleHash": "0x65fb8f0b5ec3de392d20bd0994c36b70b683a0d357869dcc5d51d479043fce2d",
-  "deploymentStartBlock": 11471901,
+  "protocolVersion": "seedx_sepolia_20260812_acbe58ba",
+  "sourceBundleHash": "0xacbe58baf9a65fff31e8d87360772d4cb3f54f8425a49ac774e308a3773ffdb0",
+  "deploymentStartBlock": 11472322,
   "network": {
     "chainId": 11155111,
     "chainIdHex": "0xaa36a7",
@@ -16,21 +16,21 @@
     "faucetUrl": "https://cloud.google.com/application/web3/faucet/ethereum/sepolia"
   },
   "contracts": {
-    "stableTokenAddress": "0xbf2bafbEB88EAf04879beb0B0853aeb5389093f1",
+    "stableTokenAddress": "0x2B3186593e7316F27a99Fe02574F4cBF19C26814",
     "stableTokenSymbol": "USDGTest",
     "stableTokenDecimals": 6,
-    "platformAddress": "0x64DF676Db1F41dce14a9a3b138b48CeCbC6be36F",
-    "platformMultisig": "0x138BC9426b1F2b0F0491328736eeF587D514A9db",
-    "curveTableRegistry": "0xF12cF10a4DE3F4af9eD7a8Df68868080e6624f8f",
-    "projectImplementation": "0x01873dDe51cD323c539ec51e84d3319EBC335223",
-    "projectRules": "0xdF3fe17D4700CD96AEcdBf7E45004e574743441b",
-    "graduationAdapter": "0xfCb5983435C941363c1B216bbb767718eDB460d5",
-    "uniswapV4Hook": "0xd570834569c3e429b7cbB8e6d0e3EB3307dfA200"
+    "platformAddress": "0x2bD7319ECD335e1b467848e422620D16f17060D9",
+    "platformMultisig": "0xdB5c49e0E263551bcEAc93a4853b416f5b997870",
+    "curveTableRegistry": "0xc339082d192a12ffFfc665Dd2675EaAb73D3F9Aa",
+    "projectImplementation": "0x562B74f05FD3c05e84D7beCba2CB3BC2Af05520c",
+    "projectRules": "0xC3Ade286FF2685471Ac230dcD6B5172F9FEDEE99",
+    "graduationAdapter": "0xf2D2938e18f41a7fA2602ca0Bf1e97C6fd7FEb29",
+    "uniswapV4Hook": "0xC49876CC03D68911A944F8E5ab37dd68ec606200"
   },
   "scaleTier": {
     "name": "sepolia-uniswap-v4-debug",
     "id": "0x86522805da929082b0e571cebd9f40404c0c87d96205c3ddb13fe05baacda0ac",
-    "maxSingleTradeBps": 500,
+    "maxSingleTradeBps": 10000,
     "nodeSaleDuration": 604800,
     "nodeVestingCliffDuration": 120,
     "nodeVestingTotalDuration": 1200
@@ -38,14 +38,14 @@
   "projects": {
     "nodeSale": {
       "symbol": "SXSN",
-      "address": "0xf5Fc227CDea59885Ca316c2CbF6b51364eede88b"
+      "address": "0x89b25DDf03eE8A4120472469D054CE33778B5214"
     },
     "graduation": {
       "symbol": "SXSG",
-      "address": "0x17F2daC56F1Fb7598C0F465df30F529A692152aB",
+      "address": "0xE297b33a914AC8aF74122F636d3Ea967caBaB4A9",
       "nodeSubscriber": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
-      "poolId": "0x7f12714d63c8e4fcbc39e79c7a704edd4d75a3f1adb9fb72ea17ba6a66881b63",
-      "lpNftTokenId": "38137"
+      "poolId": "0x60c33356e219e67763f7907caf002d2b0a189023b35438012e40da167673e411",
+      "lpNftTokenId": "38139"
     }
   },
   "projectReadApi": {
