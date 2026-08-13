@@ -326,7 +326,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
       if (this.protocolMismatch) {
         throw new Error(
           this.protocolMismatchReason ||
-            '协议版本或合约地址与当前前端不兼容，请刷新页面或联系平台',
+          '协议版本或合约地址与当前前端不兼容，请刷新页面或联系平台',
         );
       }
     },
@@ -435,10 +435,10 @@ export const useLaunchpadStore = defineStore('launchpad', {
           graduatedAt: pool.graduatedAt != null ? Number(pool.graduatedAt) : current.graduatedAt,
           lpSplits: hasLpSplits
             ? {
-                nodes: Math.round((nodeBps / lpTotal) * 100),
-                creator: Math.round((creatorBps / lpTotal) * 100),
-                platform: Math.round((platformBps / lpTotal) * 100),
-              }
+              nodes: Math.round((nodeBps / lpTotal) * 100),
+              creator: Math.round((creatorBps / lpTotal) * 100),
+              platform: Math.round((platformBps / lpTotal) * 100),
+            }
             : current.lpSplits,
         });
       }
@@ -819,7 +819,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
           }
           if (attempt < maxAttempts && isCreateProjectRefreshError(msg)) {
             message.warning(
-              '建项费 / 档位版本 / 交易有效期已变化，正在刷新参数后重试，请再次确认',
+              '发射手续费 / 档位版本 / 交易有效期已变化，正在刷新参数后重试，请再次确认',
             );
             continue;
           }
@@ -951,7 +951,10 @@ export const useLaunchpadStore = defineStore('launchpad', {
           action === 'unpledge' ||
           action === 'claim_unlocked' ||
           action === 'claim_alt_token' ||
-          action === 'claim_refund'
+          action === 'claim_refund' ||
+          action === 'claim_fees' ||
+          action === 'claim_taxes' ||
+          action === 'lock_node'
         ) {
           await this.refreshTokenBalance(projectAddress);
         }

@@ -194,12 +194,6 @@
             v-if="enabledTiers.length"
             class="space-y-3 rounded-xl border border-white/10 bg-white/[0.02] p-3 font-sans text-xs text-slate-400"
           >
-            <!-- <div class="flex items-start gap-2">
-                <Lock class="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-                <div>
-                  {{ t('launchpad.create.tierHint', { hours: tierNodeSaleDurationHours }) }}
-                </div>
-              </div> -->
             <a-form-item class="mb-0" :label="t('launchpad.create.scaleTier')">
               <a-select
                 v-model:value="selectedScaleTier"
@@ -208,6 +202,16 @@
                 disabled
               />
             </a-form-item>
+            <div class="font-mono text-[12px] leading-relaxed text-slate-500">
+              {{
+                t('launchpad.create.tierFrozenParams', {
+                  saleHours: tierNodeSaleDurationHours,
+                  tradeCap: tierMaxSingleTradeLabel,
+                  cliff: formatDurationSeconds(tierNodeVestingCliffSeconds),
+                  total: formatDurationSeconds(tierNodeVestingTotalSeconds),
+                })
+              }}
+            </div>
           </div>
           <div
             v-else
@@ -740,6 +744,31 @@ const tierNodeSaleDurationHours = computed(() => {
   const seconds = Number(selectedTier.value?.nodeSaleDuration || 604800);
   return Math.max(1, Math.round(seconds / 3600));
 });
+const tierMaxSingleTradeBps = computed(() => {
+  const bps = Number(selectedTier.value?.maxSingleTradeBps);
+  return Number.isFinite(bps) ? bps : undefined;
+});
+const tierMaxSingleTradeLabel = computed(() => {
+  const bps = tierMaxSingleTradeBps.value;
+  if (bps == null) return '-';
+  if (bps >= 10_000) return t('launchpad.create.tierTradeCapDisabled');
+  return t('launchpad.create.tierTradeCapBps', { pct: (bps / 100).toFixed(bps % 100 === 0 ? 0 : 2) });
+});
+const tierNodeVestingCliffSeconds = computed(() =>
+  Number(selectedTier.value?.nodeVestingCliffDuration || 0),
+);
+const tierNodeVestingTotalSeconds = computed(() =>
+  Number(selectedTier.value?.nodeVestingTotalDuration || 0),
+);
+
+function formatDurationSeconds(seconds: number): string {
+  if (!(seconds > 0) || !Number.isFinite(seconds)) return '-';
+  if (seconds < 60) return `${Math.round(seconds)}s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
+  if (seconds < 86400) return `${(seconds / 3600).toFixed(seconds % 3600 === 0 ? 0 : 1)}h`;
+  return `${(seconds / 86400).toFixed(seconds % 86400 === 0 ? 0 : 1)}d`;
+}
+
 const tokenSymbolPattern = /^[A-Z][A-Z0-9]{0,9}$/;
 
 const form = reactive({
@@ -1094,6 +1123,34 @@ function confirmCreateGuards(txParams: CreateProjectTxParams): Promise<boolean> 
     ? `${alt.symbol || 'ALT'} @ ${alt.address} × ${alt.amountPerNode} / node (decimals=${alt.decimals})`
     : t('launchpad.create.confirm.altDisabled');
 
+  const tierSnap = txParams.scaleTierSnapshot as
+    | {
+        maxSingleTradeBps?: number;
+        nodeVestingCliffDuration?: number;
+        nodeVestingTotalDuration?: number;
+      }
+    | undefined;
+  const tradeBps =
+    tierSnap?.maxSingleTradeBps != null
+      ? Number(tierSnap.maxSingleTradeBps)
+      : tierMaxSingleTradeBps.value;
+  const tradeCapLabel =
+    tradeBps == null
+      ? '-'
+      : tradeBps >= 10_000
+        ? t('launchpad.create.tierTradeCapDisabled')
+        : t('launchpad.create.tierTradeCapBps', {
+            pct: (tradeBps / 100).toFixed(tradeBps % 100 === 0 ? 0 : 2),
+          });
+  const cliffSec =
+    tierSnap?.nodeVestingCliffDuration != null
+      ? Number(tierSnap.nodeVestingCliffDuration)
+      : tierNodeVestingCliffSeconds.value;
+  const totalSec =
+    tierSnap?.nodeVestingTotalDuration != null
+      ? Number(tierSnap.nodeVestingTotalDuration)
+      : tierNodeVestingTotalSeconds.value;
+
   const rows = cfg
     ? [
         `${t('launchpad.create.confirm.token')}: ${cfg.tokenName} (${cfg.tokenSymbol})`,
@@ -1101,6 +1158,8 @@ function confirmCreateGuards(txParams: CreateProjectTxParams): Promise<boolean> 
         `${t('launchpad.create.confirm.buySellFee')}: ${ppmToPct(cfg.buyFeeRatePpm)}% / ${ppmToPct(cfg.sellFeeRatePpm)}%`,
         `${t('launchpad.create.confirm.profitTax')}: ${ppmToPct(cfg.profitTaxRatePpm)}%`,
         `${t('launchpad.create.confirm.singleBuy')}: ${cfg.minSingleBuy} – ${cfg.maxSingleBuy} ${stable}`,
+        `${t('launchpad.create.confirm.maxSingleTrade')}: ${tradeCapLabel}`,
+        `${t('launchpad.create.confirm.nodeVesting')}: cliff ${formatDurationSeconds(cliffSec)} / total ${formatDurationSeconds(totalSec)}`,
         `${t('launchpad.create.confirm.feeSplit')}: F${bpsToPct(cfg.feeFloorBps)}%/N${bpsToPct(cfg.feeNodeBps)}%/I${bpsToPct(cfg.feeIssuerBps)}%/P${bpsToPct(cfg.feePlatformBps)}%`,
         `${t('launchpad.create.confirm.taxSplit')}: F${bpsToPct(cfg.taxFloorBps)}%/N${bpsToPct(cfg.taxNodeBps)}%/I${bpsToPct(cfg.taxIssuerBps)}%/P${bpsToPct(cfg.taxPlatformBps)}%`,
         `${t('launchpad.create.confirm.altToken')}: ${altLine}`,

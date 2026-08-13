@@ -102,3 +102,61 @@ export async function mintTestUsdt(amount = '10000', expectedAddress?: string) {
 
   return usdtContract.methods.mint(walletAddress!, rawAmount).send({ from: walletAddress });
 }
+
+/** 读取项目固化的单笔上限与节点释放周期（勿用 Platform.scaleTiers 推断旧项目） */
+export async function getTradeAndVestingConfig(projectAddress: string): Promise<{
+  maxSingleTradeBps: number;
+  nodeVestingCliffDuration: number;
+  nodeVestingTotalDuration: number;
+}> {
+  const projectContract = getProjectContract(projectAddress);
+  const result = (await projectContract.methods.tradeAndVestingConfig().call()) as {
+    maxSingleTradeBps: string | number | bigint;
+    nodeVestingCliffDuration: string | number | bigint;
+    nodeVestingTotalDuration: string | number | bigint;
+  };
+  return {
+    maxSingleTradeBps: Number(result.maxSingleTradeBps),
+    nodeVestingCliffDuration: Number(result.nodeVestingCliffDuration),
+    nodeVestingTotalDuration: Number(result.nodeVestingTotalDuration),
+  };
+}
+
+/** 原子读取用户质押聚合仓位：(amount, debt, costBasis) */
+export async function getPledgePosition(
+  projectAddress: string,
+  userAddress?: string,
+): Promise<{ amount: string; debt: string; costBasis: string }> {
+  assertWeb3Ready();
+  const target = userAddress || walletAddress!;
+  const projectContract = getProjectContract(projectAddress);
+  const result = (await projectContract.methods.pledgePosition(target).call()) as {
+    amount?: string | number | bigint;
+    debt?: string | number | bigint;
+    costBasis?: string | number | bigint;
+    0?: string | number | bigint;
+    1?: string | number | bigint;
+    2?: string | number | bigint;
+  };
+  return {
+    amount: String(result.amount ?? result[0] ?? '0'),
+    debt: String(result.debt ?? result[1] ?? '0'),
+    costBasis: String(result.costBasis ?? result[2] ?? '0'),
+  };
+}
+
+/** claimableFees 已含 lazy 节点收益，勿再累加内部 accumulator */
+export async function getClaimableFees(projectAddress: string, userAddress?: string) {
+  assertWeb3Ready();
+  const target = userAddress || walletAddress!;
+  const projectContract = getProjectContract(projectAddress);
+  return String(await projectContract.methods.claimableFees(target).call());
+}
+
+/** claimableTaxes 已含 lazy 节点收益，勿再累加内部 accumulator */
+export async function getClaimableTaxes(projectAddress: string, userAddress?: string) {
+  assertWeb3Ready();
+  const target = userAddress || walletAddress!;
+  const projectContract = getProjectContract(projectAddress);
+  return String(await projectContract.methods.claimableTaxes(target).call());
+}

@@ -1,4 +1,5 @@
 import { formatAddress } from '@packages/utils';
+import { MAX_SINGLE_TRADE_BPS_DISABLED } from '@packages/web3';
 
 import type {
   CurvePoint,
@@ -21,6 +22,8 @@ import {
   normalizeGovernanceProposal,
   parseGovernanceAmount,
 } from '@/utils/governance';
+
+export { MAX_SINGLE_TRADE_BPS_DISABLED };
 
 const THEME_PALETTES = [
   {
@@ -473,6 +476,25 @@ export function mapProjectDetail(
     buyFeeRate,
     minSingleBuyStable: toNumber(detail.minSingleBuyStable),
     maxSingleBuyStable: toNumber(detail.maxSingleBuyStable),
+    maxSingleTradeBps:
+      onChainState?.maxSingleTradeBps != null
+        ? Number(onChainState.maxSingleTradeBps)
+        : detail.scaleTierSnapshot?.maxSingleTradeBps != null
+          ? Number(detail.scaleTierSnapshot.maxSingleTradeBps)
+          : undefined,
+    nodeVestingCliffDuration:
+      onChainState?.nodeVestingCliffDuration != null
+        ? Number(onChainState.nodeVestingCliffDuration)
+        : detail.scaleTierSnapshot?.nodeVestingCliffDuration != null
+          ? Number(detail.scaleTierSnapshot.nodeVestingCliffDuration)
+          : undefined,
+    nodeVestingTotalDuration:
+      onChainState?.nodeVestingTotalDuration != null
+        ? Number(onChainState.nodeVestingTotalDuration)
+        : detail.scaleTierSnapshot?.nodeVestingTotalDuration != null
+          ? Number(detail.scaleTierSnapshot.nodeVestingTotalDuration)
+          : undefined,
+    nodeTokenUnit: onChainState?.nodeTokenUnit || undefined,
     totalPledged: toNumber(metrics?.supplyPledged),
     lpSplits: resolveLpSplits(fees, pool),
     creatorAddress: detail.issuerAddress,
@@ -637,15 +659,38 @@ export function resolvePledgeTokenMax(freeBalance: number, buyToken: number): nu
 }
 
 /**
+ * 按项目固化的 maxSingleTradeBps 计算单笔 Token 上限。
+ * 返回 null 表示该比例上限已关闭。
+ */
+export function resolveMaxTokenBySingleTradeBps(
+  supply: number,
+  maxSingleTradeBps?: number | null,
+): number | null {
+  if (!(supply > 0)) return null;
+  const bps =
+    maxSingleTradeBps == null || !Number.isFinite(Number(maxSingleTradeBps))
+      ? 100
+      : Number(maxSingleTradeBps);
+  if (bps >= MAX_SINGLE_TRADE_BPS_DISABLED) return null;
+  if (bps <= 0) return null;
+  return Math.floor((supply * bps) / 10_000);
+}
+
+/**
  * 目标买入量有效范围：
  * - 下限：满足 C≤N、自付≥20%、单笔最小买入的推荐值
- * - 上限：总供应量 1%，以及按地板价估算的单笔最大买入
+ * - 上限：项目固化 maxSingleTradeBps（10000 时跳过），以及按地板价估算的单笔最大买入
  */
 export function resolveBuyTokenRange(
   pledgeToken: number,
   project?: Pick<
     Project,
-    'floorPrice' | 'buyFeeRate' | 'minSingleBuyStable' | 'maxSingleBuyStable' | 'supply'
+    | 'floorPrice'
+    | 'buyFeeRate'
+    | 'minSingleBuyStable'
+    | 'maxSingleBuyStable'
+    | 'supply'
+    | 'maxSingleTradeBps'
   >,
 ): { min: number; max: number | null } {
   const min =
@@ -653,7 +698,7 @@ export function resolveBuyTokenRange(
     (pledgeToken > 0 ? Math.max(1, Math.ceil(pledgeToken)) : 1);
 
   const supply = project?.supply ?? 0;
-  const maxBySupply = supply > 0 ? Math.floor(supply / 100) : null;
+  const maxBySupply = resolveMaxTokenBySingleTradeBps(supply, project?.maxSingleTradeBps);
 
   const floorPrice = project?.floorPrice ?? 0;
   const buyFeeRate = project?.buyFeeRate ?? 0.02;
@@ -711,8 +756,8 @@ const PLEDGE_REASON_MESSAGES: Record<
     en: 'Post-trade pledge ratio would exceed 70%; increase buy or reduce pledge.',
   },
   SINGLE_TRADE_LIMIT: {
-    zh: '买入不得超过当前总供应量的 1%，请减小本次新增买入数量。',
-    en: 'Buy amount cannot exceed 1% of current supply; decrease the buy amount.',
+    zh: '买入超过项目单笔供应量比例上限（maxSingleTradeBps），请减小本次新增买入数量。',
+    en: 'Buy amount exceeds the project maxSingleTradeBps supply cap; decrease the buy amount.',
   },
   STABLE_BALANCE: {
     zh: 'Stable 余额不足，请减少买入数量或补充稳定币。',

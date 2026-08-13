@@ -6,7 +6,10 @@ export const SEPOLIA_CHAIN_ID = 11155111;
 export const TOKEN_DECIMALS = 18;
 
 /** 前端对齐的 SeedX 协议基线，须与 /api/config/public.protocolVersion 一致 */
-export const EXPECTED_PROTOCOL_VERSION = 'seedx_sepolia_20260726_1a7f3ee7';
+export const EXPECTED_PROTOCOL_VERSION = 'seedx_sepolia_20260812_acbe58ba';
+
+/** maxSingleTradeBps=10000 为关闭供应量比例上限的 sentinel（不是 100%） */
+export const MAX_SINGLE_TRADE_BPS_DISABLED = 10_000;
 
 export interface Web3NetworkConfig {
   chainId: number;
@@ -46,10 +49,11 @@ const configs: Record<string, Web3NetworkConfig> = {
     rpcUrl: 'https://thrilling-intensive-dew.ethereum-sepolia.quiknode.pro/6b26040921a8be6333d8022b233eb0c1c3719784/',
     explorerUrl: 'https://sepolia.etherscan.io',
     UsdtAbi,
-    UsdtAddress: '0x4a9Aa559819F0614265C7D860952a370318C50fD',
+    // 本地兜底地址；运行时以 /api/config/public 覆盖（见 applyPublicWeb3Config）
+    UsdtAddress: '0x2B3186593e7316F27a99Fe02574F4cBF19C26814',
     UsdtDecimals: 6,
     SeedXPlatformAbi,
-    SeedXPlatformAddress: '0x870235185e6FaF8dEBa62cc821e9A792d77C4558',
+    SeedXPlatformAddress: '0x2bD7319ECD335e1b467848e422620D16f17060D9',
   },
   production: {
     chainId: SEPOLIA_CHAIN_ID,
@@ -59,16 +63,16 @@ const configs: Record<string, Web3NetworkConfig> = {
     rpcUrl: 'https://thrilling-intensive-dew.ethereum-sepolia.quiknode.pro/6b26040921a8be6333d8022b233eb0c1c3719784/',
     explorerUrl: 'https://sepolia.etherscan.io',
     UsdtAbi,
-    UsdtAddress: '0x4a9Aa559819F0614265C7D860952a370318C50fD',
+    UsdtAddress: '0x2B3186593e7316F27a99Fe02574F4cBF19C26814',
     UsdtDecimals: 6,
     SeedXPlatformAbi,
-    SeedXPlatformAddress: '0x870235185e6FaF8dEBa62cc821e9A792d77C4558',
+    SeedXPlatformAddress: '0x2bD7319ECD335e1b467848e422620D16f17060D9',
   },
 };
 
-/** Sepolia 20260726 交接包 source bundle SHA-256 */
+/** Sepolia 20260812 交接包 source bundle SHA-256（无 0x 前缀） */
 export const EXPECTED_SOURCE_BUNDLE_HASH =
-  '1a7f3ee7fe7c7a2a37df3856636f1a48acb6243862044ab0a51f999f45993e6d';
+  'acbe58baf9a65fff31e8d87360772d4cb3f54f8425a49ac774e308a3773ffdb0';
 
 export const TESTNET_FAUCET_URL =
   'https://cloud.google.com/application/web3/faucet/ethereum/sepolia';

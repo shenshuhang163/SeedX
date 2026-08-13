@@ -285,7 +285,7 @@ const OPERATION_LEDGER_ACTION_MAP: StatusMap = {
   platform_income_recorded: { label: '平台收入入账', color: 'green' },
   scaletierupdated: { label: '平台 Scale Tier 更新', color: 'blue' },
   scaletierversionupdated: { label: '平台 Scale Tier 链上版本更新', color: 'blue' },
-  creationfeeupdated: { label: '建项费更新', color: 'blue' },
+  creationfeeupdated: { label: '发射手续费更新', color: 'blue' },
   transactionsubmitted: { label: '多签交易提交', color: 'orange' },
   transactionapproved: { label: '多签交易批准', color: 'orange' },
   transactionexecuted: { label: '多签交易执行', color: 'green' },

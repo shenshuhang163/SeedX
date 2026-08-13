@@ -25,7 +25,13 @@ export interface PublicConfigScaleTier {
   defaultNodePrice: string;
   maxNodePrice?: string;
   maxNodePurchaseBps?: number;
+  /** 单笔买卖/质押占交易前 totalSupply 上限（bps）；10000=关闭该比例上限 */
+  maxSingleTradeBps?: number;
   nodeSaleDuration?: number;
+  /** 节点释放 cliff 秒数；创建时从 Tier 固化 */
+  nodeVestingCliffDuration?: number;
+  /** 节点释放总周期秒数（须 > cliff）；创建时从 Tier 固化 */
+  nodeVestingTotalDuration?: number;
   governanceVotingPeriod: number;
   governanceTimelock: number;
   graduationMinTradingDuration: number;
@@ -33,6 +39,13 @@ export interface PublicConfigScaleTier {
   graduationVolumeWindow?: number;
   curveParamsHash: string;
   curvePointsHash?: string;
+  curveCodeHash?: string;
+  curveRuntimeCodeHash?: string;
+  curveFactoryCreated?: boolean;
+  curveRegistered?: boolean;
+  curveProductionTable?: boolean;
+  dependencyIntegrityVerified?: boolean;
+  integritySnapshotBlock?: number;
   enabled: boolean;
 }
 
@@ -109,7 +122,10 @@ export interface ScaleTierSnapshot {
   defaultNodePrice?: string;
   maxNodePrice?: string;
   maxNodePurchaseBps?: number;
+  maxSingleTradeBps?: number;
   nodeSaleDuration?: number;
+  nodeVestingCliffDuration?: number;
+  nodeVestingTotalDuration?: number;
   governanceVotingPeriod?: number;
   governanceTimelock?: number;
   graduationMinTradingDuration?: number;
@@ -117,6 +133,13 @@ export interface ScaleTierSnapshot {
   graduationVolumeWindow?: number;
   curveParamsHash?: string;
   curvePointsHash?: string;
+  curveCodeHash?: string;
+  curveRuntimeCodeHash?: string;
+  curveFactoryCreated?: boolean;
+  curveRegistered?: boolean;
+  curveProductionTable?: boolean;
+  dependencyIntegrityVerified?: boolean;
+  integritySnapshotBlock?: number;
   enabled?: boolean;
   m1?: string;
   m2?: string;
@@ -202,6 +225,17 @@ export interface OnChainProjectState {
   chainId?: number;
   blockNumber?: number;
   projectState?: ProjectState | string;
+  issuer?: string;
+  platformPayout?: string;
+  stableToken?: string;
+  /** 稳定币真实精度；勿写死 6/18 */
+  stableTokenDecimals?: number;
+  curveTable?: string;
+  curveParamsHash?: string;
+  altToken?: string;
+  altTokenDecimals?: number;
+  altTokenPerNode?: string;
+  altTokenPerNodeWei?: string;
   currentPrice?: string;
   floorPrice?: string;
   supplyTotal?: string;
@@ -221,11 +255,20 @@ export interface OnChainProjectState {
   nodeSold?: number;
   nodeCount?: number;
   nodePriceStable?: string;
+  nodeTargetStable?: string;
+  nodeTokenUnit?: string;
   nodeProgressPct?: string;
   nodeSaleDeadline?: number;
   tradingStartedAt?: number;
   volume30d?: string;
+  graduationWindowVolume?: string;
   maxNodePurchaseBps?: number;
+  /** 项目创建时固化的单笔供应量比例上限（bps）；10000=关闭 */
+  maxSingleTradeBps?: number;
+  /** 项目创建时固化的节点 cliff 秒数 */
+  nodeVestingCliffDuration?: number;
+  /** 项目创建时固化的节点总释放秒数 */
+  nodeVestingTotalDuration?: number;
   graduationAnnounceTime?: number;
   graduationExecuteAt?: number;
   graduationNotice?: number;
@@ -517,6 +560,45 @@ export interface NormalizedProjectConfig {
   altToken: AltTokenConfigSnapshot;
 }
 
+/** 创建预览派生摘要；字段对齐后端 ProjectionSummary */
+export interface ProjectionSummary {
+  nodeCount?: string;
+  nodePrice?: string;
+  nodeTargetStable?: string;
+  openingTotalSupply?: string;
+  tenXMarketPrice?: string;
+  tenXTotalSupply?: string;
+  tenXMarketCap?: string;
+  tenXAdditionalStable?: string;
+  tenXFloorPrice?: string;
+  tenXFloorPool?: string;
+  tenXMarketPool?: string;
+  tenXFloorToPriceRatio?: string;
+  tenXExternalStableWithPledge?: string;
+  nodeTokenUnit?: string;
+  nodeSupply?: string;
+  floorPrice?: string;
+  minSingleBuy?: string;
+  maxSingleBuy?: string;
+  nodeSaleDuration?: number;
+  maxSingleTradeBps?: number;
+  nodeVestingCliffDuration?: number;
+  nodeVestingTotalDuration?: number;
+  curveSnapshotBlock?: number;
+  curveTableVerified?: boolean;
+  projectionModel?: string;
+  /** @deprecated 兼容旧字段，优先用 nodeTargetStable */
+  nodeFundraiseStable?: string;
+  /** @deprecated 兼容旧字段，优先用 openingTotalSupply */
+  estimatedOpenSupply?: string;
+  /** @deprecated 兼容旧字段，优先用 tenXFloorPrice / floorPrice */
+  estimatedOpenFloor?: string;
+  /** @deprecated 兼容旧字段，优先用 tenXFloorPool */
+  estimatedFloorPool?: string;
+  /** @deprecated 兼容旧字段，优先用 tenXMarketPool */
+  estimatedMarketPool?: string;
+}
+
 export interface ProjectPreviewResult {
   valid: boolean;
   symbolAvailable: boolean;
@@ -524,19 +606,7 @@ export interface ProjectPreviewResult {
   normalizedConfig?: NormalizedProjectConfig;
   scaleTierSnapshot: ScaleTierSnapshot;
   creationFee?: string;
-  projection: {
-    nodeTargetStable?: string;
-    nodeTokenUnit?: string;
-    nodeSupply?: string;
-    floorPrice?: string;
-    nodeFundraiseStable: string;
-    estimatedOpenSupply: string;
-    estimatedOpenFloor: string;
-    estimatedFloorPool: string;
-    estimatedMarketPool: string;
-    minSingleBuy: string;
-    maxSingleBuy: string;
-  };
+  projection: ProjectionSummary;
   snapshotBlock?: number;
 }
 
@@ -1034,19 +1104,39 @@ export interface UserPosition {
   projectAddress: string;
   tokenSymbol?: string;
   tokenName?: string;
+  state?: ProjectState | string;
+  updatedAt?: string;
   tokenBalance: string;
+  /** 成本基数为 0 的自由余额（转账所得）；卖出时按合约利润税规则处理 */
+  zeroCostBalance?: string;
   costBasisStable: string;
+  nodeTokenAmount?: string;
+  nodeLockedTotal?: string;
+  unreleasedNodeToken?: string;
+  nodeReleaseProgressPct?: string;
+  /** 节点锁仓开始时间，RFC3339 */
+  nodeStartedAt?: string;
+  votingPower?: string;
+  isFullNode?: boolean;
   nodeCount?: number;
+  /** 来自链上 pledgePosition(user).amount */
   pledgedAmount?: string;
+  /** 来自链上 pledgePosition(user).debt */
   pledgeDebtStable?: string;
+  /** 来自链上 pledgePosition(user).costBasis */
   pledgeCostBasisStable?: string;
+  /** 完整可领手续费（已含 lazy 节点收益），勿二次累加 */
   claimableFeeStable?: string;
+  /** 完整可领盈利税（已含 lazy 节点收益），勿二次累加 */
   claimableTaxStable?: string;
   claimableUnlockedToken?: string;
   claimableAltToken?: string;
   altTokenLocked?: string;
   altTokenClaimed?: string;
-  votingPower?: string;
+  nodeCostBasisTotal?: string;
+  nodeCostBasisClaimed?: string;
+  points?: string;
+  referrerAddress?: string;
 }
 
 export interface UserTransactionItem {

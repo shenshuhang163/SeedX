@@ -95,7 +95,7 @@ const REVERT_MESSAGES: Record<string, string> = {
   SelfPayTooLow: '自付比例低于 20%，请提高买入量对应的自付金额或减少质押信用',
   InvalidPledgeAmount: '质押数量、余额或全局质押比例不合法',
   InvalidTradeAmount: '交易金额、余额或单笔范围不合法',
-  SingleTradeLimit: '单笔超过总供应量 1%，请拆分交易',
+  SingleTradeLimit: '单笔超过项目供应量比例上限（maxSingleTradeBps），请拆分交易',
   SlippageExceeded: '报价已变化并超过滑点，请重新报价',
   InsufficientReserve: '项目储备不足，当前交易无法执行',
   SymbolAlreadyUsed: '该 Token 符号已被占用',

@@ -39,7 +39,8 @@ import {
 } from '@/utils/projectMapper';
 import { getTxAmountSign } from '@/utils/txMapper';
 
-type ActiveTab = 'swap' | 'node' | 'pledge' | 'capsule' | 'governance' | 'events';
+type ActiveTab = 'swap' | 'node' | 'pledge' | 'capsule' | 'earnings' | 'governance' | 'events';
+type NodeEarningsAction = 'claim_fees' | 'claim_taxes' | 'claim_unlocked';
 type SwapInputAsset = 'cash' | 'token';
 
 const route = useRoute();
@@ -68,6 +69,11 @@ const nodePurchaseLoading = ref(false);
 const nodePurchaseStatus = ref('');
 const nodeActionLoading = ref(false);
 const nodeActionStatus = ref('');
+const earningsActionLoading = ref<NodeEarningsAction | null>(null);
+const earningsActionStatus = ref('');
+const lockNodeInput = ref(0);
+const lockNodeLoading = ref(false);
+const lockNodeStatus = ref('');
 const pledgeLockLoading = ref(false);
 const pledgeLockStatus = ref('');
 /** 默认质押量；买入范围由 /api/quotes/pledge-buy-range 精确计算 */
@@ -103,6 +109,50 @@ const hasAltToken = computed(() => {
 const altTokenPerNodeAmount = computed(() => Number(project.value?.altTokenPerNode || 0));
 const nodeAltTokenRequired = computed(() => nodeInput.value * altTokenPerNodeAmount.value);
 const claimableAltToken = computed(() => Number(projectPosition.value?.claimableAltToken || 0));
+const claimableFeeStable = computed(() => Number(projectPosition.value?.claimableFeeStable || 0));
+const claimableTaxStable = computed(() => Number(projectPosition.value?.claimableTaxStable || 0));
+const claimableUnlockedToken = computed(() =>
+  Number(projectPosition.value?.claimableUnlockedToken || 0),
+);
+const nodeReleaseProgressPct = computed(() =>
+  Number(projectPosition.value?.nodeReleaseProgressPct || 0),
+);
+const unreleasedNodeToken = computed(() =>
+  Number(projectPosition.value?.unreleasedNodeToken || 0),
+);
+const nodeTokenUnitAmount = computed(() => {
+  const fromChain = Number(project.value?.nodeTokenUnit || 0);
+  if (Number.isFinite(fromChain) && fromChain > 0) return fromChain;
+  const p = project.value;
+  if (p && p.totalNodes > 0 && p.maxSupply > 0) {
+    return p.maxSupply / p.totalNodes;
+  }
+  return 0;
+});
+const hasActiveNodeIdentity = computed(
+  () => unreleasedNodeToken.value > 0 || projectPosition.value?.isFullNode === true,
+);
+const needsClaimAltBeforeLock = computed(
+  () =>
+    !hasActiveNodeIdentity.value &&
+    hasAltToken.value &&
+    claimableAltToken.value > 0,
+);
+const nodeVestingCliffLabel = computed(() =>
+  formatVestingDuration(Number(project.value?.nodeVestingCliffDuration || 0)),
+);
+const nodeVestingTotalLabel = computed(() =>
+  formatVestingDuration(Number(project.value?.nodeVestingTotalDuration || 0)),
+);
+
+function formatVestingDuration(seconds: number): string {
+  if (!(seconds > 0) || !Number.isFinite(seconds)) return '-';
+  if (seconds < 60) return `${Math.round(seconds)}s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
+  if (seconds < 86400) return `${(seconds / 3600).toFixed(seconds % 3600 === 0 ? 0 : 1)}h`;
+  return `${(seconds / 86400).toFixed(seconds % 86400 === 0 ? 0 : 1)}d`;
+}
+
 const projectPool = computed(() => {
   const id = project.value?.id;
   return id ? store.getPoolByProject(id) : undefined;
@@ -161,6 +211,16 @@ watch(
 );
 
 watch(
+  nodeTokenUnitAmount,
+  (min) => {
+    if (min > 0 && (!(lockNodeInput.value > 0) || lockNodeInput.value < min)) {
+      lockNodeInput.value = min;
+    }
+  },
+  { immediate: true },
+);
+
+watch(
   () => activeTab.value,
   (tab) => {
     if (tab === 'governance') {
@@ -168,6 +228,9 @@ watch(
     }
     if (tab === 'capsule') {
       void loadProjectPool();
+    }
+    if (tab === 'earnings' && store.walletConnected && project.value?.id) {
+      void store.loadProjectDetail(project.value.id);
     }
     if (tab === 'pledge' && store.walletConnected && project.value?.id) {
       void store.refreshTokenBalance(project.value.id);
@@ -575,6 +638,11 @@ function formatSwapQuoteNum(value?: string | number | null): string {
   return n.toFixed(4);
 }
 
+function formatClaimAmount(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0';
+  return value.toLocaleString(undefined, { maximumFractionDigits: 6 });
+}
+
 function formatUsdAmount(value: number) {
   if (!value) return t('launchpad.list.dash');
   if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(2)}M`;
@@ -718,6 +786,7 @@ const tabs = computed(() => {
     { id: 'node', label: t('launchpad.detail.tabs.node') },
     { id: 'pledge', label: t('launchpad.detail.tabs.pledge') },
     { id: 'capsule', label: t('launchpad.detail.tabs.lp') },
+    { id: 'earnings', label: t('launchpad.detail.tabs.earnings') },
   ];
 
   // if (project.value?.status === 'curve_trading' || project.value?.status === 'graduated') {
@@ -742,6 +811,13 @@ const canCurveSwap = computed(() => project.value?.lifecycleState === 'trading')
 const canCurveBuy = canCurveSwap;
 const canCurveSell = canCurveSwap;
 const canPledge = canCurveSwap;
+const canClaimNodeEarnings = computed(() => {
+  const lifecycle = project.value?.lifecycleState;
+  const status = project.value?.status;
+  if (lifecycle === 'node_sale' || status === 'node_sale') return false;
+  if (lifecycle === 'launch_failed') return false;
+  return true;
+});
 
 const swapLockedReason = computed(() => {
   const state = project.value?.lifecycleState;
@@ -1225,6 +1301,129 @@ async function handleNodeLifecycleAction(
   }
 }
 
+async function handleNodeEarningsClaim(action: NodeEarningsAction) {
+  const p = project.value;
+  if (!p) return;
+
+  if (!walletConnected.value) {
+    message.warning(t('launchpad.detail.swap.messages.connectWallet'));
+    return;
+  }
+
+  if (!canClaimNodeEarnings.value) {
+    message.warning(t('launchpad.detail.earnings.locked.default.title'));
+    return;
+  }
+
+  const claimableMap: Record<NodeEarningsAction, number> = {
+    claim_fees: claimableFeeStable.value,
+    claim_taxes: claimableTaxStable.value,
+    claim_unlocked: claimableUnlockedToken.value,
+  };
+  if (claimableMap[action] <= 0) {
+    message.warning(t('launchpad.detail.earnings.messages.nothingToClaim'));
+    return;
+  }
+
+  earningsActionLoading.value = action;
+  earningsActionStatus.value = t('launchpad.detail.earnings.messages.awaitingSignature');
+
+  try {
+    await store.executeProjectAction(p.id, action);
+    const successMap: Record<NodeEarningsAction, string> = {
+      claim_fees: t('launchpad.detail.earnings.messages.feesClaimed', {
+        stableSymbol: store.stableTokenSymbol,
+      }),
+      claim_taxes: t('launchpad.detail.earnings.messages.taxesClaimed', {
+        stableSymbol: store.stableTokenSymbol,
+      }),
+      claim_unlocked: t('launchpad.detail.earnings.messages.unlockedClaimed', {
+        symbol: p.symbol,
+      }),
+    };
+    showSuccess(successMap[action]);
+  } catch (error: any) {
+    message.error(
+      error?.response?.data?.message ||
+        error?.message ||
+        t('launchpad.detail.earnings.messages.actionFailed'),
+    );
+  } finally {
+    earningsActionLoading.value = null;
+    earningsActionStatus.value = '';
+  }
+}
+
+function applyLockNodeAmount(kind: 'min' | 'max') {
+  if (kind === 'min') {
+    lockNodeInput.value = nodeTokenUnitAmount.value || 0;
+    return;
+  }
+  lockNodeInput.value = freePledgeBalance.value || 0;
+}
+
+async function handleLockNode() {
+  const p = project.value;
+  if (!p) return;
+
+  if (!walletConnected.value) {
+    message.warning(t('launchpad.detail.swap.messages.connectWallet'));
+    return;
+  }
+
+  if (!canClaimNodeEarnings.value) {
+    message.warning(t('launchpad.detail.earnings.locked.default.title'));
+    return;
+  }
+
+  if (hasActiveNodeIdentity.value) {
+    message.warning(t('launchpad.detail.earnings.lockNode.activeDesc'));
+    return;
+  }
+
+  if (needsClaimAltBeforeLock.value) {
+    message.warning(t('launchpad.detail.earnings.lockNode.claimAltFirst'));
+    return;
+  }
+
+  const min = nodeTokenUnitAmount.value;
+  const amount = Number(lockNodeInput.value);
+  const balance = freePledgeBalance.value;
+  if (!(min > 0) || !(amount >= min) || amount > balance) {
+    message.warning(
+      t('launchpad.detail.earnings.messages.invalidLockAmount', {
+        min: formatClaimAmount(min),
+        symbol: p.symbol,
+      }),
+    );
+    return;
+  }
+
+  lockNodeLoading.value = true;
+  lockNodeStatus.value = t('launchpad.detail.earnings.messages.lockAwaitingSignature');
+
+  try {
+    await store.executeProjectAction(p.id, 'lock_node', {
+      tokenAmount: String(amount),
+    });
+    showSuccess(
+      t('launchpad.detail.earnings.messages.lockSuccess', {
+        amount: formatClaimAmount(amount),
+        symbol: p.symbol,
+      }),
+    );
+  } catch (error: any) {
+    message.error(
+      error?.response?.data?.message ||
+        error?.message ||
+        t('launchpad.detail.earnings.messages.lockFailed'),
+    );
+  } finally {
+    lockNodeLoading.value = false;
+    lockNodeStatus.value = '';
+  }
+}
+
 function applyRecommendedBuyToken(kind: 'min' | 'max') {
   const range = pledgeBuyRange.value;
   if (!range?.rangeAvailable) return;
@@ -1324,10 +1523,12 @@ async function handlePledgeLock() {
 
 function statusLabel(status: string) {
   if (status === 'node_sale') return t('launchpad.list.status.nodeSale');
-  if (status === 'curve_trading') return t('launchpad.list.status.curve');
+  if (status === 'curve_trading' || status === 'trading') return t('launchpad.list.status.curve');
+  if (status === 'graduating') return t('launchpad.list.status.graduating');
   if (status === 'graduated') return t('launchpad.list.status.graduated');
+  if (status === 'launch_failed') return t('launchpad.list.status.launchFailed');
   if (status === 'upcoming') return t('launchpad.list.status.upcoming');
-  return status.replace('_', ' ');
+  return status.replace(/_/g, ' ');
 }
 
 function txDirection(tx: TxHistory) {
@@ -1745,19 +1946,6 @@ function eventTypeBadge(type: string) {
             class="flex flex-grow flex-col justify-between space-y-4"
           >
             <div class="space-y-4 font-sans">
-              <div class="flex items-center justify-between font-mono">
-                <!-- <span
-                  class="text-xs"
-                  :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-400'"
-                >
-                  {{ t('launchpad.detail.swap.moduleTitle') }}
-                </span> -->
-                <!-- <span
-                  class="rounded border border-amber-400/20 bg-amber-500/5 px-1.5 py-0.5 font-mono text-[12px] text-amber-600 uppercase"
-                >
-                  {{ t('launchpad.detail.swap.avmBadge') }}
-                </span> -->
-              </div>
 
               <div
                 v-if="!canCurveSwap"
@@ -2539,6 +2727,38 @@ function eventTypeBadge(type: string) {
           <div v-else-if="activeTab === 'capsule'" class="space-y-5 text-left font-mono text-xs">
             <div
               v-if="graduationFeatureEnabled"
+              class="flex flex-wrap items-center justify-end gap-2"
+            >
+              <button
+                type="button"
+                class="flex cursor-pointer items-center gap-1 rounded border px-2 py-1 text-[12px] font-bold transition-all"
+                :class="
+                  theme.isLight
+                    ? 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50'
+                    : 'border-sky-500/30 bg-slate-950/60 text-sky-300 hover:bg-sky-500/10'
+                "
+                :disabled="poolLoading"
+                @click="loadProjectPool"
+              >
+                <RefreshCw class="h-3 w-3" :class="poolLoading ? 'animate-spin' : ''" />
+                <span>{{ t('launchpad.detail.graduation.refreshPool') }}</span>
+              </button>
+              <span
+                class="rounded border px-2 py-1 text-[12px] font-bold uppercase"
+                :class="
+                  canCollectGraduationFees
+                    ? 'border-sky-400/25 bg-sky-400/10 text-sky-500'
+                    : canExecuteGraduation
+                      ? 'border-amber-400/30 bg-amber-400/10 text-amber-500'
+                      : 'border-emerald-400/25 bg-emerald-400/10 text-emerald-500'
+                "
+              >
+                {{ statusLabel(graduationPhase || project.status) }}
+              </span>
+            </div>
+
+            <div
+              v-if="graduationFeatureEnabled"
               class="space-y-4 rounded-2xl border p-5 transition-colors"
               :class="
                 theme.isLight
@@ -2546,49 +2766,19 @@ function eventTypeBadge(type: string) {
                   : 'border-sky-500/20 bg-sky-500/[0.06] text-slate-200'
               "
             >
-              <div class="flex items-start justify-between gap-3">
-                <div class="space-y-2">
-                  <div
-                    class="font-bold mb-2"
-                    :class="theme.isLight ? 'text-indigo-700' : 'text-sky-300'"
-                  >
-                    {{ t('launchpad.detail.graduation.consoleTitle') }}
-                  </div>
-                  <p
-                    class="font-sans text-[12px] leading-relaxed"
-                    :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
-                  >
-                    {{ t('launchpad.detail.graduation.consoleDesc') }}
-                  </p>
-                </div>
-                <div class="flex shrink-0 items-center gap-2">
-                  <button
-                    type="button"
-                    class="flex cursor-pointer items-center gap-1 rounded border px-2 py-1 text-[12px] font-bold transition-all"
-                    :class="
-                      theme.isLight
-                        ? 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50'
-                        : 'border-sky-500/30 bg-slate-950/60 text-sky-300 hover:bg-sky-500/10'
-                    "
-                    :disabled="poolLoading"
-                    @click="loadProjectPool"
-                  >
-                    <RefreshCw class="h-3 w-3" :class="poolLoading ? 'animate-spin' : ''" />
-                    <span>{{ t('launchpad.detail.graduation.refreshPool') }}</span>
-                  </button>
-                  <span
-                    class="rounded border px-2 py-1 text-[12px] font-bold uppercase"
-                    :class="
-                      canCollectGraduationFees
-                        ? 'border-sky-400/25 bg-sky-400/10 text-sky-500'
-                        : canExecuteGraduation
-                          ? 'border-amber-400/30 bg-amber-400/10 text-amber-500'
-                          : 'border-emerald-400/25 bg-emerald-400/10 text-emerald-500'
-                    "
-                  >
-                    {{ graduationPhase || project.status }}
-                  </span>
-                </div>
+              <div class="space-y-2">
+                <!-- <div
+                  class="font-bold mb-2"
+                  :class="theme.isLight ? 'text-indigo-700' : 'text-sky-300'"
+                >
+                  {{ t('launchpad.detail.graduation.consoleTitle') }}
+                </div> -->
+                <p
+                  class="font-sans text-[13px] leading-relaxed"
+                  :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+                >
+                  {{ t('launchpad.detail.graduation.consoleDesc') }}
+                </p>
               </div>
 
               <div
@@ -3110,6 +3300,440 @@ function eventTypeBadge(type: string) {
                 }}
               </span>
             </div>
+          </div>
+
+          <!-- NODE EARNINGS TAB -->
+          <div v-else-if="activeTab === 'earnings'" class="space-y-4 text-left font-sans">
+            <div
+              v-if="!canClaimNodeEarnings"
+              class="flex flex-col gap-2.5 rounded-xl border p-4 text-xs transition-colors"
+              :class="
+                theme.isLight
+                  ? 'border-amber-200 bg-amber-50/50 text-slate-700'
+                  : 'border-amber-500/20 bg-amber-500/5 text-slate-300'
+              "
+            >
+              <div class="flex items-center gap-2 font-bold text-amber-600">
+                <AlertCircle class="h-4 w-4 shrink-0" />
+                <span>
+                  {{
+                    swapLockedReason === 'launch_failed'
+                      ? t('launchpad.detail.earnings.locked.launch_failed.title')
+                      : t('launchpad.detail.earnings.locked.default.title')
+                  }}
+                </span>
+              </div>
+              <p
+                class="leading-relaxed"
+                :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+              >
+                {{
+                  swapLockedReason === 'launch_failed'
+                    ? t('launchpad.detail.earnings.locked.launch_failed.desc')
+                    : t('launchpad.detail.earnings.locked.default.desc')
+                }}
+              </p>
+              <button
+                v-if="swapLockedReason === 'node_sale' || project.status === 'node_sale'"
+                type="button"
+                class="mt-1.5 w-full cursor-pointer rounded-lg border py-2 text-center font-mono font-bold tracking-tight transition-all"
+                :class="
+                  theme.isLight
+                    ? 'border-amber-300 bg-amber-100/70 text-amber-800 hover:bg-amber-100'
+                    : 'border-amber-500/20 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                "
+                @click="activeTab = 'node'"
+              >
+                {{ t('launchpad.detail.swap.navigateToNode') }}
+              </button>
+            </div>
+
+            <template v-else>
+            <div class="space-y-1">
+              <!-- <div
+                class="font-mono text-xs font-bold"
+                :class="theme.isLight ? 'text-indigo-700' : 'text-sky-300'"
+              >
+                {{ t('launchpad.detail.earnings.title') }}
+              </div> -->
+              <p
+                class="text-[12px] leading-relaxed"
+                :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+              >
+                {{
+                  t('launchpad.detail.earnings.desc', {
+                    stableSymbol: store.stableTokenSymbol,
+                    symbol: project.symbol,
+                  })
+                }}
+              </p>
+              <p
+                v-if="nodeVestingCliffLabel !== '-' && nodeVestingTotalLabel !== '-'"
+                class="mt-1 font-mono text-[11px] text-slate-500"
+              >
+                {{
+                  t('launchpad.detail.earnings.vestingSchedule', {
+                    cliff: nodeVestingCliffLabel,
+                    total: nodeVestingTotalLabel,
+                  })
+                }}
+              </p>
+            </div>
+
+            <div
+              v-if="!walletConnected"
+              class="rounded-xl border px-3 py-3 text-[12px]"
+              :class="
+                theme.isLight
+                  ? 'border-amber-200 bg-amber-50 text-amber-800'
+                  : 'border-amber-400/20 bg-amber-500/5 text-amber-200'
+              "
+            >
+              {{ t('launchpad.detail.earnings.connectHint') }}
+            </div>
+
+            <div
+              v-if="walletConnected && (nodeReleaseProgressPct > 0 || unreleasedNodeToken > 0)"
+              class="rounded-xl border px-3 py-3 text-[12px]"
+              :class="
+                theme.isLight
+                  ? 'border-slate-200 bg-slate-50 text-slate-700'
+                  : 'border-white/10 bg-white/[0.02] text-slate-300'
+              "
+            >
+              <div class="flex justify-between gap-3 font-mono">
+                <span>{{ t('launchpad.detail.earnings.releaseProgress') }}</span>
+                <span class="font-bold">{{ nodeReleaseProgressPct.toFixed(2) }}%</span>
+              </div>
+              <div class="mt-1 flex justify-between gap-3 font-mono text-[11px] opacity-80">
+                <span>{{ t('launchpad.detail.earnings.unreleased') }}</span>
+                <span>
+                  {{ formatClaimAmount(unreleasedNodeToken) }}
+                  {{ project.symbol }}
+                </span>
+              </div>
+            </div>
+
+            <div class="space-y-3">
+              <div
+                class="space-y-3 rounded-xl border p-4"
+                :class="
+                  theme.isLight
+                    ? 'border-slate-200 bg-white/80 text-slate-800'
+                    : 'border-white/10 bg-white/[0.02] text-slate-200'
+                "
+              >
+                <div class="flex items-start justify-between gap-6">
+                  <div class="space-y-1">
+                    <div class="text-[13px] font-bold">
+                      {{ t('launchpad.detail.earnings.claimFees') }}
+                    </div>
+                    <!-- <p
+                      class="text-[12px]"
+                      :class="theme.isLight ? 'text-slate-500' : 'text-slate-400'"
+                    >
+                      {{
+                        t('launchpad.detail.earnings.rewardStable', {
+                          stableSymbol: store.stableTokenSymbol,
+                        })
+                      }}
+                    </p> -->
+                  </div>
+                  <div class="text-right font-mono text-xs font-bold">
+                    {{ formatClaimAmount(claimableFeeStable) }}
+                    <span class="ml-1 opacity-70">{{ store.stableTokenSymbol }}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  :disabled="
+                    !!earningsActionLoading || !walletConnected || claimableFeeStable <= 0
+                  "
+                  class="flex !text-[13px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl py-[10px]  transition-all disabled:cursor-not-allowed disabled:opacity-60"
+                  :class="
+                    theme.isLight
+                      ? 'bg-indigo-600 text-white hover:bg-indigo-500'
+                      : 'bg-sky-400 text-slate-950 hover:bg-sky-300'
+                  "
+                  @click="handleNodeEarningsClaim('claim_fees')"
+                >
+                  <Loader2
+                    v-if="earningsActionLoading === 'claim_fees'"
+                    class="h-4 w-4 shrink-0 animate-spin"
+                  />
+                  {{
+                    earningsActionLoading === 'claim_fees'
+                      ? earningsActionStatus
+                      : t('launchpad.detail.earnings.claimFees')
+                  }}
+                </button>
+              </div>
+
+              <div
+                class="space-y-3 rounded-xl border p-6"
+                :class="
+                  theme.isLight
+                    ? 'border-slate-200 bg-white/80 text-slate-800'
+                    : 'border-white/10 bg-white/[0.02] text-slate-200'
+                "
+              >
+                <div class="flex items-start justify-between gap-4">
+                  <div class="space-y-1">
+                    <div class="text-[13px] font-bold">
+                      {{ t('launchpad.detail.earnings.claimTaxes') }}
+                    </div>
+                    <!-- <p
+                      class="text-[12px]"
+                      :class="theme.isLight ? 'text-slate-500' : 'text-slate-400'"
+                    >
+                      {{
+                        t('launchpad.detail.earnings.rewardStable', {
+                          stableSymbol: store.stableTokenSymbol,
+                        })
+                      }}
+                    </p> -->
+                  </div>
+                  <div class="text-right font-mono text-xs font-bold">
+                    {{ formatClaimAmount(claimableTaxStable) }}
+                    <span class="ml-1 opacity-70">{{ store.stableTokenSymbol }}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  :disabled="
+                    !!earningsActionLoading || !walletConnected || claimableTaxStable <= 0
+                  "
+                  class="flex !text-[13px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl py-[10px]  transition-all disabled:cursor-not-allowed disabled:opacity-60"
+                  :class="
+                    theme.isLight
+                      ? 'bg-indigo-600 text-white hover:bg-indigo-500'
+                      : 'bg-sky-400 text-slate-950 hover:bg-sky-300'
+                  "
+                  @click="handleNodeEarningsClaim('claim_taxes')"
+                >
+                  <Loader2
+                    v-if="earningsActionLoading === 'claim_taxes'"
+                    class="h-4 w-4 shrink-0 animate-spin"
+                  />
+                  {{
+                    earningsActionLoading === 'claim_taxes'
+                      ? earningsActionStatus
+                      : t('launchpad.detail.earnings.claimTaxes')
+                  }}
+                </button>
+              </div>
+
+              <div
+                class="space-y-3 rounded-xl border p-4"
+                :class="
+                  theme.isLight
+                    ? 'border-slate-200 bg-white/80 text-slate-800'
+                    : 'border-white/10 bg-white/[0.02] text-slate-200'
+                "
+              >
+                <div class="flex items-start justify-between gap-6">
+                  <div class="space-y-1">
+                    <div class="text-[13px] font-bold">
+                      {{ t('launchpad.detail.earnings.claimUnlocked') }}
+                    </div>
+                    <!-- <p
+                      class="text-[12px]"
+                      :class="theme.isLight ? 'text-slate-500' : 'text-slate-400'"
+                    >
+                      {{
+                        t('launchpad.detail.earnings.rewardToken', {
+                          symbol: project.symbol,
+                        })
+                      }}
+                    </p> -->
+                  </div>
+                  <div class="text-right font-mono text-xs font-bold">
+                    {{ formatClaimAmount(claimableUnlockedToken) }}
+                    <span class="ml-1 opacity-70">{{ project.symbol }}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  :disabled="
+                    !!earningsActionLoading || !walletConnected || claimableUnlockedToken <= 0
+                  "
+                  class="flex !text-[13px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2  transition-all disabled:cursor-not-allowed disabled:opacity-60"
+                  :class="
+                    theme.isLight
+                      ? 'bg-indigo-600 text-white hover:bg-indigo-500'
+                      : 'bg-sky-400 text-slate-950 hover:bg-sky-300'
+                  "
+                  @click="handleNodeEarningsClaim('claim_unlocked')"
+                >
+                  <Loader2
+                    v-if="earningsActionLoading === 'claim_unlocked'"
+                    class="h-4 w-4 shrink-0 animate-spin"
+                  />
+                  {{
+                    earningsActionLoading === 'claim_unlocked'
+                      ? earningsActionStatus
+                      : t('launchpad.detail.earnings.claimUnlocked')
+                  }}
+                </button>
+              </div>
+            </div>
+
+            <div
+              class="space-y-3 rounded-xl border p-4"
+              :class="
+                theme.isLight
+                  ? 'border-slate-200 bg-white/80 text-slate-800'
+                  : 'border-white/10 bg-white/[0.02] text-slate-200'
+              "
+            >
+              <div class="space-y-1">
+                <div class="text-[13px] font-bold">
+                  {{ t('launchpad.detail.earnings.lockNode.title') }}
+                </div>
+                <p
+                  class="text-[12px] leading-relaxed"
+                  :class="theme.isLight ? 'text-slate-500' : 'text-slate-400'"
+                >
+                  {{ t('launchpad.detail.earnings.lockNode.desc') }}
+                </p>
+              </div>
+
+              <div
+                v-if="hasActiveNodeIdentity"
+                class="rounded-lg border px-3 py-2 text-[12px]"
+                :class="
+                  theme.isLight
+                    ? 'border-amber-200 bg-amber-50 text-amber-800'
+                    : 'border-amber-400/20 bg-amber-500/5 text-amber-200'
+                "
+              >
+                <div class="font-bold">
+                  {{ t('launchpad.detail.earnings.lockNode.activeTitle') }}
+                </div>
+                <p class="mt-1 opacity-90">
+                  {{ t('launchpad.detail.earnings.lockNode.activeDesc') }}
+                </p>
+              </div>
+
+              <div
+                v-else-if="needsClaimAltBeforeLock"
+                class="rounded-lg border px-3 py-2 text-[12px]"
+                :class="
+                  theme.isLight
+                    ? 'border-amber-200 bg-amber-50 text-amber-800'
+                    : 'border-amber-400/20 bg-amber-500/5 text-amber-200'
+                "
+              >
+                {{ t('launchpad.detail.earnings.lockNode.claimAltFirst') }}
+              </div>
+
+              <template v-else>
+                <div class="flex items-center justify-between gap-2 text-[12px]">
+                  <span :class="theme.isLight ? 'text-slate-500' : 'text-slate-400'">
+                    {{ t('launchpad.detail.earnings.lockNode.amountLabel') }}
+                  </span>
+                  <span class="font-mono">
+                    {{
+                      t('launchpad.detail.earnings.lockNode.balance', {
+                        balance: formatClaimAmount(freePledgeBalance),
+                        symbol: project.symbol,
+                      })
+                    }}
+                  </span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <input
+                    v-model.number="lockNodeInput"
+                    type="number"
+                    min="0"
+                    step="any"
+                    class="w-full rounded-xl border px-3 py-2.5 font-mono text-xs outline-none transition-colors"
+                    :class="
+                      theme.isLight
+                        ? 'border-slate-200 bg-white text-slate-900 focus:border-indigo-400'
+                        : 'border-white/10 bg-slate-950/60 text-white focus:border-sky-400/50'
+                    "
+                  />
+                  <button
+                    type="button"
+                    class="shrink-0 cursor-pointer rounded-lg border px-2 py-2 font-mono text-[11px] font-bold transition-all"
+                    :class="
+                      theme.isLight
+                        ? 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                        : 'border-white/10 text-slate-300 hover:bg-white/5'
+                    "
+                    @click="applyLockNodeAmount('min')"
+                  >
+                    {{ t('launchpad.detail.earnings.lockNode.useMin') }}
+                  </button>
+                  <button
+                    type="button"
+                    class="shrink-0 cursor-pointer rounded-lg border px-2 py-2 font-mono text-[11px] font-bold transition-all"
+                    :class="
+                      theme.isLight
+                        ? 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                        : 'border-white/10 text-slate-300 hover:bg-white/5'
+                    "
+                    @click="applyLockNodeAmount('max')"
+                  >
+                    {{ t('launchpad.detail.earnings.lockNode.useMax') }}
+                  </button>
+                </div>
+                <p
+                  class="font-mono text-[11px]"
+                  :class="theme.isLight ? 'text-slate-500' : 'text-slate-400'"
+                >
+                  {{
+                    t('launchpad.detail.earnings.lockNode.minHint', {
+                      min: formatClaimAmount(nodeTokenUnitAmount),
+                      symbol: project.symbol,
+                    })
+                  }}
+                </p>
+                <p
+                  v-if="
+                    walletConnected &&
+                    nodeTokenUnitAmount > 0 &&
+                    freePledgeBalance < nodeTokenUnitAmount
+                  "
+                  class="text-[12px] text-amber-500"
+                >
+                  {{
+                    t('launchpad.detail.earnings.lockNode.insufficientBalance', {
+                      min: formatClaimAmount(nodeTokenUnitAmount),
+                      symbol: project.symbol,
+                    })
+                  }}
+                </p>
+                <button
+                  type="button"
+                  :disabled="
+                    lockNodeLoading ||
+                    !!earningsActionLoading ||
+                    !walletConnected ||
+                    nodeTokenUnitAmount <= 0 ||
+                    freePledgeBalance < nodeTokenUnitAmount ||
+                    lockNodeInput < nodeTokenUnitAmount ||
+                    lockNodeInput > freePledgeBalance
+                  "
+                  class="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl py-[10px] font-mono !text-[13px] transition-all disabled:cursor-not-allowed disabled:opacity-60"
+                  :class="
+                    theme.isLight
+                      ? 'bg-indigo-600 text-white hover:bg-indigo-500'
+                      : 'bg-sky-400 text-slate-950 hover:bg-sky-300'
+                  "
+                  @click="handleLockNode"
+                >
+                  <Loader2 v-if="lockNodeLoading" class="h-4 w-4 shrink-0 animate-spin" />
+                  {{
+                    lockNodeLoading
+                      ? lockNodeStatus
+                      : t('launchpad.detail.earnings.lockNode.submit')
+                  }}
+                </button>
+              </template>
+            </div>
+            </template>
           </div>
 
           <!-- GOVERNANCE TAB -->

@@ -341,8 +341,26 @@
         },
         {
           "indexed": false,
+          "internalType": "uint16",
+          "name": "maxSingleTradeBps",
+          "type": "uint16"
+        },
+        {
+          "indexed": false,
           "internalType": "uint256",
           "name": "nodeSaleDuration",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "nodeVestingCliffDuration",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "nodeVestingTotalDuration",
           "type": "uint256"
         },
         {
@@ -819,8 +837,23 @@
           "type": "uint16"
         },
         {
+          "internalType": "uint16",
+          "name": "maxSingleTradeBps",
+          "type": "uint16"
+        },
+        {
           "internalType": "uint256",
           "name": "nodeSaleDuration",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "nodeVestingCliffDuration",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "nodeVestingTotalDuration",
           "type": "uint256"
         },
         {
@@ -925,8 +958,23 @@
           "type": "uint16"
         },
         {
+          "internalType": "uint16",
+          "name": "maxSingleTradeBps",
+          "type": "uint16"
+        },
+        {
           "internalType": "uint256",
           "name": "nodeSaleDuration",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "nodeVestingCliffDuration",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "nodeVestingTotalDuration",
           "type": "uint256"
         },
         {
