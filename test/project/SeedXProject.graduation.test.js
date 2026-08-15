@@ -89,18 +89,24 @@ async function deployGraduationFixture(
 
 describe("SeedXProject graduation", function () {
   it("announces and executes graduation through adapter after notice period", async function () {
-    const { project, usdt, adapter, caller, feePayer } = await deployGraduationFixture();
+    const { project, usdt, adapter, issuer, caller, feePayer } = await deployGraduationFixture();
 
     await project.connect(feePayer).buy(units("100"), 0);
     await project.connect(feePayer).pledgeBuy(units("10000"), units("50000"), ethers.MaxUint256);
     expect((await project.pledgePosition(feePayer.address)).amount).to.equal(units("10000"));
 
-    await expect(project.connect(caller).triggerGraduation()).to.be.revertedWithCustomError(project, "GraduationNotReady");
+    await expect(project.connect(caller).triggerGraduation())
+      .to.be.revertedWithCustomError(project, "Unauthorized");
+    expect(await project.projectState()).to.equal(2n);
+    expect(await project.graduationAnnounceTime()).to.equal(0n);
+    await expect(project.connect(issuer).triggerGraduation())
+      .to.be.revertedWithCustomError(project, "GraduationNotReady");
 
     await network.provider.send("evm_increaseTime", [180 * DAY + 1]);
     await network.provider.send("evm_mine");
 
-    await expect(project.connect(caller).triggerGraduation()).to.emit(project, "GraduationAnnounced");
+    await expect(project.connect(issuer).triggerGraduation())
+      .to.emit(project, "GraduationAnnounced");
     expect(await project.volume30d()).to.equal(0n);
     expect(await project.projectState()).to.equal(3n);
 
@@ -115,7 +121,7 @@ describe("SeedXProject graduation", function () {
     await network.provider.send("evm_mine");
 
     const migratedCash = await project.reserveCash();
-    await expect(project.executeGraduation())
+    await expect(project.connect(caller).executeGraduation())
       .to.emit(project, "GraduationExecuted");
 
     expect(await project.projectState()).to.equal(4n);
@@ -132,12 +138,12 @@ describe("SeedXProject graduation", function () {
   });
 
   it("atomically rejects adapters that do not consume exact cash or return a valid pool", async function () {
-    const { project, usdt, adapter, caller, feePayer } = await deployGraduationFixture();
+    const { project, usdt, adapter, issuer, feePayer } = await deployGraduationFixture();
     await project.connect(feePayer).buy(units("100"), 0);
     await project.connect(feePayer).pledgeBuy(units("10000"), units("50000"), ethers.MaxUint256);
     await network.provider.send("evm_increaseTime", [180 * DAY + 1]);
     await network.provider.send("evm_mine");
-    await project.connect(caller).triggerGraduation();
+    await project.connect(issuer).triggerGraduation();
     await network.provider.send("evm_increaseTime", [7 * DAY + 1]);
     await network.provider.send("evm_mine");
 
@@ -186,10 +192,10 @@ describe("SeedXProject graduation", function () {
 
   it("rejects a changed Adapter runtime before graduation or fee collection", async function () {
     const graduationFixture = await deployGraduationFixture();
-    const { project, usdt, adapter, caller } = graduationFixture;
+    const { project, usdt, adapter, issuer } = graduationFixture;
     await network.provider.send("evm_increaseTime", [180 * DAY + 1]);
     await network.provider.send("evm_mine");
-    await project.connect(caller).triggerGraduation();
+    await project.connect(issuer).triggerGraduation();
     await network.provider.send("evm_increaseTime", [7 * DAY + 1]);
     await network.provider.send("evm_mine");
     const reserveBefore = await project.reserveCash();
@@ -204,7 +210,7 @@ describe("SeedXProject graduation", function () {
     const collectionFixture = await deployGraduationFixture();
     await network.provider.send("evm_increaseTime", [180 * DAY + 1]);
     await network.provider.send("evm_mine");
-    await collectionFixture.project.connect(collectionFixture.caller).triggerGraduation();
+    await collectionFixture.project.connect(collectionFixture.issuer).triggerGraduation();
     await network.provider.send("evm_increaseTime", [7 * DAY + 1]);
     await network.provider.send("evm_mine");
     await collectionFixture.project.executeGraduation();
@@ -237,7 +243,7 @@ describe("SeedXProject graduation", function () {
 
     await network.provider.send("evm_increaseTime", [180 * DAY + 1]);
     await network.provider.send("evm_mine");
-    await project.connect(caller).triggerGraduation();
+    await project.connect(issuer).triggerGraduation();
     await network.provider.send("evm_increaseTime", [7 * DAY + 1]);
     await network.provider.send("evm_mine");
     await project.executeGraduation();
@@ -295,7 +301,7 @@ describe("SeedXProject graduation", function () {
   });
 
   it("collects and distributes post-graduation stable fees", async function () {
-    const { project, usdt, adapter, caller, issuer, platform, feePayer } = await deployGraduationFixture({
+    const { project, usdt, adapter, issuer, platform, feePayer } = await deployGraduationFixture({
       feeFloorBps: 5_000,
       feeNodeBps: 4_500,
       feeIssuerBps: 250,
@@ -304,7 +310,7 @@ describe("SeedXProject graduation", function () {
 
     await network.provider.send("evm_increaseTime", [180 * DAY + 1]);
     await network.provider.send("evm_mine");
-    await project.connect(caller).triggerGraduation();
+    await project.connect(issuer).triggerGraduation();
     await network.provider.send("evm_increaseTime", [7 * DAY + 1]);
     await network.provider.send("evm_mine");
     await project.executeGraduation();
@@ -319,14 +325,80 @@ describe("SeedXProject graduation", function () {
     expect(await usdt.balanceOf(await project.getAddress())).to.equal(units("100"));
   });
 
-  it("keeps supply accounting valid after burning post-graduation token fees", async function () {
-    const { project, adapter, caller, feePayer } = await deployGraduationFixture();
+  it("lets a post-graduation active node earn and claim the next LP stable fee share", async function () {
+    const { project, usdt, adapter, issuer, feePayer } = await deployGraduationFixture({
+      feeFloorBps: 5_000,
+      feeNodeBps: 4_500,
+      feeIssuerBps: 250,
+      feePlatformBps: 250
+    });
 
     await project.connect(feePayer).buy(units("100"), 0);
     await project.connect(feePayer).buy(units("100"), 0);
     await network.provider.send("evm_increaseTime", [180 * DAY + 1]);
     await network.provider.send("evm_mine");
-    await project.connect(caller).triggerGraduation();
+    await project.connect(issuer).triggerGraduation();
+    await network.provider.send("evm_increaseTime", [7 * DAY + 1]);
+    await network.provider.send("evm_mine");
+    await project.executeGraduation();
+
+    const nodeUnit = await project.nodeTokenUnit();
+    const totalSupplyBefore = await project.totalSupply();
+    const userSupplyBefore = await project.supplyUserTotal();
+    const nodeSupplyBefore = await project.supplyNode();
+    const userBalanceBefore = await project.balanceOf(feePayer.address);
+
+    await expect(project.connect(feePayer).lockNode(nodeUnit))
+      .to.emit(project, "NodeLocked")
+      .withArgs(feePayer.address, nodeUnit);
+
+    const nodeSupplyAfter = nodeSupplyBefore + nodeUnit;
+    expect(await project.balanceOf(feePayer.address)).to.equal(userBalanceBefore - nodeUnit);
+    expect(await project.supplyUserTotal()).to.equal(userSupplyBefore - nodeUnit);
+    expect(await project.supplyNode()).to.equal(nodeSupplyAfter);
+    expect(await project.totalSupply()).to.equal(totalSupplyBefore);
+    expect(await project.totalSupply()).to.equal(
+      await project.supplyUserTotal() + await project.supplyNode() + await project.supplyPledged()
+    );
+    expect(await project.reserveCash()).to.equal(0n);
+    expect(await project.floorPool()).to.equal(0n);
+    expect(await project.claimableFees(feePayer.address)).to.equal(0n);
+
+    const stableFees = units("100");
+    const nodePart = units("90");
+    const creatorPart = units("5");
+    const platformPart = units("5");
+    const poolId = await project.graduatedPoolId();
+    await adapter.connect(feePayer).setMockFees(poolId, stableFees, 0);
+
+    await expect(project.collectAndDistribute())
+      .to.emit(project, "LPFeeDistributed")
+      .withArgs(0, stableFees, nodePart, creatorPart, platformPart);
+
+    const rewardPrecision = 10n ** 36n;
+    const expectedClaim = nodeUnit * (nodePart * rewardPrecision / nodeSupplyAfter) / rewardPrecision;
+    expect(expectedClaim).to.be.gt(0n);
+    expect(await project.claimableFees(feePayer.address)).to.equal(expectedClaim);
+    expect(await project.totalSupply()).to.equal(totalSupplyBefore);
+    expect(await project.supplyUserTotal()).to.equal(userSupplyBefore - nodeUnit);
+    expect(await project.supplyNode()).to.equal(nodeSupplyAfter);
+
+    const stableBeforeClaim = await usdt.balanceOf(feePayer.address);
+    await expect(project.connect(feePayer).claimFees())
+      .to.emit(project, "FeesClaimed")
+      .withArgs(feePayer.address, expectedClaim);
+    expect(await usdt.balanceOf(feePayer.address)).to.equal(stableBeforeClaim + expectedClaim);
+    expect(await project.claimableFees(feePayer.address)).to.equal(0n);
+  });
+
+  it("keeps supply accounting valid after burning post-graduation token fees", async function () {
+    const { project, adapter, issuer, feePayer } = await deployGraduationFixture();
+
+    await project.connect(feePayer).buy(units("100"), 0);
+    await project.connect(feePayer).buy(units("100"), 0);
+    await network.provider.send("evm_increaseTime", [180 * DAY + 1]);
+    await network.provider.send("evm_mine");
+    await project.connect(issuer).triggerGraduation();
     await network.provider.send("evm_increaseTime", [7 * DAY + 1]);
     await network.provider.send("evm_mine");
     await project.executeGraduation();

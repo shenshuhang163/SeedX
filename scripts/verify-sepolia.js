@@ -2,6 +2,12 @@ const fs = require("fs");
 const path = require("path");
 const hre = require("hardhat");
 const { computeSourceBundleHash } = require("./lib/source-bundle");
+const {
+  standardProductionCurve,
+  standardProductionParamsHash,
+  STANDARD_CURVE_MODEL,
+  STANDARD_SHOULDER_INTERVALS
+} = require("./lib/curve");
 const { HOOK_FLAGS, ALL_HOOK_MASK } = require("./lib/uniswap-v4-hook");
 const {
   OFFICIAL_UNISWAP_V4,
@@ -149,7 +155,7 @@ async function main() {
     ethers.provider
   );
   const curve = await ethers.getContractAt(
-    "CurveTable",
+    "ChunkedCurveTable",
     deployment.contracts.curveTable,
     ethers.provider
   );
@@ -195,6 +201,12 @@ async function main() {
   const dependencyCodeHashes = await adapter.dependencyCodeHashes();
   const scaleTier = await platform.scaleTiers(deployment.params.scaleTier);
   const projectTradeAndVesting = await graduated.tradeAndVestingConfig();
+  const nodeSaleCreationBlock = await ethers.provider.getBlock(
+    deployment.transactions.createNodeSaleProject.creation.blockNumber
+  );
+  if (!nodeSaleCreationBlock) {
+    fail("Node-sale Project creation block is unavailable");
+  }
   const permit2Allowance = await permit2.allowance(
     adapter.target,
     stable.target,
@@ -205,6 +217,14 @@ async function main() {
   const ownerNodePosition = await graduated.nodes(deployment.accounts.owner.address);
   const thirdPartyTokenId =
     deployment.graduationVerification.thirdPartyLp.mint.tokenId;
+  const expectedCurve = standardProductionCurve(10n ** 18n, 10n ** 6n);
+  const expectedCurveParamsHash = standardProductionParamsHash(ethers, expectedCurve.params);
+  const expectedCurvePointsHash = ethers.keccak256(
+    ethers.AbiCoder.defaultAbiCoder().encode(
+      ["uint256[]", "uint256[]"],
+      [expectedCurve.supplies, expectedCurve.prices]
+    )
+  );
   const graduatedTotalSupply = await graduated.totalSupply();
   const classifiedGraduatedSupply =
     (await graduated.supplyUserTotal()) +
@@ -224,6 +244,7 @@ async function main() {
     scaleTierCurve: scaleTier.curveTable,
     scaleTierAdapter: scaleTier.graduationAdapter,
     scaleTierMaxSingleTradeBps: Number(scaleTier.maxSingleTradeBps),
+    scaleTierNodeSaleDuration: Number(scaleTier.nodeSaleDuration),
     scaleTierNodeVestingCliffDuration: Number(
       scaleTier.nodeVestingCliffDuration
     ),
@@ -247,6 +268,13 @@ async function main() {
     ),
     curveParamsHash: await curve.paramsHash(),
     curvePointsHash: await curve.pointsHash(),
+    curveFinalized: await curve.finalized(),
+    curveProductionTable: await curve.productionTable(),
+    curvePointCount: Number(await curve.pointCount()),
+    curvePriceAt30M: (await curve.rawPriceAtSupply(ethers.parseUnits("30000000", 18))).toString(),
+    curvePriceAt60M: (await curve.rawPriceAtSupply(ethers.parseUnits("60000000", 18))).toString(),
+    curvePriceAt300M: (await curve.rawPriceAtSupply(ethers.parseUnits("300000000", 18))).toString(),
+    curvePriceAt600M: (await curve.rawPriceAtSupply(ethers.parseUnits("600000000", 18))).toString(),
     adapterHook: await adapter.hook(),
     adapterPositionManager: await adapter.positionManager(),
     adapterPoolManager: await adapter.poolManager(),
@@ -261,7 +289,13 @@ async function main() {
       (BigInt(hook.target) & ALL_HOOK_MASK) === HOOK_FLAGS,
     positionManagerPoolManager: await positionManager.poolManager(),
     nodeSaleProjectState: Number(await nodeSale.projectState()),
+    nodeSaleDeadline: (await nodeSale.nodeSaleDeadline()).toString(),
+    expectedNodeSaleDeadline: (
+      BigInt(nodeSaleCreationBlock.timestamp) +
+      BigInt(deployment.params.timeConfig.nodeSaleDuration)
+    ).toString(),
     graduationProjectState: Number(await graduated.projectState()),
+    graduationIssuer: await graduated.issuer(),
     graduationProjectStable: await graduated.stableToken(),
     graduationProjectAdapter: await graduated.graduationAdapter(),
     graduationProjectHook: await graduated.graduationHookOrLock(),
@@ -339,6 +373,9 @@ async function main() {
     checks.scaleTierMaxSingleTradeBps !== 10_000 ||
     checks.scaleTierMaxSingleTradeBps !==
       Number(deployment.params.maxSingleTradeBps) ||
+    checks.scaleTierNodeSaleDuration !== 7 * 24 * 60 * 60 ||
+    checks.scaleTierNodeSaleDuration !==
+      Number(deployment.params.timeConfig.nodeSaleDuration) ||
     checks.scaleTierNodeVestingCliffDuration !== 120 ||
     checks.scaleTierNodeVestingCliffDuration !==
       Number(deployment.params.timeConfig.nodeVestingCliffDuration) ||
@@ -364,6 +401,19 @@ async function main() {
       ) ||
     checks.scaleTierEnabled !== true ||
     checks.curveRegistered !== true ||
+    checks.curveFinalized !== true ||
+    checks.curveProductionTable !== true ||
+    checks.curvePointCount !== 513 ||
+    checks.curvePriceAt30M !== "1000" ||
+    checks.curvePriceAt60M !== "2000" ||
+    checks.curvePriceAt300M !== "10000" ||
+    checks.curvePriceAt600M !== "20000" ||
+    deployment.params.curveModel !== STANDARD_CURVE_MODEL ||
+    Number(deployment.params.curveShoulderIntervals) !== STANDARD_SHOULDER_INTERVALS ||
+    deployment.params.curveTokenUnit !== (10n ** 18n).toString() ||
+    deployment.params.curveStableUnit !== (10n ** 6n).toString() ||
+    !equalHash(checks.curveParamsHash, expectedCurveParamsHash) ||
+    !equalHash(checks.curvePointsHash, expectedCurvePointsHash) ||
     !equalHash(checks.curveParamsHash, deployment.params.curveParamsHash) ||
     !equalHash(checks.curvePointsHash, deployment.params.curvePointsHash) ||
     !sameAddress(checks.adapterHook, hook.target) ||
@@ -391,7 +441,9 @@ async function main() {
       deployment.officialUniswapV4.poolManager
     ) ||
     checks.nodeSaleProjectState !== 0 ||
+    checks.nodeSaleDeadline !== checks.expectedNodeSaleDeadline ||
     checks.graduationProjectState !== 4 ||
+    !sameAddress(checks.graduationIssuer, deployment.accounts.owner.address) ||
     !sameAddress(checks.graduationProjectStable, stable.target) ||
     !sameAddress(checks.graduationProjectAdapter, adapter.target) ||
     !sameAddress(checks.graduationProjectHook, hook.target) ||
@@ -466,6 +518,10 @@ async function main() {
     fail(`Sepolia verification failed:\n${JSON.stringify(checks, null, 2)}`);
   }
 
+  const productionCurveAppendTransactions =
+    deployment.transactions.productionCurve.appendPoints.map(
+      (_, index) => `transactions.productionCurve.appendPoints.${index}`
+    );
   const criticalTransactions = [
     "transactions.deployments.usdGTest",
     "transactions.deployments.curveTableRegistry",
@@ -473,6 +529,11 @@ async function main() {
     "transactions.deployments.seedXProjectImplementation",
     "transactions.deployments.platformMultisig",
     "transactions.deployments.seedXPlatform",
+    "transactions.productionCurve.create",
+    ...productionCurveAppendTransactions,
+    "transactions.productionCurve.finalize",
+    "transactions.productionCurve.register",
+    "transactions.configureTier",
     "transactions.createGraduationProject.creation",
     "transactions.graduation.trigger",
     "transactions.graduation.execute",
@@ -495,6 +556,19 @@ async function main() {
       deployment,
       dottedPath
     );
+  }
+  const triggerReceipt =
+    criticalReceipts["transactions.graduation.trigger"];
+  if (!sameAddress(triggerReceipt.from, checks.graduationIssuer)) {
+    fail("Graduation trigger transaction was not sent by the Project issuer");
+  }
+  const executeReceipt =
+    criticalReceipts["transactions.graduation.execute"];
+  if (
+    sameAddress(executeReceipt.from, checks.graduationIssuer) ||
+    !sameAddress(executeReceipt.from, deployment.accounts.users[2].address)
+  ) {
+    fail("Graduation execution was not completed by the recorded non-issuer test account");
   }
   const disabledLimitEvent = requireEvent(
     criticalReceipts[

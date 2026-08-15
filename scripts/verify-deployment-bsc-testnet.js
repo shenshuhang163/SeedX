@@ -3,10 +3,18 @@ const path = require("path");
 const hre = require("hardhat");
 const { computeSourceBundleHash } = require("./lib/source-bundle");
 const { writeDeploymentEvidence } = require("./lib/deployment-evidence");
+const {
+  standardProductionCurve,
+  standardProductionParamsHash,
+  STANDARD_CURVE_MODEL,
+  STANDARD_SHOULDER_INTERVALS
+} = require("./lib/curve");
 
 const { ethers } = hre;
 const root = path.join(__dirname, "..");
 const deploymentPath = path.join(root, "deployments", "bsc-testnet.json");
+const WAD = 10n ** 18n;
+const STANDARD_SCALE_TIER_NAME = "standard-production-v1";
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -62,6 +70,22 @@ async function verifyRuntime(provider, label, address, artifactName, libraries =
   };
 }
 
+async function verifyCurvePoints(curve, expectedCurve) {
+  const batchSize = 32;
+  for (let start = 0; start < expectedCurve.supplies.length; start += batchSize) {
+    const end = Math.min(start + batchSize, expectedCurve.supplies.length);
+    const actualPoints = await Promise.all(
+      Array.from({ length: end - start }, (_, offset) => curve.pointAt(start + offset))
+    );
+    for (let offset = 0; offset < actualPoints.length; offset++) {
+      const index = start + offset;
+      const [actualSupply, actualPrice] = actualPoints[offset];
+      assert(actualSupply === expectedCurve.supplies[index], `Production curve supply mismatch at point ${index}`);
+      assert(actualPrice === expectedCurve.prices[index], `Production curve price mismatch at point ${index}`);
+    }
+  }
+}
+
 async function verifyTransaction(provider, hash, label, expectedTo, expectedContractAddress) {
   assert(/^0x[0-9a-fA-F]{64}$/.test(hash || ""), `${label} has an invalid transaction hash`);
   const [transaction, receipt] = await Promise.all([
@@ -101,25 +125,33 @@ async function verifyTransactionEvidence(provider, deployment) {
     checked++;
   }
 
-  await verifyTransaction(provider, t.registerStandardDebugCurve, "registerStandardDebugCurve", c.curveTableRegistry);
-  checked++;
   await verifyTransaction(
     provider,
-    t.createStandardProdSimCurve,
-    "createStandardProdSimCurve",
+    t.createStandardProductionCurve,
+    "createStandardProductionCurve",
     c.curveTableRegistry
   );
   checked++;
-  for (const [index, hash] of t.appendStandardProdSimCurve.entries()) {
-    await verifyTransaction(provider, hash, `appendStandardProdSimCurve[${index}]`, c.standardProdSimCurveTable);
+  for (const [index, hash] of t.appendStandardProductionCurve.entries()) {
+    await verifyTransaction(
+      provider,
+      hash,
+      `appendStandardProductionCurve[${index}]`,
+      c.standardProductionCurveTable
+    );
     checked++;
   }
-  await verifyTransaction(provider, t.finalizeStandardProdSimCurve, "finalizeStandardProdSimCurve", c.standardProdSimCurveTable);
+  await verifyTransaction(
+    provider,
+    t.finalizeStandardProductionCurve,
+    "finalizeStandardProductionCurve",
+    c.standardProductionCurveTable
+  );
   checked++;
   await verifyTransaction(
     provider,
-    t.registerStandardProdSimCurve,
-    "registerStandardProdSimCurve",
+    t.registerStandardProductionCurve,
+    "registerStandardProductionCurve",
     c.curveTableRegistry
   );
   checked++;
@@ -165,8 +197,7 @@ async function main() {
   for (const [contractKey, artifactName, libraries] of [
     ["usdtTest", "MockUSDT"],
     ["curveTableRegistry", "CurveTableRegistry"],
-    ["standardDebugCurveTable", "CurveTable"],
-    ["standardProdSimCurveTable", "ChunkedCurveTable"],
+    ["standardProductionCurveTable", "ChunkedCurveTable"],
     ["pancakeInfinityCLGraduationAdapter", "PancakeInfinityCLGraduationAdapter"],
     ["seedXInfinityHook", "SeedXInfinityHook"],
     ["seedXProjectRules", "SeedXProjectRules"],
@@ -199,48 +230,71 @@ async function main() {
   const expectedCloneRuntime = `0x363d3d373d3d3d363d73${c.seedXProjectImplementation.slice(2).toLowerCase()}5af43d82803e903d91602b57fd5bf3`;
   assert(cloneRuntime === expectedCloneRuntime, "Demo Project clone target mismatch");
 
-  const prod = await ethers.getContractAt("ChunkedCurveTable", c.standardProdSimCurveTable, provider);
-  const debug = await ethers.getContractAt("CurveTable", c.standardDebugCurveTable, provider);
+  const production = await ethers.getContractAt(
+    "ChunkedCurveTable",
+    c.standardProductionCurveTable,
+    provider
+  );
   const registry = await ethers.getContractAt("CurveTableRegistry", c.curveTableRegistry, provider);
-  const expectedOpen = ethers.parseUnits("0.001", 18);
-  const expectedReference = ethers.parseUnits("0.01", 18);
-  assert(await prod.finalized(), "Production simulation curve is not finalized");
-  assert(await prod.pointCount() === 513n, "Production simulation curve does not have 513 points");
-  assert(await prod.pointsHash() === deployment.params.standardProdSimCurve.pointsHash, "Production pointsHash mismatch");
-  assert(await debug.pointsHash() === deployment.params.standardDebugCurve.pointsHash, "Debug pointsHash mismatch");
-  assert(await prod.rawPriceAtSupply(0) === expectedOpen, "Production curve opening price mismatch");
+  const expectedCurve = standardProductionCurve(WAD, WAD);
+  const expectedParamsHash = standardProductionParamsHash(ethers, expectedCurve.params);
+  const expectedPointsHash = ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(
+    ["uint256[]", "uint256[]"],
+    [expectedCurve.supplies, expectedCurve.prices]
+  ));
+  const curveMetadata = deployment.params.standardProductionCurve;
+  assert(curveMetadata?.model === STANDARD_CURVE_MODEL, "Production curve model mismatch");
+  assert(curveMetadata?.pointCount === 513, "Production curve manifest point count mismatch");
   assert(
-    await prod.rawPriceAtSupply(ethers.parseUnits("100000000", 18)) === expectedReference,
-    "Production curve 100M reference price mismatch"
+    curveMetadata?.shoulderIntervals === STANDARD_SHOULDER_INTERVALS,
+    "Production curve shoulder interval count mismatch"
   );
+  assert(curveMetadata?.tokenUnit === WAD.toString(), "Production curve token unit mismatch");
+  assert(curveMetadata?.stableUnit === WAD.toString(), "Production curve stable unit mismatch");
+  for (const [name, value] of Object.entries(expectedCurve.params)) {
+    assert(curveMetadata?.params?.[name] === value.toString(), `Production curve ${name} metadata mismatch`);
+  }
+  assert(curveMetadata?.paramsHash === expectedParamsHash, "Production paramsHash is not reproducible");
+  assert(curveMetadata?.pointsHash === expectedPointsHash, "Production pointsHash is not reproducible");
+  assert(deployment.params.curveParamsHash === expectedParamsHash, "Configured curve paramsHash mismatch");
+  assert(deployment.params.curvePointsHash === expectedPointsHash, "Configured curve pointsHash mismatch");
+  assert(await production.finalized(), "Production curve is not finalized");
+  assert(await production.productionTable(), "Production curve is not marked as production");
+  assert(await production.pointCount() === 513n, "Production curve does not have 513 points");
+  assert(await production.paramsHash() === expectedParamsHash, "On-chain production paramsHash mismatch");
+  assert(await production.pointsHash() === expectedPointsHash, "On-chain production pointsHash mismatch");
+  await verifyCurvePoints(production, expectedCurve);
+  for (const [supply, expectedPrice, label] of [
+    [0n, expectedCurve.params.fOpen, "0"],
+    [expectedCurve.params.x1, expectedCurve.params.fOpen, "x1"],
+    [expectedCurve.params.c0, 15n * WAD / 10_000n, "c0"],
+    [expectedCurve.params.x2, 2n * expectedCurve.params.fOpen, "x2"],
+    [expectedCurve.params.sRef, expectedCurve.params.pRef, "S_ref"],
+    [600_000_000n * WAD, 20n * expectedCurve.params.fOpen, "linear tail"]
+  ]) {
+    assert(
+      await production.rawPriceAtSupply(supply) === expectedPrice,
+      `Production curve ${label} anchor mismatch`
+    );
+  }
+  const productionRegistration = await registry.registrations(c.standardProductionCurveTable);
   assert(
-    await prod.rawPriceAtSupply(ethers.parseUnits("300000000", 18)) === expectedReference,
-    "Production curve 300M reference price mismatch"
+    await registry.factoryCreated(c.standardProductionCurveTable),
+    "Production curve was not Registry-created"
   );
-  const debugRegistration = await registry.registrations(c.standardDebugCurveTable);
-  const prodRegistration = await registry.registrations(c.standardProdSimCurveTable);
-  assert(await registry.factoryCreated(c.standardDebugCurveTable), "Debug curve was not Registry-created");
-  assert(await registry.factoryCreated(c.standardProdSimCurveTable), "Production curve was not Registry-created");
   assert(
     await registry.isRegistered(
-      c.standardDebugCurveTable,
-      deployment.params.standardDebugCurve.paramsHash,
-      deployment.params.standardDebugCurve.pointsHash
-    ),
-    "Debug curve Registry commitment mismatch"
-  );
-  assert(
-    await registry.isRegistered(
-      c.standardProdSimCurveTable,
-      deployment.params.standardProdSimCurve.paramsHash,
-      deployment.params.standardProdSimCurve.pointsHash
+      c.standardProductionCurveTable,
+      expectedParamsHash,
+      expectedPointsHash
     ),
     "Production curve Registry commitment mismatch"
   );
-  assert(debugRegistration.codeHash === runtimeChecks.standardDebugCurveTable.codeHash, "Debug curve codehash mismatch");
-  assert(prodRegistration.codeHash === runtimeChecks.standardProdSimCurveTable.codeHash, "Production curve codehash mismatch");
-  assert(!debugRegistration.productionTable, "Debug curve is incorrectly marked production");
-  assert(prodRegistration.productionTable, "Production curve is not marked production");
+  assert(
+    productionRegistration.codeHash === runtimeChecks.standardProductionCurveTable.codeHash,
+    "Production curve codehash mismatch"
+  );
+  assert(productionRegistration.productionTable, "Registry curve is not marked production");
 
   const multisig = await ethers.getContractAt("PlatformMultisig", c.platformMultisig, provider);
   const platform = await ethers.getContractAt("SeedXPlatform", c.seedXPlatform, provider);
@@ -251,9 +305,8 @@ async function main() {
   );
   const project = await ethers.getContractAt("SeedXProject", c.demoProjectSDXT, provider);
   const signers = await multisig.getSigners();
-  const expectedDemoCurve = deployment.params.scaleTierName === "standard-prod-sim"
-    ? c.standardProdSimCurveTable
-    : c.standardDebugCurveTable;
+  assert(deployment.params.scaleTierName === STANDARD_SCALE_TIER_NAME, "Unexpected scale tier name");
+  assert(deployment.params.maxSingleTradeBps === 10_000, "Testnet maxSingleTradeBps is not disabled");
   assert(signers.length === 3 && await multisig.threshold() === 2n, "Multisig is not 2-of-3");
   assert(
     ethers.getAddress(await platform.projectImplementation()) === ethers.getAddress(c.seedXProjectImplementation),
@@ -272,20 +325,25 @@ async function main() {
     await platform.trustedGraduationAdapterCodeHash() === runtimeChecks.pancakeInfinityCLGraduationAdapter.codeHash,
     "Platform trusted Adapter codehash mismatch"
   );
-  for (const [tierName, curveAddress, curveCodeHash] of [
-    ["standard-debug", c.standardDebugCurveTable, debugRegistration.codeHash],
-    ["standard-prod-sim", c.standardProdSimCurveTable, prodRegistration.codeHash]
-  ]) {
-    const tier = ethers.id(tierName);
-    const config = await platform.scaleTiers(tier);
-    assert(config.enabled, `${tierName} is not enabled`);
-    assert(ethers.getAddress(config.curveTable) === ethers.getAddress(curveAddress), `${tierName} curve mismatch`);
-    assert(
-      ethers.getAddress(config.graduationAdapter) === ethers.getAddress(c.pancakeInfinityCLGraduationAdapter),
-      `${tierName} Adapter mismatch`
-    );
-    assert(await platform.curveCodeHashByTier(tier) === curveCodeHash, `${tierName} frozen curve codehash mismatch`);
-  }
+  const tier = ethers.id(STANDARD_SCALE_TIER_NAME);
+  assert(deployment.params.scaleTier === tier, "Production scale tier id mismatch");
+  const config = await platform.scaleTiers(tier);
+  assert(config.enabled, `${STANDARD_SCALE_TIER_NAME} is not enabled`);
+  assert(
+    ethers.getAddress(config.curveTable) === ethers.getAddress(c.standardProductionCurveTable),
+    "Production tier curve mismatch"
+  );
+  assert(
+    ethers.getAddress(config.graduationAdapter) === ethers.getAddress(c.pancakeInfinityCLGraduationAdapter),
+    "Production tier Adapter mismatch"
+  );
+  assert(config.maxSingleTradeBps === 10_000n, "On-chain testnet maxSingleTradeBps is not disabled");
+  assert(config.curveParamsHash === expectedParamsHash, "Tier curve paramsHash mismatch");
+  assert(config.curvePointsHash === expectedPointsHash, "Tier curve pointsHash mismatch");
+  assert(
+    await platform.curveCodeHashByTier(tier) === productionRegistration.codeHash,
+    "Production tier frozen curve codehash mismatch"
+  );
   assert(
     ethers.getAddress(await adapter.positionManager()) === ethers.getAddress(c.pancakeInfinityCLPositionManager),
     "Adapter PositionManager mismatch"
@@ -320,12 +378,11 @@ async function main() {
     "Manifest trusted Adapter codehash mismatch"
   );
   assert(
-    deployment.dependencyIntegrity?.curves?.standardDebug?.codeHash === debugRegistration.codeHash
-      && deployment.dependencyIntegrity?.curves?.standardProdSim?.codeHash === prodRegistration.codeHash,
+    deployment.dependencyIntegrity?.curves?.standardProduction?.codeHash === productionRegistration.codeHash,
     "Manifest curve codehash mismatch"
   );
   assert(
-    ethers.getAddress(await project.curveTable()) === ethers.getAddress(expectedDemoCurve),
+    ethers.getAddress(await project.curveTable()) === ethers.getAddress(c.standardProductionCurveTable),
     "Demo curve mismatch"
   );
   assert(
@@ -356,14 +413,18 @@ async function main() {
       }
     },
     curves: {
-      debugPointsHash: await debug.pointsHash(),
-      debugCodeHash: debugRegistration.codeHash,
-      productionPointsHash: await prod.pointsHash(),
-      productionCodeHash: prodRegistration.codeHash,
-      productionPointCount: Number(await prod.pointCount()),
-      productionOpenPrice: (await prod.rawPriceAtSupply(0)).toString(),
-      productionPriceAt100M: (await prod.rawPriceAtSupply(ethers.parseUnits("100000000", 18))).toString(),
-      productionPriceAt300M: (await prod.rawPriceAtSupply(ethers.parseUnits("300000000", 18))).toString()
+      model: STANDARD_CURVE_MODEL,
+      paramsHash: await production.paramsHash(),
+      pointsHash: await production.pointsHash(),
+      codeHash: productionRegistration.codeHash,
+      pointCount: Number(await production.pointCount()),
+      allPointsMatched: true,
+      priceAt0: (await production.rawPriceAtSupply(0)).toString(),
+      priceAtX1: (await production.rawPriceAtSupply(expectedCurve.params.x1)).toString(),
+      priceAtC0: (await production.rawPriceAtSupply(expectedCurve.params.c0)).toString(),
+      priceAtX2: (await production.rawPriceAtSupply(expectedCurve.params.x2)).toString(),
+      priceAtSRef: (await production.rawPriceAtSupply(expectedCurve.params.sRef)).toString(),
+      priceAt600M: (await production.rawPriceAtSupply(600_000_000n * WAD)).toString()
     },
     multisig: { signers, threshold: Number(await multisig.threshold()), configVersion: Number(await multisig.configVersion()) },
     demoProject: {

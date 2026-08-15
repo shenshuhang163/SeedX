@@ -2,6 +2,12 @@ const fs = require("fs");
 const path = require("path");
 const hre = require("hardhat");
 const { computeSourceBundleHash } = require("./lib/source-bundle");
+const {
+  standardProductionCurve,
+  standardProductionParamsHash,
+  STANDARD_CURVE_MODEL,
+  STANDARD_SHOULDER_INTERVALS
+} = require("./lib/curve");
 const { mineHookSalt, HOOK_FLAGS, ALL_HOOK_MASK } = require("./lib/uniswap-v4-hook");
 
 const { ethers } = hre;
@@ -27,14 +33,14 @@ const TOKEN_WAD = 10n ** 18n;
 const GRADUATION_VENUE_UNISWAP_V4 = 1;
 const POOL_FEE = 3000;
 const TICK_SPACING = 60;
-const SCALE_TIER_NAME = "sepolia-uniswap-v4-debug";
+const SCALE_TIER_NAME = "sepolia-uniswap-v4-production-v1";
 const USER_NATIVE_TARGETS = Object.freeze({
   UserA: ethers.parseEther("0.002"),
   UserB: ethers.parseEther("0.005"),
   UserC: ethers.parseEther("0.005"),
   UserD: ethers.parseEther("0.002")
 });
-const DEPLOYMENT_GAS_UNITS = 33_000_000n;
+const DEPLOYMENT_GAS_UNITS = 60_000_000n;
 const MIN_REMAINING_GAS_UNITS = 6_000_000n;
 const OWNER_GAS_BUFFER = ethers.parseEther("0.001");
 const FAUCET_TX_HASH = process.env.SEPOLIA_FAUCET_TX_HASH || null;
@@ -49,7 +55,7 @@ const OFFICIAL_UNISWAP_V4 = Object.freeze({
   poolSwapTest: "0x9B6b46e2c869aa39918Db7f52f5557FE577B6eEe",
   poolModifyLiquidityTest: "0x0C478023803a644c94c4CE1C1e7b9A087e411B0A"
 });
-const PROGRESS_VERSION = 3;
+const PROGRESS_VERSION = 4;
 const PLATFORM_STEP_KEY = "deploy-SeedXPlatform";
 let progress;
 
@@ -272,6 +278,42 @@ async function waitFor(label, stepKey, transactionFactory) {
   progress.steps[stepKey] = record;
   saveProgress();
   return record;
+}
+
+async function deployProductionCurve(registry, owner, paramsHash, curve) {
+  const create = await waitFor(
+    "Create Sepolia production curve",
+    "create-sepolia-production-curve",
+    () => registry.createProductionCurve(paramsHash, owner.address)
+  );
+  const createReceipt = await ethers.provider.getTransactionReceipt(create.txHash);
+  const created = parseEvent(createReceipt, registry, "ProductionCurveCreated");
+  const curveAddress = created.args.table;
+  const table = await ethers.getContractAt("ChunkedCurveTable", curveAddress, owner);
+  const appendTransactions = [];
+  for (let start = 0; start < curve.supplies.length; start += 64) {
+    const end = Math.min(start + 64, curve.supplies.length);
+    appendTransactions.push(await waitFor(
+      `Append Sepolia production curve points ${start}-${end - 1}`,
+      `append-sepolia-production-curve-${start}-${end - 1}`,
+      () => table.appendPoints(
+        curve.supplies.slice(start, end),
+        curve.prices.slice(start, end),
+        { gasLimit: 4_500_000 }
+      )
+    ));
+  }
+  const finalize = await waitFor(
+    "Finalize Sepolia production curve",
+    "finalize-sepolia-production-curve",
+    () => table.finalize()
+  );
+  const register = await waitFor(
+    "Register Sepolia production curve",
+    "register-sepolia-production-curve",
+    () => registry.registerProductionCurve(curveAddress)
+  );
+  return { table, curveAddress, create, appendTransactions, finalize, register };
 }
 
 async function deployContract(name, signer, args = [], stepKey = `deploy-${name}`) {
@@ -823,29 +865,35 @@ async function main() {
     throw new Error(`Invalid Hook flags for ${hookAddress}`);
   }
 
-  const curveParamsHash = ethers.id("seedx-sepolia-uniswap-v4-usdg6-debug-v1");
-  const supplies = [
-    tokenUnits("0"),
-    tokenUnits("30000000"),
-    tokenUnits("40000000"),
-    tokenUnits("100000000"),
-    tokenUnits("300000000")
-  ];
-  const prices = [
-    usd6("0.001"),
-    usd6("0.001"),
-    usd6("0.002"),
-    usd6("0.01"),
-    usd6("0.01")
-  ];
-  const registerCurve = await waitFor(
-    "Register Sepolia debug curve",
-    "register-sepolia-debug-curve",
-    () => registry.contract.register(curveParamsHash, supplies, prices, false)
+  const productionCurve = standardProductionCurve(TOKEN_WAD, 10n ** 6n);
+  const curveParamsHash = standardProductionParamsHash(ethers, productionCurve.params);
+  const curveDeployment = await deployProductionCurve(
+    registry.contract,
+    owner,
+    curveParamsHash,
+    productionCurve
   );
-  const curveAddress = await registry.contract.tableByParamsHash(curveParamsHash);
-  const curve = await ethers.getContractAt("CurveTable", curveAddress, owner);
+  const curveAddress = curveDeployment.curveAddress;
+  const curve = curveDeployment.table;
   const curvePointsHash = await curve.pointsHash();
+  const expectedCurvePointsHash = ethers.keccak256(
+    ethers.AbiCoder.defaultAbiCoder().encode(
+      ["uint256[]", "uint256[]"],
+      [productionCurve.supplies, productionCurve.prices]
+    )
+  );
+  if (
+    curvePointsHash !== expectedCurvePointsHash ||
+    !(await curve.finalized()) ||
+    !(await curve.productionTable()) ||
+    (await curve.pointCount()) !== 513n ||
+    (await curve.rawPriceAtSupply(tokenUnits("30000000"))) !== usd6("0.001") ||
+    (await curve.rawPriceAtSupply(tokenUnits("60000000"))) !== usd6("0.002") ||
+    (await curve.rawPriceAtSupply(tokenUnits("300000000"))) !== usd6("0.01") ||
+    (await curve.rawPriceAtSupply(tokenUnits("600000000"))) !== usd6("0.02")
+  ) {
+    throw new Error("Sepolia production curve commitment or anchors mismatch");
+  }
   const scaleTier = ethers.id(SCALE_TIER_NAME);
   const maxSingleTradeBps = 10_000;
   const timeConfig = {
@@ -859,8 +907,8 @@ async function main() {
     graduationVolumeWindow: 30
   };
   const configureTier = await waitFor(
-    "Configure Sepolia Uniswap v4 scale tier",
-    "configure-sepolia-uniswap-v4-scale-tier",
+    "Configure Sepolia production scale tier",
+    "configure-sepolia-production-scale-tier",
     () =>
       platformContract.setScaleTier(
         scaleTier,
@@ -1229,6 +1277,15 @@ async function main() {
       scaleTier,
       curveParamsHash,
       curvePointsHash,
+      curveModel: STANDARD_CURVE_MODEL,
+      curvePointCount: 513,
+      curveProductionTable: true,
+      curveShoulderIntervals: STANDARD_SHOULDER_INTERVALS,
+      curveTokenUnit: TOKEN_WAD.toString(),
+      curveStableUnit: (10n ** 6n).toString(),
+      curveParameters: Object.fromEntries(
+        Object.entries(productionCurve.params).map(([key, value]) => [key, value.toString()])
+      ),
       fOpen: usd6("0.001").toString(),
       nodeCount: 100,
       nodePrice: usd6("100").toString(),
@@ -1271,7 +1328,12 @@ async function main() {
         platformMultisig: deploymentRecord(multisig),
         seedXPlatform: deploymentRecord(platform)
       },
-      registerCurve,
+      productionCurve: {
+        create: curveDeployment.create,
+        appendPoints: curveDeployment.appendTransactions,
+        finalize: curveDeployment.finalize,
+        register: curveDeployment.register
+      },
       configureTier,
       mintUsdGTest: mintReceipts,
       createNodeSaleProject: nodeSaleProject,

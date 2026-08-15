@@ -1,6 +1,9 @@
 const { expect } = require("chai");
 const { ethers } = require("hardhat");
-const { densePiecewiseCurve } = require("../../scripts/lib/curve");
+const {
+  standardProductionCurve,
+  standardProductionParamsHash
+} = require("../../scripts/lib/curve");
 const { deploySeedXProject } = require("../helpers/deploySeedXProject");
 
 const WAD = 10n ** 18n;
@@ -13,14 +16,10 @@ function price(value) {
   return ethers.parseUnits(value, 18);
 }
 
-async function deployProductionTable() {
-  const controls = {
-    supplies: [tokens("0"), tokens("30000000"), tokens("40000000"), tokens("100000000"), tokens("300000000")],
-    prices: [price("0.001"), price("0.001"), price("0.002"), price("0.01"), price("0.01")]
-  };
-  const curve = densePiecewiseCurve(controls.supplies, controls.prices, [154, 51, 306, 1]);
+async function deployProductionTable(stableUnit = WAD) {
+  const curve = standardProductionCurve(WAD, stableUnit);
   const Chunked = await ethers.getContractFactory("ChunkedCurveTable");
-  const paramsHash = ethers.id("standard-prod-sim-v2");
+  const paramsHash = standardProductionParamsHash(ethers, curve.params);
   const [owner] = await ethers.getSigners();
   const table = await Chunked.deploy(paramsHash, owner.address);
   for (let start = 0; start < curve.supplies.length; start += 64) {
@@ -138,7 +137,7 @@ describe("CurveTable", function () {
     }
   });
 
-  it("builds and commits the 513-point production simulation curve", async function () {
+  it("builds and commits the 513-point endpoint-normalized tanh production curve", async function () {
     const { table, curve } = await deployProductionTable();
     expect(curve.supplies).to.have.length(513);
     expect(new Set(curve.prices.map(String)).size).to.be.gt(1);
@@ -150,8 +149,62 @@ describe("CurveTable", function () {
     expect(await table.pointCount()).to.equal(513n);
     expect(await table.pointsHash()).to.equal(expectedPointsHash);
     expect(await table.rawPriceAtSupply(tokens("0"))).to.equal(price("0.001"));
-    expect(await table.rawPriceAtSupply(tokens("100000000"))).to.equal(price("0.01"));
+    expect(await table.rawPriceAtSupply(tokens("60000000"))).to.equal(price("0.002"));
     expect(await table.rawPriceAtSupply(tokens("300000000"))).to.equal(price("0.01"));
+    expect(await table.rawPriceAtSupply(tokens("600000000"))).to.equal(price("0.02"));
+  });
+
+  it("keeps all Standard node configurations on the same absolute production curve", async function () {
+    const { table } = await deployProductionTable();
+    const cases = [
+      [100n, "100", "65000", "1505000"],
+      [150n, "125", "56250", "1496250"],
+      [200n, "150", "45000", "1485000"]
+    ];
+
+    for (const [nodeCount, nodePrice, expectedTo2x, expectedTo10x] of cases) {
+      const nodeTokenUnit = price(nodePrice) * WAD / price("0.001");
+      const openingSupply = nodeCount * nodeTokenUnit;
+      expect(await table.rawPriceAtSupply(openingSupply)).to.equal(price("0.001"));
+
+      const to2x = await table.buyCost(
+        openingSupply,
+        tokens("60000000") - openingSupply,
+        price("0.001")
+      );
+      const to10x = await table.buyCost(
+        openingSupply,
+        tokens("300000000") - openingSupply,
+        price("0.001")
+      );
+      expect(to2x).to.be.closeTo(price(expectedTo2x), price("0.000001"));
+      expect(to10x).to.be.closeTo(price(expectedTo10x), price("0.000001"));
+    }
+  });
+
+  it("preserves the same human funding depth with a 6-decimal stable token", async function () {
+    const stable = (value) => ethers.parseUnits(value, 6);
+    const { table } = await deployProductionTable(10n ** 6n);
+    const cases = [
+      [100n, "100", "65000", "1505000"],
+      [150n, "125", "56250", "1496250"],
+      [200n, "150", "45000", "1485000"]
+    ];
+
+    for (const [nodeCount, nodePrice, expectedTo2x, expectedTo10x] of cases) {
+      const openingSupply = nodeCount * stable(nodePrice) * WAD / stable("0.001");
+      expect(await table.rawPriceAtSupply(openingSupply)).to.equal(stable("0.001"));
+      expect(await table.buyCost(
+        openingSupply,
+        tokens("60000000") - openingSupply,
+        stable("0.001")
+      )).to.be.closeTo(stable(expectedTo2x), stable("0.001"));
+      expect(await table.buyCost(
+        openingSupply,
+        tokens("300000000") - openingSupply,
+        stable("0.001")
+      )).to.be.closeTo(stable(expectedTo10x), stable("0.001"));
+    }
   });
 
   it("rejects an over-limit production-curve buy before expensive inverse search", async function () {

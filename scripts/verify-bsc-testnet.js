@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const hre = require("hardhat");
 const { computeSourceBundleHash } = require("./lib/source-bundle");
+const { ethers } = hre;
 
 const root = path.join(__dirname, "..");
 const deploymentPath = path.join(root, "deployments", "bsc-testnet.json");
@@ -54,16 +55,10 @@ async function main() {
     c.curveTableRegistry
   );
   await verify(
-    "Standard debug CurveTable",
-    "contracts/curve/CurveTable.sol:CurveTable",
-    c.standardDebugCurveTable,
-    [p.standardDebugCurve.paramsHash, p.standardDebugCurve.supplies, p.standardDebugCurve.prices, false]
-  );
-  await verify(
-    "Standard production simulation CurveTable",
+    "Standard production CurveTable",
     "contracts/curve/ChunkedCurveTable.sol:ChunkedCurveTable",
-    c.standardProdSimCurveTable,
-    [p.standardProdSimCurve.paramsHash, deployment.deployer.owner]
+    c.standardProductionCurveTable,
+    [p.standardProductionCurve.paramsHash, deployment.deployer.owner]
   );
   await verify(
     "Pancake Infinity adapter",

@@ -212,7 +212,7 @@ describe("UniswapV4GraduationAdapter", function () {
     await project.connect(issuer).claimFees();
     await project.connect(platform).claimFees();
     await mineAfter(31);
-    await project.connect(caller).triggerGraduation();
+    await project.connect(issuer).triggerGraduation();
     await mineAfter(2);
 
     const migratedCash = await project.reserveCash();

@@ -1,7 +1,17 @@
-const { Wallet, ZeroAddress, getAddress } = require("ethers");
+const ethers = require("ethers");
+const { Wallet, ZeroAddress, getAddress } = ethers;
+const {
+  standardProductionCurve,
+  standardProductionParamsHash,
+  STANDARD_CURVE_MODEL,
+  STANDARD_SHOULDER_INTERVALS
+} = require("./curve");
 
 const SEPOLIA_CHAIN_ID = 11155111;
 const EXPECTED_HOOK_FLAGS = 0x2200n;
+const TOKEN_UNIT = 10n ** 18n;
+const STABLE_UNIT = 10n ** 6n;
+const PRODUCTION_SCALE_TIER_NAME = "sepolia-uniswap-v4-production-v1";
 const REQUIRED_CONTRACTS = Object.freeze([
   "usdGTest",
   "curveTableRegistry",
@@ -49,6 +59,76 @@ function requireZero(value, label) {
 function requireHash(value, label) {
   if (!/^0x[0-9a-fA-F]{64}$/.test(value || "") || /^0x0{64}$/i.test(value)) {
     fail(`${label} must be a non-zero bytes32 value`);
+  }
+}
+
+function requireConfirmedTransaction(record, label) {
+  requireHash(record?.txHash, `${label}.txHash`);
+  if (
+    record?.status !== "confirmed" ||
+    asBigInt(record?.blockNumber, `${label}.blockNumber`) <= 0n ||
+    asBigInt(record?.gasUsed, `${label}.gasUsed`) <= 0n
+  ) {
+    fail(`${label} must be a confirmed Sepolia transaction`);
+  }
+  return asBigInt(record.blockNumber, `${label}.blockNumber`);
+}
+
+function validateProductionCurve(deployment) {
+  const expectedCurve = standardProductionCurve(TOKEN_UNIT, STABLE_UNIT);
+  const expectedParamsHash = standardProductionParamsHash(ethers, expectedCurve.params);
+  const expectedPointsHash = ethers.keccak256(
+    ethers.AbiCoder.defaultAbiCoder().encode(
+      ["uint256[]", "uint256[]"],
+      [expectedCurve.supplies, expectedCurve.prices]
+    )
+  );
+  const params = deployment.params || {};
+  if (
+    params.scaleTierName !== PRODUCTION_SCALE_TIER_NAME ||
+    String(params.scaleTier || "").toLowerCase() !==
+      ethers.id(PRODUCTION_SCALE_TIER_NAME).toLowerCase() ||
+    params.curveModel !== STANDARD_CURVE_MODEL ||
+    Number(params.curvePointCount) !== expectedCurve.supplies.length ||
+    params.curveProductionTable !== true ||
+    Number(params.curveShoulderIntervals) !== STANDARD_SHOULDER_INTERVALS ||
+    asBigInt(params.curveTokenUnit, "params.curveTokenUnit") !== TOKEN_UNIT ||
+    asBigInt(params.curveStableUnit, "params.curveStableUnit") !== STABLE_UNIT ||
+    asBigInt(params.fOpen, "params.fOpen") !== expectedCurve.params.fOpen ||
+    String(params.curveParamsHash || "").toLowerCase() !== expectedParamsHash.toLowerCase() ||
+    String(params.curvePointsHash || "").toLowerCase() !== expectedPointsHash.toLowerCase()
+  ) {
+    fail("Sepolia production curve metadata does not match the canonical 513-point curve");
+  }
+  for (const [key, expected] of Object.entries(expectedCurve.params)) {
+    if (
+      asBigInt(params.curveParameters?.[key], `params.curveParameters.${key}`) !== expected
+    ) {
+      fail(`params.curveParameters.${key} does not match the canonical curve`);
+    }
+  }
+
+  const productionCurve = deployment.transactions?.productionCurve;
+  if (!Array.isArray(productionCurve?.appendPoints) || productionCurve.appendPoints.length !== 9) {
+    fail("transactions.productionCurve must contain exactly nine append transactions");
+  }
+  const transactionRecords = [
+    [productionCurve.create, "transactions.productionCurve.create"],
+    ...productionCurve.appendPoints.map((record, index) => [
+      record,
+      `transactions.productionCurve.appendPoints[${index}]`
+    ]),
+    [productionCurve.finalize, "transactions.productionCurve.finalize"],
+    [productionCurve.register, "transactions.productionCurve.register"],
+    [deployment.transactions?.configureTier, "transactions.configureTier"]
+  ];
+  let previousBlock = 0n;
+  for (const [record, label] of transactionRecords) {
+    const blockNumber = requireConfirmedTransaction(record, label);
+    if (blockNumber < previousBlock) {
+      fail(`${label} predates the preceding production-curve transaction`);
+    }
+    previousBlock = blockNumber;
   }
 }
 
@@ -223,6 +303,7 @@ function validateDeploymentRecord(deployment, options = {}) {
   ) {
     fail("Sepolia stable-token or Uniswap v4 parameters are unexpected");
   }
+  validateProductionCurve(deployment);
   const nodeSubscriber = normalizedAddress(
     deployment.params?.nodeSubscriber,
     "params.nodeSubscriber"

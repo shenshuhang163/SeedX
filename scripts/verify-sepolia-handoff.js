@@ -40,7 +40,7 @@ const REQUIRED_FILES = Object.freeze([
   "scripts/lib/sepolia-handoff.js",
   "scripts/lib/source-bundle.js",
   "scripts/lib/uniswap-v4-hook.js",
-  "abi/CurveTable.json",
+  "abi/ChunkedCurveTable.json",
   "abi/CurveTableRegistry.json",
   "abi/MockSixDecimalToken.json",
   "abi/PlatformMultisig.json",

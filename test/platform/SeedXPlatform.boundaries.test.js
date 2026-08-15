@@ -2,7 +2,7 @@ const { expect } = require("chai");
 const { ethers } = require("hardhat");
 const { loadFixture } = require("@nomicfoundation/hardhat-network-helpers");
 const { deploySeedXProject } = require("../helpers/deploySeedXProject");
-const { densePiecewiseCurve } = require("../../scripts/lib/curve");
+const { standardProductionCurve } = require("../../scripts/lib/curve");
 
 const DAY = 24 * 60 * 60;
 const STANDARD_TIER = ethers.id("boundary-standard-tier");
@@ -29,8 +29,7 @@ function standardCurvePoints() {
 }
 
 async function createRegisteredProductionCurve(fixture, paramsHash) {
-  const points = standardCurvePoints();
-  const curvePoints = densePiecewiseCurve(points.supplies, points.prices, [154, 51, 306, 1]);
+  const curvePoints = standardProductionCurve(units("1"), units("1"));
   const receipt = await (
     await fixture.registry.createProductionCurve(paramsHash, fixture.platformAdmin.address)
   ).wait();
@@ -562,22 +561,25 @@ describe("SeedXPlatform boundary coverage", function () {
       const pointsHash = await curve.pointsHash();
       const tier = ethers.id("production-tier");
 
-      await expectTierFailureWithoutVersionChange(fixture, "unsafe production trade limit", {
-        curveTable: await curve.getAddress(),
-        curveParamsHash: paramsHash,
-        curvePointsHash: pointsHash,
-        maxSingleTradeBps: 501
-      });
-
       await expect(setScaleTier(fixture, tier, {
         curveTable: await curve.getAddress(),
         curveParamsHash: paramsHash,
         curvePointsHash: pointsHash,
-        maxSingleTradeBps: 500
+        maxSingleTradeBps: 10_000
       })).to.emit(fixture.platform, "ScaleTierVersionUpdated").withArgs(tier, 1n);
+      expect((await fixture.platform.scaleTiers(tier)).maxSingleTradeBps).to.equal(10_000n);
       expect(await fixture.platform.curveCodeHashByTier(tier)).to.equal(
         ethers.keccak256(await ethers.provider.getCode(await curve.getAddress()))
       );
+
+      const created = await createAndLoadProject(fixture, {
+        tokenName: "Production Sentinel",
+        tokenSymbol: "PRODSENT",
+        scaleTier: tier,
+        expectedTierVersion: 1
+      });
+      expect(await created.project.curveTable()).to.equal(await curve.getAddress());
+      expect((await created.project.tradeAndVestingConfig()).maxSingleTradeBps).to.equal(10_000n);
     });
 
     it("rejects direct, forged-getter, and proxy curves plus every non-fixed adapter", async function () {
@@ -698,7 +700,7 @@ describe("SeedXPlatform boundary coverage", function () {
       });
     });
 
-    it("rejects a curve whose configured node reference point is not 10x fOpen", async function () {
+    it("does not derive curve reference points from editable node configurations", async function () {
       const fixture = await loadFixture(deployFundedPlatformFixture);
       const paramsHash = ethers.id("reference-point-mismatch");
       await fixture.registry.register(
@@ -714,11 +716,12 @@ describe("SeedXPlatform boundary coverage", function () {
       const pointsHash = await curve.pointsHash();
       expect(await curve.rawPriceAtSupply(units("100000000"))).to.equal(units("0.009"));
 
-      await expectTierFailureWithoutVersionChange(fixture, "reference point mismatch", {
+      const tier = ethers.id("absolute-reference-tier");
+      await expect(setScaleTier(fixture, tier, {
         curveTable: await curve.getAddress(),
         curveParamsHash: paramsHash,
         curvePointsHash: pointsHash
-      });
+      })).to.emit(fixture.platform, "ScaleTierVersionUpdated").withArgs(tier, 1n);
     });
   });
 

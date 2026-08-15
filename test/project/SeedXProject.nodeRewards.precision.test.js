@@ -392,6 +392,132 @@ describe("SeedXProject high-precision node rewards", function () {
     expect(await project.claimableFees(activeNode.address)).to.be.gt(0n);
   });
 
+  it("isolates fee and tax rewards across a full active-lock exit and same-address relock", async function () {
+    const fixture = await deployRewardFixture({
+      decimals: 6,
+      curvePrices: [1_000n, 1_000n, 1_000n, 1_000n]
+    });
+    const { project, stable, buyer, seller, activeNode, unit, config } = fixture;
+    const feeOracle = new RewardOracle();
+    const taxOracle = new RewardOracle();
+    let eligibleFeeParts = 0n;
+    let eligibleTaxParts = 0n;
+    let claimedFees = 0n;
+    let claimedTaxes = 0n;
+
+    async function distributeBuy(cashIn, eligible) {
+      const supplyBefore = await project.supplyNode();
+      const { event, nodePart } = await buyAndReadNodePart(fixture, cashIn);
+      feeOracle.distribute(nodePart, supplyBefore);
+      if (eligible) eligibleFeeParts += nodePart;
+      return event;
+    }
+
+    async function distributeZeroCostSell(tokenIn, eligible) {
+      await project.connect(buyer).transfer(seller.address, tokenIn);
+      const supplyBefore = await project.supplyNode();
+      const receipt = await (await project.connect(seller).sell(tokenIn, 0)).wait();
+      const sell = eventFrom(receipt, project, "Sell");
+      const tax = eventFrom(receipt, project, "ProfitTaxCharged");
+      expect(sell).to.not.equal(undefined);
+      expect(tax).to.not.equal(undefined);
+      expect(tax.args.costBasisPortion).to.equal(0n);
+      expect(tax.args.profit).to.equal(tax.args.gross);
+      expect(tax.args.tax).to.be.gt(0n);
+
+      const feeNodePart = sell.args.fee * BigInt(config.feeNodeBps) / BPS;
+      feeOracle.distribute(feeNodePart, supplyBefore);
+      taxOracle.distribute(tax.args.nodePart, supplyBefore);
+      if (eligible) {
+        eligibleFeeParts += feeNodePart;
+        eligibleTaxParts += tax.args.nodePart;
+      }
+    }
+
+    async function distributeBatch(cashIn, eligible) {
+      const buy = await distributeBuy(cashIn, eligible);
+      await distributeZeroCostSell(buy.args.tokenOut / 4n, eligible);
+    }
+
+    async function claimReward(viewName, claimName, oracle) {
+      const expected = oracle.pending(activeNode.address);
+      expect(await project[viewName](activeNode.address)).to.equal(expected);
+      expect(expected).to.be.gt(0n);
+      const before = await stable.balanceOf(activeNode.address);
+      await project.connect(activeNode)[claimName]();
+      expect(await stable.balanceOf(activeNode.address) - before).to.equal(expected);
+      expect(oracle.claim(activeNode.address)).to.equal(expected);
+      expect(await project[viewName](activeNode.address)).to.equal(0n);
+      return expected;
+    }
+
+    const preLockBuy = await distributeBuy(300n * unit, false);
+    await distributeZeroCostSell(preLockBuy.args.tokenOut / 5n, false);
+    const activeAmount = await project.nodeTokenUnit();
+    expect(await project.balanceOf(buyer.address)).to.be.gte(activeAmount);
+    await project.connect(buyer).transfer(activeNode.address, activeAmount);
+    expect(await project.claimableFees(activeNode.address)).to.equal(0n);
+    expect(await project.claimableTaxes(activeNode.address)).to.equal(0n);
+
+    await project.connect(activeNode).lockNode(activeAmount);
+    feeOracle.setBalance(activeNode.address, activeAmount);
+    taxOracle.setBalance(activeNode.address, activeAmount);
+    expect(await project.claimableFees(activeNode.address)).to.equal(0n);
+    expect(await project.claimableTaxes(activeNode.address)).to.equal(0n);
+
+    await distributeBatch(200n * unit, true);
+    claimedFees += await claimReward("claimableFees", "claimFees", feeOracle);
+    claimedTaxes += await claimReward("claimableTaxes", "claimTaxes", taxOracle);
+
+    await distributeBatch(200n * unit, true);
+    const frozenFees = feeOracle.pending(activeNode.address);
+    const frozenTaxes = taxOracle.pending(activeNode.address);
+    expect(frozenFees).to.be.gt(0n);
+    expect(frozenTaxes).to.be.gt(0n);
+
+    const firstLock = await project.nodes(activeNode.address);
+    await network.provider.send("evm_setNextBlockTimestamp", [
+      Number(firstLock.lockStart) + config.nodeVestingTotalDuration
+    ]);
+    await expect(project.connect(activeNode).claimUnlocked())
+      .to.emit(project, "UnlockedClaimed")
+      .withArgs(activeNode.address, activeAmount, 0);
+    feeOracle.setBalance(activeNode.address, 0n);
+    taxOracle.setBalance(activeNode.address, 0n);
+    expect(await project.claimableFees(activeNode.address)).to.equal(frozenFees);
+    expect(await project.claimableTaxes(activeNode.address)).to.equal(frozenTaxes);
+
+    claimedFees += await claimReward("claimableFees", "claimFees", feeOracle);
+    claimedTaxes += await claimReward("claimableTaxes", "claimTaxes", taxOracle);
+
+    await distributeBatch(200n * unit, false);
+    expect(await project.claimableFees(activeNode.address)).to.equal(0n);
+    expect(await project.claimableTaxes(activeNode.address)).to.equal(0n);
+    expect(feeOracle.pending(activeNode.address)).to.equal(0n);
+    expect(taxOracle.pending(activeNode.address)).to.equal(0n);
+
+    await project.connect(activeNode).lockNode(activeAmount);
+    feeOracle.setBalance(activeNode.address, activeAmount);
+    taxOracle.setBalance(activeNode.address, activeAmount);
+    const secondLock = await project.nodes(activeNode.address);
+    expect(secondLock.totalLocked).to.equal(activeAmount);
+    expect(secondLock.claimed).to.equal(0n);
+    expect(secondLock.lockStart).to.be.gt(firstLock.lockStart);
+    expect(await project.claimableFees(activeNode.address)).to.equal(0n);
+    expect(await project.claimableTaxes(activeNode.address)).to.equal(0n);
+
+    await distributeBatch(200n * unit, true);
+    claimedFees += await claimReward("claimableFees", "claimFees", feeOracle);
+    claimedTaxes += await claimReward("claimableTaxes", "claimTaxes", taxOracle);
+
+    expect(claimedFees).to.equal(feeOracle.account(activeNode.address).claimed);
+    expect(claimedTaxes).to.equal(taxOracle.account(activeNode.address).claimed);
+    expect(feeOracle.account(activeNode.address).remainder + taxOracle.account(activeNode.address).remainder)
+      .to.be.gt(0n);
+    expect(claimedFees).to.be.lte(eligibleFeeParts);
+    expect(claimedTaxes).to.be.lte(eligibleTaxParts);
+  });
+
   it("preserves pre-graduation rewards and distributes LP stable fees to a separate node", async function () {
     const fixture = await deployRewardFixture({ decimals: 18, irregularNodeSupply: false });
     const { project, stable, adapter, node, buyer, issuer, platform, caller, unit } = fixture;
@@ -401,7 +527,7 @@ describe("SeedXProject high-precision node rewards", function () {
 
     await network.provider.send("evm_increaseTime", [2]);
     await network.provider.send("evm_mine");
-    await project.connect(caller).triggerGraduation();
+    await project.connect(issuer).triggerGraduation();
     await network.provider.send("evm_increaseTime", [2]);
     await network.provider.send("evm_mine");
     await project.executeGraduation();

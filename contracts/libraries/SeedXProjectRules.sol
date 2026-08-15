@@ -101,9 +101,6 @@ library SeedXProjectRules {
         ) {
             revert InvalidConfig();
         }
-        if (config.maxSingleTradeBps > 500 && ICurveTable(config.curveTable).productionTable()) {
-            revert InvalidConfig();
-        }
         uint8 stableDecimals = IERC20Metadata(config.stableToken).decimals();
         if (stableDecimals > 18) revert InvalidConfig();
         uint256 stableUnit = 10 ** uint256(stableDecimals);

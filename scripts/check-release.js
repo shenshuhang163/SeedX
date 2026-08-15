@@ -7,6 +7,10 @@ const projectDebugPath = path.join(root, "artifacts/contracts/project/SeedXProje
 const platformArtifactPath = path.join(root, "artifacts/contracts/platform/SeedXPlatform.sol/SeedXPlatform.json");
 const multisigArtifactPath = path.join(root, "artifacts/contracts/platform/PlatformMultisig.sol/PlatformMultisig.json");
 const registryArtifactPath = path.join(root, "artifacts/contracts/curve/CurveTableRegistry.sol/CurveTableRegistry.json");
+const chunkedCurveArtifactPath = path.join(
+  root,
+  "artifacts/contracts/curve/ChunkedCurveTable.sol/ChunkedCurveTable.json"
+);
 const adapterArtifactPath = path.join(
   root,
   "artifacts/contracts/adapters/PancakeInfinityCLGraduationAdapter.sol/PancakeInfinityCLGraduationAdapter.json"
@@ -35,6 +39,7 @@ function main() {
   const platform = JSON.parse(fs.readFileSync(platformArtifactPath, "utf8"));
   const multisig = JSON.parse(fs.readFileSync(multisigArtifactPath, "utf8"));
   const registry = JSON.parse(fs.readFileSync(registryArtifactPath, "utf8"));
+  const chunkedCurve = JSON.parse(fs.readFileSync(chunkedCurveArtifactPath, "utf8"));
   const adapter = JSON.parse(fs.readFileSync(adapterArtifactPath, "utf8"));
   const uniswapAdapter = JSON.parse(fs.readFileSync(uniswapAdapterArtifactPath, "utf8"));
   const uniswapHook = JSON.parse(fs.readFileSync(uniswapHookArtifactPath, "utf8"));
@@ -89,6 +94,12 @@ function main() {
   );
   const invariantErrorAbi = project.abi.find(
     (item) => item.type === "error" && item.name === "InvariantViolation"
+  );
+  const unauthorizedErrorAbi = project.abi.find(
+    (item) => item.type === "error" && item.name === "Unauthorized"
+  );
+  const triggerGraduationAbi = project.abi.find(
+    (item) => item.type === "function" && item.name === "triggerGraduation"
   );
   const replaceSignerAbi = multisig.abi.find((item) => item.type === "function" && item.name === "replaceSigner");
   const registryCheckAbi = registry.abi.find((item) => item.type === "function" && item.name === "isRegistered");
@@ -234,6 +245,16 @@ function main() {
   if (!invariantErrorAbi || invariantErrorAbi.inputs[0]?.type !== "uint8") {
     fail("SeedXProject ABI is missing InvariantViolation(uint8)");
   }
+  if (!unauthorizedErrorAbi || unauthorizedErrorAbi.inputs.length !== 0) {
+    fail("SeedXProject ABI is missing Unauthorized()");
+  }
+  if (
+    !triggerGraduationAbi ||
+    triggerGraduationAbi.inputs.length !== 0 ||
+    triggerGraduationAbi.stateMutability !== "nonpayable"
+  ) {
+    fail("SeedXProject ABI is missing triggerGraduation()");
+  }
   if (!claimAltTokenAbi || claimAltTokenAbi.inputs.length !== 0) {
     fail("SeedXProject ABI is missing claimAltToken()");
   }
@@ -251,6 +272,23 @@ function main() {
   }
   if (!dependencyHashesAbi || dependencyHashesAbi.outputs.length !== 3) {
     fail("Pancake Adapter ABI is missing dependencyCodeHashes()");
+  }
+  for (const [name, outputType] of [
+    ["finalized", "bool"],
+    ["productionTable", "bool"],
+    ["pointCount", "uint256"]
+  ]) {
+    const method = chunkedCurve.abi.find(
+      (item) => item.type === "function" && item.name === name
+    );
+    if (
+      !method ||
+      method.inputs.length !== 0 ||
+      method.outputs.length !== 1 ||
+      method.outputs[0].type !== outputType
+    ) {
+      fail(`ChunkedCurveTable ABI is missing ${name}()`);
+    }
   }
 
   const links = project.deployedLinkReferences["contracts/libraries/SeedXProjectRules.sol"]?.SeedXProjectRules;

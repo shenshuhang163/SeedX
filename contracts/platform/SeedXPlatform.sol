@@ -279,13 +279,10 @@ contract SeedXPlatform {
                 ICurveTable(curveTable).pointsHash() != curvePointsHash ||
                 ICurveTable(curveTable).rawPriceAtSupply(0) != fOpen ||
                 (ICurveTable(curveTable).productionTable()
-                    && (ICurveTable(curveTable).pointCount() < 513 || maxSingleTradeBps > 500))
+                    && ICurveTable(curveTable).pointCount() < 513)
             ) revert InvalidConfig();
             _validateLaunchFeasibility(curveTable, fOpen, defaultNodeCount, defaultNodePrice);
             _validateLaunchFeasibility(curveTable, fOpen, maxNodeCount, maxNodePrice);
-            _validateReferencePoint(curveTable, fOpen, minNodeCount, minNodePrice);
-            _validateReferencePoint(curveTable, fOpen, defaultNodeCount, defaultNodePrice);
-            _validateReferencePoint(curveTable, fOpen, maxNodeCount, maxNodePrice);
             curveCodeHashByTier[scaleTier] = curveTable.codehash;
         } else {
             delete curveCodeHashByTier[scaleTier];
@@ -495,11 +492,4 @@ contract SeedXPlatform {
         if (nodeTarget < liability) revert LaunchNotFeasible();
     }
 
-    function _validateReferencePoint(address curveTable, uint256 fOpen, uint256 nodeCount, uint256 nodePrice)
-        internal
-        view
-    {
-        uint256 nodeSupply = nodeCount * (nodePrice * 1e18 / fOpen);
-        if (ICurveTable(curveTable).rawPriceAtSupply(nodeSupply * 10) != fOpen * 10) revert InvalidConfig();
-    }
 }

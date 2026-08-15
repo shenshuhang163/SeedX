@@ -107,6 +107,7 @@ function handoffName(deployment) {
 function renderReadme(deployment) {
   const contracts = deployment.contracts;
   const uniswap = deployment.officialUniswapV4;
+  const curve = deployment.params;
   return `# SeedX Ethereum Sepolia Testnet Handoff
 
 This is a keyless, test-only Hardhat verification package for the SeedX contracts deployed on Ethereum Sepolia, including graduation migration to official Uniswap v4.
@@ -130,10 +131,26 @@ This is a keyless, test-only Hardhat verification package for the SeedX contract
 - Uniswap v4 graduation adapter: \`${contracts.uniswapV4GraduationAdapter}\`
 - SeedX Uniswap v4 Hook: \`${contracts.seedXUniswapV4Hook}\`
 - CurveTableRegistry: \`${contracts.curveTableRegistry}\`
-- CurveTable: \`${contracts.curveTable}\`
+- ChunkedCurveTable: \`${contracts.curveTable}\`
 - SeedXProject implementation: \`${contracts.seedXProjectImplementation}\`
 - SeedXProjectRules: \`${contracts.seedXProjectRules}\`
 - PlatformMultisig: \`${contracts.platformMultisig}\`
+
+## Canonical production curve
+
+- Scale Tier: \`${curve.scaleTierName}\`
+- Model: \`${curve.curveModel}\`
+- Production table: \`${curve.curveProductionTable}\`
+- Immutable points: \`${curve.curvePointCount}\`
+- Params hash: \`${curve.curveParamsHash}\`
+- Points hash: \`${curve.curvePointsHash}\`
+- Stable precision: \`${curve.stableDecimals}\` decimals
+
+This deployment has one canonical \`production-v1\` curve table. The Sepolia Tier intentionally sets \`maxSingleTradeBps=${curve.maxSingleTradeBps}\` to disable the supply-percentage limit for accelerated test execution; this is a test-environment policy and does not change the production curve or its 513-point commitment.
+
+## Graduation authority
+
+Only the Project issuer returned by \`issuer()\` may call \`triggerGraduation()\`. For both packaged demo projects the issuer is \`${deployment.accounts.owner.address}\`. Once the notice period has elapsed, \`executeGraduation()\` remains permissionless when its on-chain conditions are satisfied.
 
 ## Official Uniswap v4 Sepolia dependencies
 

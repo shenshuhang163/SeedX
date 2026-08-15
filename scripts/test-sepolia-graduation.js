@@ -995,7 +995,7 @@ async function verifyContractFixes({
   let limitPlan = progress.tradeLimit?.plan;
   if (!limitPlan) {
     const supplyBefore = await project.totalSupply();
-    // Exceed the pre-trade supply while staying inside the debug curve's flat segment.
+    // Exceed the pre-trade supply while staying inside the production curve's flat segment.
     const requestedTokenBps = 15_000n;
     const requestedTokenAmount = supplyBefore * requestedTokenBps / 10_000n;
     const userBBalance = await project.balanceOf(userB.address);
@@ -1300,7 +1300,7 @@ async function main() {
     owner
   );
   const curve = await ethers.getContractAt(
-    "CurveTable",
+    "ChunkedCurveTable",
     deployment.contracts.curveTable,
     owner
   );
@@ -1371,7 +1371,7 @@ async function main() {
       deployment,
       ["transactions", "graduation", "trigger"],
       "Trigger SXSG graduation",
-      () => project.connect(userC).triggerGraduation()
+      () => project.connect(owner).triggerGraduation()
     );
     state = await project.projectState();
   }

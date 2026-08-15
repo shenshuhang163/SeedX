@@ -7,7 +7,7 @@ const ABI_EXPORTS = Object.freeze([
   ["project/SeedXProject.sol", "SeedXProject"],
   ["libraries/SeedXProjectRules.sol", "SeedXProjectRules"],
   ["platform/PlatformMultisig.sol", "PlatformMultisig"],
-  ["curve/CurveTable.sol", "CurveTable"],
+  ["curve/ChunkedCurveTable.sol", "ChunkedCurveTable"],
   ["curve/CurveTableRegistry.sol", "CurveTableRegistry"],
   ["adapters/UniswapV4GraduationAdapter.sol", "UniswapV4GraduationAdapter"],
   ["adapters/SeedXUniswapV4Hook.sol", "SeedXUniswapV4Hook"],

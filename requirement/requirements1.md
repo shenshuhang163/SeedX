@@ -19,8 +19,8 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 - **Token**：某个 Project 发行的项目代币，遵循 BEP-20 标准。
 - **USDC**：项目的唯一计价资产。所有节点募集、买入、卖出、手续费均以 USDC 结算。实际部署时 Platform 可治理选择具体稳定币（USDC / USDT / BUSD 等），本文档以 USDC 为代称；所有金额以该稳定币合约实际 `decimals()` 对应的最小单位整数存储，禁止在合约中写死 6 位或 18 位精度。
 - **AVM_Curve**：Assured Value Machine 联合价格曲线，分为 floor / shoulder / main curve 三段；用来定位买入 / 卖出的边际价格与累计成本。
-- **K**：曲线深度参数，由 Scale_Tier 决定，影响 shoulder 段斜率与 main curve 段达成 10× 所需的资金量。每个 Scale_Tier 对应一组固化的曲线参数。
-- **ProjectState**：Project 生命周期状态枚举，取值之一：`node_sale`（节点预售中）、`launch_failed`（节点预售失败）、`trading`（曲线开盘交易中）、`graduating`（毕业预告期，7 天）、`graduated`（已毕业，迁移至 AMM）。状态转换由协议事件驱动，一旦进入 `trading` 状态则不可被任何角色冻结或暂停。
+- **K**：shoulder 段从 `F_open` 上升的绝对价格幅度。K 由 Scale_Tier 的 Curve_Table 固化；它与 `x1`、`x2`、`S_ref` 一起决定绝对 Supply 坐标上的曲线深度，不随项目实际节点募集形成的开盘供应量 `S_open` 横向缩放。
+- **ProjectState**：Project 生命周期状态枚举，取值之一：`node_sale`（节点预售中）、`launch_failed`（节点预售失败）、`trading`（曲线开盘交易中）、`graduating`（毕业预告期，时长由创建时冻结的 `graduation_notice` 决定，生产默认 7 天）、`graduated`（已毕业，迁移至 AMM）。状态转换由协议事件驱动，一旦进入 `trading` 状态则不可被任何角色冻结或暂停。
 - **S_total**：当前 Project 已 mint Token 的总数量，无硬上限（受 uint256 自然约束）。
 - **S_user**：用户自由持有、可随时卖出的 Token 数量。
 - **S_node**：节点认购且尚未释放的锁仓 Token 数量。
@@ -48,7 +48,7 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 - **Ratchet_Threshold**：自动棘轮触发阈值，硬编码为 20%，不可通过治理或任何其他途径修改。
 - **LTV**：Loan-To-Value，质押加仓时地板信用与质押 Token 地板价值的比值上限。
 - **Scale_Tier**：项目规模档位。平台初始提供 standard / growth / large，并可后续新增已验证档位；每个档位绑定 Curve_Table、节点数量/价格范围、认购上限、`max_single_trade_bps`、节点销售期和节点 vesting 时间参数。Issuer 创建时只能选择已启用档位，并在该档位范围内选择节点数量与价格；项目创建后所选档位及其固化参数不可修改。
-- **Curve_Table**：离线生成、链上使用的分段线性曲线查找表，用于整数化定价与积分。
+- **Curve_Table**：离线生成、链上使用的绝对 Supply 坐标分段线性曲线查找表，用于整数化定价与积分。生产表必须由确定性生成器生成，以 `paramsHash` 与 `pointsHash` 承诺全部参数和点表，完成 `finalize` 后不可修改。
 - **Alt_Token**：附带锁仓的其他 Token（由 Issuer 在创建时通过 `alt_token_address` 指定的 BEP-20，可选）。节点认购时按 `alt_token_per_node` 同步存入，由 Project 合约托管，并通过独立的 `claimAltToken()` 按节点释放进度领取。Alt_Token 与节点定价、稳定币退款、核心交易、地板、储备、毕业、分润、投票**完全隔离**；Alt_Token 的 `balanceOf` 或转账失败只能使其自身认购/领取失败，不得阻断稳定币退款、项目 Token 释放或核心生命周期。
 
 ---
@@ -67,12 +67,12 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 4. IF 节点数量 < 100 或 单节点金额 < 100 USDC 或 `min_single_buy < 1 USDC` 或 `max_single_buy < min_single_buy`，THEN THE Platform SHALL 拒绝项目创建并返回指示具体违规参数名称与实际取值的拒绝结果，且不创建任何链上状态。
 5. IF 手续费入地板比例 < 50% 或 盈利税入地板比例 < 50% 或 平台与发行人手续费分配合计 > 25%，THEN THE Platform SHALL 拒绝项目创建并返回指示具体违规参数名称与实际取值的拒绝结果，且不创建任何链上状态。
 6. WHEN Project 创建成功，THE Platform SHALL 在同一原子交易内：(a) 校验 `msg.sender` 必须为外部账户 EOA（`code.length == 0`），IF 为合约地址 THEN 拒绝创建并返回指示「创作者地址必须为 EOA」的错误；(b) 部署 Token 项目合约实例，将发行人地址（issuer）永久固化为 `msg.sender`、将平台分润收款地址永久固化为传入的 `platform_payout_addr`（即 Platform_Multisig），二者均不可后续修改（后续手续费/盈利税分配中"发行人账户"即 issuer、"平台账户"即 platform_payout_addr）；(c) 初始化 `S_total = 0`、`S_user = 0`、`S_node = 0`、`S_pledged = 0`、`R_cash = 0`、`F = 0`、`P_eff = 0`、`Floor_Pool = 0`、`ProjectState = node_sale`，并将 `F_open` 作为曲线参数固化但暂不生效；F 在节点预售成功（Requirement 3.5）后由合约设置为 `F_open_actual`。
-7. THE Platform SHALL 根据 Issuer 选择的 Scale_Tier，从平台维护的参数表中加载并固化 AVM 曲线参数 `(F_open, P_ref, S_ref, α, β, c0, K, x1, x2)` 到链上；Issuer 不可自定义曲线参数；项目创建后，任何角色（Issuer、治理、Guardian）SHALL 不得修改曲线核心参数。
+7. THE Platform SHALL 根据 Issuer 选择的 Scale_Tier，加载已经 Curve_Table Registry 登记并完成 `finalize` 的生产 Curve_Table，并同时校验、固化 `curveTable`、`paramsHash` 与 `pointsHash` 承诺。`paramsHash` SHALL 承诺 `(curve_model, F_open, P_ref, S_ref, α, β, c0, K, x1, x2)`；Issuer 不可自定义曲线参数；项目创建后，任何角色（Issuer、治理、Guardian）SHALL 不得替换 Curve_Table 或修改上述承诺。
 8. THE Platform SHALL 不设置 Issuer 准入校验（无 KYC/KYB、无注册、无白名单）；任何连接钱包的 EOA 地址均可调用 `createProject()` 创建项目，唯一门槛为支付 100 USDC 创建费。
 9. IF 请求中的 Token 符号已被同一 Platform 上已创建且未废弃的 Project 占用，THEN THE Platform SHALL 拒绝项目创建并返回指示 Token 符号重复的拒绝结果，且不创建任何链上状态。
 10. THE Platform SHALL 校验附带锁仓参数的一致性：IF `alt_token_address == 零地址` 且 `alt_token_per_node != 0`，或 `alt_token_address != 零地址` 且 `alt_token_per_node == 0`，或 `alt_token_address != 零地址` 且 `alt_token_address` 不是合约地址（`code.length == 0`），或 `alt_token_address` 等于本项目 Token 地址或所选稳定币地址，THEN THE Platform SHALL 拒绝项目创建并返回指示附带锁仓参数非法的拒绝结果，且不创建任何链上状态。
 11. THE Platform SHALL 在部署时拒绝无代码的 Project implementation，并在收取创建费和登记项目之前校验 clone 初始化后的 issuer、stableToken 与 curveTable；任一校验失败时整笔创建交易回滚。
-12. THE Platform 管理员 SHALL 可按 Scale_Tier 配置 `max_single_trade_bps`（1–10,000 bps）、`node_vesting_cliff_duration`（> 0）与 `node_vesting_total_duration`（> cliff），并使 Tier version 递增；其中 1–9,999 bps 表示按交易前总供应量计算的正常比例上限，10,000 是关闭该供应量比例上限的 sentinel（不是 100% 上限），且仅允许用于 `productionTable == false` 的非生产/debug Tier；`productionTable == true` 的生产曲线 Tier 仍必须 ≤ 500 bps。Project 创建时 SHALL 按调用方提交的 `expectedTierVersion` 防止并发配置变化，并将当时值永久固化。生产式默认值为 100 bps、30 天 cliff、365 天总周期；Sepolia 加速测试 Tier 使用 10,000 sentinel、120 秒 cliff、1200 秒总周期。关闭供应量比例上限不绕过 `min_single_buy` / `max_single_buy`、余额与授权、曲线报价、滑点、储备覆盖、质押自付比例、总质押率或其他交易约束；加速测试 Tier 必须使用不同的环境标识，且不得被解释为生产参数。
+12. THE Platform 管理员 SHALL 可按 Scale_Tier 配置 `node_sale_duration`（> 0）、`max_single_trade_bps`（1–10,000 bps）、`node_vesting_cliff_duration`（> 0）与 `node_vesting_total_duration`（> cliff），并使 Tier version 递增；其中 1–9,999 bps 表示按交易前总供应量计算的正常比例上限，10,000 是关闭该供应量比例上限的 sentinel（不是 100% 上限）。`max_single_trade_bps` 的合法范围与 `productionTable` 属性相互独立：同一条生产 Curve_Table 可在不同环境的 Tier 中使用不同交易限制。Project 创建时 SHALL 按调用方提交的 `expectedTierVersion` 防止并发配置变化，并将创建时的四个值永久固化。生产运营默认值为 100 bps、30 天 cliff、365 天总周期；Sepolia 使用同一生产曲线，但在独立环境 Tier 中使用 10,000 sentinel、7 天节点销售期、120 秒 cliff、1200 秒总周期，以便执行加速测试。关闭供应量比例上限不绕过 `min_single_buy` / `max_single_buy`、余额与授权、曲线报价、滑点、储备覆盖、质押自付比例、总质押率或其他交易约束；Sepolia 的 10,000 与加速时间参数不得被解释为生产运营参数。
 
 ### Requirement 2：AVM 联合价格曲线链上实现
 
@@ -80,17 +80,18 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 
 #### Acceptance Criteria
 
-1. THE AVM_Curve SHALL 由三段函数 `p0(x) = pf`、`p1(x) = k/2 × (tanh(ma × (x − c1)) + 1) + pf`、`p2(x) = m2 × x + b2` 组成，分别作用于 `[0, x1]`、`(x1, x2]`、`(x2, +∞)`（main curve 段无设计上的硬上限，仅受 uint256 自然约束），且在分段点 `x1` 与 `x2` 处函数值连续（左极限等于右极限）。
-2. THE AVM_Curve SHALL 在链上以离线生成的 Curve_Table（分段线性近似段数 N ≥ 512）配合整数积分实现，不得使用浮点运算或链上实时 `tanh` 计算；Curve_Table SHALL 在合约部署/初始化阶段一次性写入并标记为不可变，任何后续修改企图 SHALL 被合约拒绝。
-3. THE Curve_Table SHALL 在 `[0, x1]`、`(x1, x2]`、`(x2, +∞)` 全部区间内单调非减，且任意相邻分段点处的相邻价格差非负。
-4. WHEN 调用 `buyCost(S_old, N)` 且同时满足 `N ≥ 1` 与 `S_old + N ≤ uint256.max`，THE AVM_Curve SHALL 返回 `⌈A(S_old + N) − A(S_old)⌉`（向上取整）。
-5. WHEN 调用 `sellReturn(S_old, N)` 且同时满足 `N ≥ 1` 与 `N ≤ S_old`，THE AVM_Curve SHALL 返回 `⌊A(S_old) − A(S_old − N)⌋`（向下取整）。
-6. WHEN 由用户投入的 USDC 金额 `userInput` 在当前供应量 `S_cur` 下反解新增 mint 数量，THE AVM_Curve SHALL 返回满足 `buyCost(S_cur, amount) ≤ userInput < buyCost(S_cur, amount + 1)` 且 `S_cur + amount ≤ uint256.max` 的最大非负整数 `amount`；若 `userInput < buyCost(S_cur, 1)`，THE AVM_Curve SHALL 返回 `amount = 0`。
-7. THE AVM_Curve SHALL 对任意满足 `0 ≤ S` 且 `S + N ≤ uint256.max` 且 `N ≥ 1` 的供应量 `S` 与 mint 数量 `N`，保证在同一笔交易内按 `buyCost(S, N)` 买入后立即卖出 `N` 枚时，`sellReturn(S + N, N) ≤ buyCost(S, N)` 恒成立（买卖回环无套利）。
-8. THE AVM_Curve SHALL 在所有买入、卖出、反解以及面积计算中使用 `P_eff(x) = max(P_raw(x), F)` 作为有效价格，而非 `P_raw(x)`。
-9. WHEN F 通过棘轮机制上调至新值 F_new，THE AVM_Curve SHALL 基于 `P_eff(x) = max(P_raw(x), F_new)` 重新计算曲线面积 `A(S)`，且在此之后所有 `buyCost`、`sellReturn` 与反解调用 SHALL 引用更新后的有效价格。
-10. IF 任一调用 `buyCost`、`sellReturn` 或反解函数时输入参数违反其定义域（包含但不限于 `N = 0`、`S_old + N` 触发 uint256 溢出、`N > S_old`、或负数 `S_old`），THEN THE AVM_Curve SHALL 拒绝该调用并返回错误指示，不产生任何状态变更与代币转移。
-11. WHEN 普通买入需要反解 Token 数量且 `max_single_trade_bps < 10_000` 时，THE Project SHALL 先计算 `max_token_out = floor(S_total_before × max_single_trade_bps / 10_000)` 对应的最大合法曲线成本；若本次净现金超过该成本，必须在执行完整反解前拒绝，以限制曲线上的无效调用 Gas。WHEN `max_single_trade_bps == 10_000` 时，THE Project SHALL 跳过该供应量比例预检并直接按完整输入执行曲线反解。
+1. THE AVM_Curve SHALL 由三段连续函数组成。对绝对 Token Supply `S`：`p0(S) = F_open`，作用于 `[0, x1]`；令 `u = (S - x1) / (x2 - x1)`，则 shoulder 段在 `(x1, x2]` 使用端点归一化函数 `G(u) = [tanh(α × (u - β)) - tanh(-α × β)] / [tanh(α × (1 - β)) - tanh(-α × β)]`，并令 `p1(S) = F_open + K × G(u)`；main curve 段在 `(x2, +∞)` 使用 `p2(S) = m2 × S + b2`。该归一化 SHALL 精确保证 `G(0) = 0`、`G(1) = 1`，且 `p0(x1) = p1(x1)`、`p1(x2) = p2(x2)`；main curve 无设计硬上限，仅受 uint256 与报价计算定义域约束。
+2. Standard Production Curve V1 的模型标识 SHALL 为 `seedx-absolute-endpoint-normalized-tanh-v1`，参数 SHALL 固定为：`F_open = 0.001` 稳定币/Token、`x1 = 30,000,000 Token`、`x2 = 60,000,000 Token`、`K = 0.001` 稳定币/Token、`α = 3.830016096309075`（`alphaWad = 3830016096309075000`，满足 `α / [2 × tanh(α / 2)] = 2`，使 shoulder 中点斜率为 main 斜率的 2 倍）、`β = 0.5`（`betaWad = 500000000000000000`）、`c0 = x1 + β × (x2 - x1) = 45,000,000 Token`、`S_ref = 300,000,000 Token`、`P_ref = 0.01` 稳定币/Token；main 参数为 `m2 = F_open / x1`、`b2 = 0`，因此 `P(x2) = 0.002 = 2 × F_open`、`P(S_ref) = 0.01 = 10 × F_open`，并按同一直线继续外推（例如 `P(600,000,000) = 0.02`）。该曲线使用绝对 Supply 锚点；项目节点数和节点价格只决定实际开盘供应 `S_open = nodeCount × floor(nodePrice × 10^18 / F_open)`（Token 最小单位），不得据此重新缩放曲线，且不得要求 `P(2 × S_open) = 2 × F_open` 或 `P(10 × S_open) = 10 × F_open`。
+3. Standard Production Curve V1 SHALL 由确定性离线生成器生成 513 个点（512 个线性区间）：1 个 `[0, x1]` flat 区间、510 个 `(x1, x2]` shoulder 采样区间、1 个 `[x2, S_ref]` main 锚定区间，并由最后一段直线向 `S_ref` 以上供应量外推。shoulder 第 `i` 个供应点（`i = 1..510`）为 `x1 + floor((x2 - x1) × i / 510)`，价格计算使用 1e36 内部定点精度与 round-to-nearest；链上不得实时计算 `tanh`。全部点写入 `ChunkedCurveTable` 后 SHALL `finalize`，任何后续写入 SHALL 被拒绝。对于 18 位项目 Token 与 6 位稳定币，`paramsHash` SHALL 为 `0xbd23b22ade5f31641d915eb93fc53a8aa8b6f0e8b8d129bcd2c126f27b7b0fa5`，`pointsHash = keccak256(abi.encode(supplies, prices))` SHALL 为 `0x93ac31994dc4f06bfb771adad1c31638b80e6148666b0e144b2ce754ffd1258b`。稳定币精度变化时，原始价格整数和两个 hash 会随 `stableUnit` 重新生成；生产部署 SHALL 在确认稳定币 `decimals()` 后发布该环境的 canonical hash，不得复用 6 位 hash。
+4. THE Curve_Table SHALL 在 `[0, x1]`、`(x1, x2]`、`(x2, +∞)` 全部区间内单调非减，且任意相邻分段点处的相邻价格差非负。
+5. WHEN 调用 `buyCost(S_old, N)` 且同时满足 `N ≥ 1` 与 `S_old + N ≤ uint256.max`，THE AVM_Curve SHALL 返回 `⌈A(S_old + N) − A(S_old)⌉`（向上取整）。
+6. WHEN 调用 `sellReturn(S_old, N)` 且同时满足 `N ≥ 1` 与 `N ≤ S_old`，THE AVM_Curve SHALL 返回 `⌊A(S_old) − A(S_old − N)⌋`（向下取整）。
+7. WHEN 由用户投入的 USDC 金额 `userInput` 在当前供应量 `S_cur` 下反解新增 mint 数量，THE AVM_Curve SHALL 返回满足 `buyCost(S_cur, amount) ≤ userInput < buyCost(S_cur, amount + 1)` 且 `S_cur + amount ≤ uint256.max` 的最大非负整数 `amount`；若 `userInput < buyCost(S_cur, 1)`，THE AVM_Curve SHALL 返回 `amount = 0`。
+8. THE AVM_Curve SHALL 对任意满足 `0 ≤ S` 且 `S + N ≤ uint256.max` 且 `N ≥ 1` 的供应量 `S` 与 mint 数量 `N`，保证在同一笔交易内按 `buyCost(S, N)` 买入后立即卖出 `N` 枚时，`sellReturn(S + N, N) ≤ buyCost(S, N)` 恒成立（买卖回环无套利）。
+9. THE AVM_Curve SHALL 在所有买入、卖出、反解以及面积计算中使用 `P_eff(x) = max(P_raw(x), F)` 作为有效价格，而非 `P_raw(x)`。
+10. WHEN F 通过棘轮机制上调至新值 F_new，THE AVM_Curve SHALL 基于 `P_eff(x) = max(P_raw(x), F_new)` 重新计算曲线面积 `A(S)`，且在此之后所有 `buyCost`、`sellReturn` 与反解调用 SHALL 引用更新后的有效价格。
+11. IF 任一调用 `buyCost`、`sellReturn` 或反解函数时输入参数违反其定义域（包含但不限于 `N = 0`、`S_old + N` 触发 uint256 溢出、`N > S_old`、或负数 `S_old`），THEN THE AVM_Curve SHALL 拒绝该调用并返回错误指示，不产生任何状态变更与代币转移。
+12. WHEN 普通买入需要反解 Token 数量且 `max_single_trade_bps < 10_000` 时，THE Project SHALL 先计算 `max_token_out = floor(S_total_before × max_single_trade_bps / 10_000)` 对应的最大合法曲线成本；若本次净现金超过该成本，必须在执行完整反解前拒绝，以限制曲线上的无效调用 Gas。WHEN `max_single_trade_bps == 10_000` 时，THE Project SHALL 跳过该供应量比例预检并直接按完整输入执行曲线反解。
 
 ### Requirement 3：节点预售
 
@@ -101,8 +102,8 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 1. WHEN Project 进入节点预售阶段，THE Project SHALL 允许 Node 候选者认购整数个节点名额，且单笔认购数量 ≥ 1 且 ≤ 100；每份节点以全额 USDC 支付，`USDC 部分 = 单节点金额`（单节点金额即节点实际拍卖定价，全部以 USDC 结算）；IF `alt_token_address != 零地址`（启用附带锁仓），THEN 认购方还 SHALL 在同一交易内向 Project 合约存入 `认购份数 × alt_token_per_node` 数量的其他 Token，该其他 Token 不参与任何定价、不计入 USDC 募集额。IF 单笔认购数量 < 1 或 > 100，或启用附带锁仓时其他 Token 余额/授权不足应存数量，THEN THE Project SHALL 拒绝该认购请求、不扣除任何资产，并返回指示认购数量超限或其他 Token 不足的错误。
 2. WHILE 节点预售阶段未结束，THE Project SHALL 拒绝任何 Token 买入、卖出、质押加仓操作，不改变任何账户余额与协议状态变量，并返回指示当前阶段不允许该操作的错误。
 3. IF 单地址累计认购节点数 + 本次新增认购数 > 总节点数 × 2%（向下取整计算单地址上限），THEN THE Project SHALL 拒绝该新认购请求、不扣除任何 USDC 或节点名额，并返回指示超过单地址上限的错误。
-4. WHEN 节点预售时间窗到达截止时刻且累计认购额 < 目标节点募集总额，THE Project SHALL 转为 `launch_failed`；Node 通过 `claimRefund()` 独立领取原额稳定币，通过 `claimAltToken()` 独立领取托管的其他 Token。Alt_Token 故障不得阻断稳定币退款。
-5. WHEN 节点预售累计认购额首次达到目标节点募集总额（即满足 `累计认购额 == 总节点数 × 单节点金额` 的那一笔认购），THE Project SHALL 在同一交易内自动执行 finalize：计算 `节点总 Token = floor(节点募集总额 / F_open)`、一次性 mint 该数量 Token 为 `S_node`、将所有 USDC（等于节点募集总额）计入 `R_cash`、为每个节点地址记录其附带托管的其他 Token 数量 `alt_token_locked[地址] = 该地址认购份数 × alt_token_per_node`（其他 Token 已存入 Project 合约且不计入 R_cash、Floor_Pool 与任何 S_* 供应量）、将 `ProjectState` 从 `node_sale` 转为 `trading`，无需额外触发器。
+4. WHEN Project 初始化，THE Project SHALL 使用创建时从 Scale_Tier 冻结的 `node_sale_duration` 计算 `nodeSaleDeadline = block.timestamp + node_sale_duration`；Issuer 与认购者均不得修改该截止时间，Platform 后续更新 Tier 也不得追溯影响已创建 Project。WHEN 节点预售时间窗到达截止时刻且累计认购额 < 目标节点募集总额，THE Project SHALL 转为 `launch_failed`；Node 通过 `claimRefund()` 独立领取原额稳定币，通过 `claimAltToken()` 独立领取托管的其他 Token。Alt_Token 故障不得阻断稳定币退款。
+5. WHEN 节点预售累计认购额首次达到目标节点募集总额（即满足 `累计认购额 == 总节点数 × 单节点金额` 的那一笔认购），THE Project SHALL 在同一交易内自动执行 finalize：按单节点先取整计算 `Node_Token_Unit = floor(单节点金额 × 10^18 / F_open)`，再计算 `节点总 Token = 总节点数 × Node_Token_Unit` 并一次性 mint 为 `S_node`、将所有 USDC（等于节点募集总额）计入 `R_cash`、为每个节点地址记录其附带托管的其他 Token 数量 `alt_token_locked[地址] = 该地址认购份数 × alt_token_per_node`（其他 Token 已存入 Project 合约且不计入 R_cash、Floor_Pool 与任何 S_* 供应量）、将 `ProjectState` 从 `node_sale` 转为 `trading`，无需额外触发器。
 6. WHEN 节点预售已达标（`ProjectState == trading`）后到来的任何节点认购请求，THE Project SHALL 拒绝该认购、不扣除任何 USDC、不写入任何认购记录，并返回指示节点已售罄的错误；节点预售不允许超募。
 7. WHEN 节点预售自动 finalize 完成，THE Project SHALL 将节点募集 USDC 中 `曲线认购成本` 部分（等于 `F_open × 节点总 Token`）记入 Floor_Pool 的曲线自然贡献、将 `节点溢价` 部分（即 `节点募集总额 − F_open × 节点总 Token`，可为 0）记入 Floor_Pool 的额外地板储备，两部分合计使 `F_open_actual = Floor_Pool / S_node ≥ F_open` 成立。
 8. THE Project SHALL 对每个参与地址执行合约地址校验：IF 参与地址为合约地址（code size > 0），THEN THE Project SHALL 拒绝该认购请求、不扣除任何 USDC 或节点名额、不写入任何认购记录，并返回指示「合约地址不可参与」的错误；该合约地址校验 SHALL 同样适用于后续买入、卖出、质押加仓等所有与 Project 交互的操作。
@@ -298,14 +299,14 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 
 ### Requirement 14：规模档位测算输出
 
-**User Story:** 作为 Issuer 与用户，我希望在项目创建前看到不同 Scale_Tier 下拉到 10× 所需的 USDC、对应地板池与市场池，以便对项目启动可行性有量化判断。
+**User Story:** 作为 Issuer 与用户，我希望在项目创建前看到项目从实际开盘供应推进到生产曲线固定 2× 与 10× 价格锚点所需的 USDC、对应地板池与市场池，以便对项目启动可行性有量化判断。
 
 #### Acceptance Criteria
 
-1. THE Platform SHALL 对每个 Scale_Tier 提供链下测算工具，对每个 Scale_Tier 输出固定字段集合：`节点数量`、`单节点金额`、`节点募集总额`、`开盘时 S_total`、`10× 市场价`、`10× 时 S_total`、`10× 市值`、`10× 所需新增 USDC（不含质押加仓）`、`10× 时 F`、`10× 时 Floor_Pool`、`10× 时 Market_Pool`、`10× 时 F/P`、`质押加仓后 10× 所需外部 USDC`，所有金额字段以 USDC 为单位并保留到当前稳定币 `decimals()` 对应的最小计价单位，所有数量字段为非负整数。
+1. THE Platform SHALL 对每个 Scale_Tier 提供链下测算工具，并输出固定字段集合：`节点数量`、`单节点金额`、`节点募集总额`、`开盘时 S_total`、`2× 市场价`、`2× 固定 Supply 锚点 x2`、`从开盘到 2× 所需新增 USDC（不含手续费）`、`10× 市场价 P_ref`、`10× 固定 Supply 锚点 S_ref`、`10× 市值`、`从开盘到 10× 所需新增 USDC（不含质押加仓与手续费）`、`10× 时 F`、`10× 时 Floor_Pool`、`10× 时 Market_Pool`、`10× 时 F/P`、`质押加仓后 10× 所需外部 USDC`。其中“2×”与“10×”分别表示固定绝对锚点 `P(x2) = 2 × F_open` 与 `P(S_ref) = 10 × F_open`，不是 `2 × S_open` 或 `10 × S_open`；所有金额字段以稳定币为单位并保留到当前稳定币 `decimals()` 对应的最小计价单位，所有数量字段为非负整数。
 2. IF 任一必需输入参数（Scale_Tier、曲线参数、节点数量、单节点金额）缺失或超出已定义的合法范围，THEN THE Platform SHALL 拒绝生成测算结果，并返回错误指示说明缺失或越界的具体字段，不输出部分结果。
 3. WHEN Issuer 在项目创建向导中提交项目创建请求，THE Platform SHALL 在提交页面展示该 Scale_Tier 的完整测算结果，并要求 Issuer 显式勾选"已阅读测算结果"确认项，未勾选时提交按钮保持不可用状态。
-4. THE Platform SHALL 保证链下测算与链上 Curve_Table 使用相同的曲线参数与同样的整数取整规则，且在节点募集总额处于 50,000 USDC 至 300,000,000 USDC 区间内（覆盖 standard / growth / large 三档及未来扩展）时，测算结果与实际链上执行结果在每个输出字段上的相对偏差不超过 0.1%。
+4. THE Platform SHALL 保证链下测算与链上 Curve_Table 使用相同的绝对 Supply 锚点、曲线参数与整数取整规则，并覆盖每个已启用 Tier 的全部合法节点数量/单价组合；测算结果与实际链上执行结果在每个输出字段上的相对偏差不得超过 0.1%。链下或链上创建校验均不得派生 `referenceSupply = 10 × S_open`，也不得以该派生点的价格等于 `10 × F_open` 作为项目创建条件。
 5. IF 链下测算结果与链上 Curve_Table 在同一组输入参数下产生的任一字段相对偏差超过 0.1%，THEN THE Platform SHALL 阻止使用该测算结果创建项目，并返回错误指示说明偏差超限的字段及其双方数值。
 
 ### Requirement 15：链上数值与取整规则
@@ -314,9 +315,9 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 
 #### Acceptance Criteria
 
-1. MVP 支持 `decimals() <= 18`、非 rebase、无转账税、转入转出均精确到账的标准 ERC-20/BEP-20 稳定币。Platform 部署时 SHALL 校验稳定币代码存在，直接读取并固化 `stableDecimals = token.decimals()` 与 `stableUnit = 10 ** stableDecimals`；精度不得由管理员手工填写。Project 初始化时 SHALL 对同一稳定币再次读取并验证该范围，对每次稳定币转入/转出 SHALL 比较双方实际余额差，不精确到账时整笔回滚。
+1. MVP 通用稳定币接口支持 `decimals() <= 18`、非 rebase、无转账税、转入转出均精确到账的标准 ERC-20/BEP-20 稳定币。Platform 部署时 SHALL 校验稳定币代码存在，直接读取并固化 `stableDecimals = token.decimals()` 与 `stableUnit = 10 ** stableDecimals`；精度不得由管理员手工填写。Project 初始化时 SHALL 对同一稳定币再次读取并验证该范围，对每次稳定币转入/转出 SHALL 比较双方实际余额差，不精确到账时整笔回滚。Standard Production Curve V1 因 `F_open = stableUnit / 1000`，额外要求部署稳定币 `decimals() >= 3`；低于 3 位时无法精确表示 0.001 稳定币/Token，不得生成或部署该曲线。
 2. THE Project SHALL 将所有 Token 金额以最小单位（18 位小数）无符号整数存储，取值范围为 0 到 2^256−1 最小单位。
-3. THE Project SHALL 将 `F` 与 `P_eff(S)` 表示为 USDC/Token 的定点数，精度不低于 1e−18 USDC/Token，且在任意合法 S 下 `P_eff(S)` 结果非负且不溢出 uint256。
+3. THE Project SHALL 将 `F` 与 `P_eff(S)` 表示为“稳定币最小单位 / 1 枚完整 Token”的非负整数，最小价格步长为 `10^(-stableDecimals)` 稳定币/Token；面积计算再按 Token 的 18 位最小单位缩放。Curve_Table、Project、链下报价与生成器 SHALL 使用同一计价单位，不得把 6 位测试稳定币的原始价格整数直接复用于不同精度的生产稳定币；任意合法 S 下结果不得溢出 uint256。
 4. WHEN 计算买入成本 `buyCost`，THE Project SHALL 对最小单位整数结果使用向上取整（ceil），使 `buyCost` 不小于真实数学值。
 5. WHEN 计算卖出收入 `sellReturn`，THE Project SHALL 对最小单位整数结果使用向下取整（floor），使 `sellReturn` 不大于真实数学值。
 6. WHEN 计算手续费或盈利税金额，THE Project SHALL 对用户应得部分使用向下取整（floor）、对协议应收部分使用向上取整（ceil），并保证用户部分与协议部分之和等于税前总额。
@@ -326,17 +327,17 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 
 ### Requirement 16：毕业条件与触发
 
-**User Story:** 作为协议，当项目交易活跃度持续低迷时，我需要自动将项目从曲线模式迁移到 AMM 模式，以便为剩余持有者提供退出流动性。
+**User Story:** 作为 Issuer，当项目满足毕业条件时，我需要发起不可逆的毕业公告；公告期结束后任何地址都可以完成从曲线模式到 AMM 模式的迁移，以兼顾项目方控制权与协议活性。
 
 #### Acceptance Criteria
 
 1. THE Project SHALL 维护可配置窗口内的滚动交易量（主网默认 30 天）：普通买入计 `cashIn`，卖出计 `grossReturn`，质押买入计 `curveCost`。时间桶大小 SHALL 向上取整或强制窗口可整除，确保非 30 倍数窗口不会覆盖仍有效的桶。
 2. THE Project SHALL 在每笔交易时计算 `turnover_rate = volume_30d / (S_total × P)`（30 天换手率，P 为当前曲线价格）。
 3. THE Project SHALL 要求 `ProjectState == trading` 且项目进入 trading 状态后已运行至少 180 天（6 个月），才有资格进入毕业检查。
-4. WHEN `turnover_rate < 10%` 且满足 Criterion 3 的资格条件，THE Project SHALL 允许任何地址调用 `triggerGraduation()` 函数。
-5. WHEN `triggerGraduation()` 被成功调用，THE Project SHALL 将 `ProjectState` 从 `trading` 转为 `graduating`，记录 `graduation_announce_time = block.timestamp`，并发出 `GraduationAnnounced` 链上事件。
+4. WHEN `turnover_rate < 10%` 且满足 Criterion 3 的资格条件，THE Project SHALL 仅允许创建时永久固化的 Issuer 调用 `triggerGraduation()`；任何其他地址调用 SHALL 以 `Unauthorized` 拒绝，且不得改变项目状态。
+5. WHEN `triggerGraduation()` 被 Issuer 成功调用，THE Project SHALL 将 `ProjectState` 从 `trading` 转为 `graduating`，记录 `graduation_announce_time = block.timestamp`，并发出 `GraduationAnnounced` 链上事件；事件的 `caller` SHALL 等于永久固化的 Issuer。
 6. WHILE `ProjectState == graduating`，THE Project SHALL 禁止买入和卖出操作，仅允许用户支付 unlock_cost 赎回质押 Token（解除质押）；IF 用户尝试买入或卖出，THEN THE Project SHALL 拒绝并返回指示"毕业预告期内仅允许赎回质押"的错误。
-7. WHEN `block.timestamp ≥ graduation_announce_time + 7 天` 且 `ProjectState == graduating`，THE Project SHALL 允许任何地址调用 `executeGraduation()` 函数以执行毕业迁移。
+7. WHEN `block.timestamp ≥ graduation_announce_time + graduation_notice` 且 `ProjectState == graduating`，THE Project SHALL 允许任何地址调用 `executeGraduation()` 函数以执行毕业迁移；`executeGraduation()` SHALL 保持 permissionless，不要求调用者为 Issuer，以避免公告后因 Issuer 离线而永久阻断迁移（生产默认 `graduation_notice = 7 天`）。
 8. WHEN `triggerGraduation()` 被成功调用并进入 `graduating` 状态，毕业流程不可逆转，THE Project SHALL 不提供任何取消毕业的机制。
 
 ### Requirement 17：AMM 流动性迁移

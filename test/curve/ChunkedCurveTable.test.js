@@ -1,7 +1,10 @@
 const { expect } = require("chai");
 const { ethers } = require("hardhat");
 const { loadFixture } = require("@nomicfoundation/hardhat-network-helpers");
-const { densePiecewiseCurve } = require("../../scripts/lib/curve");
+const {
+  standardProductionCurve,
+  standardProductionParamsHash
+} = require("../../scripts/lib/curve");
 
 const WAD = 10n ** 18n;
 const POINT_COUNT = 513;
@@ -55,17 +58,7 @@ function flatBoundaryCurve() {
 }
 
 function productionCurve() {
-  const controls = {
-    supplies: [
-      tokens("0"),
-      tokens("30000000"),
-      tokens("40000000"),
-      tokens("100000000"),
-      tokens("300000000")
-    ],
-    prices: [price("0.001"), price("0.001"), price("0.002"), price("0.01"), price("0.01")]
-  };
-  return densePiecewiseCurve(controls.supplies, controls.prices, [154, 51, 306, 1]);
+  return standardProductionCurve(WAD, WAD);
 }
 
 async function deployParityFixture() {
@@ -94,7 +87,7 @@ async function deployFlatBoundaryFixture() {
 async function deployProductionFixture() {
   const curve = productionCurve();
   const { table } = await deployChunkedTable(curve.supplies, curve.prices, {
-    paramsHash: ethers.id("standard-prod-sim-v2")
+    paramsHash: standardProductionParamsHash(ethers, curve.params)
   });
   return { table, curve };
 }

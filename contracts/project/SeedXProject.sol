@@ -196,6 +196,7 @@ contract SeedXProject is SeedXERC20 {
     error AdjustmentTooLarge();
     error GraduationNotReady();
     error StableTransferMismatch();
+    error Unauthorized();
 
     modifier onlyEOA() {
         if (msg.sender.code.length != 0 || msg.sender != tx.origin) revert InvalidConfig();
@@ -710,6 +711,7 @@ contract SeedXProject is SeedXERC20 {
     }
 
     function triggerGraduation() external {
+        if (msg.sender != issuer) revert Unauthorized();
         if (projectState != ProjectState.Trading) revert InvalidState();
         if (block.timestamp < tradingStartedAt + graduationMinTradingDuration) revert GraduationNotReady();
 

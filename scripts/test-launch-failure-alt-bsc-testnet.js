@@ -19,7 +19,7 @@ const ALT_TOKEN_PER_NODE = ethers.parseUnits("10", 18);
 const NODE_SALE_DURATION = 45;
 const NODE_VESTING_CLIFF_DURATION = 30 * 24 * 60 * 60;
 const NODE_VESTING_TOTAL_DURATION = 365 * 24 * 60 * 60;
-const DEBUG_SCALE_TIER = ethers.id("standard-debug");
+const PRODUCTION_SCALE_TIER = ethers.id("standard-production-v1");
 
 function normalizePrivateKey(value) {
   return value.startsWith("0x") ? value : `0x${value}`;
@@ -134,7 +134,7 @@ async function verifyDeployment(provider, deployment, ownerAddress) {
   const codeChecks = {};
   for (const key of [
     "usdtTest",
-    "standardDebugCurveTable",
+    "standardProductionCurveTable",
     "pancakeInfinityCLGraduationAdapter",
     "seedXProjectRules",
     "seedXProjectImplementation",
@@ -148,22 +148,26 @@ async function verifyDeployment(provider, deployment, ownerAddress) {
   assertAddress(await platform.projectImplementation(), codeChecks.seedXProjectImplementation.address, "Platform implementation");
   assertAddress(await platform.platformAdmin(), ownerAddress, "Platform admin");
 
-  const debugTier = await platform.scaleTiers(DEBUG_SCALE_TIER);
-  assert(debugTier.enabled, "standard-debug tier is not enabled");
-  assertAddress(debugTier.curveTable, codeChecks.standardDebugCurveTable.address, "standard-debug curve");
+  const productionTier = await platform.scaleTiers(PRODUCTION_SCALE_TIER);
+  assert(productionTier.enabled, "standard-production-v1 tier is not enabled");
   assertAddress(
-    debugTier.graduationAdapter,
-    codeChecks.pancakeInfinityCLGraduationAdapter.address,
-    "standard-debug graduation adapter"
+    productionTier.curveTable,
+    codeChecks.standardProductionCurveTable.address,
+    "standard-production-v1 curve"
   );
-  const curve = await ethers.getContractAt("CurveTable", debugTier.curveTable, provider);
-  assertEqual(await curve.paramsHash(), debugTier.curveParamsHash, "Debug curve params hash");
-  assertEqual(await curve.pointsHash(), debugTier.curvePointsHash, "Debug curve points hash");
-  assertEqual(await curve.rawPriceAtSupply(0), debugTier.fOpen, "Debug curve opening price");
+  assertAddress(
+    productionTier.graduationAdapter,
+    codeChecks.pancakeInfinityCLGraduationAdapter.address,
+    "standard-production-v1 graduation adapter"
+  );
+  const curve = await ethers.getContractAt("ChunkedCurveTable", productionTier.curveTable, provider);
+  assertEqual(await curve.paramsHash(), productionTier.curveParamsHash, "Production curve params hash");
+  assertEqual(await curve.pointsHash(), productionTier.curvePointsHash, "Production curve points hash");
+  assertEqual(await curve.rawPriceAtSupply(0), productionTier.fOpen, "Production curve opening price");
 
   return {
     platform,
-    debugTier,
+    productionTier,
     sourceBundleHash: localSourceBundleHash,
     codeChecks
   };
@@ -287,9 +291,9 @@ async function main() {
     "Configure launch-failure tier",
     platform.setScaleTier(
       scaleTier,
-      verified.debugTier.curveTable,
-      verified.debugTier.graduationAdapter,
-      verified.debugTier.fOpen,
+      verified.productionTier.curveTable,
+      verified.productionTier.graduationAdapter,
+      verified.productionTier.fOpen,
       NODE_COUNT,
       NODE_COUNT,
       NODE_COUNT,
@@ -306,8 +310,8 @@ async function main() {
       1,
       1,
       1,
-      verified.debugTier.curveParamsHash,
-      verified.debugTier.curvePointsHash,
+      verified.productionTier.curveParamsHash,
+      verified.productionTier.curvePointsHash,
       true,
       { ...overrides, gasLimit: 3_000_000n }
     )
@@ -429,18 +433,18 @@ async function main() {
       platform: platformAddress,
       stableToken: await stableToken.getAddress(),
       altToken: altTokenAddress,
-      curveTable: verified.debugTier.curveTable,
-      graduationAdapter: verified.debugTier.graduationAdapter,
+      curveTable: verified.productionTier.curveTable,
+      graduationAdapter: verified.productionTier.graduationAdapter,
       project: projectAddress,
       projectImplementation: verified.codeChecks.seedXProjectImplementation.address
     },
     tier: {
       id: scaleTier,
-      sourceTier: DEBUG_SCALE_TIER,
+      sourceTier: PRODUCTION_SCALE_TIER,
       version: 1,
-      curveParamsHash: verified.debugTier.curveParamsHash,
-      curvePointsHash: verified.debugTier.curvePointsHash,
-      fOpen: verified.debugTier.fOpen,
+      curveParamsHash: verified.productionTier.curveParamsHash,
+      curvePointsHash: verified.productionTier.curvePointsHash,
+      fOpen: verified.productionTier.fOpen,
       nodeSaleDuration: NODE_SALE_DURATION,
       governanceVotingPeriod: 1,
       governanceTimelock: 1,

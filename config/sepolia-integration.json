@@ -1,7 +1,7 @@
 {
-  "protocolVersion": "seedx_sepolia_20260812_acbe58ba",
-  "sourceBundleHash": "0xacbe58baf9a65fff31e8d87360772d4cb3f54f8425a49ac774e308a3773ffdb0",
-  "deploymentStartBlock": 11472322,
+  "protocolVersion": "seedx_sepolia_20260812_9a943e14",
+  "sourceBundleHash": "0x9a943e1468b40865462601051e3f33517ee675735b7af95b9063403feec7b484",
+  "deploymentStartBlock": 11493045,
   "network": {
     "chainId": 11155111,
     "chainIdHex": "0xaa36a7",
@@ -16,44 +16,77 @@
     "faucetUrl": "https://cloud.google.com/application/web3/faucet/ethereum/sepolia"
   },
   "contracts": {
-    "stableTokenAddress": "0x2B3186593e7316F27a99Fe02574F4cBF19C26814",
+    "stableTokenAddress": "0x864Fa400d0a076B57D4A5789eba33316c06D166f",
     "stableTokenSymbol": "USDGTest",
     "stableTokenDecimals": 6,
-    "platformAddress": "0x2bD7319ECD335e1b467848e422620D16f17060D9",
-    "platformMultisig": "0xdB5c49e0E263551bcEAc93a4853b416f5b997870",
-    "curveTableRegistry": "0xc339082d192a12ffFfc665Dd2675EaAb73D3F9Aa",
-    "projectImplementation": "0x562B74f05FD3c05e84D7beCba2CB3BC2Af05520c",
-    "projectRules": "0xC3Ade286FF2685471Ac230dcD6B5172F9FEDEE99",
-    "graduationAdapter": "0xf2D2938e18f41a7fA2602ca0Bf1e97C6fd7FEb29",
-    "uniswapV4Hook": "0xC49876CC03D68911A944F8E5ab37dd68ec606200"
+    "platformAddress": "0x0fc13300EEF1657E4BC504a983E28EAFeC3Ce820",
+    "platformMultisig": "0x5865a665980Ccf00C10A34BD2932894ad9eD1ab5",
+    "curveTableRegistry": "0x29458D83552C8e8E1bF1f5ABd6AD21677C81a6bc",
+    "curveTable": "0x2E7B883F5CA1e4fd03ECE50afcEa19E4fb4284c8",
+    "projectImplementation": "0x517C9e8ddDF7d66887a8b6437f50DE88efD1165B",
+    "projectRules": "0xA57eE7e464d67001e8263c81b994cc6A696bB70A",
+    "graduationAdapter": "0x1Ae55B3E05BBe2764c48049877Ad51Be83856Bde",
+    "uniswapV4Hook": "0xF83C4708Bea3E6d1967205d1D29Ff640C9ddE200"
   },
   "scaleTier": {
-    "name": "sepolia-uniswap-v4-debug",
-    "id": "0x86522805da929082b0e571cebd9f40404c0c87d96205c3ddb13fe05baacda0ac",
+    "name": "sepolia-uniswap-v4-production-v1",
+    "id": "0xf69b93da33fec6f7651972351fc39d3f24f834aea61884625878a787325a93a6",
     "maxSingleTradeBps": 10000,
     "nodeSaleDuration": 604800,
     "nodeVestingCliffDuration": 120,
     "nodeVestingTotalDuration": 1200
   },
+  "curve": {
+    "model": "seedx-absolute-endpoint-normalized-tanh-v1",
+    "productionTable": true,
+    "pointCount": 513,
+    "shoulderIntervals": 510,
+    "tokenUnit": "1000000000000000000",
+    "stableUnit": "1000000",
+    "paramsHash": "0xbd23b22ade5f31641d915eb93fc53a8aa8b6f0e8b8d129bcd2c126f27b7b0fa5",
+    "pointsHash": "0x93ac31994dc4f06bfb771adad1c31638b80e6148666b0e144b2ce754ffd1258b",
+    "parameters": {
+      "fOpen": "1000",
+      "pRef": "10000",
+      "sRef": "300000000000000000000000000",
+      "alphaWad": "3830016096309075000",
+      "betaWad": "500000000000000000",
+      "c0": "45000000000000000000000000",
+      "k": "1000",
+      "x1": "30000000000000000000000000",
+      "x2": "60000000000000000000000000"
+    }
+  },
   "projects": {
     "nodeSale": {
       "symbol": "SXSN",
-      "address": "0x89b25DDf03eE8A4120472469D054CE33778B5214"
+      "address": "0xfEe51A4d11b7FeDeA0468d47d14FD575fF48EAF6",
+      "issuer": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92"
     },
     "graduation": {
       "symbol": "SXSG",
-      "address": "0xE297b33a914AC8aF74122F636d3Ea967caBaB4A9",
+      "address": "0xD460D77F00cC8f4686180E5C744F44831a8c2286",
+      "issuer": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
       "nodeSubscriber": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
-      "poolId": "0x60c33356e219e67763f7907caf002d2b0a189023b35438012e40da167673e411",
-      "lpNftTokenId": "38139"
+      "poolId": "0xe9f19eda5c66dde33f2f903337974bbe60f9a77cc67e13ff5fc5ba90b85f9aba",
+      "lpNftTokenId": "38254"
     }
   },
   "projectReadApi": {
     "pledgePosition": "pledgePosition(address):(uint256,uint256,uint256)",
     "tradeAndVestingConfig": "tradeAndVestingConfig():(uint16,uint256,uint256)",
+    "currentPrice": "currentPrice():uint256",
+    "issuer": "issuer():address",
+    "curveTable": "curveTable():address",
+    "nodeSaleDeadline": "nodeSaleDeadline():uint256",
     "claimableFees": "claimableFees(address):uint256",
     "claimableTaxes": "claimableTaxes(address):uint256",
     "parameterSource": "Read each Project's frozen maxSingleTradeBps and node vesting durations from tradeAndVestingConfig(); use SeedXPlatform.scaleTiers(scaleTier) only for current Tier defaults."
+  },
+  "graduationPermissions": {
+    "triggerGraduation": "issuer-only",
+    "executeGraduation": "permissionless-when-ready",
+    "issuerGetter": "issuer()"
   },
   "officialUniswapV4": {
     "poolManager": "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543",

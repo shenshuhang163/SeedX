@@ -1,7 +1,12 @@
 const fs = require("fs");
 const path = require("path");
 const hre = require("hardhat");
-const { densePiecewiseCurve } = require("./lib/curve");
+const {
+  standardProductionCurve,
+  standardProductionParamsHash,
+  STANDARD_CURVE_MODEL,
+  STANDARD_SHOULDER_INTERVALS
+} = require("./lib/curve");
 const { computeSourceBundleHash } = require("./lib/source-bundle");
 const { writeDeploymentEvidence } = require("./lib/deployment-evidence");
 
@@ -16,7 +21,7 @@ const PANCAKE_INFINITY_CL_POOL_MANAGER = "0x36A12c70c9Cf64f24E89ee132BF93Df2DCD1
 const PANCAKE_INFINITY_PERMIT2 = "0x31c2F6fcFf4F8759b3Bd5Bf0e1084A055615c768";
 const PANCAKE_INFINITY_POOL_FEE = 2500;
 const PANCAKE_INFINITY_TICK_SPACING = 50;
-const DEMO_SCALE_TIER_NAME = process.env.SCALE_TIER || "standard-debug";
+const STANDARD_SCALE_TIER_NAME = "standard-production-v1";
 
 function units(value) {
   return ethers.parseUnits(value, 18);
@@ -139,13 +144,13 @@ async function deployChunkedProductionCurve(owner, registry, paramsHash, curve, 
     const supplies = curve.supplies.slice(start, start + chunkSize);
     const prices = curve.prices.slice(start, start + chunkSize);
     chunks.push(await sendAndWait(
-      `Append prod-sim curve points ${start}-${start + supplies.length - 1}`,
+      `Append production curve points ${start}-${start + supplies.length - 1}`,
       table.appendPoints(supplies, prices, { ...overrides, gasLimit: 4_500_000 })
     ));
   }
-  const finalized = await sendAndWait("Finalize prod-sim curve", table.finalize(overrides));
+  const finalized = await sendAndWait("Finalize production curve", table.finalize(overrides));
   const registered = await sendAndWait(
-    "Register prod-sim curve commitment",
+    "Register production curve commitment",
     registry.registerProductionCurve(address, overrides)
   );
   return {
@@ -246,11 +251,9 @@ async function main() {
   console.log(`Platform-created PancakeInfinityCLGraduationAdapter: ${graduationAdapterAddress}`);
   console.log(`SeedXInfinityHook: ${infinityHook}`);
 
-  const debugParamsHash = ethers.id("seedx-bsc-testnet-standard-debug-v3");
-  const prodSimParamsHash = ethers.id("seedx-bsc-testnet-standard-prod-sim-v2");
-  const debugScaleTier = ethers.id("standard-debug");
-  const prodSimScaleTier = ethers.id("standard-prod-sim");
-  const scaleTier = ethers.id(DEMO_SCALE_TIER_NAME);
+  const productionCurve = standardProductionCurve(WAD, WAD);
+  const productionParamsHash = standardProductionParamsHash(ethers, productionCurve.params);
+  const scaleTier = ethers.id(STANDARD_SCALE_TIER_NAME);
   const nodeSizing = {
     minNodeCount: 100,
     defaultNodeCount: 100,
@@ -260,7 +263,7 @@ async function main() {
     maxNodePrice: units("150")
   };
   const maxNodePurchaseBps = 10_000;
-  const maxSingleTradeBps = 100;
+  const maxSingleTradeBps = 10_000;
   const timeConfig = {
     nodeSaleDuration: 7 * 24 * 60 * 60,
     nodeVestingCliffDuration: 30 * 24 * 60 * 60,
@@ -271,38 +274,22 @@ async function main() {
     graduationNotice: 5 * 60,
     graduationVolumeWindow: 30 * 60
   };
-  const supplies = [
-    units("0"),
-    units("30000000"),
-    units("40000000"),
-    units("100000000"),
-    units("300000000")
-  ];
-  const prices = [
-    units("0.001"),
-    units("0.001"),
-    units("0.002"),
-    units("0.01"),
-    units("0.01")
-  ];
-  const registerDebugReceipt = await sendAndWait(
-    "Register standard-debug curve",
-    registry.contract.register(debugParamsHash, supplies, prices, false, overrides)
-  );
-  const debugCurveAddress = await registry.contract.tableByParamsHash(debugParamsHash);
-  const debugCurve = await ethers.getContractAt("CurveTable", debugCurveAddress, owner);
-  const debugPointsHash = await debugCurve.pointsHash();
-
-  const prodCurve = densePiecewiseCurve(supplies, prices, [154, 51, 306, 1]);
-  const prodCurveDeployment = await deployChunkedProductionCurve(
+  const productionCurveDeployment = await deployChunkedProductionCurve(
     owner,
     registry.contract,
-    prodSimParamsHash,
-    prodCurve,
+    productionParamsHash,
+    productionCurve,
     overrides
   );
-  const prodCurveAddress = prodCurveDeployment.address;
-  const prodPointsHash = await prodCurveDeployment.contract.pointsHash();
+  const productionCurveAddress = productionCurveDeployment.address;
+  const productionPointsHash = await productionCurveDeployment.contract.pointsHash();
+  const expectedProductionPointsHash = ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(
+    ["uint256[]", "uint256[]"],
+    [productionCurve.supplies, productionCurve.prices]
+  ));
+  if (productionPointsHash !== expectedProductionPointsHash) {
+    throw new Error("Production curve pointsHash mismatch after finalization");
+  }
 
   const scaleTierReceipts = [];
   async function configureScaleTier(label, tier, curveAddress, paramsHash, pointsHash) {
@@ -337,8 +324,13 @@ async function main() {
     );
     scaleTierReceipts.push({ label, txHash: receipt.txHash });
   }
-  await configureScaleTier("standard-debug", debugScaleTier, debugCurveAddress, debugParamsHash, debugPointsHash);
-  await configureScaleTier("standard-prod-sim", prodSimScaleTier, prodCurveAddress, prodSimParamsHash, prodPointsHash);
+  await configureScaleTier(
+    STANDARD_SCALE_TIER_NAME,
+    scaleTier,
+    productionCurveAddress,
+    productionParamsHash,
+    productionPointsHash
+  );
 
   const usdtContract = await ethers.getContractAt("MockUSDT", usdt.address, owner);
   const usdtMints = [];
@@ -407,8 +399,7 @@ async function main() {
       || adapterDependencyCodeHashes.poolManagerCodeHash !== externalCodeHashes.pancakeInfinityCLPoolManager
       || adapterDependencyCodeHashes.permit2CodeHash !== externalCodeHashes.pancakeInfinityPermit2
   ) throw new Error("Adapter dependency codehash mismatch");
-  const debugRegistration = await registry.contract.registrations(debugCurveAddress);
-  const prodRegistration = await registry.contract.registrations(prodCurveAddress);
+  const productionRegistration = await registry.contract.registrations(productionCurveAddress);
 
   const output = {
     network: {
@@ -441,19 +432,12 @@ async function main() {
         permit2CodeHash: adapterDependencyCodeHashes.permit2CodeHash
       },
       curves: {
-        standardDebug: {
-          factoryCreated: await registry.contract.factoryCreated(debugCurveAddress),
-          paramsHash: debugRegistration.paramsHash,
-          pointsHash: debugRegistration.pointsHash,
-          codeHash: debugRegistration.codeHash,
-          productionTable: debugRegistration.productionTable
-        },
-        standardProdSim: {
-          factoryCreated: await registry.contract.factoryCreated(prodCurveAddress),
-          paramsHash: prodRegistration.paramsHash,
-          pointsHash: prodRegistration.pointsHash,
-          codeHash: prodRegistration.codeHash,
-          productionTable: prodRegistration.productionTable
+        standardProduction: {
+          factoryCreated: await registry.contract.factoryCreated(productionCurveAddress),
+          paramsHash: productionRegistration.paramsHash,
+          pointsHash: productionRegistration.pointsHash,
+          codeHash: productionRegistration.codeHash,
+          productionTable: productionRegistration.productionTable
         }
       }
     },
@@ -470,8 +454,7 @@ async function main() {
     contracts: {
       usdtTest: usdt.address,
       curveTableRegistry: registry.address,
-      standardDebugCurveTable: debugCurveAddress,
-      standardProdSimCurveTable: prodCurveAddress,
+      standardProductionCurveTable: productionCurveAddress,
       pancakeInfinityCLGraduationAdapter: graduationAdapterAddress,
       seedXInfinityHook: infinityHook,
       seedXProjectRules: projectRules.address,
@@ -486,7 +469,7 @@ async function main() {
     params: {
       creationFee: creationFee.toString(),
       scaleTier,
-      scaleTierName: DEMO_SCALE_TIER_NAME,
+      scaleTierName: STANDARD_SCALE_TIER_NAME,
       nodeSizing: {
         minNodeCount: nodeSizing.minNodeCount,
         defaultNodeCount: nodeSizing.defaultNodeCount,
@@ -501,28 +484,25 @@ async function main() {
       infinityPoolFee: PANCAKE_INFINITY_POOL_FEE,
       infinityTickSpacing: PANCAKE_INFINITY_TICK_SPACING,
       graduationVenue: 0,
-      curveParamsHash: DEMO_SCALE_TIER_NAME === "standard-prod-sim" ? prodSimParamsHash : debugParamsHash,
-      curvePointsHash: DEMO_SCALE_TIER_NAME === "standard-prod-sim" ? prodPointsHash : debugPointsHash,
-      standardDebugCurve: {
-        productionTable: false,
-        paramsHash: debugParamsHash,
-        pointsHash: debugPointsHash,
-        supplies: supplies.map((x) => x.toString()),
-        prices: prices.map((x) => x.toString())
-      },
-      standardProdSimCurve: {
+      curveParamsHash: productionParamsHash,
+      curvePointsHash: productionPointsHash,
+      standardProductionCurve: {
+        model: STANDARD_CURVE_MODEL,
         productionTable: true,
-        paramsHash: prodSimParamsHash,
-        pointsHash: prodPointsHash,
-        pointCount: prodCurve.supplies.length,
-        controlSupplies: supplies.map((x) => x.toString()),
-        controlPrices: prices.map((x) => x.toString()),
-        segmentIntervals: [154, 51, 306, 1]
+        paramsHash: productionParamsHash,
+        pointsHash: productionPointsHash,
+        pointCount: productionCurve.supplies.length,
+        shoulderIntervals: STANDARD_SHOULDER_INTERVALS,
+        tokenUnit: WAD.toString(),
+        stableUnit: WAD.toString(),
+        params: Object.fromEntries(
+          Object.entries(productionCurve.params).map(([key, value]) => [key, value.toString()])
+        )
       },
       demoProject: {
         ...demoParams,
         scaleTier,
-        scaleTierName: DEMO_SCALE_TIER_NAME,
+        scaleTierName: STANDARD_SCALE_TIER_NAME,
         altToken: demoParams.altToken,
         nodeSaleDuration: timeConfig.nodeSaleDuration,
         buyFeeRate: demoParams.buyFeeRate,
@@ -549,11 +529,10 @@ async function main() {
         platformMultisig: multisig.txHash,
         seedXPlatform: platform.txHash
       },
-      registerStandardDebugCurve: registerDebugReceipt.txHash,
-      createStandardProdSimCurve: prodCurveDeployment.created.txHash,
-      appendStandardProdSimCurve: prodCurveDeployment.chunks.map((item) => item.txHash),
-      finalizeStandardProdSimCurve: prodCurveDeployment.finalized.txHash,
-      registerStandardProdSimCurve: prodCurveDeployment.registered.txHash,
+      createStandardProductionCurve: productionCurveDeployment.created.txHash,
+      appendStandardProductionCurve: productionCurveDeployment.chunks.map((item) => item.txHash),
+      finalizeStandardProductionCurve: productionCurveDeployment.finalized.txHash,
+      registerStandardProductionCurve: productionCurveDeployment.registered.txHash,
       scaleTierConfigs: scaleTierReceipts,
       usdtMints: usdtMints.map((item) => item.txHash),
       approvePlatform: approvePlatform.txHash,

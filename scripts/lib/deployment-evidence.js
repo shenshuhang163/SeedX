@@ -5,11 +5,12 @@ function transactionRows(deployment) {
   const rows = [];
   const t = deployment.transactions;
   for (const [name, hash] of Object.entries(t.deployments)) rows.push([`deployments.${name}`, hash]);
-  rows.push(["registerStandardDebugCurve", t.registerStandardDebugCurve]);
-  rows.push(["createStandardProdSimCurve", t.createStandardProdSimCurve]);
-  t.appendStandardProdSimCurve.forEach((hash, index) => rows.push([`appendStandardProdSimCurve[${index}]`, hash]));
-  rows.push(["finalizeStandardProdSimCurve", t.finalizeStandardProdSimCurve]);
-  rows.push(["registerStandardProdSimCurve", t.registerStandardProdSimCurve]);
+  rows.push(["createStandardProductionCurve", t.createStandardProductionCurve]);
+  t.appendStandardProductionCurve.forEach((hash, index) => {
+    rows.push([`appendStandardProductionCurve[${index}]`, hash]);
+  });
+  rows.push(["finalizeStandardProductionCurve", t.finalizeStandardProductionCurve]);
+  rows.push(["registerStandardProductionCurve", t.registerStandardProductionCurve]);
   t.scaleTierConfigs.forEach((item) => rows.push([`scaleTierConfigs.${item.label}`, item.txHash]));
   rows.push(["approvePlatform", t.approvePlatform]);
   rows.push(["createDemoProject", t.createDemoProject]);
