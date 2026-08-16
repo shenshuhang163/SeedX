@@ -29,9 +29,14 @@ router.beforeEach(async (to, _from, next) => {
 
   const userStore = useUserStore();
 
-  if (userStore.token) {
-    if (!userStore.address) {
-      await userStore.fetchUserInfo();
+  if (!userStore.sessionChecked) {
+    await userStore.restoreSession();
+  }
+
+  if (userStore.authenticated) {
+    if (to.path === '/auth/login') {
+      next('/');
+      return;
     }
 
     if (to.meta && to.meta.roles && !userStore.hasRole(to.meta.roles as RoleName[])) {

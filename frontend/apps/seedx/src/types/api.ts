@@ -44,6 +44,13 @@ export interface PublicConfigScaleTier {
   curveFactoryCreated?: boolean;
   curveRegistered?: boolean;
   curveProductionTable?: boolean;
+  curveFinalized?: boolean;
+  curveModel?: string;
+  curvePointCount?: number;
+  curveX1?: string;
+  curveX2?: string;
+  curveReferenceSupply?: string;
+  curveReferencePrice?: string;
   dependencyIntegrityVerified?: boolean;
   integritySnapshotBlock?: number;
   enabled: boolean;
@@ -138,11 +145,19 @@ export interface ScaleTierSnapshot {
   curveFactoryCreated?: boolean;
   curveRegistered?: boolean;
   curveProductionTable?: boolean;
+  curveFinalized?: boolean;
+  curveModel?: string;
+  curvePointCount?: number;
+  curveX1?: string;
+  curveX2?: string;
+  curveReferenceSupply?: string;
+  curveReferencePrice?: string;
   dependencyIntegrityVerified?: boolean;
   integritySnapshotBlock?: number;
   enabled?: boolean;
   m1?: string;
   m2?: string;
+  /** @deprecated 优先用 curveX2 */
   x2?: string;
   b2?: string;
 }
@@ -560,12 +575,15 @@ export interface NormalizedProjectConfig {
   altToken: AltTokenConfigSnapshot;
 }
 
-/** 创建预览派生摘要；字段对齐后端 ProjectionSummary */
+/** 创建预览派生摘要；2x/10x 是固定绝对锚点 x2 / S_ref，不是 openingSupply 的倍数 */
 export interface ProjectionSummary {
   nodeCount?: string;
   nodePrice?: string;
   nodeTargetStable?: string;
   openingTotalSupply?: string;
+  twoXMarketPrice?: string;
+  twoXTotalSupply?: string;
+  twoXAdditionalStable?: string;
   tenXMarketPrice?: string;
   tenXTotalSupply?: string;
   tenXMarketCap?: string;
@@ -586,6 +604,7 @@ export interface ProjectionSummary {
   nodeVestingTotalDuration?: number;
   curveSnapshotBlock?: number;
   curveTableVerified?: boolean;
+  /** absolute_supply_fixed_anchors_v1：从实际开盘供给积分到固定 x2 / S_ref */
   projectionModel?: string;
   /** @deprecated 兼容旧字段，优先用 nodeTargetStable */
   nodeFundraiseStable?: string;

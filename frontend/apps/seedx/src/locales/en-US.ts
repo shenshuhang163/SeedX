@@ -162,6 +162,7 @@ export default {
         pricePerNode: "Price per Node:",
         supplyIssued: "Supply Issued:",
         graduationCap: "Graduation Cap:",
+        curveX2Anchor: "2x price-anchor supply:",
       },
       swap: {
         moduleTitle: "Curve Trading Module",
@@ -388,6 +389,7 @@ export default {
         graduationPrice: "Graduation price",
         migratedReserve: "Migrated reserve",
         externalPoolEvents: "External pool events",
+        issuerOnly: "Only the project issuer can announce graduation. After the notice period, anyone can execute the migration.",
         executeHint: "executeGraduation has no price/tick params; the contract migrates reserveCash to Uniswap v4.",
         collectPreviewTitle: "Collect preview (on-chain)",
         stableFees: "Stable fees",
@@ -556,6 +558,8 @@ export default {
       tierTradeCapDisabled: "Supply-percentage cap disabled",
       tierTradeCapBps: "{pct}% of total supply",
       tierNotLoaded: "Scale tier config is not loaded. Please refresh and try again.",
+      curveNotReady:
+        "No scale tier passed production-curve checks. Require finalized, 513 points, productionTable, and matching paramsHash/pointsHash.",
       nodePriceRange: "Range {min}–{max}, default {default} {symbol}",
       nodeCountRange: "Range {min}–{max}, default {default}",
       pledgeNote:
@@ -632,6 +636,9 @@ export default {
         altDisabled: "Disabled",
         maxSingleTrade: "Single-trade supply cap",
         nodeVesting: "Node vesting",
+        openingSupply: "Opening supply",
+        twoXAnchor: "2x anchor x2 / additional stable",
+        tenXAnchor: "10x anchor S_ref / additional stable",
         maxCreationFee: "Max creation fee maxCreationFee: {fee} {stable}",
         tierVersion: "Tier version expectedTierVersion: {version}",
         deadline: "Deadline: {deadline}",

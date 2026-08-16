@@ -16,7 +16,7 @@ import {
   walletAddress,
   web3,
 } from './core';
-import { movePointLeft, movePointRight } from './utils';
+import { isUnlimitedApprovalAmount, movePointLeft, movePointRight } from './utils';
 
 function encodeErrorSignature(signature: string): string {
   return Web3.utils.sha3(signature).slice(0, 10);
@@ -124,6 +124,7 @@ const REVERT_MESSAGES: Record<string, string> = {
   ProposalNotPassed: '提案未通过，无法执行',
   GraduationNotReady: '尚未满足毕业时间、换手率或公告期条件',
   TimelockNotReady: 'Timelock 尚未结束',
+  Unauthorized: '当前钱包无权执行该操作（发起毕业仅限项目发行方）',
 };
 
 const CREATE_PROJECT_REFRESH_ERRORS = new Set([
@@ -450,6 +451,16 @@ function normalizeAddress(address: string) {
   return address.trim().toLowerCase();
 }
 
+/** Reject unlimited ERC-20 approve (SX-008). Exact-amount path is unchanged. */
+export function assertNoUnlimitedApprovals(approvals: TxApproval[]) {
+  for (const approval of approvals) {
+    if (approval.required === false) continue;
+    if (isUnlimitedApprovalAmount(approval.amount)) {
+      throw new Error('已拒绝无限授权，请刷新后使用精确额度授权');
+    }
+  }
+}
+
 /** Reject approve if any required spender differs from the tx target (FE1). */
 export function assertApprovalsMatchTarget(approvals: TxApproval[], target: string) {
   const normalizedTarget = normalizeAddress(target);
@@ -512,6 +523,7 @@ export async function submitRequiredApprovals(
   const txParams = resolveTxParams(enrichedPayload);
   const approvals = normalizeApprovals(enrichedPayload);
   assertApprovalsMatchTarget(approvals, txParams.target);
+  assertNoUnlimitedApprovals(approvals);
   await validateBalanceChecks(enrichedPayload);
   await executeApprovals(approvals);
 }
@@ -520,6 +532,8 @@ export async function executeApprovals(approvals: TxApproval[] = []) {
   if (!web3 || !walletAddress) {
     throw new Error('Wallet is not connected');
   }
+
+  assertNoUnlimitedApprovals(approvals);
 
   for (const approval of approvals) {
     if (approval.required === false) continue;
@@ -569,6 +583,7 @@ export async function executeTxFlow(
   }
   const approvals = normalizeApprovals(enrichedPayload);
   assertApprovalsMatchTarget(approvals, txParams.target);
+  assertNoUnlimitedApprovals(approvals);
   await validateBalanceChecks(enrichedPayload);
   await executeApprovals(approvals);
   return sendContractTransaction(txParams);

@@ -33,6 +33,7 @@ import type { TxHistory } from '@/types/launchpad';
 import {
   formatTradeUnitPrice,
   mapPledgeReasonCode,
+  resolveNodeTokenUnit,
   resolveNodeTokenUnitPrice,
   resolvePledgePreviewError,
   resolveTradeUnitPrice,
@@ -120,15 +121,9 @@ const nodeReleaseProgressPct = computed(() =>
 const unreleasedNodeToken = computed(() =>
   Number(projectPosition.value?.unreleasedNodeToken || 0),
 );
-const nodeTokenUnitAmount = computed(() => {
-  const fromChain = Number(project.value?.nodeTokenUnit || 0);
-  if (Number.isFinite(fromChain) && fromChain > 0) return fromChain;
-  const p = project.value;
-  if (p && p.totalNodes > 0 && p.maxSupply > 0) {
-    return p.maxSupply / p.totalNodes;
-  }
-  return 0;
-});
+const nodeTokenUnitAmount = computed(() =>
+  project.value ? resolveNodeTokenUnit(project.value) : 0,
+);
 const hasActiveNodeIdentity = computed(
   () => unreleasedNodeToken.value > 0 || projectPosition.value?.isFullNode === true,
 );
@@ -844,8 +839,17 @@ const graduationReadyAtText = computed(() => {
   return new Date(graduationReadyAt.value * 1000).toLocaleString();
 });
 
+const isProjectIssuer = computed(() => {
+  const issuer = project.value?.creatorAddress;
+  const wallet = store.walletAddress;
+  if (!issuer || !wallet) return false;
+  return issuer.toLowerCase() === wallet.toLowerCase();
+});
 const canTriggerGraduation = computed(
-  () => graduationFeatureEnabled.value && graduationPhase.value === 'trading',
+  () =>
+    graduationFeatureEnabled.value &&
+    graduationPhase.value === 'trading' &&
+    isProjectIssuer.value,
 );
 const canExecuteGraduation = computed(
   () => graduationFeatureEnabled.value && graduationPhase.value === 'graduating',
@@ -947,6 +951,11 @@ async function handleGraduationAction(
 
   if (!walletConnected.value) {
     message.warning(t('launchpad.detail.swap.messages.connectWallet'));
+    return;
+  }
+
+  if (action === 'trigger_graduation' && !isProjectIssuer.value) {
+    message.warning(t('launchpad.detail.graduation.issuerOnly'));
     return;
   }
 
@@ -1886,7 +1895,7 @@ function eventTypeBadge(type: string) {
                 {{ project.supply.toLocaleString() }} {{ project.symbol }}
               </span>
               <span>
-                {{ t('launchpad.detail.overview.graduationCap') }}
+                {{ t('launchpad.detail.overview.curveX2Anchor') }}
                 {{ project.maxSupply.toLocaleString() }} {{ project.symbol }}
               </span>
             </template>
@@ -2267,7 +2276,7 @@ function eventTypeBadge(type: string) {
                     class="font-mono text-xs"
                     :class="theme.isLight ? 'text-slate-500' : 'text-slate-400'"
                   >
-                    {{ t('launchpad.detail.node.nodeFee') }}: ${{
+                    {{ t('launchpad.detail.node.nodeFee') }}: {{
                       (nodeInput * project.nodePrice).toLocaleString()
                     }}
                     {{ store.stableTokenSymbol }}

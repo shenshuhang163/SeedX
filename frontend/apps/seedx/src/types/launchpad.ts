@@ -31,8 +31,16 @@ export interface Project {
   nodeVestingCliffDuration?: number;
   /** 项目固化节点总释放秒数 */
   nodeVestingTotalDuration?: number;
-  /** 单节点对应 Token 数量（lockNode 下限） */
+  /** 单节点对应 Token 数量（lockNode 下限）；来自链上 nodeTokenUnit，不是 maxSupply/节点数 */
   nodeTokenUnit?: string;
+  /** 档位 F_open，用于在缺少 nodeTokenUnit 时估算 Node_Token_Unit = nodePrice / F_open */
+  fOpen?: number;
+  /** 绝对曲线 flat 结束锚点 x1 */
+  curveX1?: number;
+  /** 绝对曲线 2x 价格锚点 x2，不是 2 * openingSupply */
+  curveX2?: number;
+  /** 绝对曲线 10x 价格锚点 S_ref，不是 10 * openingSupply */
+  curveReferenceSupply?: number;
   totalPledged: number;
   lpSplits: {
     nodes: number;

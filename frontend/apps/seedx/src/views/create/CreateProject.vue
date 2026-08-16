@@ -217,7 +217,7 @@
             v-else
             class="rounded-xl border border-red-500/20 bg-red-500/10 p-3 font-sans text-xs text-red-300"
           >
-            {{ t('launchpad.create.tierNotLoaded') }}
+            {{ t('launchpad.create.curveNotReady') }}
           </div>
 
           <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -577,10 +577,10 @@
 
         <button
           type="button"
-          :disabled="loading || !walletConnected"
+          :disabled="loading || !canSubmitCreate"
           class="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl py-4 text-sm font-bold tracking-wide transition-all"
           :class="
-            loading || !walletConnected
+            loading || !canSubmitCreate
               ? 'text-slate-450 cursor-not-allowed bg-slate-700 opacity-50'
               : 'shadow-sky-450/10 bg-gradient-to-r from-sky-300 via-emerald-300 to-amber-300 text-slate-900 shadow-lg hover:opacity-95 active:scale-98'
           "
@@ -607,7 +607,9 @@ import { useRouter } from 'vue-router';
 
 import { uploadLogo } from '@/api';
 import { useLaunchpadStore } from '@/stores/launchpad';
-import type { CreateProjectTxParams } from '@/types/api';
+import type { CreateProjectTxParams, ProjectionSummary } from '@/types/api';
+import { isProductionCurveReady } from '@/utils/curve';
+import { getLogoFileRejectReason } from '@/utils/logoFile';
 import { captureReferralFromLocation } from '@/utils/referral';
 
 const { t } = useI18n();
@@ -685,8 +687,8 @@ function validateSplitPct(floor: number, node: number, issuer: number, platform:
 
 const enabledTiers = computed(() => {
   const tiers = store.publicConfig?.scaleTiers || [];
-  const enabled = tiers.filter((tier) => tier.enabled);
-  return enabled.length ? enabled : tiers;
+  const enabled = tiers.filter((tier) => tier.enabled && isProductionCurveReady(tier));
+  return enabled;
 });
 
 const selectedScaleTier = ref('');
@@ -843,10 +845,8 @@ const taxSplitValid = computed(
     null,
 );
 
-const ALLOWED_LOGO_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
-
-const floorPrice = computed(() =>
-  form.maxSupply > 0 ? tierNodeFund.value / (form.maxSupply * 1.5) : 0,
+const canSubmitCreate = computed(
+  () => walletConnected.value && enabledTiers.value.length > 0 && isProductionCurveReady(selectedTier.value),
 );
 
 function buildProjectDescription() {
@@ -857,11 +857,12 @@ function buildProjectDescription() {
 }
 
 function validateLogoFile(file: File) {
-  if (file.size > 2 * 1024 * 1024) {
+  const reason = getLogoFileRejectReason(file);
+  if (reason === 'size') {
     message.warning(t('launchpad.create.imageTooLarge'));
     return false;
   }
-  if (!ALLOWED_LOGO_TYPES.has(file.type)) {
+  if (reason === 'format') {
     message.warning(t('launchpad.create.messages.imageFormat'));
     return false;
   }
@@ -1045,6 +1046,10 @@ async function submitCreateProject() {
       message.error(t('launchpad.create.messages.configMissing'));
       return;
     }
+    if (!isProductionCurveReady(tier)) {
+      message.error(t('launchpad.create.curveNotReady'));
+      return;
+    }
 
     const zeroAddress = '0x0000000000000000000000000000000000000000';
     const payload = {
@@ -1081,7 +1086,7 @@ async function submitCreateProject() {
     loadStatus.value = t('launchpad.create.messages.confirmingFee');
 
     const result = await store.createProject(payload, {
-      confirm: (txParams) => confirmCreateGuards(txParams),
+      confirm: (txParams) => confirmCreateGuards(txParams, preview.projection),
     });
 
     loadStatus.value = t('launchpad.create.messages.created');
@@ -1106,7 +1111,10 @@ async function submitCreateProject() {
   }
 }
 
-function confirmCreateGuards(txParams: CreateProjectTxParams): Promise<boolean> {
+function confirmCreateGuards(
+  txParams: CreateProjectTxParams,
+  projection?: ProjectionSummary,
+): Promise<boolean> {
   const fee = txParams.maxCreationFee || store.publicConfig?.creationFee || '-';
   const tierVersion =
     txParams.expectedTierVersion ??
@@ -1163,7 +1171,16 @@ function confirmCreateGuards(txParams: CreateProjectTxParams): Promise<boolean> 
         `${t('launchpad.create.confirm.feeSplit')}: F${bpsToPct(cfg.feeFloorBps)}%/N${bpsToPct(cfg.feeNodeBps)}%/I${bpsToPct(cfg.feeIssuerBps)}%/P${bpsToPct(cfg.feePlatformBps)}%`,
         `${t('launchpad.create.confirm.taxSplit')}: F${bpsToPct(cfg.taxFloorBps)}%/N${bpsToPct(cfg.taxNodeBps)}%/I${bpsToPct(cfg.taxIssuerBps)}%/P${bpsToPct(cfg.taxPlatformBps)}%`,
         `${t('launchpad.create.confirm.altToken')}: ${altLine}`,
-      ]
+        projection?.openingTotalSupply
+          ? `${t('launchpad.create.confirm.openingSupply')}: ${projection.openingTotalSupply}`
+          : '',
+        projection?.twoXTotalSupply
+          ? `${t('launchpad.create.confirm.twoXAnchor')}: ${projection.twoXTotalSupply} / +${projection.twoXAdditionalStable || '0'} ${stable}`
+          : '',
+        projection?.tenXTotalSupply
+          ? `${t('launchpad.create.confirm.tenXAnchor')}: ${projection.tenXTotalSupply} / +${projection.tenXAdditionalStable || '0'} ${stable}`
+          : '',
+      ].filter(Boolean)
     : [];
 
   return new Promise((resolve) => {

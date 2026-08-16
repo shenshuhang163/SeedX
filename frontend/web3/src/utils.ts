@@ -31,6 +31,17 @@ export const formatTokenUnits = (value: string | number | bigint, decimals: numb
   return new Decimal(value.toString()).div(new Decimal(10).pow(decimals)).toFixed();
 };
 
+/** ERC-20 无限授权额度（type(uint256).max） */
+export const MAX_UINT256 = (1n << 256n) - 1n;
+
+export function isUnlimitedApprovalAmount(amount: string | number | bigint): boolean {
+  try {
+    return BigInt(amount) === MAX_UINT256;
+  } catch {
+    return false;
+  }
+}
+
 export const applySlippage = (value: string, bps = 100) => {
   return new Decimal(value).times(10000 - bps).div(10000).toString();
 };

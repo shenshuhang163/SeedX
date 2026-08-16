@@ -8,7 +8,8 @@ export interface AuthNonceData {
 
 export interface AuthLoginData {
   address: string;
-  token: string;
+  /** 浏览器不得读取或持久化；仅非浏览器兼容字段 */
+  token?: string;
   expiresAt: string;
 }
 

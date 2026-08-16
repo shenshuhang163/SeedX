@@ -1,7 +1,7 @@
 import { SeedXProjectAbi } from './abi';
 import { TOKEN_DECIMALS } from './config';
 import { config, ensureWalletProvider, walletAddress, web3 } from './core';
-import { movePointLeft, movePointRight } from './utils';
+import { isUnlimitedApprovalAmount, movePointLeft, movePointRight } from './utils';
 
 function assertWeb3Ready() {
   if (!web3 || !walletAddress) {
@@ -80,6 +80,10 @@ export async function getAllowance(tokenAddress: string, spender: string, owner?
 
 export async function approveToken(tokenAddress: string, spender: string, amount: string) {
   assertWeb3Ready();
+
+  if (isUnlimitedApprovalAmount(amount)) {
+    throw new Error('已拒绝无限授权，请刷新后使用精确额度授权');
+  }
 
   const tokenContract = new web3!.eth.Contract(config.UsdtAbi, tokenAddress, {
     from: walletAddress,

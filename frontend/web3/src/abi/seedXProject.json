@@ -197,6 +197,11 @@
     },
     {
       "inputs": [],
+      "name": "Unauthorized",
+      "type": "error"
+    },
+    {
+      "inputs": [],
       "name": "VotingClosed",
       "type": "error"
     },

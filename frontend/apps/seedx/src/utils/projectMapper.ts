@@ -1,5 +1,5 @@
 import { formatAddress } from '@packages/utils';
-import { MAX_SINGLE_TRADE_BPS_DISABLED } from '@packages/web3';
+import { MAX_SINGLE_TRADE_BPS_DISABLED, STANDARD_CURVE_X2 } from '@packages/web3';
 
 import type {
   CurvePoint,
@@ -278,10 +278,10 @@ function resolveSupplyTotal(
   return 0;
 }
 
-/** Sepolia debug 曲线首个拐点：0 → 30M → 40M → ...；无曲线点时作兜底 */
-const DEFAULT_CURVE_FIRST_KNEE = 30_000_000;
+/** 进度条分母默认用固定 2x 锚点 x2，不是毕业硬顶，也不是 2 * openingSupply */
+const DEFAULT_CURVE_X2 = STANDARD_CURVE_X2;
 
-/** 曲线表第一个非零供给点（首个拐点），用作进度条/毕业硬顶分母 */
+/** 曲线表第一个非零供给点（生产表通常为 x1=30M）；仅作锚点兜底，不是毕业硬顶 */
 export function resolveCurveFirstKnee(points?: CurvePoint[] | null): number | null {
   if (!points?.length) return null;
   for (const point of points) {
@@ -308,20 +308,39 @@ function normalizeTokenAmount(value?: string | number | null): number {
   return num;
 }
 
-function resolveMaxSupply(
+function resolveCurveAnchorSupply(
   item: ProjectListItem | ProjectDetail,
   options?: { curveFirstKnee?: number | null },
 ) {
+  if ('scaleTierSnapshot' in item) {
+    const snapshot = item.scaleTierSnapshot;
+    const x2 = normalizeTokenAmount(snapshot?.curveX2 || snapshot?.x2);
+    if (x2 > 0) return x2;
+  }
+
   if (options?.curveFirstKnee != null && options.curveFirstKnee > 0) {
     return options.curveFirstKnee;
   }
 
-  if ('scaleTierSnapshot' in item && item.scaleTierSnapshot?.x2) {
-    const x2 = toNumber(item.scaleTierSnapshot.x2);
-    if (x2 > 0) return x2;
-  }
+  return DEFAULT_CURVE_X2;
+}
 
-  return DEFAULT_CURVE_FIRST_KNEE;
+function resolveFOpen(item: ProjectListItem | ProjectDetail): number | undefined {
+  if (!('scaleTierSnapshot' in item) || !item.scaleTierSnapshot?.fOpen) return undefined;
+  const fOpen = toNumber(item.scaleTierSnapshot.fOpen);
+  return fOpen > 0 ? fOpen : undefined;
+}
+
+function resolveCurveX1(item: ProjectListItem | ProjectDetail): number | undefined {
+  if (!('scaleTierSnapshot' in item)) return undefined;
+  const x1 = normalizeTokenAmount(item.scaleTierSnapshot?.curveX1);
+  return x1 > 0 ? x1 : undefined;
+}
+
+function resolveCurveReferenceSupply(item: ProjectListItem | ProjectDetail): number | undefined {
+  if (!('scaleTierSnapshot' in item)) return undefined;
+  const sRef = normalizeTokenAmount(item.scaleTierSnapshot?.curveReferenceSupply);
+  return sRef > 0 ? sRef : undefined;
 }
 
 function resolveMetricPrice(
@@ -379,7 +398,7 @@ export function mapProjectListItem(item: ProjectListItem, fees?: ProjectFees): P
   const currentPrice = resolveMetricPrice(item, undefined, 'currentPrice');
   const floorPrice = resolveMetricPrice(item, undefined, 'floorPrice');
   const supply = toNumber(item.currentSupply || item.curveCurrentSupply);
-  const maxSupply = resolveMaxSupply(item);
+  const maxSupply = resolveCurveAnchorSupply(item);
   const updatedAt = resolveUpdatedAt(item);
   const createdAt = resolveCreatedAt(item);
 
@@ -405,6 +424,10 @@ export function mapProjectListItem(item: ProjectListItem, fees?: ProjectFees): P
     totalNodes,
     soldNodes,
     pledgeApy: 0,
+    fOpen: resolveFOpen(item),
+    curveX1: resolveCurveX1(item),
+    curveX2: maxSupply,
+    curveReferenceSupply: resolveCurveReferenceSupply(item),
     totalPledged: 0,
     lpSplits: resolveLpSplits(fees),
     creatorAddress: item.issuerAddress,
@@ -465,7 +488,7 @@ export function mapProjectDetail(
     currentPrice,
     floorPrice: resolveMetricPrice(detail, metrics, 'floorPrice'),
     supply: resolveSupplyTotal(detail, metrics),
-    maxSupply: resolveMaxSupply(detail, { curveFirstKnee }),
+    maxSupply: resolveCurveAnchorSupply(detail, { curveFirstKnee }),
     raisedAmount: resolveRaisedAmount(detail, metrics),
     targetAmount: totalNodes * nodePrice,
     nodePrice,
@@ -495,6 +518,10 @@ export function mapProjectDetail(
           ? Number(detail.scaleTierSnapshot.nodeVestingTotalDuration)
           : undefined,
     nodeTokenUnit: onChainState?.nodeTokenUnit || undefined,
+    fOpen: resolveFOpen(detail),
+    curveX1: resolveCurveX1(detail),
+    curveX2: resolveCurveAnchorSupply(detail, { curveFirstKnee }),
+    curveReferenceSupply: resolveCurveReferenceSupply(detail),
     totalPledged: toNumber(metrics?.supplyPledged),
     lpSplits: resolveLpSplits(fees, pool),
     creatorAddress: detail.issuerAddress,
@@ -600,10 +627,23 @@ export function formatTradeUnitPrice(value: number | null, stableSymbol: string)
   return `${value.toFixed(6)} ${stableSymbol}`;
 }
 
-export function resolveNodeTokenUnitPrice(
-  project: Pick<Project, 'nodePrice' | 'maxSupply' | 'totalNodes' | 'currentPrice'>,
+/** Node_Token_Unit = floor(nodePrice / F_open)；禁止用 maxSupply / 节点数反推 */
+export function resolveNodeTokenUnit(
+  project: Pick<Project, 'nodePrice' | 'nodeTokenUnit' | 'fOpen'>,
 ): number {
-  const tokensPerNode = project.totalNodes > 0 ? project.maxSupply / project.totalNodes : 0;
+  const fromChain = Number(project.nodeTokenUnit || 0);
+  if (Number.isFinite(fromChain) && fromChain > 0) return fromChain;
+  const fOpen = Number(project.fOpen || 0);
+  if (project.nodePrice > 0 && fOpen > 0) {
+    return Math.floor(project.nodePrice / fOpen);
+  }
+  return 0;
+}
+
+export function resolveNodeTokenUnitPrice(
+  project: Pick<Project, 'nodePrice' | 'nodeTokenUnit' | 'fOpen' | 'currentPrice'>,
+): number {
+  const tokensPerNode = resolveNodeTokenUnit(project);
   if (tokensPerNode > 0 && project.nodePrice > 0) {
     return project.nodePrice / tokensPerNode;
   }

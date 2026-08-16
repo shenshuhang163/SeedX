@@ -81,6 +81,7 @@ import type {
   TimelineEvent,
   WalletBalance,
 } from '@/types/launchpad';
+import { isProductionCurveReady } from '@/utils/curve';
 import {
   formatGovernancePassThreshold,
   validateGovernanceProposalInput,
@@ -313,6 +314,12 @@ export const useLaunchpadStore = defineStore('launchpad', {
       }
       if (config.chainId === 46630 && config.graduationEnabled) {
         mismatches.push('Robinhood 测试网不得启用毕业功能');
+      }
+      const enabledTiers = (config.scaleTiers || []).filter((tier) => tier.enabled);
+      if (enabledTiers.length && !enabledTiers.some((tier) => isProductionCurveReady(tier))) {
+        mismatches.push(
+          '启用档位未通过生产曲线校验（须 finalized、513 点、productionTable 且 paramsHash/pointsHash 匹配）',
+        );
       }
 
       this.protocolMismatch = mismatches.length > 0;
@@ -900,6 +907,16 @@ export const useLaunchpadStore = defineStore('launchpad', {
         throw new Error(
           this.publicConfig?.graduationDisabledReason || '当前网络未开放毕业及 LP 手续费领取',
         );
+      }
+      if (action === 'trigger_graduation') {
+        const issuer = this.getProjectById(projectAddress)?.creatorAddress;
+        if (
+          issuer &&
+          this.walletAddress &&
+          issuer.toLowerCase() !== this.walletAddress.toLowerCase()
+        ) {
+          throw new Error('仅项目发行方可以发起毕业公告');
+        }
       }
       this.actionLoading = true;
       try {

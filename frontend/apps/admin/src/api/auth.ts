@@ -23,6 +23,7 @@ export async function fetchAuthSession() {
   const res = await request<AuthSessionData>({
     url: '/api/auth/session',
     method: 'get',
+    showError: false,
   });
   return res.data;
 }

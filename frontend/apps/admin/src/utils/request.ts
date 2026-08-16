@@ -62,11 +62,8 @@ request.interceptors.request.use(
   (config) => {
     assertTrustedApiRequest(config);
 
-    const userStore = useUserStore();
-    // Cookie 会话优先；过渡期仍兼容旧 Bearer token（勿再新增 localStorage 依赖）
-    if (userStore.token) {
-      config.headers['Authorization'] = `Bearer ${userStore.token}`;
-    }
+    // 浏览器端仅使用 HttpOnly Cookie 会话，禁止读取或附加持久化 Bearer token。
+    stripAuthHeaders(config);
 
     const method = (config.method || 'get').toLowerCase();
     if (['post', 'patch', 'put', 'delete'].includes(method)) {
@@ -101,7 +98,10 @@ request.interceptors.response.use(
 
     // 401：会话失效需重新 SIWE；403：权限不足，不自动重签
     if (status === 401) {
-      useUserStore().logout();
+      const userStore = useUserStore();
+      if (userStore.authenticated) {
+        userStore.expireSession();
+      }
     }
 
     return Promise.reject(err);
