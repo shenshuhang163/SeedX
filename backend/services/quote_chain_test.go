@@ -71,6 +71,20 @@ func TestQuoteSnapshotMethodsMatchCanonicalProjectABI(t *testing.T) {
 	}
 }
 
+func TestSingleTradeLimitUsesProjectBpsAndSupportsDisabledSentinel(t *testing.T) {
+	supply := new(big.Int).Mul(big.NewInt(1_000), quoteWAD)
+	limited := &onChainQuoteContext{supply: supply, maxSingleTradeBps: 250}
+	limit, enabled := limited.singleTradeLimit()
+	if !enabled || limit.Cmp(new(big.Int).Mul(big.NewInt(25), quoteWAD)) != 0 {
+		t.Fatalf("250 bps limit = %v, %t; want 25 tokens, true", limit, enabled)
+	}
+
+	unlimited := &onChainQuoteContext{supply: supply, maxSingleTradeBps: 10_000}
+	if limit, enabled := unlimited.singleTradeLimit(); enabled || limit != nil {
+		t.Fatalf("10000 bps sentinel = %v, %t; want nil, false", limit, enabled)
+	}
+}
+
 func TestQuoteCostBoundarySearchesAreInclusive(t *testing.T) {
 	minimum, ok := minCostSatisfyingQuote(big.NewInt(0), big.NewInt(100), func(value *big.Int) bool {
 		return value.Cmp(big.NewInt(37)) >= 0

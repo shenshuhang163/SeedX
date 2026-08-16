@@ -36,7 +36,7 @@ func TestParseLogHandlesSeedXPlatformProjectCreated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scanner := EventScanner{chainID: 97, platformABI: platformABI, projectABI: projectABI}
+	scanner := EventScanner{chainID: 11155111, platformABI: platformABI, projectABI: projectABI}
 	event, ok := scanner.parseLog(types.Log{
 		Address: common.HexToAddress("0x03C77316D7f6Ce6f746Eedca4f8323fcDA2646f3"),
 		Topics:  []common.Hash{eventABI.ID, common.BytesToHash(project.Bytes()), common.BytesToHash(issuer.Bytes()), scaleTier},

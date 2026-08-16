@@ -1,6 +1,9 @@
 package models
 
-const PointMultiplierConfigPrefix = "points.scale_tier_multiplier."
+const (
+	PointMultiplierConfigPrefix        = "points.scale_tier_multiplier."
+	ProjectPointMultiplierConfigPrefix = "points.project_multiplier."
+)
 
 type PlatformConfigItem struct {
 	ConfigKey       string `json:"configKey"`
@@ -234,7 +237,10 @@ type ScaleTierTxParamsRequest struct {
 	DefaultNodePrice             string `json:"defaultNodePrice"`
 	MaxNodePrice                 string `json:"maxNodePrice"`
 	MaxNodePurchaseBps           uint16 `json:"maxNodePurchaseBps"`
+	MaxSingleTradeBps            uint16 `json:"maxSingleTradeBps"`
 	NodeSaleDuration             uint64 `json:"nodeSaleDuration"`
+	NodeVestingCliffDuration     uint64 `json:"nodeVestingCliffDuration"`
+	NodeVestingTotalDuration     uint64 `json:"nodeVestingTotalDuration"`
 	GovernanceVotingPeriod       uint64 `json:"governanceVotingPeriod"`
 	GovernanceTimelock           uint64 `json:"governanceTimelock"`
 	GraduationMinTradingDuration uint64 `json:"graduationMinTradingDuration"`

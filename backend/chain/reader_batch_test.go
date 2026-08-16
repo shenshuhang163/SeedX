@@ -124,9 +124,9 @@ func TestBatchProjectCallsPacksAddressArgumentsInSingleBatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pack claimableFees: %v", err)
 	}
-	accCall, err := parsedABI.Pack("accFeePerNode")
+	positionCall, err := parsedABI.Pack("pledgePosition", user)
 	if err != nil {
-		t.Fatalf("pack accFeePerNode: %v", err)
+		t.Fatalf("pack pledgePosition: %v", err)
 	}
 	requestCount := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
@@ -152,8 +152,8 @@ func TestBatchProjectCallsPacksAddressArgumentsInSingleBatch(t *testing.T) {
 			switch callArg.Data {
 			case hexutil.Encode(feesCall):
 				output, _ = parsedABI.Methods["claimableFees"].Outputs.Pack(big.NewInt(25))
-			case hexutil.Encode(accCall):
-				output, _ = parsedABI.Methods["accFeePerNode"].Outputs.Pack(big.NewInt(7))
+			case hexutil.Encode(positionCall):
+				output, _ = parsedABI.Methods["pledgePosition"].Outputs.Pack(big.NewInt(7), big.NewInt(3), big.NewInt(2))
 			default:
 				t.Errorf("unexpected calldata: %s", callArg.Data)
 			}
@@ -176,7 +176,7 @@ func TestBatchProjectCallsPacksAddressArgumentsInSingleBatch(t *testing.T) {
 	reader := &RPCProjectChainReader{client: ethclient.NewClient(rpcClient), chainID: 1, abi: parsedABI}
 	values, err := reader.batchProjectCalls(context.Background(), "0x1111111111111111111111111111111111111111", 123, []projectViewCall{
 		{method: "claimableFees", args: []interface{}{user}},
-		{method: "accFeePerNode"},
+		{method: "pledgePosition", args: []interface{}{user}},
 	})
 	if err != nil {
 		t.Fatalf("batch calls: %v", err)
@@ -184,7 +184,7 @@ func TestBatchProjectCallsPacksAddressArgumentsInSingleBatch(t *testing.T) {
 	if requestCount != 1 {
 		t.Fatalf("request count = %d, want 1", requestCount)
 	}
-	if values["claimableFees"][0].(*big.Int).Cmp(big.NewInt(25)) != 0 || values["accFeePerNode"][0].(*big.Int).Cmp(big.NewInt(7)) != 0 {
+	if values["claimableFees"][0].(*big.Int).Cmp(big.NewInt(25)) != 0 || values["pledgePosition"][0].(*big.Int).Cmp(big.NewInt(7)) != 0 {
 		t.Fatalf("unexpected decoded values: %#v", values)
 	}
 }

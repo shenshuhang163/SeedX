@@ -16,9 +16,9 @@ import (
 type ConfigService struct{}
 
 const (
-	canonicalProtocolVersion             = "seedx_sepolia_20260726_1a7f3ee7"
-	canonicalSourceBundleHash            = "0x1a7f3ee7fe7c7a2a37df3856636f1a48acb6243862044ab0a51f999f45993e6d"
-	canonicalDeploymentStartBlock uint64 = 11354113
+	canonicalProtocolVersion             = "seedx_sepolia_20260812_9a943e14"
+	canonicalSourceBundleHash            = "0x9a943e1468b40865462601051e3f33517ee675735b7af95b9063403feec7b484"
+	canonicalDeploymentStartBlock uint64 = 11493045
 	canonicalDeploymentFile              = "sepolia.json"
 )
 
@@ -106,7 +106,7 @@ func loadCanonicalDeployment() (*models.SeedXDeployment, error) {
 	deployment.Contracts.UniswapV4PoolManager = deployment.OfficialUniswapV4.PoolManager
 	deployment.Contracts.UniswapV4Permit2 = deployment.OfficialUniswapV4.Permit2
 	if !matchesCanonicalSepoliaDeployment(&deployment) {
-		return nil, errors.New("canonical deployment does not exactly match the SeedX Sepolia 20260726 handoff")
+		return nil, errors.New("canonical deployment does not exactly match the SeedX Sepolia 20260815 final handoff")
 	}
 	return &deployment, nil
 }
@@ -119,31 +119,42 @@ func matchesCanonicalSepoliaDeployment(deployment *models.SeedXDeployment) bool 
 		return false
 	}
 	addresses := [][2]string{
-		{deployment.Contracts.USDGTest, "0x4a9Aa559819F0614265C7D860952a370318C50fD"},
-		{deployment.Contracts.CurveTableRegistry, "0x4b908c863C56CBD57c60Ed3ceCC34A1F4d6a5240"},
-		{deployment.Contracts.CurveTable, "0xe1FbA9411Fd12f59bb6440C8B299b1Ced876F48A"},
-		{deployment.Contracts.SeedXProjectRules, "0xc3A9Ceec9a468cA2bC3833C53e79B54C3ADE4932"},
-		{deployment.Contracts.SeedXProjectImplementation, "0x03C77316D7f6Ce6f746Eedca4f8323fcDA2646f3"},
-		{deployment.Contracts.PlatformMultisig, "0xda33C6909419e0010E381526D8dA802951b76cFa"},
-		{deployment.Contracts.SeedXPlatform, "0x870235185e6FaF8dEBa62cc821e9A792d77C4558"},
-		{deployment.Contracts.UniswapV4GraduationAdapter, "0xAc3f9b45860a9B07996dc943e272C23aFAB384F6"},
-		{deployment.Contracts.SeedXUniswapV4Hook, "0x6f425EeBAf54e96Bf3ce266A6046adEaDe672200"},
-		{deployment.Contracts.DemoNodeSaleProjectSXSN, "0x06Aa99A3246aA09f05628641009e7E769f00716a"},
-		{deployment.Contracts.DemoGraduationProjectSXSG, "0x078B8A873A07f2B13D593Bc60a7aFa94d0e7BaaC"},
+		{deployment.Contracts.USDGTest, "0x864Fa400d0a076B57D4A5789eba33316c06D166f"},
+		{deployment.Contracts.CurveTableRegistry, "0x29458D83552C8e8E1bF1f5ABd6AD21677C81a6bc"},
+		{deployment.Contracts.CurveTable, "0x2E7B883F5CA1e4fd03ECE50afcEa19E4fb4284c8"},
+		{deployment.Contracts.SeedXProjectRules, "0xA57eE7e464d67001e8263c81b994cc6A696bB70A"},
+		{deployment.Contracts.SeedXProjectImplementation, "0x517C9e8ddDF7d66887a8b6437f50DE88efD1165B"},
+		{deployment.Contracts.PlatformMultisig, "0x5865a665980Ccf00C10A34BD2932894ad9eD1ab5"},
+		{deployment.Contracts.SeedXPlatform, "0x0fc13300EEF1657E4BC504a983E28EAFeC3Ce820"},
+		{deployment.Contracts.UniswapV4GraduationAdapter, "0x1Ae55B3E05BBe2764c48049877Ad51Be83856Bde"},
+		{deployment.Contracts.SeedXUniswapV4Hook, "0xF83C4708Bea3E6d1967205d1D29Ff640C9ddE200"},
+		{deployment.Contracts.DemoNodeSaleProjectSXSN, "0xfEe51A4d11b7FeDeA0468d47d14FD575fF48EAF6"},
+		{deployment.Contracts.DemoGraduationProjectSXSG, "0xD460D77F00cC8f4686180E5C744F44831a8c2286"},
 		{deployment.OfficialUniswapV4.PoolManager, "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543"},
 		{deployment.OfficialUniswapV4.PositionManager, "0x429ba70129df741B2Ca2a85BC3A2a3328e5c09b4"},
 		{deployment.OfficialUniswapV4.Permit2, "0x000000000022D473030F116dDEE9F6B43aC78BA3"},
 		{deployment.Roles.PlatformPayout, deployment.Contracts.PlatformMultisig},
 		{deployment.Roles.CreationFeeAdmin, deployment.Contracts.PlatformMultisig},
+		{deployment.Roles.PlatformAdmin, "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92"},
 	}
 	for _, pair := range addresses {
 		if !sameAddress(pair[0], pair[1]) {
 			return false
 		}
 	}
-	return deployment.Params.GraduationVenue == 1 && deployment.Status.OfficialUniswapV4OnTestnet && deployment.Status.GraduationVerified &&
-		sameHash(deployment.Params.ScaleTier, "0x86522805da929082b0e571cebd9f40404c0c87d96205c3ddb13fe05baacda0ac") &&
-		sameHash(deployment.DependencyIntegrity.TrustedGraduationAdapterCodeHash, "0xc76a5080a588de51683bf1fbc3cd40e84f245a505943be7ab5eca46dabb4cd41") &&
+	return deployment.Params.GraduationVenue == 1 && deployment.Params.MaxSingleTradeBps == 10_000 &&
+		deployment.Params.TimeConfig.NodeSaleDuration == 604_800 &&
+		deployment.Params.TimeConfig.NodeVestingCliffDuration == 120 &&
+		deployment.Params.TimeConfig.NodeVestingTotalDuration == 1_200 &&
+		deployment.Status.OfficialUniswapV4OnTestnet && deployment.Status.GraduationVerified &&
+		deployment.Params.CurveModel == "seedx-absolute-endpoint-normalized-tanh-v1" && deployment.Params.CurvePointCount == 513 &&
+		deployment.Params.CurveProductionTable && deployment.Params.CurveShoulderIntervals == 510 &&
+		deployment.Params.CurveParameters.X1 == "30000000000000000000000000" && deployment.Params.CurveParameters.X2 == "60000000000000000000000000" &&
+		deployment.Params.CurveParameters.SRef == "300000000000000000000000000" && deployment.Params.CurveParameters.PRef == "10000" &&
+		sameHash(deployment.Params.ScaleTier, "0xf69b93da33fec6f7651972351fc39d3f24f834aea61884625878a787325a93a6") &&
+		sameHash(deployment.Params.CurveParamsHash, "0xbd23b22ade5f31641d915eb93fc53a8aa8b6f0e8b8d129bcd2c126f27b7b0fa5") &&
+		sameHash(deployment.Params.CurvePointsHash, "0x93ac31994dc4f06bfb771adad1c31638b80e6148666b0e144b2ce754ffd1258b") &&
+		sameHash(deployment.DependencyIntegrity.TrustedGraduationAdapterCodeHash, "0x744ccb5ee635e6e481c7df01c420400f28b640690afca1dcc52cba3ac96cb79b") &&
 		sameHash(deployment.DependencyIntegrity.PositionManagerCodeHash, "0xcffd746f78c2b50aafd19076bbe9c48f14446e5248fc5d76b9b4896610e51aab") &&
 		sameHash(deployment.DependencyIntegrity.PoolManagerCodeHash, "0x09930125a49f5b95caf8052991cc14d1240dca8b43f42b899115b86867e4bce1") &&
 		sameHash(deployment.DependencyIntegrity.Permit2CodeHash, "0x96d9f5c3f0fb0423426b7f970186235b7347027f4e5c19c40c412b7d97fc3751")
@@ -162,12 +173,15 @@ func scaleTierSnapshot(tier scaleTierConfig) models.ScaleTierSnapshot {
 		ScaleTier: tier.ScaleTier, TierName: tier.TierName, Version: tier.Version, CurveTableAddress: tier.CurveTableAddress, GraduationAdapter: tier.GraduationAdapter,
 		FOpen: tier.FOpen, MinNodeCount: tier.MinNodeCount, DefaultNodeCount: tier.DefaultNodeCount, MaxNodeCount: tier.MaxNodeCount,
 		MinNodePrice: tier.MinNodePrice, DefaultNodePrice: tier.DefaultNodePrice, MaxNodePrice: tier.MaxNodePrice,
-		MaxNodePurchaseBps: tier.MaxNodePurchaseBps, NodeSaleDuration: tier.NodeSaleDuration,
+		MaxNodePurchaseBps: tier.MaxNodePurchaseBps, MaxSingleTradeBps: tier.MaxSingleTradeBps, NodeSaleDuration: tier.NodeSaleDuration,
+		NodeVestingCliffDuration: tier.NodeVestingCliffDuration, NodeVestingTotalDuration: tier.NodeVestingTotalDuration,
 		GovernanceVotingPeriod: tier.GovernanceVotingPeriod, GovernanceTimelock: tier.GovernanceTimelock,
 		GraduationMinTradingDuration: tier.GraduationMinTradingDuration, GraduationNotice: tier.GraduationNotice,
 		GraduationVolumeWindow: tier.GraduationVolumeWindow, CurveParamsHash: tier.CurveParamsHash, CurvePointsHash: tier.CurvePointsHash, Enabled: tier.Enabled,
 		CurveCodeHash: tier.CurveCodeHash, CurveRuntimeCodeHash: tier.CurveRuntimeCodeHash, CurveFactoryCreated: tier.CurveFactoryCreated,
 		CurveRegistered: tier.CurveRegistered, CurveProductionTable: tier.CurveProductionTable, DependencyIntegrityVerified: tier.DependencyIntegrityVerified,
+		CurveFinalized: tier.CurveFinalized, CurveModel: tier.CurveModel, CurvePointCount: tier.CurvePointCount,
+		CurveX1: tier.CurveX1, CurveX2: tier.CurveX2, CurveReferenceSupply: tier.CurveReferenceSupply, CurveReferencePrice: tier.CurveReferencePrice,
 		IntegritySnapshotBlock: tier.IntegritySnapshotBlock,
 	}
 }

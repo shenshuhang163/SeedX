@@ -79,6 +79,26 @@ func TestRateLimitKeyUsesCookieWithoutLeakingIt(t *testing.T) {
 	}
 }
 
+func TestRandomCredentialsCannotChangeIPLimitKey(t *testing.T) {
+	first, err := http.NewRequest(http.MethodGet, "http://example.test/api/projects", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := first.Clone(first.Context())
+	first.RemoteAddr = "192.0.2.44:1001"
+	second.RemoteAddr = "192.0.2.44:1002"
+	first.Header.Set("Authorization", "Bearer random-one")
+	second.Header.Set("Authorization", "Bearer random-two")
+	firstIPKey := "ip:" + RequestClientIP(first)
+	secondIPKey := "ip:" + RequestClientIP(second)
+	if firstIPKey != secondIPKey {
+		t.Fatalf("credential changed mandatory IP key: %q != %q", firstIPKey, secondIPKey)
+	}
+	if requestRateLimitKey(first) == requestRateLimitKey(second) {
+		t.Fatal("independent identity keys unexpectedly collided")
+	}
+}
+
 func TestRateLimiterBlocksWithinCurrentWindow(t *testing.T) {
 	now := time.Now()
 	limiter := &RateLimiter{

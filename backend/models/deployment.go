@@ -51,21 +51,39 @@ type SeedXDeployment struct {
 		Quoter          string `json:"quoter"`
 	} `json:"officialUniswapV4"`
 	Params struct {
-		StableDecimals  uint8  `json:"stableDecimals"`
-		StableUnit      string `json:"stableUnit"`
-		CreationFee     string `json:"creationFee"`
-		ScaleTierName   string `json:"scaleTierName"`
-		ScaleTier       string `json:"scaleTier"`
-		CurveParamsHash string `json:"curveParamsHash"`
-		CurvePointsHash string `json:"curvePointsHash"`
-		FOpen           string `json:"fOpen"`
-		NodeCount       uint64 `json:"nodeCount"`
-		NodePrice       string `json:"nodePrice"`
-		GraduationVenue uint8  `json:"graduationVenue"`
-		PoolFee         uint32 `json:"poolFee"`
-		TickSpacing     int32  `json:"tickSpacing"`
-		TimeConfig      struct {
+		StableDecimals         uint8  `json:"stableDecimals"`
+		StableUnit             string `json:"stableUnit"`
+		CreationFee            string `json:"creationFee"`
+		ScaleTierName          string `json:"scaleTierName"`
+		ScaleTier              string `json:"scaleTier"`
+		CurveParamsHash        string `json:"curveParamsHash"`
+		CurvePointsHash        string `json:"curvePointsHash"`
+		CurveModel             string `json:"curveModel"`
+		CurvePointCount        uint64 `json:"curvePointCount"`
+		CurveProductionTable   bool   `json:"curveProductionTable"`
+		CurveShoulderIntervals uint64 `json:"curveShoulderIntervals"`
+		CurveParameters        struct {
+			FOpen    string `json:"fOpen"`
+			PRef     string `json:"pRef"`
+			SRef     string `json:"sRef"`
+			AlphaWad string `json:"alphaWad"`
+			BetaWad  string `json:"betaWad"`
+			C0       string `json:"c0"`
+			K        string `json:"k"`
+			X1       string `json:"x1"`
+			X2       string `json:"x2"`
+		} `json:"curveParameters"`
+		FOpen             string `json:"fOpen"`
+		NodeCount         uint64 `json:"nodeCount"`
+		NodePrice         string `json:"nodePrice"`
+		MaxSingleTradeBps uint16 `json:"maxSingleTradeBps"`
+		GraduationVenue   uint8  `json:"graduationVenue"`
+		PoolFee           uint32 `json:"poolFee"`
+		TickSpacing       int32  `json:"tickSpacing"`
+		TimeConfig        struct {
 			NodeSaleDuration             uint64 `json:"nodeSaleDuration"`
+			NodeVestingCliffDuration     uint64 `json:"nodeVestingCliffDuration"`
+			NodeVestingTotalDuration     uint64 `json:"nodeVestingTotalDuration"`
 			GovernanceVotingPeriod       uint64 `json:"governanceVotingPeriod"`
 			GovernanceTimelock           uint64 `json:"governanceTimelock"`
 			GraduationMinTradingDuration uint64 `json:"graduationMinTradingDuration"`

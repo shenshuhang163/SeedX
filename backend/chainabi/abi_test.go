@@ -2,7 +2,7 @@ package chainabi
 
 import "testing"
 
-func TestSeedXRobinhood20260725ABIShape(t *testing.T) {
+func TestSeedX20260815FinalABIShape(t *testing.T) {
 	platform, err := Platform()
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestSeedXRobinhood20260725ABIShape(t *testing.T) {
 			t.Fatalf("platform getter %s missing", name)
 		}
 	}
-	for _, name := range []string{"CreationFeeSlippage", "ScaleTierChanged", "TransactionExpired"} {
+	for _, name := range []string{"ContractCaller", "CreationFeeSlippage", "LaunchNotFeasible", "ScaleTierChanged", "StableTransferMismatch", "TransactionExpired"} {
 		if _, ok := platform.Errors[name]; !ok {
 			t.Fatalf("platform error %s missing", name)
 		}
@@ -54,14 +54,14 @@ func TestSeedXRobinhood20260725ABIShape(t *testing.T) {
 	if !ok {
 		t.Fatal("scaleTiers getter missing")
 	}
-	if len(scaleTiers.Outputs) != 19 {
-		t.Fatalf("scaleTiers outputs=%d want=19", len(scaleTiers.Outputs))
+	if len(scaleTiers.Outputs) != 22 {
+		t.Fatalf("scaleTiers outputs=%d want=22", len(scaleTiers.Outputs))
 	}
-	if scaleTiers.Outputs[10].Name != "nodeSaleDuration" {
-		t.Fatalf("scaleTiers output[10]=%q want=nodeSaleDuration", scaleTiers.Outputs[10].Name)
+	if scaleTiers.Outputs[10].Name != "maxSingleTradeBps" || scaleTiers.Outputs[11].Name != "nodeSaleDuration" {
+		t.Fatalf("scaleTiers trade fields are out of order")
 	}
-	if scaleTiers.Outputs[17].Name != "curvePointsHash" {
-		t.Fatalf("scaleTiers output[17]=%q want=curvePointsHash", scaleTiers.Outputs[17].Name)
+	if scaleTiers.Outputs[12].Name != "nodeVestingCliffDuration" || scaleTiers.Outputs[13].Name != "nodeVestingTotalDuration" || scaleTiers.Outputs[20].Name != "curvePointsHash" {
+		t.Fatalf("scaleTiers vesting/integrity fields are out of order")
 	}
 
 	project, err := Project()
@@ -88,8 +88,16 @@ func TestSeedXRobinhood20260725ABIShape(t *testing.T) {
 	if _, ok := project.Methods["claimAltToken"]; !ok {
 		t.Fatal("claimAltToken missing")
 	}
-	if _, ok := project.Methods["pledgeCostBasis"]; !ok {
-		t.Fatal("pledgeCostBasis missing")
+	if outputs := project.Methods["pledgePosition"].Outputs; len(outputs) != 3 {
+		t.Fatal("pledgePosition aggregate getter missing")
+	}
+	if outputs := project.Methods["tradeAndVestingConfig"].Outputs; len(outputs) != 3 {
+		t.Fatal("tradeAndVestingConfig getter missing")
+	}
+	for _, removed := range []string{"pledgedAmount", "pledgeDebt", "pledgeCostBasis", "accFeePerNode", "claimableNodeFees"} {
+		if _, ok := project.Methods[removed]; ok {
+			t.Fatalf("removed legacy getter %s is still present", removed)
+		}
 	}
 	if _, ok := project.Methods["zeroCostBalance"]; !ok {
 		t.Fatal("zeroCostBalance getter missing")
@@ -142,8 +150,13 @@ func TestSeedXRobinhood20260725ABIShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := curve.Methods["pointsHash"]; !ok {
-		t.Fatal("curve pointsHash missing")
+	for _, name := range []string{"pointsHash", "pointCount", "finalized", "appendPoints", "finalize"} {
+		if _, ok := curve.Methods[name]; !ok {
+			t.Fatalf("chunked curve method %s missing", name)
+		}
+	}
+	if _, ok := project.Errors["Unauthorized"]; !ok {
+		t.Fatal("project Unauthorized error missing")
 	}
 	if _, err := UniswapV4Hook(); err != nil {
 		t.Fatalf("Uniswap v4 hook ABI invalid: %v", err)

@@ -158,6 +158,27 @@ func TestRepositoryMigrationsLintWithoutErrors(t *testing.T) {
 	}
 }
 
+func TestPointMigrationUsesLogAwareBeneficiaryIdempotencyKey(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "migrations", "019_points_system_v2.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql := string(raw)
+	want := "uk_points_event_beneficiary_type (source_tx_hash, source_log_index, address, source_type)"
+	if !strings.Contains(sql, want) {
+		t.Fatalf("points migration must use log-aware beneficiary idempotency key: %s", want)
+	}
+	if !strings.Contains(sql, "information_schema.columns") || !strings.Contains(sql, "CREATE TABLE IF NOT EXISTS point_accounts") {
+		t.Fatal("points migration must be safely resumable after MySQL DDL auto-commit")
+	}
+	if !strings.Contains(sql, "CREATE TABLE IF NOT EXISTS point_projection_locks") {
+		t.Fatal("points migration must serialize referral binding and point projection transactions")
+	}
+	if !strings.Contains(sql, "executed_block_number") || !strings.Contains(sql, "executed_log_index") {
+		t.Fatal("points migration must preserve governance fee changes in exact chain event order")
+	}
+}
+
 func writeMigration(t *testing.T, dir, name, sql string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(sql), 0o600); err != nil {

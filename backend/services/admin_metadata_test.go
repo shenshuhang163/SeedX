@@ -33,6 +33,17 @@ func TestAdminMetadataPublishesStrictChineseEnums(t *testing.T) {
 	metadata := buildAdminMetadata("seedx_20260715_26360957", "0xabc", nil, nil)
 	foundProjectState := false
 	foundTargetStatus := false
+	requiredDictionaries := map[string]int{
+		"userTransactionType":     14,
+		"projectHistoryEventType": 44,
+		"operationLedgerAction":   59,
+		"feeIncomeType":           16,
+		"operationActorRole":      2,
+		"recordSource":            2,
+		"operationStatus":         3,
+		"historyPriceSource":      2,
+		"treasuryIncomeSource":    2,
+	}
 	for _, enum := range metadata.Enums {
 		switch enum.Key {
 		case "projectState":
@@ -40,9 +51,30 @@ func TestAdminMetadataPublishesStrictChineseEnums(t *testing.T) {
 		case "adminTargetStatus":
 			foundTargetStatus = enum.Strict && len(enum.Options) == 5
 		}
+		if minimum, ok := requiredDictionaries[enum.Key]; ok {
+			if !enum.Strict || len(enum.Options) < minimum {
+				t.Fatalf("enum %s is incomplete: strict=%v options=%d", enum.Key, enum.Strict, len(enum.Options))
+			}
+			for _, item := range enum.Options {
+				if item.Value == "" || item.LabelZh == "" {
+					t.Fatalf("enum %s contains an incomplete option: %+v", enum.Key, item)
+				}
+				if enum.Key == "userTransactionType" {
+					for _, removed := range []string{"deposit", "withdraw", "borrow", "repay"} {
+						if item.Value == removed {
+							t.Fatalf("removed 815 action %s is still published", removed)
+						}
+					}
+				}
+			}
+			delete(requiredDictionaries, enum.Key)
+		}
 	}
 	if !foundProjectState || !foundTargetStatus {
 		t.Fatalf("required enum catalogs are incomplete: project=%v target=%v", foundProjectState, foundTargetStatus)
+	}
+	if len(requiredDictionaries) != 0 {
+		t.Fatalf("missing admin dictionaries: %v", requiredDictionaries)
 	}
 }
 

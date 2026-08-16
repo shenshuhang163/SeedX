@@ -1011,7 +1011,7 @@ func (r *ProjectRepository) GetUserPledgeHistory(projectAddress string, address 
 			item.FloorPrice = decimalFromStableString(stringFromPayload(rawJSON, "floorPrice"))
 			item.Summary = "已解除部分质押：按比例偿还稳定币债务后，对应质押代币已解锁。"
 		default:
-			item.Summary = item.EventType
+			item.Summary = "已记录其他质押相关事件。"
 		}
 		items = append(items, item)
 	}
@@ -1423,7 +1423,8 @@ func (r *ProjectRepository) getScaleTierSnapshot(scaleTier string) models.ScaleT
 	_ = r.store.DB().QueryRow(`
 		SELECT tier_id, tier_name, version, curve_table_address, graduation_adapter, f_open,
 		       min_node_count, default_node_count, max_node_count,
-		       min_node_price, default_node_price, max_node_price, max_node_purchase_bps, node_sale_duration,
+		       min_node_price, default_node_price, max_node_price, max_node_purchase_bps, max_single_trade_bps, node_sale_duration,
+		       node_vesting_cliff_duration, node_vesting_total_duration,
 		       governance_voting_period, governance_timelock, graduation_min_trading_duration, graduation_notice, graduation_volume_window,
 		       curve_params_hash, curve_points_hash, curve_code_hash, curve_runtime_code_hash,
 		       curve_factory_created, curve_registered, curve_production_table, dependency_integrity_verified, integrity_snapshot_block, enabled
@@ -1445,7 +1446,10 @@ func (r *ProjectRepository) getScaleTierSnapshot(scaleTier string) models.ScaleT
 		&snapshot.DefaultNodePrice,
 		&snapshot.MaxNodePrice,
 		&snapshot.MaxNodePurchaseBps,
+		&snapshot.MaxSingleTradeBps,
 		&snapshot.NodeSaleDuration,
+		&snapshot.NodeVestingCliffDuration,
+		&snapshot.NodeVestingTotalDuration,
 		&snapshot.GovernanceVotingPeriod,
 		&snapshot.GovernanceTimelock,
 		&snapshot.GraduationMinTradingDuration,
@@ -1620,6 +1624,10 @@ func decimalBps(numerator string, denominator string) uint64 {
 
 func summarizeProjectHistoryEvent(eventName string, rawJSON string) string {
 	switch eventName {
+	case "AltTokenClaimed":
+		return "已领取托管中的附属代币。"
+	case "Approval":
+		return "已记录一笔项目代币授权。"
 	case "ProjectCreated":
 		return "项目已创建，进入节点认购阶段。"
 	case "NodeSubscribed":
@@ -1634,6 +1642,18 @@ func summarizeProjectHistoryEvent(eventName string, rawJSON string) string {
 		return "钱包已通过 SeedX 曲线买入项目代币。"
 	case "Sell":
 		return "钱包已将项目代币卖回 SeedX 储备池。"
+	case "CostBasisUpdated":
+		return "已更新账户的链上成本基准。"
+	case "CreationFeeUpdated":
+		return "平台项目创建费已更新。"
+	case "CurveTableCommitmentRegistered":
+		return "曲线表承诺已登记。"
+	case "CurveTableRegistered":
+		return "曲线表配置已登记。"
+	case "ExternalPoolMigrationCreated":
+		return "已创建外部流动性池迁移记录。"
+	case "FeePolicyUpdated":
+		return "项目手续费与分账策略已更新。"
 	case "PledgeCreated":
 		return "已发起质押买入，并生成对应稳定币债务。"
 	case "Unpledged":
@@ -1642,8 +1662,6 @@ func summarizeProjectHistoryEvent(eventName string, rawJSON string) string {
 		return "钱包已锁定代币，成为有效节点。"
 	case "UnlockedClaimed":
 		return "已领取解锁后的节点代币。"
-	case "AltTokenClaimed":
-		return "已领取托管中的附加代币。"
 	case "FeesClaimed":
 		return "已领取可提取的手续费收益。"
 	case "TaxesClaimed":
@@ -1656,14 +1674,50 @@ func summarizeProjectHistoryEvent(eventName string, rawJSON string) string {
 		return "治理提案已执行完成。"
 	case "ProposalTallied":
 		return "治理提案已完成计票。"
+	case "GraduationAnnounced":
+		return "项目已发布毕业公告，进入公告等待期。"
 	case "GraduationExecuted":
 		return "项目已完成毕业迁移。"
+	case "LaunchFailed":
+		return "节点认购未满足发射条件，项目已进入发射失败状态。"
+	case "LPFeeDistributed":
+		return "外部流动性池手续费已完成分配。"
+	case "NativeReceived":
+		return "多签合约已收到原生币。"
+	case "PlatformIncomeRecorded":
+		return "平台收入已在链上登记。"
+	case "ProductionCurveCreated":
+		return "生产曲线实例已创建。"
+	case "ProfitTaxCharged":
+		return "本次卖出盈利税已完成计提。"
+	case "RefundClaimed":
+		return "用户已领取节点认购退款。"
+	case "ScaleTierUpdated":
+		return "平台项目规模档位已更新。"
+	case "ScaleTierVersionUpdated":
+		return "平台项目规模档位版本已更新。"
+	case "SignerAdded":
+		return "多签签名人已新增。"
+	case "SignerRemoved":
+		return "多签签名人已移除。"
+	case "SignerReplaced":
+		return "多签签名人已替换。"
+	case "ThresholdUpdated":
+		return "多签审批阈值已更新。"
+	case "TransactionApproved":
+		return "多签交易已获得一笔批准。"
+	case "TransactionExecuted":
+		return "多签交易已执行。"
+	case "TransactionSubmitted":
+		return "多签交易已提交。"
+	case "UniswapV4Graduated":
+		return "项目已通过适配器完成 Uniswap v4 毕业。"
 	case "FloorRatchet":
 		return "地板价已上调。"
 	case "Transfer":
 		return "已记录一笔代币转账。"
 	default:
-		return eventName
+		return "已记录其他链上事件。"
 	}
 }
 

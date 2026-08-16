@@ -31,23 +31,9 @@ func TestValueAsBigIntSupportsAbiIntegerTypes(t *testing.T) {
 	}
 }
 
-func TestPendingNodeRewardMatchesContractSettlement(t *testing.T) {
-	wad := new(big.Int).Exp(big.NewInt(10), big.NewInt(18), nil)
-	unreleased := new(big.Int).Mul(big.NewInt(20), wad)
-	accumulated := new(big.Int).Div(new(big.Int).Set(wad), big.NewInt(2))
-	debt := new(big.Int).Mul(big.NewInt(8), wad)
-
-	if got := pendingNodeReward(unreleased, accumulated, debt); got.Cmp(new(big.Int).Mul(big.NewInt(2), wad)) != 0 {
-		t.Fatalf("pending reward = %s, want 2e18", got)
-	}
-	if got := pendingNodeReward(unreleased, accumulated, new(big.Int).Mul(big.NewInt(11), wad)); got.Sign() != 0 {
-		t.Fatalf("negative pending reward must clamp to zero, got %s", got)
-	}
-}
-
 func TestProjectStateViewPlanCachesOnlyImmutableFields(t *testing.T) {
-	if len(immutableProjectViewMethods) != 21 || len(dynamicProjectViewMethods) != 24 {
-		t.Fatalf("view plan immutable=%d dynamic=%d, want 21/24", len(immutableProjectViewMethods), len(dynamicProjectViewMethods))
+	if len(immutableProjectViewMethods) != 22 || len(dynamicProjectViewMethods) != 26 {
+		t.Fatalf("view plan immutable=%d dynamic=%d, want 22/26", len(immutableProjectViewMethods), len(dynamicProjectViewMethods))
 	}
 	seen := map[string]string{}
 	for _, method := range immutableProjectViewMethods {
@@ -59,9 +45,23 @@ func TestProjectStateViewPlanCachesOnlyImmutableFields(t *testing.T) {
 		}
 		seen[method] = "dynamic"
 	}
-	for _, method := range []string{"projectState", "buyFeeRate", "sellFeeRate", "profitTaxRate", "feeFloorBps", "feeNodeBps", "feeIssuerBps", "feePlatformBps", "nextProposalId"} {
+	for _, method := range []string{"projectState", "buyFeeRate", "sellFeeRate", "profitTaxRate", "feeFloorBps", "feeNodeBps", "feeIssuerBps", "feePlatformBps", "nextProposalId", "presaleLockStart", "totalPledgeDebt"} {
 		if seen[method] != "dynamic" {
 			t.Fatalf("governance/runtime field %s must not be cached as immutable", method)
 		}
+	}
+}
+
+func TestEffectiveNodeLockStartUsesProjectPresaleStart(t *testing.T) {
+	projectStart := big.NewInt(1_786_000_000)
+	if got := effectiveNodeLockStart(big.NewInt(0), true, projectStart); got.Cmp(projectStart) != 0 {
+		t.Fatalf("presale node lock start = %s, want %s", got, projectStart)
+	}
+	postSaleStart := big.NewInt(1_786_100_000)
+	if got := effectiveNodeLockStart(postSaleStart, false, projectStart); got.Cmp(postSaleStart) != 0 {
+		t.Fatalf("post-sale node lock start = %s, want %s", got, postSaleStart)
+	}
+	if got := formatUnixTimestampOrEmpty(big.NewInt(0)); got != "" {
+		t.Fatalf("zero lock start formatted as %q, want empty", got)
 	}
 }

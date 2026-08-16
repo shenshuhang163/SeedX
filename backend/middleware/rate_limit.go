@@ -105,7 +105,8 @@ func APIRequestRateLimitMiddleware(generalRate int, window time.Duration) web.Fi
 	if generalRate <= 0 {
 		generalRate = 300
 	}
-	limiters := map[string]*RateLimiter{}
+	ipLimiters := map[string]*RateLimiter{}
+	identityLimiters := map[string]*RateLimiter{}
 	for _, policy := range []apiRateLimitPolicy{
 		{name: "general", rate: generalRate},
 		{name: "auth_nonce", rate: boundedRate(generalRate, 30)},
@@ -117,16 +118,24 @@ func APIRequestRateLimitMiddleware(generalRate int, window time.Duration) web.Fi
 		{name: "admin", rate: boundedRate(generalRate, 120)},
 		{name: "write", rate: boundedRate(generalRate, 120)},
 	} {
-		limiters[policy.name] = NewRateLimiter(policy.rate, window)
+		ipLimiters[policy.name] = NewRateLimiter(policy.rate, window)
+		identityLimiters[policy.name] = NewRateLimiter(policy.rate, window)
 	}
 
 	return func(ctx *context.Context) {
 		policy := classifyAPIRequest(ctx.Request, generalRate)
-		limiter := limiters[policy.name]
-		if limiter == nil {
-			limiter = limiters["general"]
+		ipLimiter := ipLimiters[policy.name]
+		identityLimiter := identityLimiters[policy.name]
+		if ipLimiter == nil || identityLimiter == nil {
+			ipLimiter = ipLimiters["general"]
+			identityLimiter = identityLimiters["general"]
 		}
-		if !limiter.IsAllowed(requestRateLimitKey(ctx.Request)) {
+		ipKey := "ip:" + RequestClientIP(ctx.Request)
+		if !ipLimiter.IsAllowed(ipKey) {
+			writeRateLimitError(ctx, policy.name+":ip", window)
+			return
+		}
+		if !identityLimiter.IsAllowed(requestRateLimitKey(ctx.Request)) {
 			writeRateLimitError(ctx, policy.name, window)
 		}
 	}

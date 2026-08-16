@@ -10,6 +10,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 
 	app "seedx-launchpad/backend/internal/app"
+	"seedx-launchpad/backend/models"
 	"seedx-launchpad/backend/repositories"
 	"seedx-launchpad/backend/services"
 )
@@ -19,6 +20,8 @@ func main() {
 	apply := flag.Bool("apply", false, "reset and replay indexed event-derived read models")
 	dryRun := flag.Bool("dry-run", false, "scan indexed events without replaying derived read models")
 	project := flag.String("project", "", "optional project address to reconcile")
+	pointsOnly := flag.Bool("points-only", false, "rebuild only point, referral-tree and team projections")
+	verifyIdempotent := flag.Bool("verify-idempotent", false, "for points-only replay, run twice and require an identical semantic fingerprint")
 	chainIDFlag := flag.Int64("chain-id", 0, "chain id to reconcile; defaults to app.conf chain_id")
 	flag.Parse()
 
@@ -52,6 +55,12 @@ func main() {
 	if projectAddress != "" && !common.IsHexAddress(projectAddress) {
 		logger.Fatalf("invalid project address: %s", projectAddress)
 	}
+	if *pointsOnly && projectAddress != "" {
+		logger.Fatalf("-points-only is global and cannot be combined with -project")
+	}
+	if *verifyIdempotent && !*pointsOnly {
+		logger.Fatalf("-verify-idempotent requires -points-only")
+	}
 
 	events, err := repo.ListIndexedChainEvents(chainID, projectAddress)
 	if err != nil {
@@ -67,9 +76,43 @@ func main() {
 		return
 	}
 
-	report, err := repo.ReplayIndexedEvents(events, projectAddress)
+	var report *models.IndexedReplayReport
+	if *pointsOnly {
+		report, err = repo.ReplayPointProjections(events)
+	} else {
+		report, err = repo.ReplayIndexedEvents(events, projectAddress)
+	}
 	if err != nil {
 		logger.Fatalf("replay indexed events failed: %v", err)
+	}
+	if *pointsOnly {
+		firstFingerprint, fingerprintErr := repo.PointProjectionFingerprint()
+		if fingerprintErr != nil {
+			logger.Fatalf("fingerprint point projections failed: %v", fingerprintErr)
+		}
+		logger.Printf("point projection fingerprint=%s", firstFingerprint)
+		if *verifyIdempotent {
+			report, err = repo.ReplayPointProjections(events)
+			if err != nil {
+				logger.Fatalf("second point replay failed: %v", err)
+			}
+			secondFingerprint, fingerprintErr := repo.PointProjectionFingerprint()
+			if fingerprintErr != nil {
+				logger.Fatalf("fingerprint second point projection failed: %v", fingerprintErr)
+			}
+			if secondFingerprint != firstFingerprint {
+				logger.Fatalf("point replay is not idempotent: first=%s second=%s", firstFingerprint, secondFingerprint)
+			}
+			logger.Printf("point replay idempotency passed fingerprint=%s", secondFingerprint)
+		}
+		reconciliation, reconciliationErr := repositories.NewPointRepository(app.Store()).Reconciliation()
+		if reconciliationErr != nil {
+			logger.Fatalf("reconcile point projections failed: %v", reconciliationErr)
+		}
+		if !reconciliation.Consistent {
+			logger.Fatalf("point projections are inconsistent: accounts=%d teams=%d", reconciliation.AccountMismatchCount, reconciliation.TeamMismatchCount)
+		}
+		logger.Printf("point reconciliation passed")
 	}
 	logger.Printf("replay finished; applied=%d skipped=%d last_block=%d last_tx=%s",
 		report.AppliedEvents, report.SkippedEvents, report.LastBlockNumber, report.LastTxHash)

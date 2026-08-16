@@ -11,7 +11,7 @@ import (
 	"seedx-launchpad/backend/models"
 )
 
-func TestApplyEventProjectionRollsBackUserPointsWhenReferralRewardFails(t *testing.T) {
+func TestApplyEventProjectionRollsBackWhenPointProjectionFails(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatalf("create sql mock: %v", err)
@@ -20,7 +20,7 @@ func TestApplyEventProjectionRollsBackUserPointsWhenReferralRewardFails(t *testi
 
 	store := &Store{db: db, runner: db, enabled: true}
 	repo := NewIndexerRepository(store)
-	forcedFailure := errors.New("forced referral reward insert failure")
+	forcedFailure := errors.New("forced point projection failure")
 
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT projection_status").
@@ -31,26 +31,17 @@ func TestApplyEventProjectionRollsBackUserPointsWhenReferralRewardFails(t *testi
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec("INSERT INTO user_project_positions").
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectQuery("SELECT lock_name FROM point_projection_locks").
+		WillReturnRows(sqlmock.NewRows([]string{"lock_name"}).AddRow("global"))
 	mock.ExpectQuery("SELECT scale_tier FROM projects").
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectExec("INSERT IGNORE INTO users").
 		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectQuery("SELECT COUNT\\(1\\)").
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-	mock.ExpectQuery("SELECT referrer_address FROM users").
-		WillReturnRows(sqlmock.NewRows([]string{"referrer_address"}).AddRow("0x2222222222222222222222222222222222222222"))
-	mock.ExpectExec("INSERT INTO points_ledger").
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectExec("INSERT IGNORE INTO users").
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectQuery("SELECT COUNT\\(1\\)").
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-	mock.ExpectExec("INSERT INTO points_ledger").
-		WillReturnError(forcedFailure)
+	mock.ExpectQuery("SELECT EXISTS").WillReturnError(forcedFailure)
 	mock.ExpectRollback()
 
 	event := models.IndexedChainEvent{
-		ChainID:         97,
+		ChainID:         11155111,
 		ContractAddress: "0x3333333333333333333333333333333333333333",
 		EventName:       "Buy",
 		TxHash:          "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -59,12 +50,12 @@ func TestApplyEventProjectionRollsBackUserPointsWhenReferralRewardFails(t *testi
 		BlockTime:       "2026-07-15 12:00:00",
 		ProjectAddress:  "0x3333333333333333333333333333333333333333",
 		UserAddress:     "0x1111111111111111111111111111111111111111",
-		RawJSON:         `{"cashIn":"100000000000000000000","fee":"0","tokenOut":"1000000000000000000"}`,
+		RawJSON:         `{"cashIn":"100000000","fee":"0","tokenOut":"1000000000000000000"}`,
 	}
 
 	applied, err := repo.ApplyEventProjection(event)
 	if err == nil || !strings.Contains(err.Error(), forcedFailure.Error()) {
-		t.Fatalf("ApplyEventProjection error = %v, want forced referral failure", err)
+		t.Fatalf("ApplyEventProjection error = %v, want forced point projection failure", err)
 	}
 	if applied {
 		t.Fatal("event must not be marked applied after a referral reward failure")

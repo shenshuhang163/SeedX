@@ -70,7 +70,7 @@ func TestAppendUniqueNormalizesAndDeduplicatesAddresses(t *testing.T) {
 }
 
 func TestReorgGuardReturnsActionableErrorWithoutRepository(t *testing.T) {
-	indexer := &EventIndexer{chainID: 97}
+	indexer := &EventIndexer{chainID: 11155111}
 	err := indexer.recordReorgGuard("0xabc0000000000000000000000000000000000000", 100, 94, 99)
 	if err == nil {
 		t.Fatal("expected reorg guard error")

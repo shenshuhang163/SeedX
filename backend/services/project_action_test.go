@@ -111,6 +111,17 @@ func TestSetPreflightBlockReturnsActionableReason(t *testing.T) {
 	}
 }
 
+func TestNativeBalanceReasonIsChainNeutral(t *testing.T) {
+	for _, legacyChainTerm := range []string{"BNB", "BSC"} {
+		if strings.Contains(insufficientNativeBalanceReason, legacyChainTerm) {
+			t.Fatalf("native balance reason contains legacy chain term %q: %s", legacyChainTerm, insufficientNativeBalanceReason)
+		}
+	}
+	if !strings.Contains(insufficientNativeBalanceReason, "gas-token") {
+		t.Fatalf("native balance reason is not actionable: %s", insufficientNativeBalanceReason)
+	}
+}
+
 func TestLPFeeCollectionPreviewDecodesAdapterAmounts(t *testing.T) {
 	adapterABI, err := chainabi.GraduationAdapter()
 	if err != nil {

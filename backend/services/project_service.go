@@ -243,20 +243,32 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 	}
 	nodeSupply := new(big.Int).Mul(nodeTokenUnit, big.NewInt(nodeCount))
 	openingFloorPrice := new(big.Int).Div(new(big.Int).Mul(nodeTarget, quoteWAD), nodeSupply)
-	tenXSupply := new(big.Int).Mul(nodeSupply, big.NewInt(10))
-	curveProjection, err := fetchCurveProjectionSnapshot(tier.CurveTableAddress, nodeSupply, tenXSupply, openingFloorPrice)
+	deployment, err := loadCanonicalDeployment()
+	if err != nil {
+		return nil, err
+	}
+	twoXSupply := mustPositiveInteger(deployment.Params.CurveParameters.X2)
+	tenXSupply := mustPositiveInteger(deployment.Params.CurveParameters.SRef)
+	expectedTwoXPrice := mustPositiveInteger(new(big.Int).Mul(fOpen, big.NewInt(2)).String())
+	expectedTenXPrice := mustPositiveInteger(deployment.Params.CurveParameters.PRef)
+	if twoXSupply.Sign() <= 0 || tenXSupply.Cmp(twoXSupply) <= 0 || expectedTenXPrice.Sign() <= 0 {
+		return nil, errors.New("canonical curve anchors are invalid")
+	}
+	curveProjection, err := fetchCurveProjectionSnapshot(tier.CurveTableAddress, nodeSupply, twoXSupply, tenXSupply, openingFloorPrice)
 	if err != nil {
 		return nil, fmt.Errorf("cannot verify scale tier projection against CurveTable: %w", err)
 	}
 	if nodeTarget.Cmp(curveProjection.OpeningLiability) < 0 {
 		return nil, errors.New("node sizing is not launch-feasible for the selected CurveTable")
 	}
-	expectedTenXPrice := new(big.Int).Mul(fOpen, big.NewInt(10))
-	if curveProjection.TenXMarketPrice.Cmp(expectedTenXPrice) != 0 {
-		return nil, errors.New("CurveTable 10x reference price does not match the selected scale tier")
+	if curveProjection.TwoXMarketPrice.Cmp(expectedTwoXPrice) != 0 || curveProjection.TenXMarketPrice.Cmp(expectedTenXPrice) != 0 {
+		return nil, errors.New("CurveTable fixed 2x/10x anchors do not match the canonical deployment")
 	}
 
 	tenXDeltaSupply := new(big.Int).Sub(tenXSupply, nodeSupply)
+	if tenXDeltaSupply.Sign() < 0 {
+		tenXDeltaSupply.SetInt64(0)
+	}
 	tenXFloorPool := new(big.Int).Add(
 		new(big.Int).Set(nodeTarget),
 		new(big.Int).Div(new(big.Int).Mul(openingFloorPrice, tenXDeltaSupply), quoteWAD),
@@ -311,24 +323,29 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 			ScaleTier: tier.ScaleTier, TierName: tier.TierName, Version: tier.Version, CurveTableAddress: tier.CurveTableAddress, GraduationAdapter: tier.GraduationAdapter,
 			FOpen: tier.FOpen, MinNodeCount: tier.MinNodeCount, DefaultNodeCount: tier.DefaultNodeCount, MaxNodeCount: tier.MaxNodeCount,
 			MinNodePrice: tier.MinNodePrice, DefaultNodePrice: tier.DefaultNodePrice, MaxNodePrice: tier.MaxNodePrice,
-			MaxNodePurchaseBps: tier.MaxNodePurchaseBps, NodeSaleDuration: tier.NodeSaleDuration,
+			MaxNodePurchaseBps: tier.MaxNodePurchaseBps, MaxSingleTradeBps: tier.MaxSingleTradeBps, NodeSaleDuration: tier.NodeSaleDuration,
+			NodeVestingCliffDuration: tier.NodeVestingCliffDuration, NodeVestingTotalDuration: tier.NodeVestingTotalDuration,
 			GovernanceVotingPeriod: tier.GovernanceVotingPeriod, GovernanceTimelock: tier.GovernanceTimelock,
 			GraduationMinTradingDuration: tier.GraduationMinTradingDuration, GraduationNotice: tier.GraduationNotice, GraduationVolumeWindow: tier.GraduationVolumeWindow,
 			CurveParamsHash: tier.CurveParamsHash, CurvePointsHash: tier.CurvePointsHash, CurveCodeHash: tier.CurveCodeHash, CurveRuntimeCodeHash: tier.CurveRuntimeCodeHash,
 			CurveFactoryCreated: tier.CurveFactoryCreated, CurveRegistered: tier.CurveRegistered, CurveProductionTable: tier.CurveProductionTable,
+			CurveFinalized: tier.CurveFinalized, CurveModel: tier.CurveModel, CurvePointCount: tier.CurvePointCount,
+			CurveX1: tier.CurveX1, CurveX2: tier.CurveX2, CurveReferenceSupply: tier.CurveReferenceSupply, CurveReferencePrice: tier.CurveReferencePrice,
 			DependencyIntegrityVerified: tier.DependencyIntegrityVerified, IntegritySnapshotBlock: tier.IntegritySnapshotBlock, Enabled: tier.Enabled,
 		},
 		Projection: models.ProjectionSummary{
 			NodeCount: strconv.FormatInt(nodeCount, 10), NodePrice: formatDecimalUnits(nodePrice, protocolStableDecimals()),
 			NodeTargetStable: formatDecimalUnits(nodeTarget, protocolStableDecimals()), OpeningTotalSupply: formatDecimalUnits(nodeSupply, 18),
-			TenXMarketPrice: formatDecimalUnits(curveProjection.TenXMarketPrice, protocolStableDecimals()), TenXTotalSupply: formatDecimalUnits(tenXSupply, 18),
+			TwoXMarketPrice: formatDecimalUnits(curveProjection.TwoXMarketPrice, protocolStableDecimals()), TwoXTotalSupply: formatDecimalUnits(twoXSupply, 18),
+			TwoXAdditionalStable: formatDecimalUnits(curveProjection.TwoXCurveCost, protocolStableDecimals()),
+			TenXMarketPrice:      formatDecimalUnits(curveProjection.TenXMarketPrice, protocolStableDecimals()), TenXTotalSupply: formatDecimalUnits(tenXSupply, 18),
 			TenXMarketCap: formatDecimalUnits(tenXMarketCap, protocolStableDecimals()), TenXAdditionalStable: formatDecimalUnits(curveProjection.TenXCurveCost, protocolStableDecimals()),
 			TenXFloorPrice: formatDecimalUnits(openingFloorPrice, protocolStableDecimals()), TenXFloorPool: formatDecimalUnits(tenXFloorPool, protocolStableDecimals()),
 			TenXMarketPool: formatDecimalUnits(tenXMarketPool, protocolStableDecimals()), TenXFloorToPriceRatio: formatDecimalUnits(tenXFloorToPriceRatio, 18),
 			TenXExternalStableWithPledge: formatDecimalUnits(tenXExternalStableWithPledge, protocolStableDecimals()),
 			NodeTokenUnit:                formatDecimalUnits(nodeTokenUnit, 18), NodeSupply: formatDecimalUnits(nodeSupply, 18), FloorPrice: formatDecimalUnits(openingFloorPrice, protocolStableDecimals()),
 			MinSingleBuy: formatDecimalUnits(minSingleBuy, protocolStableDecimals()), MaxSingleBuy: formatDecimalUnits(maxSingleBuy, protocolStableDecimals()), NodeSaleDuration: tier.NodeSaleDuration,
-			CurveSnapshotBlock: curveProjection.BlockNumber, CurveTableVerified: true, ProjectionModel: "curve_table_principal_v1",
+			CurveSnapshotBlock: curveProjection.BlockNumber, CurveTableVerified: true, ProjectionModel: "absolute_supply_fixed_anchors_v1",
 		},
 	}, nil
 }
@@ -559,6 +576,13 @@ func (s *ProjectService) BuildProjectActionTxParamsForUser(projectAddress string
 	userAddress = strings.ToLower(strings.TrimSpace(userAddress))
 	if userAddress != "" && !common.IsHexAddress(userAddress) {
 		return nil, errors.New("invalid authenticated wallet address")
+	}
+	repo := s.repo()
+	if !repo.IsAvailable() {
+		return nil, s.unavailableWithoutPersistentStore()
+	}
+	if _, err := repo.GetProject(projectAddress); err != nil {
+		return nil, errors.New("project is not registered in the active SeedX deployment")
 	}
 	if graduationDisabledOnCurrentNetwork() && isGraduationAction(req.Action) {
 		return nil, errors.New("graduation actions are disabled for the active network profile")
@@ -928,6 +952,17 @@ func (s *ProjectService) projectActionPreflight(projectAddress string, userAddre
 		if err := addStableApproval(req.CashIn, "buy cashIn"); err != nil {
 			return nil, nil, nil, err
 		}
+	case "triggerGraduation":
+		if userAddress == "" {
+			return nil, nil, nil, errors.New("authenticated wallet is required to trigger graduation")
+		}
+		state, err := s.GetOnChainState(projectAddress)
+		if err != nil {
+			return nil, nil, nil, errors.New("load project graduation state failed: " + err.Error())
+		}
+		if err := validateGraduationTriggerCaller(state, userAddress); err != nil {
+			return nil, nil, nil, err
+		}
 	case "executeGraduation":
 		if err := requireProjectState("graduating"); err != nil {
 			return nil, nil, nil, err
@@ -1032,6 +1067,21 @@ func (s *ProjectService) projectActionPreflight(projectAddress string, userAddre
 		warnings = append(warnings, "chain_stable_token is not configured")
 	}
 	return requiredApprovals, balanceChecks, warnings, nil
+}
+
+func validateGraduationTriggerCaller(state *models.OnChainProjectState, userAddress string) error {
+	if state == nil {
+		return errors.New("project graduation state is unavailable")
+	}
+	actualState := strings.ToLower(strings.TrimSpace(state.ProjectState))
+	if actualState != "trading" {
+		return fmt.Errorf("triggerGraduation requires project state trading; current state is %s", actualState)
+	}
+	issuer := strings.ToLower(strings.TrimSpace(state.Issuer))
+	if !common.IsHexAddress(issuer) || !common.IsHexAddress(userAddress) || !strings.EqualFold(userAddress, issuer) {
+		return errors.New("only the project issuer can trigger graduation")
+	}
+	return nil
 }
 
 func validateGovernanceProposalValue(state models.OnChainProjectState, paramID uint8, rawNewValue string) error {
@@ -1673,7 +1723,10 @@ type scaleTierConfig struct {
 	DefaultNodePrice             string
 	MaxNodePrice                 string
 	MaxNodePurchaseBps           uint16
+	MaxSingleTradeBps            uint16
 	NodeSaleDuration             uint64
+	NodeVestingCliffDuration     uint64
+	NodeVestingTotalDuration     uint64
 	GovernanceVotingPeriod       uint64
 	GovernanceTimelock           uint64
 	GraduationMinTradingDuration uint64
@@ -1686,6 +1739,13 @@ type scaleTierConfig struct {
 	CurveFactoryCreated          bool
 	CurveRegistered              bool
 	CurveProductionTable         bool
+	CurveFinalized               bool
+	CurveModel                   string
+	CurvePointCount              uint64
+	CurveX1                      string
+	CurveX2                      string
+	CurveReferenceSupply         string
+	CurveReferencePrice          string
 	DependencyIntegrityVerified  bool
 	IntegritySnapshotBlock       uint64
 	Enabled                      bool
@@ -1838,11 +1898,14 @@ func (s *ProjectService) getScaleTierSnapshot(scaleTier string) models.ScaleTier
 	return models.ScaleTierSnapshot{
 		ScaleTier: cfg.ScaleTier, TierName: cfg.TierName, Version: cfg.Version, CurveTableAddress: cfg.CurveTableAddress, GraduationAdapter: cfg.GraduationAdapter,
 		FOpen: cfg.FOpen, MinNodeCount: cfg.MinNodeCount, DefaultNodeCount: cfg.DefaultNodeCount, MaxNodeCount: cfg.MaxNodeCount,
-		MinNodePrice: cfg.MinNodePrice, DefaultNodePrice: cfg.DefaultNodePrice, MaxNodePrice: cfg.MaxNodePrice, MaxNodePurchaseBps: cfg.MaxNodePurchaseBps, NodeSaleDuration: cfg.NodeSaleDuration,
+		MinNodePrice: cfg.MinNodePrice, DefaultNodePrice: cfg.DefaultNodePrice, MaxNodePrice: cfg.MaxNodePrice, MaxNodePurchaseBps: cfg.MaxNodePurchaseBps, MaxSingleTradeBps: cfg.MaxSingleTradeBps, NodeSaleDuration: cfg.NodeSaleDuration,
+		NodeVestingCliffDuration: cfg.NodeVestingCliffDuration, NodeVestingTotalDuration: cfg.NodeVestingTotalDuration,
 		GovernanceVotingPeriod: cfg.GovernanceVotingPeriod, GovernanceTimelock: cfg.GovernanceTimelock,
 		GraduationMinTradingDuration: cfg.GraduationMinTradingDuration, GraduationNotice: cfg.GraduationNotice, GraduationVolumeWindow: cfg.GraduationVolumeWindow,
 		CurveParamsHash: cfg.CurveParamsHash, CurvePointsHash: cfg.CurvePointsHash, CurveCodeHash: cfg.CurveCodeHash, CurveRuntimeCodeHash: cfg.CurveRuntimeCodeHash,
 		CurveFactoryCreated: cfg.CurveFactoryCreated, CurveRegistered: cfg.CurveRegistered, CurveProductionTable: cfg.CurveProductionTable,
+		CurveFinalized: cfg.CurveFinalized, CurveModel: cfg.CurveModel, CurvePointCount: cfg.CurvePointCount,
+		CurveX1: cfg.CurveX1, CurveX2: cfg.CurveX2, CurveReferenceSupply: cfg.CurveReferenceSupply, CurveReferencePrice: cfg.CurveReferencePrice,
 		DependencyIntegrityVerified: cfg.DependencyIntegrityVerified, IntegritySnapshotBlock: cfg.IntegritySnapshotBlock, Enabled: cfg.Enabled,
 	}
 }
@@ -2403,10 +2466,12 @@ func evaluateTxPreflight(userAddress, targetAddress, calldata string, requiresEO
 	if !preflight.NativeBalanceSufficient {
 		preflight.ReadyToSubmit = false
 		preflight.SimulationStatus = "insufficient_native_balance"
-		setPreflightBlock(&preflight, "insufficient_native_balance", "Native BNB balance is insufficient to pay the estimated gas cost.", "top_up_native_balance")
+		setPreflightBlock(&preflight, "insufficient_native_balance", insufficientNativeBalanceReason, "top_up_native_balance")
 	}
 	return preflight, nil
 }
+
+const insufficientNativeBalanceReason = "Native gas-token balance is insufficient to pay the estimated gas cost."
 
 func setPreflightBlock(preflight *models.TxPreflight, reasonCode, reason, nextAction string) {
 	preflight.ReadyToSubmit = false
@@ -2524,7 +2589,7 @@ func buildAltTokenConfigSnapshot(address string, perNode string) (models.AltToke
 	}
 	metadata, err := readERC20Metadata(address)
 	if err != nil {
-		return models.AltTokenConfigSnapshot{}, errors.New("altTokenAddress must be a readable BEP-20 contract")
+		return models.AltTokenConfigSnapshot{}, errors.New("altTokenAddress must be a readable ERC-20 contract")
 	}
 	value, err := parseDecimalToUnits(defaultString(perNode, "0"), int(metadata.Decimals))
 	if err != nil {

@@ -46,3 +46,29 @@ func TestSummarizeUserTransactionUsesConfiguredStableDisplayAmount(t *testing.T)
 		})
 	}
 }
+
+func TestSummarizeUserTransactionNeverLeaksMachineCode(t *testing.T) {
+	tests := []struct {
+		txType       string
+		amountStable string
+		amountToken  string
+		want         string
+	}{
+		{txType: "create_project", want: "创建项目 RISEAI"},
+		{txType: "claim_alt_token", amountToken: "12.500000", want: "领取附属代币 12.5"},
+		{txType: "claim_refund", amountStable: "100.000000", want: "领取节点认购退款 100 USDGTest"},
+		{txType: "unknown_event", want: "其他链上操作"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.txType, func(t *testing.T) {
+			got := summarizeUserTransaction(tt.txType, tt.amountStable, tt.amountToken, "RISEAI")
+			if got != tt.want {
+				t.Fatalf("summary=%q, want %q", got, tt.want)
+			}
+			if strings.Contains(got, tt.txType) {
+				t.Fatalf("summary must not expose machine code %q: %q", tt.txType, got)
+			}
+		})
+	}
+}

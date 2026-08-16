@@ -16,7 +16,7 @@ import (
 	"github.com/ethereum/go-ethereum/rpc"
 )
 
-func TestBatchContractCallsUsesOneMulticallOnBSCTestnet(t *testing.T) {
+func TestBatchContractCallsUsesOneMulticallOnSepolia(t *testing.T) {
 	parsed, err := abi.JSON(strings.NewReader(multicall3ABIJSON))
 	if err != nil {
 		t.Fatalf("parse Multicall3 ABI: %v", err)
@@ -91,7 +91,7 @@ func TestBatchContractCallsUsesOneMulticallOnBSCTestnet(t *testing.T) {
 	defer rpcClient.Close()
 	multicallUnavailableCache = newBoundedTTLCache[bool](16)
 	_ = rpcMulticallSnapshot(true)
-	results, err := BatchContractCalls(context.Background(), ethclient.NewClient(rpcClient), 97, big.NewInt(123), []ContractCall{
+	results, err := BatchContractCalls(context.Background(), ethclient.NewClient(rpcClient), 11155111, big.NewInt(123), []ContractCall{
 		{Target: target, Data: []byte{0x01}},
 		{Target: target, Data: []byte{0x02}},
 	})
@@ -156,7 +156,7 @@ func TestBatchContractCallsFallsBackWhenMulticallFails(t *testing.T) {
 	multicallUnavailableCache = newBoundedTTLCache[bool](16)
 	_ = rpcMulticallSnapshot(true)
 	target := common.HexToAddress("0x1111111111111111111111111111111111111111")
-	results, err := BatchContractCalls(context.Background(), ethclient.NewClient(rpcClient), 97, big.NewInt(123), []ContractCall{
+	results, err := BatchContractCalls(context.Background(), ethclient.NewClient(rpcClient), 11155111, big.NewInt(123), []ContractCall{
 		{Target: target, Data: []byte{0x01}},
 		{Target: target, Data: []byte{0x02}},
 	})
@@ -173,6 +173,8 @@ func TestBatchContractCallsFallsBackWhenMulticallFails(t *testing.T) {
 }
 
 func TestBatchContractCallsUsesMulticallOnSepolia(t *testing.T) {
+	multicallUnavailableCache = newBoundedTTLCache[bool](16)
+	_ = rpcMulticallSnapshot(true)
 	parsed, err := abi.JSON(strings.NewReader(multicall3ABIJSON))
 	if err != nil {
 		t.Fatalf("parse Multicall3 ABI: %v", err)

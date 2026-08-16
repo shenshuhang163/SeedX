@@ -25,8 +25,8 @@ import (
 )
 
 const (
-	expectedProtocolVersion  = "seedx_sepolia_20260726_1a7f3ee7"
-	expectedSourceBundleHash = "0x1a7f3ee7fe7c7a2a37df3856636f1a48acb6243862044ab0a51f999f45993e6d"
+	expectedProtocolVersion  = "seedx_sepolia_20260812_9a943e14"
+	expectedSourceBundleHash = "0x9a943e1468b40865462601051e3f33517ee675735b7af95b9063403feec7b484"
 )
 
 type deploymentRecord struct {
@@ -208,7 +208,7 @@ func main() {
 	}
 	storage, _ := health["storage"].(string)
 	if !strings.EqualFold(storage, "mysql") {
-		logger.Fatalf("health check failed: SeedX Sepolia 20260726 verification requires mysql storage, got %s", storage)
+		logger.Fatalf("health check failed: SeedX Sepolia 20260815 final verification requires mysql storage, got %s", storage)
 	}
 	checks = append(checks, checkResult{name: "health", ok: true, note: fmt.Sprintf("storage=%s", storage)})
 

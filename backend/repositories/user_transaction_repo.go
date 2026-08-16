@@ -155,31 +155,49 @@ func summarizeUserTransaction(txType, amountStable, amountToken, tokenSymbol str
 		symbol = "Token"
 	}
 	stableAmount := displayDecimal(defaultZero(amountStable))
-	switch txType {
+	tokenAmount := displayDecimal(amountToken)
+	switch strings.ToLower(strings.TrimSpace(txType)) {
+	case "create_project":
+		if strings.TrimSpace(tokenSymbol) == "" {
+			return "创建项目"
+		}
+		return "创建项目 " + symbol
 	case "buy":
-		return "买入 " + displayDecimal(amountToken) + " " + symbol + "，花费 " + stableAmount + " " + stableTokenSymbol()
+		return "买入 " + tokenAmount + " " + symbol + "，花费 " + stableAmount + " " + stableTokenSymbol()
 	case "sell":
-		return "卖出 " + displayDecimal(amountToken) + " " + symbol + "，获得 " + stableAmount + " " + stableTokenSymbol()
+		return "卖出 " + tokenAmount + " " + symbol + "，获得 " + stableAmount + " " + stableTokenSymbol()
 	case "pledge_buy":
-		return "质押加仓获得 " + displayDecimal(amountToken) + " " + symbol + "，自付 " + stableAmount + " " + stableTokenSymbol()
+		return "质押加仓获得 " + tokenAmount + " " + symbol + "，自付 " + stableAmount + " " + stableTokenSymbol()
 	case "unpledge":
-		return "解除质押 " + displayDecimal(amountToken) + " " + symbol + "，还款 " + stableAmount + " " + stableTokenSymbol()
+		return "解除质押 " + tokenAmount + " " + symbol + "，还款 " + stableAmount + " " + stableTokenSymbol()
 	case "subscribe_node":
 		return "认购节点，支付 " + stableAmount + " " + stableTokenSymbol()
 	case "lock_node":
-		return "主动锁定节点 " + displayDecimal(amountToken) + " " + symbol
+		return "主动锁定节点 " + tokenAmount + " " + symbol
 	case "claim_unlocked":
-		return "领取释放节点 Token " + displayDecimal(amountToken) + " " + symbol
+		return "领取已解锁节点代币 " + tokenAmount + " " + symbol
+	case "claim_alt_token", "claim_alt_tokens":
+		return "领取附属代币 " + tokenAmount
 	case "claim_fees":
 		return "领取手续费分润 " + stableAmount + " " + stableTokenSymbol()
 	case "claim_taxes":
 		return "领取盈利税分润 " + stableAmount + " " + stableTokenSymbol()
+	case "claim_refund":
+		return "领取节点认购退款 " + stableAmount + " " + stableTokenSymbol()
 	case "transfer_in":
-		return "收到转账 " + displayDecimal(amountToken) + " " + symbol
+		return "收到转账 " + tokenAmount + " " + symbol
 	case "transfer_out":
-		return "转出 " + displayDecimal(amountToken) + " " + symbol
+		return "转出 " + tokenAmount + " " + symbol
+	case "deposit":
+		return "存入抵押物 " + tokenAmount + " " + symbol
+	case "withdraw":
+		return "提取抵押物 " + tokenAmount + " " + symbol
+	case "borrow":
+		return "借入 " + stableAmount + " " + stableTokenSymbol()
+	case "repay":
+		return "偿还借款 " + stableAmount + " " + stableTokenSymbol()
 	default:
-		return txType
+		return "其他链上操作"
 	}
 }
 

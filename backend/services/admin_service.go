@@ -104,7 +104,108 @@ func adminEnumDefinitions() []models.AdminEnumDefinition {
 	option := func(value, label, description, effect string, terminal bool) models.AdminEnumOption {
 		return models.AdminEnumOption{Value: value, LabelZh: label, Description: description, Terminal: terminal, ChangeEffect: effect}
 	}
+	dictionary := func(entries ...string) []models.AdminEnumOption {
+		options := make([]models.AdminEnumOption, 0, len(entries)/2)
+		for index := 0; index+1 < len(entries); index += 2 {
+			options = append(options, option(entries[index], entries[index+1], "稳定机器枚举值；前端按值判断并展示对应中文。", "只影响筛选和展示，不改变链上状态。", false))
+		}
+		return options
+	}
 	return []models.AdminEnumDefinition{
+		{Key: "pointEntryType", LabelZh: "积分流水类型", Strict: true, Description: "积分只由基础积分、直属邀请奖励和根团队长运营奖励组成。", Options: []models.AdminEnumOption{
+			option("base_buy", "买入基础积分", "按真实进入曲线的买入净资金乘项目倍率生成。", "增加用户基础积分和个人有效积分。", false),
+			option("base_pledge", "质押基础积分", "按质押加仓真实进入曲线的净资金乘项目倍率生成。", "增加用户基础积分和个人有效积分。", false),
+			option("direct_referral_reward", "直属邀请奖励", "实际邀请人获得被邀请人基础积分的 10%。", "增加邀请人的个人有效积分，不计团队业绩。", false),
+			option("team_operation_reward", "团队运营奖励", "推荐树根节点按交易前有效比例获得全部下线新增基础积分的 0%-3%。", "增加团队长个人有效积分，不递归产生奖励。", false),
+		}},
+		{Key: "personalPointLevel", LabelZh: "个人积分等级", Strict: true, Description: "按个人累计获得的全部有效积分确定，达到后永久保留。", Options: []models.AdminEnumOption{
+			option("L0", "普通", "个人有效积分 0-9,999。", "仅用于个人等级展示。", false),
+			option("L1", "青铜", "个人有效积分达到 10,000。", "升级后永久保留。", false),
+			option("L2", "白银", "个人有效积分达到 100,000。", "升级后永久保留。", false),
+			option("L3", "黄金", "个人有效积分达到 500,000。", "升级后永久保留。", false),
+			option("L4", "铂金", "个人有效积分达到 2,000,000。", "升级后永久保留。", false),
+			option("L5", "黑金", "个人有效积分达到 10,000,000。", "最高个人等级。", true),
+		}},
+		{Key: "userTransactionType", LabelZh: "用户交易类型", Strict: true, Description: "用户交易历史 txType 字典；summary 始终由后台生成中文。", Options: dictionary(
+			"create_project", "创建项目", "subscribe_node", "认购节点", "buy", "买入", "sell", "卖出",
+			"pledge_buy", "质押买入", "unpledge", "解除质押", "lock_node", "锁定节点",
+			"claim_unlocked", "领取解锁代币", "claim_alt_token", "领取附属代币",
+			"claim_fees", "领取手续费", "claim_taxes", "领取盈利税", "claim_refund", "领取退款",
+			"transfer_in", "转入", "transfer_out", "转出",
+		)},
+		{Key: "projectHistoryEventType", LabelZh: "链上事件类型", Strict: true, Description: "项目历史、最近事件和池子事件 eventType 字典；大小写固定。", Options: dictionary(
+			"AltTokenClaimed", "领取附属代币", "Approval", "代币授权", "Buy", "买入",
+			"CostBasisUpdated", "成本基准更新", "CreationFeeUpdated", "项目创建费更新",
+			"CurveTableCommitmentRegistered", "曲线表承诺登记", "CurveTableRegistered", "曲线表登记",
+			"ExternalPoolMigrationCreated", "外部池迁移创建", "FeePolicyUpdated", "费率策略更新",
+			"FeesClaimed", "领取手续费", "FloorRatchet", "地板价上调",
+			"GraduationAnnounced", "毕业公告", "GraduationExecuted", "毕业执行",
+			"LaunchFailed", "发射失败", "LPFeeDistributed", "LP 手续费分配", "NativeReceived", "收到原生币",
+			"NodeLocked", "节点锁定", "NodeSubscribed", "节点认购", "PlatformIncomeRecorded", "平台收入登记",
+			"PledgeCreated", "质押买入", "ProductionCurveCreated", "生产曲线创建",
+			"ProfitTaxCharged", "盈利税计提", "ProjectCreated", "项目创建",
+			"ProposalCreated", "提案创建", "ProposalExecuted", "提案执行", "ProposalTallied", "提案计票",
+			"RefundClaimed", "领取退款", "ScaleTierUpdated", "规模档位更新",
+			"ScaleTierVersionUpdated", "规模档位版本更新", "Sell", "卖出",
+			"SignerAdded", "新增多签人", "SignerRemoved", "移除多签人", "SignerReplaced", "替换多签人",
+			"TaxesClaimed", "领取盈利税", "ThresholdUpdated", "多签阈值更新", "TradingStarted", "曲线交易开启",
+			"TransactionApproved", "多签交易批准", "TransactionExecuted", "多签交易执行",
+			"TransactionSubmitted", "多签交易提交", "Transfer", "代币转账",
+			"UniswapV4Graduated", "Uniswap v4 毕业回调", "UnlockedClaimed", "领取解锁代币",
+			"Unpledged", "解除质押", "VoteCast", "治理投票",
+		)},
+		{Key: "operationLedgerAction", LabelZh: "操作账本动作", Strict: true, Description: "操作分布和操作账本 action 字典；链上事件与后台审计动作的并集。", Options: dictionary(
+			"create_project", "创建项目", "subscribe_node", "认购节点", "tradingstarted", "开启交易",
+			"buy", "买入", "sell", "卖出", "profit_tax", "盈利税入账", "pledge_buy", "质押买入",
+			"unpledge", "解除质押", "nodelocked", "节点锁定", "unlockedclaimed", "领取解锁代币",
+			"alttokenclaimed", "领取附属代币", "approval", "代币授权", "costbasisupdated", "成本基准更新",
+			"claim_fees", "领取手续费", "claim_taxes", "领取盈利税", "transfer", "代币转账",
+			"floorratchet", "地板价上调", "launchfailed", "发射失败", "refundclaimed", "领取退款",
+			"proposalcreated", "提案创建", "votecast", "治理投票", "proposalexecuted", "提案执行",
+			"proposaltallied", "提案计票", "fee_policy_updated", "费率策略更新",
+			"graduationannounced", "毕业公告", "externalpoolmigrationcreated", "外部池迁移创建",
+			"graduationexecuted", "毕业执行", "lp_fee_distributed", "LP 手续费分配",
+			"treasury_income", "平台收入", "scaletierupdated", "规模档位更新",
+			"scaletierversionupdated", "规模档位版本更新", "creationfeeupdated", "项目创建费更新",
+			"transactionsubmitted", "多签交易提交", "transactionapproved", "多签交易批准",
+			"transactionexecuted", "多签交易执行", "signeradded", "新增多签人",
+			"signerremoved", "移除多签人", "signerreplaced", "替换多签人",
+			"thresholdupdated", "多签阈值更新", "nativereceived", "收到原生币",
+			"uniswapv4graduated", "Uniswap v4 毕业回调", "productioncurvecreated", "生产曲线创建",
+			"curvetableregistered", "曲线表登记", "curvetablecommitmentregistered", "曲线表承诺登记",
+			"upsert_config", "新增后台配置版本", "project_point_multiplier_upsert", "修改项目积分倍率",
+			"publish_announcement", "发布平台公告", "graylist_upsert", "更新灰黑名单",
+			"graylist_remove", "移除灰黑名单", "admin_target_metadata_upsert", "更新运营标签",
+			"support_reply", "客服回复", "support_assign", "客服分配", "support_update_status", "客服状态更新",
+			"support_upsert_canned_reply", "更新快捷回复", "support_delete_canned_reply", "删除快捷回复",
+			"admin_role_bind", "授予管理员角色", "admin_role_revoke", "撤销管理员角色",
+			"admin_role_unbind", "撤销管理员角色（历史别名）", "treasury_income_indexed", "平台收入索引入库",
+		)},
+		{Key: "feeIncomeType", LabelZh: "费用收入类型", Strict: true, Description: "费用收入账本 incomeType 字典；前缀表示收入来源，后缀表示受益方。", Options: dictionary(
+			"buy_fee_floor", "买入手续费-地板池", "buy_fee_node", "买入手续费-节点",
+			"buy_fee_issuer", "买入手续费-项目方", "buy_fee_platform", "买入手续费-平台",
+			"sell_fee_floor", "卖出手续费-地板池", "sell_fee_node", "卖出手续费-节点",
+			"sell_fee_issuer", "卖出手续费-项目方", "sell_fee_platform", "卖出手续费-平台",
+			"profit_tax_floor", "盈利税-地板池", "profit_tax_node", "盈利税-节点",
+			"profit_tax_issuer", "盈利税-项目方", "profit_tax_platform", "盈利税-平台",
+			"project_creation_fee", "项目创建费", "lp_fee_node", "LP 手续费-节点",
+			"lp_fee_creator", "LP 手续费-项目方", "lp_fee_platform", "LP 手续费-平台",
+		)},
+		{Key: "operationActorRole", LabelZh: "操作人角色", Strict: true, Description: "操作账本 actorRole 字典。", Options: dictionary(
+			"chain_user", "链上用户", "admin", "后台管理员",
+		)},
+		{Key: "recordSource", LabelZh: "记录来源", Strict: true, Description: "操作账本和费用收入账本 source 字典。", Options: dictionary(
+			"chain", "链上事件", "admin", "后台管理操作",
+		)},
+		{Key: "operationStatus", LabelZh: "操作状态", Strict: true, Description: "操作账本 status 字典。", Options: dictionary(
+			"success", "成功", "failed", "失败", "pending", "处理中",
+		)},
+		{Key: "historyPriceSource", LabelZh: "历史价格来源", Strict: true, Description: "项目历史 priceSource 字典；空值表示该事件不适用价格。", Options: dictionary(
+			"event.currentPrice", "链上事件快照价格", "derived.amounts", "按事件金额推导价格",
+		)},
+		{Key: "treasuryIncomeSource", LabelZh: "平台收入来源", Strict: true, Description: "收入记录 source/sourceCode 字典；当前合约仅定义代码 0。", Options: dictionary(
+			"project_creation_fee", "项目创建费", "0", "项目创建费（链上代码）",
+		)},
 		{Key: "projectState", LabelZh: "项目链上状态", Strict: true, Description: "由项目合约状态机决定，后台只能读取，不能直接修改。", Options: []models.AdminEnumOption{
 			option("node_sale", "节点认购中", "项目处于首轮且唯一一轮节点认购阶段。", "允许节点认购；尚不能进行曲线买卖。", false),
 			option("launch_failed", "发射失败", "认购截止后未满足合约发射条件。", "停止认购和交易，只允许符合条件的退款操作。", true),
@@ -170,6 +271,7 @@ func adminAPIConventions() models.AdminAPIConventions {
 func adminActionDefinitions() []models.AdminActionDefinition {
 	return []models.AdminActionDefinition{
 		{Key: "platform_config_upsert", LabelZh: "更新后台版本化配置", Permission: "admin.write", Effect: "新增配置版本；effectiveAt 之后的新业务事件使用新值，不回写历史数据。", Confirmation: "API 成功即落库，无链上交易。", RiskLevel: "medium"},
+		{Key: "project_point_multiplier_upsert", LabelZh: "修改项目积分倍率", Permission: "points.write", Effect: "为单个项目新增版本化倍率；项目配置优先于档位配置，只影响生效时间后的买入和质押基础积分。", Confirmation: "API 成功即落库并写审计；历史积分流水不重算。", RiskLevel: "medium"},
 		{Key: "scale_tier_tx_params", LabelZh: "生成档位更新交易", Permission: "admin.write", Effect: "只生成并模拟 setScaleTier calldata，不会自动修改链上配置。", Confirmation: "必须由 platformAdmin 钱包发送并等待交易确认。", RiskLevel: "high"},
 		{Key: "creation_fee_tx_params", LabelZh: "发起创建费多签", Permission: "admin.write", Effect: "只生成 Multisig submit 包装交易，提交后仍需达到多签阈值并执行。", Confirmation: "以多签 execute 成功和链上 creationFee 更新为准。", RiskLevel: "high"},
 		{Key: "platform_announcement", LabelZh: "发布平台公告", Permission: "admin.write + PlatformMultisig threshold approvals", Effect: "校验当前多签配置和阈值签名后写入公开消息时间线；授权摘要不可重放。", Confirmation: "先生成 authorization message，收集足额成员签名后再发布。", RiskLevel: "high"},
@@ -192,9 +294,7 @@ func (s *AdminService) UpsertPlatformConfig(req models.UpsertPlatformConfigReque
 	if err := validatePointMultiplierConfig(req.ConfigKey, req.ConfigValueJSON); err != nil {
 		return nil, err
 	}
-	if strings.HasPrefix(req.ConfigKey, models.PointMultiplierConfigPrefix) {
-		req.ConfigKey = models.PointMultiplierConfigPrefix + strings.ToLower(strings.TrimPrefix(req.ConfigKey, models.PointMultiplierConfigPrefix))
-	}
+	req.ConfigKey = normalizePointMultiplierConfigKey(req.ConfigKey)
 
 	item, err := s.repo().UpsertPlatformConfig(models.UpsertPlatformConfigRequest{ConfigKey: req.ConfigKey, ConfigValueJSON: req.ConfigValueJSON, EffectiveAt: req.EffectiveAt, CreatedBy: operator})
 	if err != nil {
@@ -205,12 +305,23 @@ func (s *AdminService) UpsertPlatformConfig(req models.UpsertPlatformConfigReque
 
 func validatePointMultiplierConfig(configKey, valueJSON string) error {
 	configKey = strings.TrimSpace(configKey)
-	if !strings.HasPrefix(configKey, models.PointMultiplierConfigPrefix) {
+	suffix := ""
+	suffixDescription := ""
+	suffixPattern := ""
+	switch {
+	case strings.HasPrefix(configKey, models.PointMultiplierConfigPrefix):
+		suffix = strings.TrimPrefix(configKey, models.PointMultiplierConfigPrefix)
+		suffixDescription = "a bytes32 scale tier id"
+		suffixPattern = `^0x[0-9a-fA-F]{64}$`
+	case strings.HasPrefix(configKey, models.ProjectPointMultiplierConfigPrefix):
+		suffix = strings.TrimPrefix(configKey, models.ProjectPointMultiplierConfigPrefix)
+		suffixDescription = "an EVM project address"
+		suffixPattern = `^0x[0-9a-fA-F]{40}$`
+	default:
 		return nil
 	}
-	tierID := strings.TrimPrefix(configKey, models.PointMultiplierConfigPrefix)
-	if !regexp.MustCompile(`^0x[0-9a-fA-F]{64}$`).MatchString(tierID) {
-		return errors.New("point multiplier config key must end with a bytes32 scale tier id")
+	if !regexp.MustCompile(suffixPattern).MatchString(suffix) {
+		return errors.New("point multiplier config key must end with " + suffixDescription)
 	}
 	var value struct {
 		Multiplier string `json:"multiplier"`
@@ -223,6 +334,16 @@ func validatePointMultiplierConfig(configKey, valueJSON string) error {
 		return errors.New("point multiplier must be a positive decimal with at most 18 places")
 	}
 	return nil
+}
+
+func normalizePointMultiplierConfigKey(configKey string) string {
+	configKey = strings.TrimSpace(configKey)
+	for _, prefix := range []string{models.PointMultiplierConfigPrefix, models.ProjectPointMultiplierConfigPrefix} {
+		if strings.HasPrefix(configKey, prefix) {
+			return prefix + strings.ToLower(strings.TrimPrefix(configKey, prefix))
+		}
+	}
+	return configKey
 }
 
 func (s *AdminService) PublishPlatformAnnouncement(req models.PublishPlatformAnnouncementRequest, operator string) (*models.PublishPlatformAnnouncementResponse, error) {

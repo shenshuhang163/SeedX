@@ -52,6 +52,40 @@ func TestResilientRPCTransportFailsOverAndKeepsCircuitOpen(t *testing.T) {
 	}
 }
 
+func TestResilientRPCTransportFailsOverReadOnEndpointHTTP400(t *testing.T) {
+	var primaryCalls atomic.Int64
+	primary := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		primaryCalls.Add(1)
+		http.Error(writer, "endpoint unavailable", http.StatusBadRequest)
+	}))
+	defer primary.Close()
+
+	var fallbackCalls atomic.Int64
+	fallback := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		fallbackCalls.Add(1)
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(writer, `{"jsonrpc":"2.0","id":1,"result":"0xaa36a7"}`)
+	}))
+	defer fallback.Close()
+
+	transport, err := newResilientRPCTransport([]string{primary.URL, fallback.URL}, RPCTransportConfig{
+		MaxInFlight: 4, MaxRetries: 1, RetryBaseDelay: time.Millisecond, CircuitOpenDuration: time.Minute,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, _ := http.NewRequest(http.MethodPost, primary.URL, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}`))
+	response, err := transport.RoundTrip(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusOK || primaryCalls.Load() != 1 || fallbackCalls.Load() != 1 || !strings.Contains(string(body), `"result":"0xaa36a7"`) {
+		t.Fatalf("status=%d primary=%d fallback=%d body=%s", response.StatusCode, primaryCalls.Load(), fallbackCalls.Load(), body)
+	}
+}
+
 func TestResilientRPCTransportDoesNotRetryTransactionSubmission(t *testing.T) {
 	var primaryCalls atomic.Int64
 	primary := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {

@@ -16,6 +16,8 @@ import (
 )
 
 type curveProjectionSnapshot struct {
+	TwoXMarketPrice  *big.Int
+	TwoXCurveCost    *big.Int
 	TenXMarketPrice  *big.Int
 	TenXCurveCost    *big.Int
 	OpeningLiability *big.Int
@@ -93,7 +95,7 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 		return scaleTierConfig{}, false
 	}
 	values, err := parsedABI.Unpack("scaleTiers", results[0].Data)
-	if err != nil || len(values) != 19 {
+	if err != nil || len(values) != 22 {
 		return scaleTierConfig{}, false
 	}
 	versionValues, err := parsedABI.Unpack("scaleTierVersion", results[1].Data)
@@ -117,16 +119,19 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 	defaultNodePrice, ok8 := values[7].(*big.Int)
 	maxNodePrice, ok9 := values[8].(*big.Int)
 	maxNodePurchaseBps, ok10 := values[9].(uint16)
-	nodeSaleDuration, ok11 := values[10].(*big.Int)
-	governanceVotingPeriod, ok12 := values[11].(*big.Int)
-	governanceTimelock, ok13 := values[12].(*big.Int)
-	graduationMinTradingDuration, ok14 := values[13].(*big.Int)
-	graduationNotice, ok15 := values[14].(*big.Int)
-	graduationVolumeWindow, ok16 := values[15].(*big.Int)
-	curveHash, ok17 := values[16].([32]byte)
-	curvePointsHash, ok18 := values[17].([32]byte)
-	enabled, ok19 := values[18].(bool)
-	if !(okVersion && version > 0 && okCodeHash && curveCodeHash != ([32]byte{}) && ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 && ok8 && ok9 && ok10 && ok11 && ok12 && ok13 && ok14 && ok15 && ok16 && ok17 && ok18 && ok19) || !enabled {
+	maxSingleTradeBps, ok11 := values[10].(uint16)
+	nodeSaleDuration, ok12 := values[11].(*big.Int)
+	nodeVestingCliffDuration, ok13 := values[12].(*big.Int)
+	nodeVestingTotalDuration, ok14 := values[13].(*big.Int)
+	governanceVotingPeriod, ok15 := values[14].(*big.Int)
+	governanceTimelock, ok16 := values[15].(*big.Int)
+	graduationMinTradingDuration, ok17 := values[16].(*big.Int)
+	graduationNotice, ok18 := values[17].(*big.Int)
+	graduationVolumeWindow, ok19 := values[18].(*big.Int)
+	curveHash, ok20 := values[19].([32]byte)
+	curvePointsHash, ok21 := values[20].([32]byte)
+	enabled, ok22 := values[21].(bool)
+	if !(okVersion && version > 0 && okCodeHash && curveCodeHash != ([32]byte{}) && ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 && ok8 && ok9 && ok10 && ok11 && ok12 && ok13 && ok14 && ok15 && ok16 && ok17 && ok18 && ok19 && ok20 && ok21 && ok22) || !enabled {
 		return scaleTierConfig{}, false
 	}
 
@@ -195,6 +200,53 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 		!strings.EqualFold(pointsHash.Hex(), expectedPointsHash) {
 		return scaleTierConfig{}, false
 	}
+	curveABI, err := chainabi.Curve()
+	if err != nil {
+		return scaleTierConfig{}, false
+	}
+	curveMethods := []struct {
+		name string
+		args []interface{}
+	}{
+		{name: "finalized"},
+		{name: "pointCount"},
+		{name: "productionTable"},
+		{name: "paramsHash"},
+		{name: "pointsHash"},
+	}
+	curveCalls := make([]chain.ContractCall, 0, len(curveMethods))
+	for _, method := range curveMethods {
+		data, packErr := curveABI.Pack(method.name, method.args...)
+		if packErr != nil {
+			return scaleTierConfig{}, false
+		}
+		curveCalls = append(curveCalls, chain.ContractCall{Target: curveTable, Data: data})
+	}
+	curveResults, err := chain.BatchContractCalls(ctx, client, chainID(), new(big.Int).SetUint64(blockNumber), curveCalls)
+	if err != nil {
+		return scaleTierConfig{}, false
+	}
+	curveValues := make([][]interface{}, len(curveMethods))
+	for index, method := range curveMethods {
+		if curveResults[index].Err != nil {
+			return scaleTierConfig{}, false
+		}
+		curveValues[index], err = curveABI.Unpack(method.name, curveResults[index].Data)
+		if err != nil || len(curveValues[index]) != 1 {
+			return scaleTierConfig{}, false
+		}
+	}
+	finalized, okFinalized := curveValues[0][0].(bool)
+	pointCount, okPointCount := curveValues[1][0].(*big.Int)
+	directProduction, okDirectProduction := curveValues[2][0].(bool)
+	directParamsHash, okDirectParams := curveValues[3][0].([32]byte)
+	directPointsHash, okDirectPoints := curveValues[4][0].([32]byte)
+	deployment, deploymentErr := loadCanonicalDeployment()
+	if deploymentErr != nil || !okFinalized || !finalized || !okPointCount || pointCount == nil || !pointCount.IsUint64() ||
+		pointCount.Uint64() != deployment.Params.CurvePointCount || !okDirectProduction || directProduction != deployment.Params.CurveProductionTable ||
+		!okDirectParams || directParamsHash != curveHash || !okDirectPoints || directPointsHash != curvePointsHash {
+		return scaleTierConfig{}, false
+	}
 
 	return scaleTierConfig{
 		ScaleTier:                    tierID,
@@ -209,7 +261,10 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 		DefaultNodePrice:             formatDecimalUnits(defaultNodePrice, protocolStableDecimals()),
 		MaxNodePrice:                 formatDecimalUnits(maxNodePrice, protocolStableDecimals()),
 		MaxNodePurchaseBps:           maxNodePurchaseBps,
+		MaxSingleTradeBps:            maxSingleTradeBps,
 		NodeSaleDuration:             nodeSaleDuration.Uint64(),
+		NodeVestingCliffDuration:     nodeVestingCliffDuration.Uint64(),
+		NodeVestingTotalDuration:     nodeVestingTotalDuration.Uint64(),
 		GovernanceVotingPeriod:       governanceVotingPeriod.Uint64(),
 		GovernanceTimelock:           governanceTimelock.Uint64(),
 		GraduationMinTradingDuration: graduationMinTradingDuration.Uint64(),
@@ -222,6 +277,13 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 		CurveFactoryCreated:          factoryCreated,
 		CurveRegistered:              registered,
 		CurveProductionTable:         productionTable,
+		CurveFinalized:               finalized,
+		CurveModel:                   deployment.Params.CurveModel,
+		CurvePointCount:              pointCount.Uint64(),
+		CurveX1:                      formatDecimalUnits(mustPositiveInteger(deployment.Params.CurveParameters.X1), 18),
+		CurveX2:                      formatDecimalUnits(mustPositiveInteger(deployment.Params.CurveParameters.X2), 18),
+		CurveReferenceSupply:         formatDecimalUnits(mustPositiveInteger(deployment.Params.CurveParameters.SRef), 18),
+		CurveReferencePrice:          formatDecimalUnits(mustPositiveInteger(deployment.Params.CurveParameters.PRef), protocolStableDecimals()),
 		DependencyIntegrityVerified:  true,
 		IntegritySnapshotBlock:       blockNumber,
 		Enabled:                      enabled,
@@ -236,11 +298,11 @@ func canonicalCurveIntegrity(tierID string) (address, paramsHash, pointsHash str
 	return deployment.Contracts.CurveTable, deployment.Params.CurveParamsHash, deployment.Params.CurvePointsHash, true
 }
 
-func fetchCurveProjectionSnapshot(curveTableAddress string, openingSupply, tenXSupply, floorPrice *big.Int) (curveProjectionSnapshot, error) {
+func fetchCurveProjectionSnapshot(curveTableAddress string, openingSupply, twoXSupply, tenXSupply, floorPrice *big.Int) (curveProjectionSnapshot, error) {
 	if !common.IsHexAddress(curveTableAddress) || common.HexToAddress(curveTableAddress) == (common.Address{}) {
 		return curveProjectionSnapshot{}, fmt.Errorf("invalid scale tier curve table address")
 	}
-	if openingSupply == nil || openingSupply.Sign() <= 0 || tenXSupply == nil || tenXSupply.Cmp(openingSupply) <= 0 || floorPrice == nil || floorPrice.Sign() <= 0 {
+	if openingSupply == nil || openingSupply.Sign() <= 0 || twoXSupply == nil || twoXSupply.Sign() <= 0 || tenXSupply == nil || tenXSupply.Cmp(twoXSupply) <= 0 || floorPrice == nil || floorPrice.Sign() <= 0 {
 		return curveProjectionSnapshot{}, fmt.Errorf("invalid curve projection inputs")
 	}
 	parsedABI, err := chainabi.Curve()
@@ -262,11 +324,21 @@ func fetchCurveProjectionSnapshot(curveTableAddress string, openingSupply, tenXS
 		method string
 		args   []interface{}
 	}
-	calls := []curveCall{
-		{method: "rawPriceAtSupply", args: []interface{}{tenXSupply}},
-		{method: "buyCost", args: []interface{}{openingSupply, new(big.Int).Sub(tenXSupply, openingSupply), floorPrice}},
-		{method: "effectiveAreaBetween", args: []interface{}{big.NewInt(0), openingSupply, floorPrice}},
+	calls := []curveCall{{method: "rawPriceAtSupply", args: []interface{}{twoXSupply}}}
+	twoXCostIndex := -1
+	if openingSupply.Cmp(twoXSupply) < 0 {
+		twoXCostIndex = len(calls)
+		calls = append(calls, curveCall{method: "buyCost", args: []interface{}{openingSupply, new(big.Int).Sub(twoXSupply, openingSupply), floorPrice}})
 	}
+	tenXPriceIndex := len(calls)
+	calls = append(calls, curveCall{method: "rawPriceAtSupply", args: []interface{}{tenXSupply}})
+	tenXCostIndex := -1
+	if openingSupply.Cmp(tenXSupply) < 0 {
+		tenXCostIndex = len(calls)
+		calls = append(calls, curveCall{method: "buyCost", args: []interface{}{openingSupply, new(big.Int).Sub(tenXSupply, openingSupply), floorPrice}})
+	}
+	liabilityIndex := len(calls)
+	calls = append(calls, curveCall{method: "effectiveAreaBetween", args: []interface{}{big.NewInt(0), openingSupply, floorPrice}})
 	contractCalls := make([]chain.ContractCall, len(calls))
 	for index, call := range calls {
 		data, packErr := parsedABI.Pack(call.method, call.args...)
@@ -297,10 +369,28 @@ func fetchCurveProjectionSnapshot(curveTableAddress string, openingSupply, tenXS
 		}
 		decoded[index] = new(big.Int).Set(value)
 	}
+	twoXCost := new(big.Int)
+	if twoXCostIndex >= 0 {
+		twoXCost.Set(decoded[twoXCostIndex])
+	}
+	tenXCost := new(big.Int)
+	if tenXCostIndex >= 0 {
+		tenXCost.Set(decoded[tenXCostIndex])
+	}
 	return curveProjectionSnapshot{
-		TenXMarketPrice:  decoded[0],
-		TenXCurveCost:    decoded[1],
-		OpeningLiability: decoded[2],
+		TwoXMarketPrice:  decoded[0],
+		TwoXCurveCost:    twoXCost,
+		TenXMarketPrice:  decoded[tenXPriceIndex],
+		TenXCurveCost:    tenXCost,
+		OpeningLiability: decoded[liabilityIndex],
 		BlockNumber:      blockNumber,
 	}, nil
+}
+
+func mustPositiveInteger(raw string) *big.Int {
+	value, ok := new(big.Int).SetString(strings.TrimSpace(raw), 10)
+	if !ok || value.Sign() <= 0 {
+		return new(big.Int)
+	}
+	return value
 }

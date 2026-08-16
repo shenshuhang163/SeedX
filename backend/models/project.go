@@ -82,7 +82,10 @@ type ScaleTierSnapshot struct {
 	DefaultNodePrice             string `json:"defaultNodePrice"`
 	MaxNodePrice                 string `json:"maxNodePrice"`
 	MaxNodePurchaseBps           uint16 `json:"maxNodePurchaseBps"`
+	MaxSingleTradeBps            uint16 `json:"maxSingleTradeBps"`
 	NodeSaleDuration             uint64 `json:"nodeSaleDuration"`
+	NodeVestingCliffDuration     uint64 `json:"nodeVestingCliffDuration"`
+	NodeVestingTotalDuration     uint64 `json:"nodeVestingTotalDuration"`
 	GovernanceVotingPeriod       uint64 `json:"governanceVotingPeriod"`
 	GovernanceTimelock           uint64 `json:"governanceTimelock"`
 	GraduationMinTradingDuration uint64 `json:"graduationMinTradingDuration"`
@@ -95,6 +98,13 @@ type ScaleTierSnapshot struct {
 	CurveFactoryCreated          bool   `json:"curveFactoryCreated"`
 	CurveRegistered              bool   `json:"curveRegistered"`
 	CurveProductionTable         bool   `json:"curveProductionTable"`
+	CurveFinalized               bool   `json:"curveFinalized"`
+	CurveModel                   string `json:"curveModel"`
+	CurvePointCount              uint64 `json:"curvePointCount"`
+	CurveX1                      string `json:"curveX1"`
+	CurveX2                      string `json:"curveX2"`
+	CurveReferenceSupply         string `json:"curveReferenceSupply"`
+	CurveReferencePrice          string `json:"curveReferencePrice"`
 	DependencyIntegrityVerified  bool   `json:"dependencyIntegrityVerified"`
 	IntegritySnapshotBlock       uint64 `json:"integritySnapshotBlock"`
 	Enabled                      bool   `json:"enabled"`
@@ -105,6 +115,9 @@ type ProjectionSummary struct {
 	NodePrice                    string `json:"nodePrice"`
 	NodeTargetStable             string `json:"nodeTargetStable"`
 	OpeningTotalSupply           string `json:"openingTotalSupply"`
+	TwoXMarketPrice              string `json:"twoXMarketPrice"`
+	TwoXTotalSupply              string `json:"twoXTotalSupply"`
+	TwoXAdditionalStable         string `json:"twoXAdditionalStable"`
 	TenXMarketPrice              string `json:"tenXMarketPrice"`
 	TenXTotalSupply              string `json:"tenXTotalSupply"`
 	TenXMarketCap                string `json:"tenXMarketCap"`
@@ -120,6 +133,9 @@ type ProjectionSummary struct {
 	MinSingleBuy                 string `json:"minSingleBuy"`
 	MaxSingleBuy                 string `json:"maxSingleBuy"`
 	NodeSaleDuration             uint64 `json:"nodeSaleDuration"`
+	MaxSingleTradeBps            uint16 `json:"maxSingleTradeBps"`
+	NodeVestingCliffDuration     uint64 `json:"nodeVestingCliffDuration"`
+	NodeVestingTotalDuration     uint64 `json:"nodeVestingTotalDuration"`
 	CurveSnapshotBlock           uint64 `json:"curveSnapshotBlock"`
 	CurveTableVerified           bool   `json:"curveTableVerified"`
 	ProjectionModel              string `json:"projectionModel"`
@@ -634,6 +650,7 @@ type OnChainProjectState struct {
 	SupplyUserTotal            string `json:"supplyUserTotal"`
 	SupplyNode                 string `json:"supplyNode"`
 	SupplyPledged              string `json:"supplyPledged"`
+	TotalPledgeDebtStable      string `json:"totalPledgeDebtStable"`
 	CurveSupply                string `json:"curveSupply"`
 	FloorPool                  string `json:"floorPool"`
 	MarketPool                 string `json:"marketPool"`
@@ -650,10 +667,14 @@ type OnChainProjectState struct {
 	NodeTargetStable           string `json:"nodeTargetStable"`
 	NodeTokenUnit              string `json:"nodeTokenUnit"`
 	NodeSaleDeadline           uint64 `json:"nodeSaleDeadline"`
+	PresaleLockStart           uint64 `json:"presaleLockStart"`
 	NodeProgressPct            string `json:"nodeProgressPct"`
 	TradingStartedAt           uint64 `json:"tradingStartedAt"`
 	GraduationWindowVolume     string `json:"graduationWindowVolume"`
 	MaxNodePurchaseBps         uint64 `json:"maxNodePurchaseBps"`
+	MaxSingleTradeBps          uint16 `json:"maxSingleTradeBps"`
+	NodeVestingCliffDuration   uint64 `json:"nodeVestingCliffDuration"`
+	NodeVestingTotalDuration   uint64 `json:"nodeVestingTotalDuration"`
 	GraduationAnnounceTime     uint64 `json:"graduationAnnounceTime"`
 	GraduatedPoolID            string `json:"graduatedPoolId"`
 	GraduationAdapter          string `json:"graduationAdapter"`

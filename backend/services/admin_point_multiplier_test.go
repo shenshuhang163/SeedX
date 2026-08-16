@@ -28,3 +28,18 @@ func TestPointMultiplierConfigKeyIsCaseInsensitiveAtValidation(t *testing.T) {
 		t.Fatalf("uppercase bytes32 tier id rejected: %v", err)
 	}
 }
+
+func TestValidateProjectPointMultiplierConfig(t *testing.T) {
+	projectAddress := "0x7DAD51EE31040DA59A7FE5FF60B3E8FD499D1D31"
+	key := models.ProjectPointMultiplierConfigPrefix + projectAddress
+	if err := validatePointMultiplierConfig(key, `{"multiplier":"1.25"}`); err != nil {
+		t.Fatalf("valid project multiplier rejected: %v", err)
+	}
+	want := models.ProjectPointMultiplierConfigPrefix + "0x7dad51ee31040da59a7fe5ff60b3e8fd499d1d31"
+	if got := normalizePointMultiplierConfigKey(key); got != want {
+		t.Fatalf("normalized project config key = %s, want %s", got, want)
+	}
+	if err := validatePointMultiplierConfig(models.ProjectPointMultiplierConfigPrefix+"0x1234", `{"multiplier":"1"}`); err == nil {
+		t.Fatal("invalid project address suffix accepted")
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/go-sql-driver/mysql"
 
@@ -28,6 +29,7 @@ type ReferralBinding struct {
 	InviteCode         string
 	ReferrerAddress    string
 	ReferrerInviteCode string
+	TeamLeaderAddress  string
 	Bound              bool
 	Status             string
 }
@@ -239,6 +241,9 @@ func (r *InvitationRepository) BindReferrer(address, referrerAddress, inviteCode
 			_ = tx.Rollback()
 		}
 	}()
+	if err := lockPointProjectionTx(tx); err != nil {
+		return result, err
+	}
 
 	var currentReferrer sql.NullString
 	var currentInvite sql.NullString
@@ -260,6 +265,7 @@ func (r *InvitationRepository) BindReferrer(address, referrerAddress, inviteCode
 		if oldReferrer == referrerAddress {
 			result.Bound = true
 			result.Status = "already_bound"
+			result.TeamLeaderAddress, _ = referralRootAt(tx, address, time.Now().UTC())
 			if err := insertReferralAuditTx(tx, address, oldReferrer, referrerAddress, referrerCode, source, result.Status, ""); err != nil {
 				return result, err
 			}
@@ -299,6 +305,21 @@ func (r *InvitationRepository) BindReferrer(address, referrerAddress, inviteCode
 	}
 	result.Bound = true
 	result.Status = "bound"
+	var boundAt time.Time
+	if err := tx.QueryRow(`SELECT referrer_bound_at FROM users WHERE address = ?`, address).Scan(&boundAt); err != nil {
+		return result, err
+	}
+	boundAt = boundAt.UTC()
+	if err := rebuildReferralProjectionTx(tx, boundAt); err != nil {
+		return result, err
+	}
+	if err := refreshCurrentTeamProfilesTx(tx, boundAt); err != nil {
+		return result, err
+	}
+	result.TeamLeaderAddress, err = referralRootAt(tx, address, boundAt)
+	if err != nil {
+		return result, err
+	}
 	if err := insertReferralAuditTx(tx, address, oldReferrer, referrerAddress, referrerCode, source, result.Status, ""); err != nil {
 		return result, err
 	}
@@ -386,6 +407,7 @@ func ReferralBindingResponse(binding ReferralBinding) *models.BindReferrerRespon
 		InviteCode:         binding.InviteCode,
 		ReferrerAddress:    binding.ReferrerAddress,
 		ReferrerInviteCode: binding.ReferrerInviteCode,
+		TeamLeaderAddress:  binding.TeamLeaderAddress,
 		Bound:              binding.Bound,
 		Status:             binding.Status,
 	}

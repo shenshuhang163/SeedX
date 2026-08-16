@@ -32,6 +32,7 @@ type EventScanner struct {
 	multisigABI abi.ABI
 	adapterABI  abi.ABI
 	registryABI abi.ABI
+	curveABI    abi.ABI
 }
 
 var eventAltTokenDecimalsCache = newBoundedTTLCache[uint8](4096)
@@ -64,11 +65,15 @@ func NewEventScanner(rpcURL string, chainID int64) (*EventScanner, error) {
 	if err != nil {
 		return nil, err
 	}
+	curveABI, err := chainabi.Curve()
+	if err != nil {
+		return nil, err
+	}
 	client, err := GetSharedClient(rpcURL, chainID)
 	if err != nil {
 		return nil, err
 	}
-	return &EventScanner{client: client, chainID: chainID, platformABI: platformABI, projectABI: projectABI, multisigABI: multisigABI, adapterABI: adapterABI, registryABI: registryABI}, nil
+	return &EventScanner{client: client, chainID: chainID, platformABI: platformABI, projectABI: projectABI, multisigABI: multisigABI, adapterABI: adapterABI, registryABI: registryABI, curveABI: curveABI}, nil
 }
 
 func (s *EventScanner) LatestBlock(ctx context.Context) (uint64, error) {
@@ -186,21 +191,16 @@ func (s *EventScanner) enrichScaleTierDependencyIntegrity(ctx context.Context, e
 	if event == nil || event.BlockNumber == 0 {
 		return errors.New("ScaleTierUpdated missing block number")
 	}
-	block := new(big.Int).SetUint64(event.BlockNumber)
-	integritySnapshotBlock := event.BlockNumber
-	// Robinhood Testnet's public RPC is not an archive node. The integrity
-	// getters verify currently deployed immutable dependencies, while the event
-	// payload and receipt retain the historical tier/version facts. Read the
-	// integrity snapshot at head so a clean replay cannot stall on a pruned
-	// state trie.
-	if s.chainID == 46630 {
-		latest, err := LatestBlockNumber(ctx, s.client)
-		if err != nil {
-			return fmt.Errorf("read latest block for Robinhood integrity snapshot: %w", err)
-		}
-		block = new(big.Int).SetUint64(latest)
-		integritySnapshotBlock = latest
+	// ScaleTierUpdated and ScaleTierVersionUpdated in the event receipt are the
+	// immutable historical facts. Dependency integrity is a separate snapshot of
+	// the currently deployed contracts: public RPC endpoints for every supported
+	// testnet may prune historical state and must not block a clean reindex.
+	latest, err := LatestBlockNumber(ctx, s.client)
+	if err != nil {
+		return fmt.Errorf("read latest block for dependency-integrity snapshot: %w", err)
 	}
+	block := new(big.Int).SetUint64(latest)
+	integritySnapshotBlock := latest
 	platform := common.HexToAddress(event.ContractAddress)
 	platformCalls := []struct {
 		method string
@@ -272,6 +272,24 @@ func (s *EventScanner) enrichScaleTierDependencyIntegrity(ctx context.Context, e
 	registeredPointsHash, okPoints := registryResults[2][1].([32]byte)
 	registeredCodeHash, okCodeHash := registryResults[2][2].([32]byte)
 	productionTable, okProduction := registryResults[2][3].(bool)
+	curveResults, err := s.batchABIViews(ctx, s.curveABI, curveTable, block, []struct {
+		method string
+		args   []interface{}
+	}{
+		{method: "finalized"},
+		{method: "pointCount"},
+		{method: "productionTable"},
+		{method: "paramsHash"},
+		{method: "pointsHash"},
+	})
+	if err != nil {
+		return err
+	}
+	curveFinalized, okFinalized := curveResults[0][0].(bool)
+	curvePointCount, okPointCount := curveResults[1][0].(*big.Int)
+	curveProductionTable, okCurveProduction := curveResults[2][0].(bool)
+	curveParamsHash, okCurveParams := curveResults[3][0].([32]byte)
+	curvePointsHash, okCurvePoints := curveResults[4][0].([32]byte)
 
 	adapterCalls := []struct {
 		method string
@@ -312,6 +330,8 @@ func (s *EventScanner) enrichScaleTierDependencyIntegrity(ctx context.Context, e
 	registeredCodeHashHex := common.BytesToHash(registeredCodeHash[:]).Hex()
 	trustedAdapterHashHex := common.BytesToHash(trustedAdapterHash[:]).Hex()
 	integrityVerified := okFactory && factoryCreated && okRegistered && registered && okParams && okPoints && okCodeHash && okProduction &&
+		okFinalized && curveFinalized && okPointCount && curvePointCount != nil && curvePointCount.Cmp(big.NewInt(513)) == 0 &&
+		okCurveProduction && curveProductionTable == productionTable && okCurveParams && curveParamsHash == paramsHash && okCurvePoints && curvePointsHash == pointsHash &&
 		registeredParamsHash == paramsHash && registeredPointsHash == pointsHash && strings.EqualFold(registeredCodeHashHex, frozenCurveHashHex) &&
 		strings.EqualFold(curveRuntimeHash, frozenCurveHashHex) && adapter == trustedAdapter && strings.EqualFold(adapterRuntimeHash, trustedAdapterHashHex) &&
 		strings.EqualFold(positionRuntimeHash, common.BytesToHash(positionManagerHash[:]).Hex()) &&
