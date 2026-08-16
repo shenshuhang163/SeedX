@@ -146,10 +146,17 @@ func (r *ProjectRepository) ListProjectsPage(keyword string, status string, limi
 			p.scale_tier,
 			p.state,
 			pm.p,
+			pm.market_price,
+			pm.market_price_source,
 			pm.f,
 			pm.s_user_total,
+			(pm.s_node + pm.s_pledged),
 			p.node_price_stable * p.node_sold,
 			pm.circulating_market_cap,
+			pm.locked_market_cap,
+			pm.total_market_cap,
+			pm.circulating_market_cap_pct,
+			pm.locked_market_cap_pct,
 			pm.fdv,
 			p.node_sold,
 			p.node_count,
@@ -174,8 +181,8 @@ func (r *ProjectRepository) ListProjectsPage(keyword string, status string, limi
 	items := make([]models.ProjectListItem, 0)
 	for rows.Next() {
 		var item models.ProjectListItem
-		var currentPrice, floorPrice, currentSupply sql.NullString
-		var nodeFundraise, circulatingMarketCap, fdv, nodeProgressPct sql.NullString
+		var currentPrice, marketPrice, marketPriceSource, floorPrice, currentSupply, lockedSupply sql.NullString
+		var nodeFundraise, circulatingMarketCap, lockedMarketCap, totalMarketCap, circulatingPct, lockedPct, fdv, nodeProgressPct sql.NullString
 		var nodeSold, nodeCount sql.NullInt64
 		var createdAt, updatedAt sql.NullTime
 
@@ -187,10 +194,17 @@ func (r *ProjectRepository) ListProjectsPage(keyword string, status string, limi
 			&item.ScaleTier,
 			&item.State,
 			&currentPrice,
+			&marketPrice,
+			&marketPriceSource,
 			&floorPrice,
 			&currentSupply,
+			&lockedSupply,
 			&nodeFundraise,
 			&circulatingMarketCap,
+			&lockedMarketCap,
+			&totalMarketCap,
+			&circulatingPct,
+			&lockedPct,
 			&fdv,
 			&nodeSold,
 			&nodeCount,
@@ -206,10 +220,18 @@ func (r *ProjectRepository) ListProjectsPage(keyword string, status string, limi
 		}
 
 		item.CurrentPrice = displayStoredDecimal(currentPrice)
+		item.MarketPrice = displayStoredDecimal(marketPrice)
+		item.MarketPriceSource = nullString(marketPriceSource)
 		item.FloorPrice = displayStoredDecimal(floorPrice)
 		item.CurrentSupply = displayStoredDecimal(currentSupply)
+		item.LockedSupply = displayStoredDecimal(lockedSupply)
 		item.NodeFundraiseStable = displayStoredDecimal(nodeFundraise)
 		item.CirculatingMarketCap = displayStoredDecimal(circulatingMarketCap)
+		item.LockedMarketCap = displayStoredDecimal(lockedMarketCap)
+		item.TotalMarketCap = displayStoredDecimal(totalMarketCap)
+		item.MarketCap = item.TotalMarketCap
+		item.CirculatingMarketCapPct = displayStoredDecimal(circulatingPct)
+		item.LockedMarketCapPct = displayStoredDecimal(lockedPct)
 		item.FDV = displayStoredDecimal(fdv)
 		if nodeSold.Valid {
 			item.NodeSold = nodeSold.Int64
@@ -390,8 +412,10 @@ func (r *ProjectRepository) GetProjectMetrics(projectAddress string) (models.Pro
 	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
 	var updatedAt sql.NullTime
 	err := r.store.DB().QueryRow(`
-		SELECT pm.project_address, pm.p, pm.f, pm.s_total, pm.s_user_total, pm.s_node, pm.s_pledged,
-		       pm.floor_pool, pm.market_pool, pm.r_cash, pm.circulating_market_cap, pm.fdv,
+		SELECT pm.project_address, pm.p, pm.market_price, pm.market_price_source, pm.market_price_live, pm.block_number,
+		       pm.f, pm.s_total, pm.s_user_total, pm.s_node, pm.s_pledged, (pm.s_node + pm.s_pledged),
+		       pm.floor_pool, pm.market_pool, pm.r_cash, pm.circulating_market_cap,
+		       pm.locked_market_cap, pm.total_market_cap, pm.circulating_market_cap_pct, pm.locked_market_cap_pct, pm.fdv,
 		       COALESCE(p.node_sold, 0), COALESCE(p.node_count, 0), pm.node_progress_pct, pm.updated_at
 		FROM project_metrics pm
 		LEFT JOIN projects p ON p.project_address = pm.project_address
@@ -399,15 +423,24 @@ func (r *ProjectRepository) GetProjectMetrics(projectAddress string) (models.Pro
 	`, projectAddress).Scan(
 		&metrics.ProjectAddress,
 		&metrics.CurrentPrice,
+		&metrics.MarketPrice,
+		&metrics.MarketPriceSource,
+		&metrics.MarketPriceLive,
+		&metrics.MarketPriceSnapshotBlock,
 		&metrics.FloorPrice,
 		&metrics.SupplyTotal,
 		&metrics.SupplyUserTotal,
 		&metrics.SupplyNode,
 		&metrics.SupplyPledged,
+		&metrics.LockedSupply,
 		&metrics.FloorPool,
 		&metrics.MarketPool,
 		&metrics.ReserveCash,
 		&metrics.CirculatingMarketCap,
+		&metrics.LockedMarketCap,
+		&metrics.TotalMarketCap,
+		&metrics.CirculatingMarketCapPct,
+		&metrics.LockedMarketCapPct,
 		&metrics.FDV,
 		&metrics.NodeSold,
 		&metrics.NodeCount,
@@ -417,6 +450,7 @@ func (r *ProjectRepository) GetProjectMetrics(projectAddress string) (models.Pro
 	if updatedAt.Valid {
 		metrics.LastUpdatedAt = updatedAt.Time.Format(timeLayout)
 	}
+	metrics.MarketCap = metrics.TotalMarketCap
 	return metrics, err
 }
 
@@ -429,7 +463,7 @@ func (r *ProjectRepository) GetOnChainState(projectAddress string) (models.OnCha
 	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
 	var syncedAt sql.NullTime
 	err := r.store.DB().QueryRow(`
-		SELECT project_address, block_number, project_state, current_price, floor_price,
+		SELECT project_address, block_number, project_state, current_price, market_price, market_price_source, market_price_live, floor_price,
 		       supply_total, supply_user_total, supply_node, supply_pledged, floor_pool,
 		       market_pool, reserve_cash, ratchet_threshold, synced_at
 		FROM project_onchain_snapshots
@@ -441,6 +475,9 @@ func (r *ProjectRepository) GetOnChainState(projectAddress string) (models.OnCha
 		&state.BlockNumber,
 		&state.ProjectState,
 		&state.CurrentPrice,
+		&state.MarketPrice,
+		&state.MarketPriceSource,
+		&state.MarketPriceLive,
 		&state.FloorPrice,
 		&state.SupplyTotal,
 		&state.SupplyUserTotal,
@@ -461,6 +498,7 @@ func (r *ProjectRepository) GetOnChainState(projectAddress string) (models.OnCha
 		state.ChainID = 11155111
 	}
 	state.CurveSupply = state.SupplyTotal
+	state.MarketPriceSnapshotBlock = state.BlockNumber
 	state.DataSource = "mysql-snapshot"
 	if syncedAt.Valid {
 		state.LastSyncedAt = syncedAt.Time.Format(timeLayout)

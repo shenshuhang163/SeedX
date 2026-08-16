@@ -48,7 +48,7 @@ func main() {
 	var reader chain.ProjectChainReader
 	var scanner *chain.EventScanner
 	if enabled, _ := web.AppConfig.Bool("chain_enabled"); enabled && rpcURL != "" {
-		if rpcReader, err := chain.NewRPCProjectChainReader(rpcURL, chainID); err == nil {
+		if rpcReader, err := chain.NewRPCProjectChainReader(rpcURL, chainID, strings.TrimSpace(web.AppConfig.DefaultString("chain_uniswap_v4_state_view", ""))); err == nil {
 			reader = rpcReader
 		} else {
 			logger.Printf("rpc reader disabled: %v", err)

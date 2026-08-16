@@ -1,6 +1,7 @@
 package chain
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -28,9 +29,10 @@ type ProjectChainReader interface {
 }
 
 type RPCProjectChainReader struct {
-	client  *ethclient.Client
-	chainID int64
-	abi     abi.ABI
+	client    *ethclient.Client
+	chainID   int64
+	abi       abi.ABI
+	stateView common.Address
 }
 
 var (
@@ -57,6 +59,7 @@ var dynamicProjectViewMethods = []string{
 }
 
 const erc20DecimalsABI = `[{"inputs":[],"name":"decimals","outputs":[{"internalType":"uint8","name":"","type":"uint8"}],"stateMutability":"view","type":"function"}]`
+const uniswapV4StateViewABI = `[{"inputs":[{"internalType":"PoolId","name":"poolId","type":"bytes32"}],"name":"getSlot0","outputs":[{"internalType":"uint160","name":"sqrtPriceX96","type":"uint160"},{"internalType":"int24","name":"tick","type":"int24"},{"internalType":"uint24","name":"protocolFee","type":"uint24"},{"internalType":"uint24","name":"lpFee","type":"uint24"}],"stateMutability":"view","type":"function"}]`
 
 type projectViewCall struct {
 	method string
@@ -94,7 +97,7 @@ func (r *RPCProjectChainReader) batchProjectCalls(ctx context.Context, projectAd
 	return values, nil
 }
 
-func NewRPCProjectChainReader(rpcURL string, chainID int64) (*RPCProjectChainReader, error) {
+func NewRPCProjectChainReader(rpcURL string, chainID int64, stateViewAddress ...string) (*RPCProjectChainReader, error) {
 	rpcURL = strings.TrimSpace(rpcURL)
 	if rpcURL == "" {
 		return nil, errors.New("chain rpc url is required")
@@ -107,7 +110,17 @@ func NewRPCProjectChainReader(rpcURL string, chainID int64) (*RPCProjectChainRea
 	if err != nil {
 		return nil, err
 	}
-	return &RPCProjectChainReader{client: client, chainID: chainID, abi: parsedABI}, nil
+	reader := &RPCProjectChainReader{client: client, chainID: chainID, abi: parsedABI}
+	if len(stateViewAddress) > 0 {
+		configured := strings.TrimSpace(stateViewAddress[0])
+		if configured != "" {
+			if !common.IsHexAddress(configured) {
+				return nil, errors.New("invalid Uniswap v4 StateView address")
+			}
+			reader.stateView = common.HexToAddress(configured)
+		}
+	}
+	return reader, nil
 }
 
 func (r *RPCProjectChainReader) batchProjectViews(ctx context.Context, projectAddress string, blockNumber uint64, methods []string) (map[string][]interface{}, error) {
@@ -237,7 +250,7 @@ func (r *RPCProjectChainReader) readProjectStateAtBlock(projectAddress string, b
 		nodeVestingCliffDuration = valueAsBigInt(values[1]).Uint64()
 		nodeVestingTotalDuration = valueAsBigInt(values[2]).Uint64()
 	}
-	return &models.OnChainProjectState{
+	result := &models.OnChainProjectState{
 		ProjectAddress: projectAddress, ChainID: r.chainID, BlockNumber: blockNumber,
 		Issuer: strings.ToLower(addressValue("issuer").Hex()), PlatformPayout: strings.ToLower(addressValue("platformPayout").Hex()),
 		StableToken: strings.ToLower(stableToken.Hex()), StableTokenDecimals: stableTokenDecimals, CurveTable: strings.ToLower(addressValue("curveTable").Hex()), CurveParamsHash: common.BytesToHash(curveParamsHash[:]).Hex(),
@@ -272,7 +285,82 @@ func (r *RPCProjectChainReader) readProjectStateAtBlock(projectAddress string, b
 		LPFeeNodeBps: "", LPFeeCreatorBps: "", LPFeePlatformBps: "", NextProposalID: bigValue("nextProposalId").Uint64(), NodeVotingEpoch: bigValue("nodeVotingEpoch").Uint64(),
 		TotalVotingPower: normalizeVotingPowerWithUnit(bigValue("supplyNode"), nodeTokenUnit), LastSyncedAt: time.Now().Format(time.RFC3339),
 		DataSource: "chain-rpc",
-	}, nil
+	}
+	result.MarketPrice = result.CurrentPrice
+	result.MarketPriceSnapshotBlock = blockNumber
+	if state == 4 {
+		result.MarketPriceSource = "graduation_price_fallback"
+		if price, priceErr := r.readGraduatedMarketPrice(ctx, projectAddress, stableToken, stableTokenDecimals, poolID, blockNumber); priceErr == nil {
+			result.MarketPrice = price
+			result.MarketPriceSource = "uniswap_v4_slot0"
+			result.MarketPriceLive = true
+		}
+	} else if state == 2 || state == 3 {
+		result.MarketPriceSource = "bonding_curve"
+		result.MarketPriceLive = true
+	} else {
+		result.MarketPrice = "0"
+		result.MarketPriceSource = "unavailable"
+	}
+	return result, nil
+}
+
+func (r *RPCProjectChainReader) readGraduatedMarketPrice(ctx context.Context, projectAddress string, stableToken common.Address, stableDecimals uint8, poolID [32]byte, blockNumber uint64) (string, error) {
+	if r.stateView == (common.Address{}) {
+		return "", errors.New("Uniswap v4 StateView is not configured")
+	}
+	if poolID == ([32]byte{}) {
+		return "", errors.New("graduated pool id is unavailable")
+	}
+	stateViewABI, err := abi.JSON(strings.NewReader(uniswapV4StateViewABI))
+	if err != nil {
+		return "", err
+	}
+	data, err := stateViewABI.Pack("getSlot0", poolID)
+	if err != nil {
+		return "", err
+	}
+	output, err := r.client.CallContract(ctx, ethereum.CallMsg{To: &r.stateView, Data: data}, new(big.Int).SetUint64(blockNumber))
+	if err != nil {
+		return "", err
+	}
+	values, err := stateViewABI.Unpack("getSlot0", output)
+	if err != nil || len(values) == 0 {
+		return "", errors.New("cannot decode Uniswap v4 slot0")
+	}
+	sqrtPriceX96 := valueAsBigInt(values[0])
+	if sqrtPriceX96.Sign() <= 0 {
+		return "", errors.New("Uniswap v4 pool price is unavailable")
+	}
+
+	// slot0 stores currency1/currency0 in raw token units. Pool currencies are
+	// address-sorted, so convert the ratio to stable-token units per project token.
+	return uniswapV4StablePerProjectToken(sqrtPriceX96, stableToken, common.HexToAddress(projectAddress), stableDecimals)
+}
+
+func uniswapV4StablePerProjectToken(sqrtPriceX96 *big.Int, stableToken, projectToken common.Address, stableDecimals uint8) (string, error) {
+	if sqrtPriceX96 == nil || sqrtPriceX96.Sign() <= 0 {
+		return "", errors.New("Uniswap v4 pool price is unavailable")
+	}
+	sqrtSquared := new(big.Int).Mul(new(big.Int).Set(sqrtPriceX96), sqrtPriceX96)
+	q192 := new(big.Int).Lsh(big.NewInt(1), 192)
+	projectScale := new(big.Int).Exp(big.NewInt(10), big.NewInt(18), nil)
+	stableScale := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(stableDecimals)), nil)
+	displayScale := new(big.Int).Exp(big.NewInt(10), big.NewInt(18), nil)
+	numerator := new(big.Int).Mul(projectScale, displayScale)
+	denominator := new(big.Int).Set(stableScale)
+	if bytes.Compare(stableToken.Bytes(), projectToken.Bytes()) < 0 {
+		numerator.Mul(numerator, q192)
+		denominator.Mul(denominator, sqrtSquared)
+	} else {
+		numerator.Mul(numerator, sqrtSquared)
+		denominator.Mul(denominator, q192)
+	}
+	if denominator.Sign() <= 0 {
+		return "", errors.New("invalid Uniswap v4 market-price denominator")
+	}
+	priceScaled := new(big.Int).Quo(numerator, denominator)
+	return formatWeiDecimal(priceScaled, 18, 18), nil
 }
 
 func (r *RPCProjectChainReader) GetUserPosition(projectAddress string, userAddress string) (*models.UserPosition, error) {

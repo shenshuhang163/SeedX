@@ -137,6 +137,12 @@ func checkChainConfig() []models.RuntimeConfigCheck {
 	} else {
 		checks = append(checks, okCheck("chain.graduation_adapter", "Uniswap v4 graduation adapter configured"))
 	}
+	stateView := chainUniswapV4StateView()
+	if !common.IsHexAddress(stateView) || isZeroAddress(stateView) {
+		checks = append(checks, errorCheck("chain.uniswap_v4_state_view", "chain_uniswap_v4_state_view is invalid"))
+	} else {
+		checks = append(checks, okCheck("chain.uniswap_v4_state_view", "Uniswap v4 StateView configured"))
+	}
 
 	for _, address := range splitCSV(web.AppConfig.DefaultString("chain_project_addresses", "")) {
 		if !common.IsHexAddress(address) {

@@ -41,7 +41,7 @@ func (r *AnalyticsRepository) PlatformAnalytics(window string) (*models.Platform
 	_ = r.store.DB().QueryRow(`SELECT COUNT(1) FROM users`).Scan(&resp.Overview.UserCount)
 	_ = r.store.DB().QueryRow(`SELECT COUNT(1), SUM(CASE WHEN state = 'trading' THEN 1 ELSE 0 END), SUM(CASE WHEN state = 'graduated' THEN 1 ELSE 0 END) FROM projects`).
 		Scan(&resp.Overview.ProjectCount, &resp.Overview.TradingCount, &resp.Overview.GraduatedCount)
-	_ = r.store.DB().QueryRow(`SELECT COALESCE(CAST(SUM(fdv) AS CHAR), '0'), COALESCE(CAST(SUM(circulating_market_cap) AS CHAR), '0') FROM project_metrics`).
+	_ = r.store.DB().QueryRow(`SELECT COALESCE(CAST(SUM(total_market_cap) AS CHAR), '0'), COALESCE(CAST(SUM(total_market_cap) AS CHAR), '0') FROM project_metrics`).
 		Scan(&resp.Capital.TotalFDV, &resp.Capital.TotalMarketCap)
 
 	txSQL := `SELECT COUNT(1), COUNT(DISTINCT address), COALESCE(CAST(SUM(amount_stable) AS CHAR), '0') FROM user_transactions WHERE ` + txFilter
@@ -100,7 +100,7 @@ func (r *AnalyticsRepository) QueryProjects(query models.AnalyticsListQuery) (*m
 	args = append(args, query.Limit, query.Offset)
 	rows, err := r.store.DB().Query(`
 		SELECT p.project_address, p.token_name, p.token_symbol, p.issuer_address, p.state, p.scale_tier,
-		       COALESCE(CAST(pm.p AS CHAR), '0'), COALESCE(CAST(pm.fdv AS CHAR), '0'),
+		       COALESCE(CAST(pm.market_price AS CHAR), '0'), COALESCE(CAST(pm.total_market_cap AS CHAR), '0'),
 		       COALESCE(CAST(tx.volume_stable AS CHAR), '0'), COALESCE(tx.tx_count, 0), COALESCE(pos.holder_count, 0),
 		       COALESCE(atm.risk_level, ''), CAST(COALESCE(atm.tags_json, JSON_ARRAY()) AS CHAR),
 		       COALESCE(atm.status, ''), COALESCE(atm.note, ''), p.created_at, p.updated_at

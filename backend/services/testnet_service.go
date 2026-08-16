@@ -473,7 +473,7 @@ func (s *TestnetService) ProjectReconcile(projectAddress string) (*models.Projec
 		}
 		return out, nil
 	}
-	reader, err := chain.NewRPCProjectChainReader(chainRPCURL(), chainID())
+	reader, err := chain.NewRPCProjectChainReader(chainRPCURL(), chainID(), chainUniswapV4StateView())
 	if err != nil {
 		return out, nil
 	}

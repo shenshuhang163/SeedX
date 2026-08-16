@@ -101,7 +101,7 @@ func startBackgroundIndexer(ctx context.Context, store *repositories.Store) {
 	var scanner *chain.EventScanner
 	enabled, _ := web.AppConfig.Bool("chain_enabled")
 	if enabled && rpcURL != "" {
-		if rpcReader, err := chain.NewRPCProjectChainReader(rpcURL, chainID); err == nil {
+		if rpcReader, err := chain.NewRPCProjectChainReader(rpcURL, chainID, strings.TrimSpace(web.AppConfig.DefaultString("chain_uniswap_v4_state_view", ""))); err == nil {
 			reader = rpcReader
 		}
 		if rpcScanner, err := chain.NewEventScanner(rpcURL, chainID); err == nil {

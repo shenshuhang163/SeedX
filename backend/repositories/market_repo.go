@@ -309,11 +309,11 @@ func (r *MarketRepository) ProjectMarketCatalog(query models.ProjectMarketQuery)
 		args = append(args, tier)
 	}
 	if value := strings.TrimSpace(query.MinMarketCap); value != "" {
-		where = append(where, "COALESCE(pm.circulating_market_cap, 0) >= ?")
+		where = append(where, "COALESCE(pm.total_market_cap, 0) >= ?")
 		args = append(args, value)
 	}
 	if value := strings.TrimSpace(query.MaxMarketCap); value != "" {
-		where = append(where, "COALESCE(pm.circulating_market_cap, 0) <= ?")
+		where = append(where, "COALESCE(pm.total_market_cap, 0) <= ?")
 		args = append(args, value)
 	}
 
@@ -321,8 +321,12 @@ func (r *MarketRepository) ProjectMarketCatalog(query models.ProjectMarketQuery)
 		SELECT
 			p.project_address, p.token_name, p.token_symbol, p.issuer_address, p.scale_tier, p.state,
 			COALESCE(p.logo_url, ''), COALESCE(p.website, ''), COALESCE(p.twitter, ''), COALESCE(p.telegram, ''),
-			COALESCE(CAST(pm.p AS CHAR), '0'), COALESCE(CAST(pm.f AS CHAR), '0'), COALESCE(CAST(pm.s_user_total AS CHAR), '0'),
-			COALESCE(CAST(pm.circulating_market_cap AS CHAR), '0'), COALESCE(CAST(pm.fdv AS CHAR), '0'),
+			COALESCE(CAST(pm.p AS CHAR), '0'), COALESCE(CAST(pm.market_price AS CHAR), '0'), COALESCE(pm.market_price_source, 'unavailable'),
+			COALESCE(CAST(pm.f AS CHAR), '0'), COALESCE(CAST(pm.s_user_total AS CHAR), '0'),
+			COALESCE(CAST(pm.s_node + pm.s_pledged AS CHAR), '0'),
+			COALESCE(CAST(pm.circulating_market_cap AS CHAR), '0'), COALESCE(CAST(pm.locked_market_cap AS CHAR), '0'),
+			COALESCE(CAST(pm.total_market_cap AS CHAR), '0'), COALESCE(CAST(pm.circulating_market_cap_pct AS CHAR), '0'),
+			COALESCE(CAST(pm.locked_market_cap_pct AS CHAR), '0'), COALESCE(CAST(pm.fdv AS CHAR), '0'),
 			COALESCE(CAST(pm.floor_market_cap AS CHAR), '0'), COALESCE(CAST(pm.node_progress_pct AS CHAR), '0'),
 			COALESCE(c24.volume24h, '0'), COALESCE(c7.volume7d, '0'), COALESCE(c24.tradeCount24h, 0),
 			COALESCE(ev.buyCount24h, 0), COALESCE(ev.sellCount24h, 0), COALESCE(up.holderCount, 0),
@@ -394,7 +398,9 @@ func (r *MarketRepository) ProjectMarketCatalog(query models.ProjectMarketQuery)
 		if err := rows.Scan(
 			&item.ProjectAddress, &item.TokenName, &item.TokenSymbol, &item.IssuerAddress, &item.ScaleTier, &item.State,
 			&item.LogoURL, &item.Website, &item.Twitter, &item.Telegram,
-			&item.CurrentPrice, &item.FloorPrice, &item.CurrentSupply, &item.CirculatingMarketCap, &item.FDV,
+			&item.CurrentPrice, &item.MarketPrice, &item.MarketPriceSource, &item.FloorPrice, &item.CurrentSupply, &item.LockedSupply,
+			&item.CirculatingMarketCap, &item.LockedMarketCap, &item.TotalMarketCap,
+			&item.CirculatingMarketCapPct, &item.LockedMarketCapPct, &item.FDV,
 			&item.FloorMarketCap, &item.NodeProgressPct, &item.Volume24hStable, &item.Volume7dStable, &item.TradeCount24h,
 			&item.BuyCount24h, &item.SellCount24h, &item.HolderCount, &item.NodeHolderCount, &item.ActiveUsers24h,
 			&item.FeeIncomeStable, &item.OperationCount, &operations24h, &lastActivity, &createdAt,
@@ -402,6 +408,7 @@ func (r *MarketRepository) ProjectMarketCatalog(query models.ProjectMarketQuery)
 			return nil, err
 		}
 		item.ProjectAddress = strings.ToLower(item.ProjectAddress)
+		item.MarketCap = item.TotalMarketCap
 		item.IssuerAddress = strings.ToLower(item.IssuerAddress)
 		item.Verified = strings.TrimSpace(item.Website) != "" || strings.TrimSpace(item.Twitter) != "" || strings.TrimSpace(item.Telegram) != ""
 		if lastActivity.Valid {
@@ -431,7 +438,7 @@ func (r *MarketRepository) ProjectMarketCatalog(query models.ProjectMarketQuery)
 		if item.State == "graduated" {
 			resp.Summary.GraduatedProjects++
 		}
-		resp.Summary.TotalMarketCap = decimalAdd(resp.Summary.TotalMarketCap, item.CirculatingMarketCap)
+		resp.Summary.TotalMarketCap = decimalAdd(resp.Summary.TotalMarketCap, item.TotalMarketCap)
 		resp.Summary.TotalFDV = decimalAdd(resp.Summary.TotalFDV, item.FDV)
 		resp.Summary.TotalVolume24hStable = decimalAdd(resp.Summary.TotalVolume24hStable, item.Volume24hStable)
 		resp.Summary.TotalFeeIncomeStable = decimalAdd(resp.Summary.TotalFeeIncomeStable, item.FeeIncomeStable)
@@ -600,7 +607,7 @@ func marketSortValue(item models.ProjectMarketItem, sortKey string) float64 {
 		}
 		return 0
 	case "market_cap", "mcap":
-		return parseFloatOrZero(item.CirculatingMarketCap)
+		return parseFloatOrZero(item.TotalMarketCap)
 	case "fdv":
 		return parseFloatOrZero(item.FDV)
 	case "volume", "volume24h":

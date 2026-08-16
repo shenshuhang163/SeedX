@@ -709,7 +709,7 @@ func (s *ProjectService) previewLPFeeCollection(projectAddress string, useCache 
 }
 
 func (s *ProjectService) fetchLPFeeCollectionPreview(projectAddress string) (*models.LPFeeCollectPreview, error) {
-	reader, err := chain.NewRPCProjectChainReader(chainRPCURL(), chainID())
+	reader, err := chain.NewRPCProjectChainReader(chainRPCURL(), chainID(), chainUniswapV4StateView())
 	if err != nil {
 		return nil, err
 	}
@@ -1381,7 +1381,7 @@ func (s *ProjectService) GetProjectMetrics(projectAddress string) (*models.Proje
 
 func (s *ProjectService) GetOnChainState(projectAddress string) (*models.OnChainProjectState, error) {
 	if chainEnabled() {
-		reader, err := chain.NewRPCProjectChainReader(chainRPCURL(), chainID())
+		reader, err := chain.NewRPCProjectChainReader(chainRPCURL(), chainID(), chainUniswapV4StateView())
 		if err == nil {
 			state, err := reader.GetProjectState(projectAddress)
 			if err == nil {
@@ -1413,7 +1413,7 @@ func (s *ProjectService) GetUserPosition(projectAddress, address string) (*model
 	}
 
 	if chainEnabled() {
-		reader, err := chain.NewRPCProjectChainReader(chainRPCURL(), chainID())
+		reader, err := chain.NewRPCProjectChainReader(chainRPCURL(), chainID(), chainUniswapV4StateView())
 		if err == nil {
 			position, err := reader.GetUserPosition(projectAddress, address)
 			if err == nil && position != nil {
@@ -1453,7 +1453,7 @@ func (s *ProjectService) GetUserPortfolio(address string) (*models.UserPortfolio
 			return nil, err
 		}
 		if portfolio != nil && chainEnabled() && len(portfolio.Positions) > 0 {
-			reader, readerErr := chain.NewRPCProjectChainReader(chainRPCURL(), chainID())
+			reader, readerErr := chain.NewRPCProjectChainReader(chainRPCURL(), chainID(), chainUniswapV4StateView())
 			if readerErr != nil {
 				return nil, readerErr
 			}
@@ -1490,7 +1490,7 @@ func (s *ProjectService) GetCreatedProjects(address string) (*models.CreatedProj
 		if err != nil || result == nil || !chainEnabled() {
 			return result, err
 		}
-		reader, err := chain.NewRPCProjectChainReader(chainRPCURL(), chainID())
+		reader, err := chain.NewRPCProjectChainReader(chainRPCURL(), chainID(), chainUniswapV4StateView())
 		if err != nil {
 			return nil, err
 		}
@@ -1610,7 +1610,7 @@ func (s *ProjectService) GetProjectGovernance(projectAddress string, limit int, 
 			return resp, err
 		}
 		if governanceNodeTokenUnitMissing(resp.NodeTokenUnit) && chainEnabled() {
-			if reader, readerErr := chain.NewRPCProjectChainReader(chainRPCURL(), chainID()); readerErr == nil {
+			if reader, readerErr := chain.NewRPCProjectChainReader(chainRPCURL(), chainID(), chainUniswapV4StateView()); readerErr == nil {
 				if nodeTokenUnit, unitErr := reader.GetNodeTokenUnit(projectAddress); unitErr == nil && !governanceNodeTokenUnitMissing(nodeTokenUnit) {
 					rewrapGovernanceVotingDisplay(resp, nodeTokenUnit)
 				}
@@ -1758,6 +1758,10 @@ func chainEnabled() bool {
 
 func chainRPCURL() string {
 	return strings.TrimSpace(web.AppConfig.DefaultString("chain_rpc_url", ""))
+}
+
+func chainUniswapV4StateView() string {
+	return strings.TrimSpace(web.AppConfig.DefaultString("chain_uniswap_v4_state_view", ""))
 }
 
 func chainPlatformContract() string {

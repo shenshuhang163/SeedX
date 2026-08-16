@@ -2100,6 +2100,15 @@ func (r *IndexerRepository) SaveOnChainStateWithHistoryInterval(state models.OnC
 	if state.BlockNumber == 0 {
 		return errors.New("on-chain state missing block number")
 	}
+	if strings.TrimSpace(state.MarketPrice) == "" {
+		state.MarketPrice = state.CurrentPrice
+	}
+	if strings.TrimSpace(state.MarketPriceSource) == "" {
+		state.MarketPriceSource = "bonding_curve"
+	}
+	if state.MarketPriceSnapshotBlock == 0 {
+		state.MarketPriceSnapshotBlock = state.BlockNumber
+	}
 	r.hydratePrivatePolicyState(&state)
 	raw, _ := json.Marshal(state)
 	projectAddress := strings.ToLower(state.ProjectAddress)
@@ -2115,14 +2124,17 @@ func (r *IndexerRepository) SaveOnChainStateWithHistoryInterval(state models.OnC
 	if writeOnChainSnapshot {
 		_, err = r.store.DB().Exec(`
 		INSERT INTO project_onchain_snapshots (
-			project_address, block_number, project_state, current_price, floor_price,
+			project_address, block_number, project_state, current_price, market_price, market_price_source, market_price_live, floor_price,
 			supply_total, supply_user_total, supply_node, supply_pledged, floor_pool,
 			market_pool, reserve_cash, ratchet_threshold, raw_json
 		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON))
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON))
 		ON DUPLICATE KEY UPDATE
 			project_state = VALUES(project_state),
 			current_price = VALUES(current_price),
+			market_price = VALUES(market_price),
+			market_price_source = VALUES(market_price_source),
+			market_price_live = VALUES(market_price_live),
 			floor_price = VALUES(floor_price),
 			supply_total = VALUES(supply_total),
 			supply_user_total = VALUES(supply_user_total),
@@ -2134,7 +2146,7 @@ func (r *IndexerRepository) SaveOnChainStateWithHistoryInterval(state models.OnC
 			ratchet_threshold = VALUES(ratchet_threshold),
 			raw_json = VALUES(raw_json),
 			synced_at = CURRENT_TIMESTAMP(3)
-		`, projectAddress, state.BlockNumber, state.ProjectState, state.CurrentPrice, state.FloorPrice,
+		`, projectAddress, state.BlockNumber, state.ProjectState, state.CurrentPrice, state.MarketPrice, state.MarketPriceSource, state.MarketPriceLive, state.FloorPrice,
 			state.SupplyTotal, state.SupplyUserTotal, state.SupplyNode, state.SupplyPledged, state.FloorPool,
 			state.MarketPool, state.ReserveCash, state.RatchetThreshold, string(raw))
 		if err != nil {
@@ -2144,37 +2156,40 @@ func (r *IndexerRepository) SaveOnChainStateWithHistoryInterval(state models.OnC
 
 	_, err = r.store.DB().Exec(`
 		INSERT INTO project_metrics (
-			project_address, p, f, s_total, s_user_total, s_node, s_pledged,
-			floor_pool, market_pool, r_cash, fdv, circulating_market_cap,
+			project_address, p, market_price, market_price_source, market_price_live, f,
+			s_total, s_user_total, s_node, s_pledged, floor_pool, market_pool, r_cash,
+			fdv, circulating_market_cap, locked_market_cap, total_market_cap,
+			circulating_market_cap_pct, locked_market_cap_pct,
 			floor_market_cap, node_progress_pct, block_number
 		)
 		VALUES (
-			?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 			CAST(? AS DECIMAL(36,18)) * CAST(? AS DECIMAL(36,18)),
 			CAST(? AS DECIMAL(36,18)) * CAST(? AS DECIMAL(36,18)),
+			CAST(? AS DECIMAL(36,18)) * (CAST(? AS DECIMAL(36,18)) + CAST(? AS DECIMAL(36,18))),
+			CAST(? AS DECIMAL(36,18)) * CAST(? AS DECIMAL(36,18)),
+			CASE WHEN CAST(? AS DECIMAL(36,18)) > 0 THEN CAST(? AS DECIMAL(36,18)) / CAST(? AS DECIMAL(36,18)) * 100 ELSE 0 END,
+			CASE WHEN CAST(? AS DECIMAL(36,18)) > 0 THEN (CAST(? AS DECIMAL(36,18)) + CAST(? AS DECIMAL(36,18))) / CAST(? AS DECIMAL(36,18)) * 100 ELSE 0 END,
 			CAST(? AS DECIMAL(36,18)) * (CAST(? AS DECIMAL(36,18)) - CAST(? AS DECIMAL(36,18))),
-			?,
-			?
+			?, ?
 		)
 		ON DUPLICATE KEY UPDATE
-			p = VALUES(p),
-			f = VALUES(f),
-			s_total = VALUES(s_total),
-			s_user_total = VALUES(s_user_total),
-			s_node = VALUES(s_node),
-			s_pledged = VALUES(s_pledged),
-			floor_pool = VALUES(floor_pool),
-			market_pool = VALUES(market_pool),
-			r_cash = VALUES(r_cash),
-			fdv = VALUES(fdv),
-			circulating_market_cap = VALUES(circulating_market_cap),
-			floor_market_cap = VALUES(floor_market_cap),
-			node_progress_pct = VALUES(node_progress_pct),
-			block_number = VALUES(block_number),
+			p = VALUES(p), market_price = VALUES(market_price), market_price_source = VALUES(market_price_source),
+			market_price_live = VALUES(market_price_live), f = VALUES(f), s_total = VALUES(s_total),
+			s_user_total = VALUES(s_user_total), s_node = VALUES(s_node), s_pledged = VALUES(s_pledged),
+			floor_pool = VALUES(floor_pool), market_pool = VALUES(market_pool), r_cash = VALUES(r_cash),
+			fdv = VALUES(fdv), circulating_market_cap = VALUES(circulating_market_cap),
+			locked_market_cap = VALUES(locked_market_cap), total_market_cap = VALUES(total_market_cap),
+			circulating_market_cap_pct = VALUES(circulating_market_cap_pct),
+			locked_market_cap_pct = VALUES(locked_market_cap_pct), floor_market_cap = VALUES(floor_market_cap),
+			node_progress_pct = VALUES(node_progress_pct), block_number = VALUES(block_number),
 			updated_at = CURRENT_TIMESTAMP(3)
-	`, projectAddress, state.CurrentPrice, state.FloorPrice, state.SupplyTotal, state.SupplyUserTotal,
-		state.SupplyNode, state.SupplyPledged, state.FloorPool, state.MarketPool, state.ReserveCash,
-		state.CurrentPrice, state.SupplyTotal, state.CurrentPrice, state.SupplyUserTotal,
+	`, projectAddress, state.CurrentPrice, state.MarketPrice, state.MarketPriceSource, state.MarketPriceLive, state.FloorPrice,
+		state.SupplyTotal, state.SupplyUserTotal, state.SupplyNode, state.SupplyPledged, state.FloorPool, state.MarketPool, state.ReserveCash,
+		state.MarketPrice, state.SupplyTotal, state.MarketPrice, state.SupplyUserTotal,
+		state.MarketPrice, state.SupplyNode, state.SupplyPledged, state.MarketPrice, state.SupplyTotal,
+		state.SupplyTotal, state.SupplyUserTotal, state.SupplyTotal,
+		state.SupplyTotal, state.SupplyNode, state.SupplyPledged, state.SupplyTotal,
 		state.FloorPrice, state.SupplyTotal, state.SupplyPledged, state.NodeProgressPct, state.BlockNumber)
 	if err != nil {
 		return err
@@ -2262,7 +2277,7 @@ func (r *IndexerRepository) SaveOnChainStateWithHistoryInterval(state models.OnC
 			last_tx_hash = VALUES(last_tx_hash),
 			summary_json = VALUES(summary_json),
 			updated_at = CURRENT_TIMESTAMP(3)
-	`, projectAddress, state.ProjectState, state.CurrentPrice, state.FloorPrice, state.CurrentPrice, state.SupplyTotal,
+	`, projectAddress, state.ProjectState, state.CurrentPrice, state.FloorPrice, state.MarketPrice, state.SupplyTotal,
 		projectAddress, projectAddress, projectAddress, string(raw))
 	if err != nil {
 		return err

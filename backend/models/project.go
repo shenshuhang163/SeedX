@@ -295,30 +295,38 @@ type TxPreflight struct {
 }
 
 type ProjectListItem struct {
-	ProjectAddress       string `json:"projectAddress"`
-	TokenName            string `json:"tokenName"`
-	TokenSymbol          string `json:"tokenSymbol"`
-	IssuerAddress        string `json:"issuerAddress"`
-	ScaleTier            string `json:"scaleTier"`
-	State                string `json:"state"`
-	CurrentPrice         string `json:"currentPrice"`
-	FloorPrice           string `json:"floorPrice"`
-	CurrentSupply        string `json:"currentSupply"`
-	NodeFundraiseStable  string `json:"nodeFundraiseStable"`
-	CirculatingMarketCap string `json:"circulatingMarketCap"`
-	FDV                  string `json:"fdv"`
-	NodeSold             int64  `json:"nodeSold"`
-	NodeCount            int64  `json:"nodeCount"`
-	NodeProgressPct      string `json:"nodeProgressPct"`
-	CreatedAt            string `json:"createdAt"`
-	UpdatedAt            string `json:"updatedAt"`
-	CurveNodeCount       int    `json:"curveNodeCount"`
-	CurveCurrentSupply   string `json:"curveCurrentSupply"`
-	CurveCurrentPrice    string `json:"curveCurrentPrice"`
-	LogoURL              string `json:"logoUrl"`
-	Website              string `json:"website"`
-	Twitter              string `json:"twitter"`
-	Telegram             string `json:"telegram"`
+	ProjectAddress          string `json:"projectAddress"`
+	TokenName               string `json:"tokenName"`
+	TokenSymbol             string `json:"tokenSymbol"`
+	IssuerAddress           string `json:"issuerAddress"`
+	ScaleTier               string `json:"scaleTier"`
+	State                   string `json:"state"`
+	CurrentPrice            string `json:"currentPrice"`
+	MarketPrice             string `json:"marketPrice"`
+	MarketPriceSource       string `json:"marketPriceSource"`
+	FloorPrice              string `json:"floorPrice"`
+	CurrentSupply           string `json:"currentSupply"`
+	LockedSupply            string `json:"lockedSupply"`
+	NodeFundraiseStable     string `json:"nodeFundraiseStable"`
+	CirculatingMarketCap    string `json:"circulatingMarketCap"`
+	LockedMarketCap         string `json:"lockedMarketCap"`
+	TotalMarketCap          string `json:"totalMarketCap"`
+	MarketCap               string `json:"marketCap"`
+	CirculatingMarketCapPct string `json:"circulatingMarketCapPct"`
+	LockedMarketCapPct      string `json:"lockedMarketCapPct"`
+	FDV                     string `json:"fdv"`
+	NodeSold                int64  `json:"nodeSold"`
+	NodeCount               int64  `json:"nodeCount"`
+	NodeProgressPct         string `json:"nodeProgressPct"`
+	CreatedAt               string `json:"createdAt"`
+	UpdatedAt               string `json:"updatedAt"`
+	CurveNodeCount          int    `json:"curveNodeCount"`
+	CurveCurrentSupply      string `json:"curveCurrentSupply"`
+	CurveCurrentPrice       string `json:"curveCurrentPrice"`
+	LogoURL                 string `json:"logoUrl"`
+	Website                 string `json:"website"`
+	Twitter                 string `json:"twitter"`
+	Telegram                string `json:"telegram"`
 }
 
 type ProjectListResponse struct {
@@ -361,27 +369,37 @@ type ProjectDetail struct {
 }
 
 type ProjectMetrics struct {
-	ProjectAddress       string `json:"projectAddress"`
-	CurrentPrice         string `json:"currentPrice"`
-	FloorPrice           string `json:"floorPrice"`
-	SupplyTotal          string `json:"supplyTotal"`
-	SupplyUserTotal      string `json:"supplyUserTotal"`
-	SupplyNode           string `json:"supplyNode"`
-	SupplyPledged        string `json:"supplyPledged"`
-	FloorPool            string `json:"floorPool"`
-	MarketPool           string `json:"marketPool"`
-	ReserveCash          string `json:"reserveCash"`
-	CirculatingMarketCap string `json:"circulatingMarketCap"`
-	FDV                  string `json:"fdv"`
-	NodeSold             int64  `json:"nodeSold"`
-	NodeCount            int64  `json:"nodeCount"`
-	NodeProgressPct      string `json:"nodeProgressPct"`
-	AvailableReserve     string `json:"availableReserve"`
-	RedeemableValue      string `json:"redeemableValue"`
-	FloorCoverageRatio   string `json:"floorCoverageRatio"`
-	MaxSafeFloor         string `json:"maxSafeFloor"`
-	IsFloorSolvent       bool   `json:"isFloorSolvent"`
-	LastUpdatedAt        string `json:"lastUpdatedAt"`
+	ProjectAddress           string `json:"projectAddress"`
+	CurrentPrice             string `json:"currentPrice"`
+	MarketPrice              string `json:"marketPrice"`
+	MarketPriceSource        string `json:"marketPriceSource"`
+	MarketPriceLive          bool   `json:"marketPriceLive"`
+	MarketPriceSnapshotBlock uint64 `json:"marketPriceSnapshotBlock"`
+	FloorPrice               string `json:"floorPrice"`
+	SupplyTotal              string `json:"supplyTotal"`
+	SupplyUserTotal          string `json:"supplyUserTotal"`
+	SupplyNode               string `json:"supplyNode"`
+	SupplyPledged            string `json:"supplyPledged"`
+	LockedSupply             string `json:"lockedSupply"`
+	FloorPool                string `json:"floorPool"`
+	MarketPool               string `json:"marketPool"`
+	ReserveCash              string `json:"reserveCash"`
+	CirculatingMarketCap     string `json:"circulatingMarketCap"`
+	LockedMarketCap          string `json:"lockedMarketCap"`
+	TotalMarketCap           string `json:"totalMarketCap"`
+	MarketCap                string `json:"marketCap"`
+	CirculatingMarketCapPct  string `json:"circulatingMarketCapPct"`
+	LockedMarketCapPct       string `json:"lockedMarketCapPct"`
+	FDV                      string `json:"fdv"`
+	NodeSold                 int64  `json:"nodeSold"`
+	NodeCount                int64  `json:"nodeCount"`
+	NodeProgressPct          string `json:"nodeProgressPct"`
+	AvailableReserve         string `json:"availableReserve"`
+	RedeemableValue          string `json:"redeemableValue"`
+	FloorCoverageRatio       string `json:"floorCoverageRatio"`
+	MaxSafeFloor             string `json:"maxSafeFloor"`
+	IsFloorSolvent           bool   `json:"isFloorSolvent"`
+	LastUpdatedAt            string `json:"lastUpdatedAt"`
 }
 
 type UserPosition struct {
@@ -645,6 +663,10 @@ type OnChainProjectState struct {
 	AltTokenPerNode            string `json:"altTokenPerNode"`
 	AltTokenPerNodeWei         string `json:"altTokenPerNodeWei"`
 	CurrentPrice               string `json:"currentPrice"`
+	MarketPrice                string `json:"marketPrice"`
+	MarketPriceSource          string `json:"marketPriceSource"`
+	MarketPriceLive            bool   `json:"marketPriceLive"`
+	MarketPriceSnapshotBlock   uint64 `json:"marketPriceSnapshotBlock"`
 	FloorPrice                 string `json:"floorPrice"`
 	SupplyTotal                string `json:"supplyTotal"`
 	SupplyUserTotal            string `json:"supplyUserTotal"`
