@@ -2,6 +2,12 @@ const fs = require("fs");
 const path = require("path");
 const hre = require("hardhat");
 const { computeSourceBundleHash } = require("./lib/source-bundle");
+const {
+  standardProductionCurve,
+  standardProductionParamsHash,
+  STANDARD_CURVE_MODEL,
+  STANDARD_SHOULDER_INTERVALS
+} = require("./lib/curve");
 const { HOOK_FLAGS, ALL_HOOK_MASK } = require("./lib/uniswap-v4-hook");
 const {
   OFFICIAL_UNISWAP_V4,
@@ -77,6 +83,19 @@ async function requireSuccessfulTransaction(deployment, dottedPath) {
   return receipt;
 }
 
+function requireEvent(receipt, contract, eventName) {
+  for (const log of receipt.logs) {
+    if (!sameAddress(log.address, contract.target)) continue;
+    try {
+      const event = contract.interface.parseLog(log);
+      if (event?.name === eventName) return event;
+    } catch {
+      // Ignore unrelated logs from the same transaction.
+    }
+  }
+  fail(`${eventName} is missing from ${receipt.hash}`);
+}
+
 async function main() {
   if (!fs.existsSync(DEPLOYMENT_PATH)) {
     fail(`Missing live Sepolia deployment record: ${DEPLOYMENT_PATH}`);
@@ -136,7 +155,7 @@ async function main() {
     ethers.provider
   );
   const curve = await ethers.getContractAt(
-    "CurveTable",
+    "ChunkedCurveTable",
     deployment.contracts.curveTable,
     ethers.provider
   );
@@ -181,13 +200,31 @@ async function main() {
   const activeLiquidity = await stateView.getLiquidity(poolId);
   const dependencyCodeHashes = await adapter.dependencyCodeHashes();
   const scaleTier = await platform.scaleTiers(deployment.params.scaleTier);
+  const projectTradeAndVesting = await graduated.tradeAndVestingConfig();
+  const nodeSaleCreationBlock = await ethers.provider.getBlock(
+    deployment.transactions.createNodeSaleProject.creation.blockNumber
+  );
+  if (!nodeSaleCreationBlock) {
+    fail("Node-sale Project creation block is unavailable");
+  }
   const permit2Allowance = await permit2.allowance(
     adapter.target,
     stable.target,
     positionManager.target
   );
+  const nodeSubscriber = deployment.params.nodeSubscriber;
+  const nodeSubscriberPosition = await graduated.nodes(nodeSubscriber);
+  const ownerNodePosition = await graduated.nodes(deployment.accounts.owner.address);
   const thirdPartyTokenId =
     deployment.graduationVerification.thirdPartyLp.mint.tokenId;
+  const expectedCurve = standardProductionCurve(10n ** 18n, 10n ** 6n);
+  const expectedCurveParamsHash = standardProductionParamsHash(ethers, expectedCurve.params);
+  const expectedCurvePointsHash = ethers.keccak256(
+    ethers.AbiCoder.defaultAbiCoder().encode(
+      ["uint256[]", "uint256[]"],
+      [expectedCurve.supplies, expectedCurve.prices]
+    )
+  );
   const graduatedTotalSupply = await graduated.totalSupply();
   const classifiedGraduatedSupply =
     (await graduated.supplyUserTotal()) +
@@ -206,6 +243,23 @@ async function main() {
     projectImplementation: await platform.projectImplementation(),
     scaleTierCurve: scaleTier.curveTable,
     scaleTierAdapter: scaleTier.graduationAdapter,
+    scaleTierMaxSingleTradeBps: Number(scaleTier.maxSingleTradeBps),
+    scaleTierNodeSaleDuration: Number(scaleTier.nodeSaleDuration),
+    scaleTierNodeVestingCliffDuration: Number(
+      scaleTier.nodeVestingCliffDuration
+    ),
+    scaleTierNodeVestingTotalDuration: Number(
+      scaleTier.nodeVestingTotalDuration
+    ),
+    projectMaxSingleTradeBps: Number(
+      projectTradeAndVesting.maxSingleTradeBps
+    ),
+    projectNodeVestingCliffDuration: Number(
+      projectTradeAndVesting.nodeVestingCliffDuration
+    ),
+    projectNodeVestingTotalDuration: Number(
+      projectTradeAndVesting.nodeVestingTotalDuration
+    ),
     scaleTierEnabled: scaleTier.enabled,
     curveRegistered: await registry.isRegistered(
       curve.target,
@@ -214,6 +268,13 @@ async function main() {
     ),
     curveParamsHash: await curve.paramsHash(),
     curvePointsHash: await curve.pointsHash(),
+    curveFinalized: await curve.finalized(),
+    curveProductionTable: await curve.productionTable(),
+    curvePointCount: Number(await curve.pointCount()),
+    curvePriceAt30M: (await curve.rawPriceAtSupply(ethers.parseUnits("30000000", 18))).toString(),
+    curvePriceAt60M: (await curve.rawPriceAtSupply(ethers.parseUnits("60000000", 18))).toString(),
+    curvePriceAt300M: (await curve.rawPriceAtSupply(ethers.parseUnits("300000000", 18))).toString(),
+    curvePriceAt600M: (await curve.rawPriceAtSupply(ethers.parseUnits("600000000", 18))).toString(),
     adapterHook: await adapter.hook(),
     adapterPositionManager: await adapter.positionManager(),
     adapterPoolManager: await adapter.poolManager(),
@@ -228,7 +289,13 @@ async function main() {
       (BigInt(hook.target) & ALL_HOOK_MASK) === HOOK_FLAGS,
     positionManagerPoolManager: await positionManager.poolManager(),
     nodeSaleProjectState: Number(await nodeSale.projectState()),
+    nodeSaleDeadline: (await nodeSale.nodeSaleDeadline()).toString(),
+    expectedNodeSaleDeadline: (
+      BigInt(nodeSaleCreationBlock.timestamp) +
+      BigInt(deployment.params.timeConfig.nodeSaleDuration)
+    ).toString(),
     graduationProjectState: Number(await graduated.projectState()),
+    graduationIssuer: await graduated.issuer(),
     graduationProjectStable: await graduated.stableToken(),
     graduationProjectAdapter: await graduated.graduationAdapter(),
     graduationProjectHook: await graduated.graduationHookOrLock(),
@@ -241,6 +308,20 @@ async function main() {
     graduationStableBalance: (
       await stable.balanceOf(graduated.target)
     ).toString(),
+    nodeSubscriber,
+    nodeSubscriberClaimableFees: (
+      await graduated.claimableFees(nodeSubscriber)
+    ).toString(),
+    nodeSubscriberClaimableTaxes: (
+      await graduated.claimableTaxes(nodeSubscriber)
+    ).toString(),
+    nodeSubscriberStableBalance: (
+      await stable.balanceOf(nodeSubscriber)
+    ).toString(),
+    nodeSubscriberLocked: nodeSubscriberPosition.totalLocked.toString(),
+    nodeSubscriberClaimed: nodeSubscriberPosition.claimed.toString(),
+    nodeSubscriberIsPresaleNode: nodeSubscriberPosition.isPresaleNode,
+    ownerNodeLocked: ownerNodePosition.totalLocked.toString(),
     poolId,
     sqrtPriceX96: slot0.sqrtPriceX96.toString(),
     activeLiquidity: activeLiquidity.toString(),
@@ -289,8 +370,50 @@ async function main() {
     ) ||
     !sameAddress(checks.scaleTierCurve, curve.target) ||
     !sameAddress(checks.scaleTierAdapter, adapter.target) ||
+    checks.scaleTierMaxSingleTradeBps !== 10_000 ||
+    checks.scaleTierMaxSingleTradeBps !==
+      Number(deployment.params.maxSingleTradeBps) ||
+    checks.scaleTierNodeSaleDuration !== 7 * 24 * 60 * 60 ||
+    checks.scaleTierNodeSaleDuration !==
+      Number(deployment.params.timeConfig.nodeSaleDuration) ||
+    checks.scaleTierNodeVestingCliffDuration !== 120 ||
+    checks.scaleTierNodeVestingCliffDuration !==
+      Number(deployment.params.timeConfig.nodeVestingCliffDuration) ||
+    checks.scaleTierNodeVestingTotalDuration !== 1200 ||
+    checks.scaleTierNodeVestingTotalDuration !==
+      Number(deployment.params.timeConfig.nodeVestingTotalDuration) ||
+    checks.projectMaxSingleTradeBps !== checks.scaleTierMaxSingleTradeBps ||
+    checks.projectMaxSingleTradeBps !==
+      Number(deployment.verification.contractFixes.config.maxSingleTradeBps) ||
+    checks.projectNodeVestingCliffDuration !==
+      checks.scaleTierNodeVestingCliffDuration ||
+    checks.projectNodeVestingCliffDuration !==
+      Number(
+        deployment.verification.contractFixes.config
+          .nodeVestingCliffDuration
+      ) ||
+    checks.projectNodeVestingTotalDuration !==
+      checks.scaleTierNodeVestingTotalDuration ||
+    checks.projectNodeVestingTotalDuration !==
+      Number(
+        deployment.verification.contractFixes.config
+          .nodeVestingTotalDuration
+      ) ||
     checks.scaleTierEnabled !== true ||
     checks.curveRegistered !== true ||
+    checks.curveFinalized !== true ||
+    checks.curveProductionTable !== true ||
+    checks.curvePointCount !== 513 ||
+    checks.curvePriceAt30M !== "1000" ||
+    checks.curvePriceAt60M !== "2000" ||
+    checks.curvePriceAt300M !== "10000" ||
+    checks.curvePriceAt600M !== "20000" ||
+    deployment.params.curveModel !== STANDARD_CURVE_MODEL ||
+    Number(deployment.params.curveShoulderIntervals) !== STANDARD_SHOULDER_INTERVALS ||
+    deployment.params.curveTokenUnit !== (10n ** 18n).toString() ||
+    deployment.params.curveStableUnit !== (10n ** 6n).toString() ||
+    !equalHash(checks.curveParamsHash, expectedCurveParamsHash) ||
+    !equalHash(checks.curvePointsHash, expectedCurvePointsHash) ||
     !equalHash(checks.curveParamsHash, deployment.params.curveParamsHash) ||
     !equalHash(checks.curvePointsHash, deployment.params.curvePointsHash) ||
     !sameAddress(checks.adapterHook, hook.target) ||
@@ -318,7 +441,9 @@ async function main() {
       deployment.officialUniswapV4.poolManager
     ) ||
     checks.nodeSaleProjectState !== 0 ||
+    checks.nodeSaleDeadline !== checks.expectedNodeSaleDeadline ||
     checks.graduationProjectState !== 4 ||
+    !sameAddress(checks.graduationIssuer, deployment.accounts.owner.address) ||
     !sameAddress(checks.graduationProjectStable, stable.target) ||
     !sameAddress(checks.graduationProjectAdapter, adapter.target) ||
     !sameAddress(checks.graduationProjectHook, hook.target) ||
@@ -331,7 +456,24 @@ async function main() {
     checks.graduationClassifiedSupply !==
       deployment.graduationVerification.lpFeeDistribution.classifiedSupplyAfter ||
     checks.graduationStableBalance !==
-      deployment.graduationVerification.lpFeeDistribution.projectStableAfter ||
+      deployment.graduationVerification.lpFeeDistribution
+        .projectStableAfterNodeClaim ||
+    !sameAddress(checks.nodeSubscriber, deployment.accounts.users[0].address) ||
+    !sameAddress(
+      checks.nodeSubscriber,
+      deployment.graduationVerification.lpFeeDistribution.nodeSubscriber
+    ) ||
+    checks.nodeSubscriberClaimableFees !==
+      deployment.graduationVerification.lpFeeDistribution.nodeClaim
+        .claimableAfter ||
+    checks.nodeSubscriberClaimableTaxes !== "0" ||
+    checks.nodeSubscriberStableBalance !==
+      deployment.graduationVerification.lpFeeDistribution.nodeClaim.stableAfter ||
+    BigInt(checks.nodeSubscriberLocked) === 0n ||
+    checks.nodeSubscriberClaimed !==
+      deployment.verification.contractFixes.vesting.partialClaim.claimedAfter ||
+    checks.nodeSubscriberIsPresaleNode !== true ||
+    checks.ownerNodeLocked !== "0" ||
     slot0.sqrtPriceX96 === 0n ||
     activeLiquidity === 0n ||
     !sameAddress(position.project, graduated.target) ||
@@ -376,6 +518,10 @@ async function main() {
     fail(`Sepolia verification failed:\n${JSON.stringify(checks, null, 2)}`);
   }
 
+  const productionCurveAppendTransactions =
+    deployment.transactions.productionCurve.appendPoints.map(
+      (_, index) => `transactions.productionCurve.appendPoints.${index}`
+    );
   const criticalTransactions = [
     "transactions.deployments.usdGTest",
     "transactions.deployments.curveTableRegistry",
@@ -383,17 +529,204 @@ async function main() {
     "transactions.deployments.seedXProjectImplementation",
     "transactions.deployments.platformMultisig",
     "transactions.deployments.seedXPlatform",
+    "transactions.productionCurve.create",
+    ...productionCurveAppendTransactions,
+    "transactions.productionCurve.finalize",
+    "transactions.productionCurve.register",
+    "transactions.configureTier",
     "transactions.createGraduationProject.creation",
     "transactions.graduation.trigger",
     "transactions.graduation.execute",
+    "transactions.graduation.contractFixes.disabledLimitApproval",
+    "transactions.graduation.contractFixes.disabledLimitTrade",
+    "transactions.graduation.contractFixes.zeroCostTransfer",
+    "transactions.graduation.contractFixes.profitTaxSell",
+    "transactions.graduation.contractFixes.nodeClaimTaxes",
+    "transactions.contractFixes.partialNodeUnlock",
     "transactions.graduation.thirdPartyLp.mint",
     "transactions.graduation.thirdPartyLp.remove",
     "transactions.graduation.collectAndDistribute",
+    "transactions.graduation.nodeClaimFees",
     "graduationVerification.swaps.tokenToStable.execution",
     "graduationVerification.swaps.stableToToken.execution"
   ];
+  const criticalReceipts = {};
   for (const dottedPath of criticalTransactions) {
-    await requireSuccessfulTransaction(deployment, dottedPath);
+    criticalReceipts[dottedPath] = await requireSuccessfulTransaction(
+      deployment,
+      dottedPath
+    );
+  }
+  const triggerReceipt =
+    criticalReceipts["transactions.graduation.trigger"];
+  if (!sameAddress(triggerReceipt.from, checks.graduationIssuer)) {
+    fail("Graduation trigger transaction was not sent by the Project issuer");
+  }
+  const executeReceipt =
+    criticalReceipts["transactions.graduation.execute"];
+  if (
+    sameAddress(executeReceipt.from, checks.graduationIssuer) ||
+    !sameAddress(executeReceipt.from, deployment.accounts.users[2].address)
+  ) {
+    fail("Graduation execution was not completed by the recorded non-issuer test account");
+  }
+  const disabledLimitEvent = requireEvent(
+    criticalReceipts[
+      "transactions.graduation.contractFixes.disabledLimitTrade"
+    ],
+    graduated,
+    "PledgeCreated"
+  );
+  const disabledLimitApprovalEvent = requireEvent(
+    criticalReceipts[
+      "transactions.graduation.contractFixes.disabledLimitApproval"
+    ],
+    stable,
+    "Approval"
+  );
+  const taxEvent = requireEvent(
+    criticalReceipts["transactions.graduation.contractFixes.profitTaxSell"],
+    graduated,
+    "ProfitTaxCharged"
+  );
+  const taxClaimEvent = requireEvent(
+    criticalReceipts["transactions.graduation.contractFixes.nodeClaimTaxes"],
+    graduated,
+    "TaxesClaimed"
+  );
+  const unlockEvent = requireEvent(
+    criticalReceipts["transactions.contractFixes.partialNodeUnlock"],
+    graduated,
+    "UnlockedClaimed"
+  );
+  const feeClaimReceipt =
+    criticalReceipts["transactions.graduation.nodeClaimFees"];
+  const feeClaimEvent = requireEvent(
+    feeClaimReceipt,
+    graduated,
+    "FeesClaimed"
+  );
+  const fixEvidence = deployment.verification.contractFixes;
+  const tradeLimitEvidence = fixEvidence.tradeLimit;
+  const limitPlan = tradeLimitEvidence?.plan;
+  const disabledLimit = tradeLimitEvidence?.disabled;
+  const disabledLimitApprovalReceipt =
+    criticalReceipts[
+      "transactions.graduation.contractFixes.disabledLimitApproval"
+    ];
+  const disabledLimitReceipt =
+    criticalReceipts[
+      "transactions.graduation.contractFixes.disabledLimitTrade"
+    ];
+  const disabledLimitApprovalTransaction = getPath(
+    deployment,
+    "transactions.graduation.contractFixes.disabledLimitApproval"
+  );
+  const disabledLimitTransaction = getPath(
+    deployment,
+    "transactions.graduation.contractFixes.disabledLimitTrade"
+  );
+  const disabledLimitSupplyAfter = await graduated.totalSupply({
+    blockTag: disabledLimitReceipt.blockNumber
+  });
+  const disabledLimitSupplyBefore = await graduated.totalSupply({
+    blockTag: disabledLimitReceipt.blockNumber - 1
+  });
+  const supplyBeforeDisabledLimit = BigInt(limitPlan?.supplyBefore);
+  const requestedTokenAmount = BigInt(limitPlan?.requestedTokenAmount);
+  const requestedTokenBps = BigInt(limitPlan?.requestedTokenBps);
+  const boughtToken = BigInt(disabledLimit?.boughtToken);
+  const pledgedToken = BigInt(disabledLimit?.pledgedToken);
+  const userPay = BigInt(disabledLimit?.userPay);
+  const curveCost = await curve.buyCost(
+    disabledLimitSupplyBefore,
+    requestedTokenAmount,
+    disabledLimitEvent.args.floorPrice,
+    { blockTag: disabledLimitReceipt.blockNumber - 1 }
+  );
+  const buyFeeRate = await graduated.buyFeeRate({
+    blockTag: disabledLimitReceipt.blockNumber - 1
+  });
+  const fee = (curveCost * buyFeeRate + 999_999n) / 1_000_000n;
+  const borrowLimit = pledgedToken * disabledLimitEvent.args.floorPrice / 10n ** 18n;
+  const borrowed = borrowLimit < curveCost ? borrowLimit : curveCost;
+  const expectedUserPay = curveCost - borrowed + fee;
+  if (
+    Number(limitPlan?.maxSingleTradeBps) !== 10_000 ||
+    disabledLimitSupplyBefore !== supplyBeforeDisabledLimit ||
+    requestedTokenBps !== 15_000n ||
+    requestedTokenAmount !==
+      supplyBeforeDisabledLimit * requestedTokenBps / 10_000n ||
+    requestedTokenAmount <= supplyBeforeDisabledLimit ||
+    boughtToken !== requestedTokenAmount ||
+    boughtToken <= supplyBeforeDisabledLimit ||
+    pledgedToken !== BigInt(limitPlan?.pledgeToken) ||
+    userPay !== BigInt(limitPlan?.userPay) ||
+    curveCost !== BigInt(limitPlan?.curveCost) ||
+    fee !== BigInt(limitPlan?.fee) ||
+    borrowed !== BigInt(limitPlan?.borrowed) ||
+    expectedUserPay !== userPay ||
+    disabledLimitEvent.args.boughtToken !== boughtToken ||
+    disabledLimitEvent.args.pledgedToken !== pledgedToken ||
+    disabledLimitEvent.args.userPay !== userPay ||
+    disabledLimitEvent.args.borrowed !== borrowed ||
+    disabledLimitApprovalEvent.args.value !== userPay ||
+    !sameAddress(
+      disabledLimitApprovalEvent.args.owner,
+      deployment.accounts.users[1].address
+    ) ||
+    !sameAddress(
+      disabledLimitApprovalEvent.args.spender,
+      graduated.target
+    ) ||
+    !sameAddress(
+      disabledLimitEvent.args.user,
+      deployment.accounts.users[1].address
+    ) ||
+    BigInt(disabledLimit?.supplyAfter) !==
+      supplyBeforeDisabledLimit + boughtToken ||
+    disabledLimitSupplyAfter !== BigInt(disabledLimit?.supplyAfter) ||
+    !equalHash(
+      disabledLimit?.approvalTxHash,
+      disabledLimitApprovalReceipt.hash
+    ) ||
+    !equalHash(disabledLimit?.txHash, disabledLimitReceipt.hash) ||
+    !equalHash(
+      disabledLimitApprovalTransaction.txHash,
+      disabledLimitApprovalReceipt.hash
+    ) ||
+    !equalHash(
+      disabledLimitTransaction.txHash,
+      disabledLimitReceipt.hash
+    ) ||
+    Number(disabledLimit?.blockNumber) !== disabledLimitReceipt.blockNumber ||
+    Number(disabledLimitTransaction.blockNumber) !==
+      disabledLimitReceipt.blockNumber ||
+    Number(disabledLimitApprovalTransaction.blockNumber) !==
+      disabledLimitApprovalReceipt.blockNumber ||
+    disabledLimitApprovalReceipt.blockNumber > disabledLimitReceipt.blockNumber
+  ) {
+    fail("Sepolia disabled single-trade limit evidence is invalid");
+  }
+  const feeClaimEvidence =
+    deployment.graduationVerification.lpFeeDistribution.nodeClaim;
+  const feeClaimTransaction = deployment.transactions.graduation.nodeClaimFees;
+  if (
+    taxEvent.args.costBasisPortion !== 0n ||
+    taxEvent.args.tax !== BigInt(fixEvidence.profitTax.result.tax) ||
+    taxEvent.args.nodePart !== BigInt(fixEvidence.profitTax.result.nodePart) ||
+    taxClaimEvent.args.amount !==
+      BigInt(fixEvidence.profitTax.result.nodeClaimed) ||
+    unlockEvent.args.tokenAmount !==
+      BigInt(fixEvidence.vesting.partialClaim.claimedAmount) ||
+    !sameAddress(feeClaimEvent.args.user, checks.nodeSubscriber) ||
+    feeClaimEvent.args.amount !== BigInt(feeClaimEvidence.claimedAmount) ||
+    !equalHash(feeClaimEvidence.txHash, feeClaimReceipt.hash) ||
+    !equalHash(feeClaimTransaction.txHash, feeClaimReceipt.hash) ||
+    Number(feeClaimEvidence.blockNumber) !== feeClaimReceipt.blockNumber ||
+    Number(feeClaimTransaction.blockNumber) !== feeClaimReceipt.blockNumber
+  ) {
+    fail("Sepolia contract-fix transaction events do not match the manifest");
   }
 
   console.log(

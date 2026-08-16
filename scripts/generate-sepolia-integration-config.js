@@ -33,22 +33,65 @@ function buildIntegrationConfig(deployment) {
       platformAddress: contracts.seedXPlatform,
       platformMultisig: contracts.platformMultisig,
       curveTableRegistry: contracts.curveTableRegistry,
+      curveTable: contracts.curveTable,
       projectImplementation: contracts.seedXProjectImplementation,
       projectRules: contracts.seedXProjectRules,
       graduationAdapter: contracts.uniswapV4GraduationAdapter,
       uniswapV4Hook: contracts.seedXUniswapV4Hook
     },
+    scaleTier: {
+      name: deployment.params.scaleTierName,
+      id: deployment.params.scaleTier,
+      maxSingleTradeBps: deployment.params.maxSingleTradeBps,
+      nodeSaleDuration: deployment.params.timeConfig.nodeSaleDuration,
+      nodeVestingCliffDuration:
+        deployment.params.timeConfig.nodeVestingCliffDuration,
+      nodeVestingTotalDuration:
+        deployment.params.timeConfig.nodeVestingTotalDuration
+    },
+    curve: {
+      model: deployment.params.curveModel,
+      productionTable: deployment.params.curveProductionTable,
+      pointCount: deployment.params.curvePointCount,
+      shoulderIntervals: deployment.params.curveShoulderIntervals,
+      tokenUnit: deployment.params.curveTokenUnit,
+      stableUnit: deployment.params.curveStableUnit,
+      paramsHash: deployment.params.curveParamsHash,
+      pointsHash: deployment.params.curvePointsHash,
+      parameters: deployment.params.curveParameters
+    },
     projects: {
       nodeSale: {
         symbol: "SXSN",
-        address: contracts.demoNodeSaleProjectSXSN
+        address: contracts.demoNodeSaleProjectSXSN,
+        issuer: deployment.accounts.owner.address
       },
       graduation: {
         symbol: "SXSG",
         address: contracts.demoGraduationProjectSXSG,
+        issuer: deployment.accounts.owner.address,
+        nodeSubscriber: deployment.params.nodeSubscriber,
         poolId: deployment.graduationVerification.poolId,
         lpNftTokenId: deployment.graduationVerification.tokenId
       }
+    },
+    projectReadApi: {
+      pledgePosition: "pledgePosition(address):(uint256,uint256,uint256)",
+      tradeAndVestingConfig:
+        "tradeAndVestingConfig():(uint16,uint256,uint256)",
+      currentPrice: "currentPrice():uint256",
+      issuer: "issuer():address",
+      curveTable: "curveTable():address",
+      nodeSaleDeadline: "nodeSaleDeadline():uint256",
+      claimableFees: "claimableFees(address):uint256",
+      claimableTaxes: "claimableTaxes(address):uint256",
+      parameterSource:
+        "Read each Project's frozen maxSingleTradeBps and node vesting durations from tradeAndVestingConfig(); use SeedXPlatform.scaleTiers(scaleTier) only for current Tier defaults."
+    },
+    graduationPermissions: {
+      triggerGraduation: "issuer-only",
+      executeGraduation: "permissionless-when-ready",
+      issuerGetter: "issuer()"
     },
     officialUniswapV4: {
       poolManager: uniswap.poolManager,

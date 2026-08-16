@@ -39,6 +39,9 @@ async function deployGovernanceFixture(configOverrides = {}) {
     fOpen: units("0.001"),
     nodeSaleDuration: 7 * DAY,
     maxNodePurchaseBps: 200,
+    maxSingleTradeBps: 100,
+    nodeVestingCliffDuration: 30 * DAY,
+    nodeVestingTotalDuration: 365 * DAY,
     governanceVotingPeriod: 7 * DAY,
     governanceTimelock: DAY,
     graduationMinTradingDuration: 180 * DAY,
@@ -179,5 +182,33 @@ describe("SeedXProject governance", function () {
 
     await expect(project.connect(outsider).vote(1, true))
       .to.be.revertedWithCustomError(project, "NoVotingPower");
+  });
+
+  it("gives an active lock voting power only for later proposals and removes full-node status after release", async function () {
+    const { project, outsider, node } = await deployGovernanceFixture();
+    const nodeUnit = await project.nodeTokenUnit();
+
+    await project.connect(outsider).buy(units("100"), 0);
+    await project.connect(outsider).buy(units("10"), 0);
+    await project.connect(node).createProposal(1, 24_000);
+    await project.connect(outsider).lockNode(nodeUnit);
+
+    await expect(project.connect(outsider).vote(1, true))
+      .to.be.revertedWithCustomError(project, "NoVotingPower");
+
+    await expect(project.connect(outsider).createProposal(2, 24_000))
+      .to.emit(project, "ProposalCreated");
+    await expect(project.connect(outsider).vote(2, true))
+      .to.emit(project, "VoteCast")
+      .withArgs(2, outsider.address, true, nodeUnit);
+
+    await network.provider.send("evm_increaseTime", [30 * DAY + 1]);
+    await network.provider.send("evm_mine");
+    await expect(project.connect(outsider).claimUnlocked())
+      .to.emit(project, "UnlockedClaimed");
+    const position = await project.nodes(outsider.address);
+    expect(position.totalLocked - position.claimed).to.be.lt(nodeUnit);
+    await expect(project.connect(outsider).createProposal(3, 100_000))
+      .to.be.revertedWithCustomError(project, "NotFullNode");
   });
 });

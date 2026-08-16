@@ -176,6 +176,9 @@ describe("UniswapV4GraduationAdapter", function () {
       fOpen: usd6("0.001"),
       nodeSaleDuration: 7 * 24 * 60 * 60,
       maxNodePurchaseBps: 10_000,
+      maxSingleTradeBps: 100,
+      nodeVestingCliffDuration: 30 * 24 * 60 * 60,
+      nodeVestingTotalDuration: 365 * 24 * 60 * 60,
       governanceVotingPeriod: 1,
       governanceTimelock: 1,
       graduationMinTradingDuration: 1,
@@ -209,7 +212,7 @@ describe("UniswapV4GraduationAdapter", function () {
     await project.connect(issuer).claimFees();
     await project.connect(platform).claimFees();
     await mineAfter(31);
-    await project.connect(caller).triggerGraduation();
+    await project.connect(issuer).triggerGraduation();
     await mineAfter(2);
 
     const migratedCash = await project.reserveCash();

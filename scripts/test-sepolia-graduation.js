@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const hre = require("hardhat");
 const { HOOK_FLAGS, ALL_HOOK_MASK } = require("./lib/uniswap-v4-hook");
+const { computeSourceBundleHash } = require("./lib/source-bundle");
 
 const { ethers } = hre;
 
@@ -112,9 +113,25 @@ async function checkpointedTransaction(
       console.log(`${label}: waiting for submitted transaction ${record.txHash}`);
       receipt = await ethers.provider.waitForTransaction(record.txHash, 1, 300_000);
     }
-  } else {
+    if (receipt?.status !== 1) {
+      const failedAttempt = {
+        ...record,
+        ...transactionRecord(receipt, { status: "failed" })
+      };
+      record = {
+        failedAttempts: [...(record.failedAttempts || []), failedAttempt]
+      };
+      setNested(deployment, pathParts, record);
+      saveDeployment(deployment);
+      console.log(`${label}: retrying after failed transaction ${receipt.hash}`);
+      receipt = null;
+    }
+  }
+
+  if (!receipt) {
     const transaction = await transactionFactory();
     record = {
+      ...record,
       txHash: transaction.hash,
       status: "submitted",
       submittedAt: new Date().toISOString()
@@ -319,6 +336,28 @@ function collectHexPayloads(value, output = [], seen = new Set()) {
     }
   }
   return output;
+}
+
+async function expectCustomError(action, contract, errorName) {
+  let caught;
+  try {
+    await action();
+  } catch (error) {
+    caught = error;
+  }
+  if (!caught) throw new Error(`Expected ${errorName} revert`);
+  const selector = contract.interface.getError(errorName).selector;
+  const revertData = collectHexPayloads(caught).find(
+    (payload) => payload.slice(0, 10).toLowerCase() === selector.toLowerCase()
+  );
+  if (!revertData && caught.revert?.name !== errorName) {
+    throw new Error(`${errorName} selector missing from revert`);
+  }
+  return {
+    errorName,
+    selector,
+    revertData: revertData || selector
+  };
 }
 
 async function verifyProtocolPositionRemovalLock({
@@ -935,8 +974,294 @@ async function removeThirdPartyPosition({
   return result;
 }
 
+async function verifyContractFixes({
+  deployment,
+  owner,
+  userA,
+  userB,
+  userC,
+  stable,
+  project,
+  curve
+}) {
+  const progressPath = ["graduationProgress", "contractFixes"];
+  let progress = getNested(deployment, progressPath);
+  if (!progress) {
+    progress = {};
+    setNested(deployment, progressPath, progress);
+    saveDeployment(deployment);
+  }
+
+  let limitPlan = progress.tradeLimit?.plan;
+  if (!limitPlan) {
+    const supplyBefore = await project.totalSupply();
+    // Exceed the pre-trade supply while staying inside the production curve's flat segment.
+    const requestedTokenBps = 15_000n;
+    const requestedTokenAmount = supplyBefore * requestedTokenBps / 10_000n;
+    const userBBalance = await project.balanceOf(userB.address);
+    const pledgeToken = userBBalance / 2n < requestedTokenAmount
+      ? userBBalance / 2n
+      : requestedTokenAmount;
+    const floorPrice = await project.floorPrice();
+    const curveCost = await curve.buyCost(
+      supplyBefore,
+      requestedTokenAmount,
+      floorPrice
+    );
+    const buyFeeRate = await project.buyFeeRate();
+    const fee = (curveCost * buyFeeRate + 999_999n) / 1_000_000n;
+    const borrowLimit = pledgeToken * floorPrice / 10n ** 18n;
+    const borrowed = borrowLimit < curveCost ? borrowLimit : curveCost;
+    const userPay = curveCost - borrowed + fee;
+    if (
+      BigInt(deployment.params.maxSingleTradeBps) !== 10_000n ||
+      requestedTokenAmount <= supplyBefore ||
+      pledgeToken === 0n ||
+      pledgeToken > userBBalance ||
+      userPay < curveCost * 20n / 100n ||
+      curveCost + fee > await project.maxSingleBuy() ||
+      userPay > await stable.balanceOf(userB.address)
+    ) {
+      throw new Error("UserB cannot execute the disabled trade-limit proof");
+    }
+    limitPlan = {
+      maxSingleTradeBps: deployment.params.maxSingleTradeBps,
+      supplyBefore: supplyBefore.toString(),
+      requestedTokenBps: requestedTokenBps.toString(),
+      requestedTokenAmount: requestedTokenAmount.toString(),
+      pledgeToken: pledgeToken.toString(),
+      curveCost: curveCost.toString(),
+      fee: fee.toString(),
+      borrowed: borrowed.toString(),
+      userPay: userPay.toString()
+    };
+    progress.tradeLimit = { plan: limitPlan };
+    saveDeployment(deployment);
+  }
+  const limitApproval = await checkpointedTransaction(
+    deployment,
+    ["transactions", "graduation", "contractFixes", "disabledLimitApproval"],
+    "Approve disabled-limit pledge-buy",
+    () =>
+      stable
+        .connect(userB)
+        .approve(project.target, BigInt(limitPlan.userPay))
+  );
+  const disabledLimitBuy = await checkpointedTransaction(
+    deployment,
+    ["transactions", "graduation", "contractFixes", "disabledLimitTrade"],
+    "Execute greater-than-100% disabled-limit pledge-buy",
+    async () => {
+      const buyer = project.connect(userB);
+      const args = [
+        BigInt(limitPlan.pledgeToken),
+        BigInt(limitPlan.requestedTokenAmount),
+        BigInt(limitPlan.userPay)
+      ];
+      await buyer.pledgeBuy.staticCall(...args);
+      const gasEstimate = await buyer.pledgeBuy.estimateGas(...args);
+      return buyer.pledgeBuy(...args, {
+        gasLimit: (gasEstimate * 130n + 99n) / 100n
+      });
+    }
+  );
+  const disabledLimitPledge = parseEvent(
+    disabledLimitBuy.receipt,
+    project,
+    "PledgeCreated"
+  );
+  const supplyAfterDisabledLimit = await project.totalSupply({
+    blockTag: disabledLimitBuy.blockNumber
+  });
+  if (
+    disabledLimitPledge.args.boughtToken !==
+      BigInt(limitPlan.requestedTokenAmount) ||
+    disabledLimitPledge.args.boughtToken <= BigInt(limitPlan.supplyBefore) ||
+    supplyAfterDisabledLimit - BigInt(limitPlan.supplyBefore) !==
+      BigInt(limitPlan.requestedTokenAmount)
+  ) {
+    throw new Error("Disabled single-trade percentage-limit proof failed");
+  }
+  progress.tradeLimit.disabled = {
+    supplyAfter: supplyAfterDisabledLimit.toString(),
+    boughtToken: disabledLimitPledge.args.boughtToken.toString(),
+    pledgedToken: disabledLimitPledge.args.pledgedToken.toString(),
+    userPay: disabledLimitPledge.args.userPay.toString(),
+    approvalTxHash: limitApproval.txHash,
+    txHash: disabledLimitBuy.txHash,
+    blockNumber: disabledLimitBuy.blockNumber
+  };
+  saveDeployment(deployment);
+
+  let taxPlan = progress.profitTax?.plan;
+  if (!taxPlan) {
+    const userBBalance = await project.balanceOf(userB.address);
+    const maxTrade =
+      (await project.totalSupply()) *
+      BigInt(deployment.params.maxSingleTradeBps) /
+      10_000n;
+    const transferAmount =
+      userBBalance / 10n < maxTrade / 10n
+        ? userBBalance / 10n
+        : maxTrade / 10n;
+    if (transferAmount < 10n ** 18n) {
+      throw new Error("UserB cannot fund the zero-cost profit-tax proof");
+    }
+    taxPlan = {
+      transferAmount: transferAmount.toString(),
+      userCZeroCostBefore: (
+        await project.zeroCostBalance(userC.address)
+      ).toString(),
+      userCTokenBefore: (await project.balanceOf(userC.address)).toString()
+    };
+    progress.profitTax = { plan: taxPlan };
+    saveDeployment(deployment);
+  }
+  const zeroCostTransfer = await checkpointedTransaction(
+    deployment,
+    ["transactions", "graduation", "contractFixes", "zeroCostTransfer"],
+    "Transfer zero-cost SXSG from UserB to UserC",
+    () => project.connect(userB).transfer(userC.address, BigInt(taxPlan.transferAmount))
+  );
+  const userCZeroCostAfterTransfer = await project.zeroCostBalance(userC.address, {
+    blockTag: zeroCostTransfer.blockNumber
+  });
+  const userCTokenAfterTransfer = await project.balanceOf(userC.address, {
+    blockTag: zeroCostTransfer.blockNumber
+  });
+  if (
+    userCZeroCostAfterTransfer - BigInt(taxPlan.userCZeroCostBefore) !==
+      BigInt(taxPlan.transferAmount) ||
+    userCTokenAfterTransfer - BigInt(taxPlan.userCTokenBefore) !==
+      BigInt(taxPlan.transferAmount)
+  ) {
+    throw new Error("Zero-cost transfer accounting proof failed");
+  }
+  if (!progress.profitTax.beforeSell) {
+    progress.profitTax.beforeSell = {
+      nodeClaimableTaxes: (
+        await project.claimableTaxes(userA.address)
+      ).toString(),
+      nodeStableBalance: (await stable.balanceOf(userA.address)).toString(),
+      projectStableBalance: (await stable.balanceOf(project.target)).toString()
+    };
+    saveDeployment(deployment);
+  }
+  const taxedSell = await checkpointedTransaction(
+    deployment,
+    ["transactions", "graduation", "contractFixes", "profitTaxSell"],
+    "Sell UserC zero-cost SXSG and charge profit tax",
+    async () => {
+      const seller = project.connect(userC);
+      const amount = BigInt(taxPlan.transferAmount);
+      const gasEstimate = await seller.sell.estimateGas(amount, 0);
+      return seller.sell(amount, 0, {
+        gasLimit: (gasEstimate * 130n + 99n) / 100n
+      });
+    }
+  );
+  const profitTax = parseEvent(
+    taxedSell.receipt,
+    project,
+    "ProfitTaxCharged"
+  );
+  if (
+    ethers.getAddress(profitTax.args.seller) !== ethers.getAddress(userC.address) ||
+    profitTax.args.costBasisPortion !== 0n ||
+    profitTax.args.profit !== profitTax.args.gross ||
+    profitTax.args.tax === 0n ||
+    profitTax.args.nodePart === 0n
+  ) {
+    throw new Error("ProfitTaxCharged zero-cost proof failed");
+  }
+  let taxClaimPlan = progress.profitTax.beforeClaim;
+  if (!taxClaimPlan) {
+    taxClaimPlan = {
+      claimableTaxes: (await project.claimableTaxes(userA.address)).toString(),
+      stableBalance: (await stable.balanceOf(userA.address)).toString(),
+      projectStableBalance: (await stable.balanceOf(project.target)).toString()
+    };
+    const accruedBySell =
+      BigInt(taxClaimPlan.claimableTaxes) -
+      BigInt(progress.profitTax.beforeSell.nodeClaimableTaxes);
+    if (accruedBySell <= 0n || accruedBySell > profitTax.args.nodePart) {
+      throw new Error("UserA node profit-tax accrual proof failed");
+    }
+    taxClaimPlan.accruedBySell = accruedBySell.toString();
+    progress.profitTax.beforeClaim = taxClaimPlan;
+    saveDeployment(deployment);
+  }
+  const claimTaxes = await checkpointedTransaction(
+    deployment,
+    ["transactions", "graduation", "contractFixes", "nodeClaimTaxes"],
+    "Claim UserA node profit tax",
+    () => project.connect(userA).claimTaxes()
+  );
+  const taxesClaimed = parseEvent(claimTaxes.receipt, project, "TaxesClaimed");
+  const taxClaimableAfter = await project.claimableTaxes(userA.address);
+  const taxStableAfter = await stable.balanceOf(userA.address);
+  const projectStableAfterTaxClaim = await stable.balanceOf(project.target);
+  if (
+    ethers.getAddress(taxesClaimed.args.user) !== ethers.getAddress(userA.address) ||
+    taxesClaimed.args.amount !== BigInt(taxClaimPlan.claimableTaxes) ||
+    taxClaimableAfter !== 0n ||
+    taxStableAfter - BigInt(taxClaimPlan.stableBalance) !==
+      taxesClaimed.args.amount ||
+    BigInt(taxClaimPlan.projectStableBalance) - projectStableAfterTaxClaim !==
+      taxesClaimed.args.amount
+  ) {
+    throw new Error("UserA node profit-tax claim proof failed");
+  }
+  progress.profitTax.result = {
+    transferTxHash: zeroCostTransfer.txHash,
+    sellTxHash: taxedSell.txHash,
+    claimTxHash: claimTaxes.txHash,
+    seller: userC.address,
+    gross: profitTax.args.gross.toString(),
+    costBasisPortion: profitTax.args.costBasisPortion.toString(),
+    profit: profitTax.args.profit.toString(),
+    tax: profitTax.args.tax.toString(),
+    nodePart: profitTax.args.nodePart.toString(),
+    nodeAccruedBySell: taxClaimPlan.accruedBySell,
+    nodeClaimed: taxesClaimed.args.amount.toString(),
+    nodeClaimableAfter: taxClaimableAfter.toString(),
+    nodeStableAfter: taxStableAfter.toString(),
+    projectStableAfterClaim: projectStableAfterTaxClaim.toString()
+  };
+  saveDeployment(deployment);
+
+  const beforeCliff = deployment.verification?.contractFixes?.vesting?.beforeCliff;
+  const vesting = deployment.verification?.contractFixes?.vesting;
+  if (
+    !beforeCliff ||
+    BigInt(beforeCliff.claimableUnlocked) !== 0n ||
+    !vesting?.beforePartialClaim ||
+    !vesting?.partialClaim ||
+    BigInt(vesting.partialClaim.claimedAmount) <= 0n ||
+    BigInt(vesting.partialClaim.claimedAfter) >=
+      BigInt(vesting.partialClaim.totalLocked)
+  ) {
+    throw new Error("Deployment record is missing the accelerated vesting proof");
+  }
+
+  deployment.verification.contractFixes = {
+    tradeLimit: progress.tradeLimit,
+    profitTax: progress.profitTax,
+    config: deployment.verification.contractFixes.config,
+    vesting
+  };
+  saveDeployment(deployment);
+}
+
 async function main() {
   const deployment = JSON.parse(fs.readFileSync(DEPLOYMENT_PATH, "utf8"));
+  const currentSourceBundleHash = computeSourceBundleHash(ROOT);
+  if (
+    deployment.build?.sourceBundleHash?.toLowerCase() !==
+    currentSourceBundleHash.toLowerCase()
+  ) {
+    throw new Error("Sepolia deployment source bundle does not match the current contracts");
+  }
   if (deployment.status.graduationVerified) {
     console.log(`Graduation is already verified in ${DEPLOYMENT_PATH}`);
     return;
@@ -951,8 +1276,16 @@ async function main() {
   const wallets = readWallets(deployment);
   const owner = wallets.owner;
   const users = wallets.users;
+  const userA = users[0];
   const userB = users[1];
   const userC = users[2];
+  if (
+    ethers.getAddress(deployment.params.nodeSubscriber) !==
+    ethers.getAddress(userA.address)
+  ) {
+    throw new Error("SXSG node subscriber must be UserA");
+  }
+  await ensureActorBalance(deployment, owner, userA, "UserA", "userA");
   await ensureActorBalance(deployment, owner, userB, "UserB", "userB");
   await ensureActorBalance(deployment, owner, userC, "UserC", "userC");
 
@@ -964,6 +1297,11 @@ async function main() {
   const project = await ethers.getContractAt(
     "SeedXProject",
     deployment.contracts.demoGraduationProjectSXSG,
+    owner
+  );
+  const curve = await ethers.getContractAt(
+    "ChunkedCurveTable",
+    deployment.contracts.curveTable,
     owner
   );
   const adapter = await ethers.getContractAt(
@@ -997,24 +1335,43 @@ async function main() {
     ethers.provider
   );
 
+  await verifyContractFixes({
+    deployment,
+    owner,
+    userA,
+    userB,
+    userC,
+    stable,
+    project,
+    curve
+  });
+
   const fromBlock =
     deployment.transactions.createGraduationProject.creation.blockNumber;
   let state = await project.projectState();
   if (state === 2n) {
     const tradingStartedAt = Number(await project.tradingStartedAt());
-    const buyBlock = await ethers.provider.getBlock(
-      deployment.transactions.preGraduationTrade.buy.blockNumber
+    const volumeTransactionBlocks = await Promise.all(
+      [
+        deployment.transactions.preGraduationTrade.buy.blockNumber,
+        deployment.transactions.graduation.contractFixes.disabledLimitTrade
+          .blockNumber,
+        deployment.transactions.graduation.contractFixes.profitTaxSell.blockNumber
+      ].map((blockNumber) => ethers.provider.getBlock(blockNumber))
+    );
+    const latestVolumeTimestamp = Math.max(
+      ...volumeTransactionBlocks.map((block) => block.timestamp)
     );
     const eligibleAt = Math.max(
       tradingStartedAt + deployment.params.timeConfig.graduationMinTradingDuration,
-      buyBlock.timestamp + deployment.params.timeConfig.graduationVolumeWindow + 2
+      latestVolumeTimestamp + deployment.params.timeConfig.graduationVolumeWindow + 2
     );
     await advanceOrWaitUntil(eligibleAt);
     await checkpointedTransaction(
       deployment,
       ["transactions", "graduation", "trigger"],
       "Trigger SXSG graduation",
-      () => project.connect(userC).triggerGraduation()
+      () => project.connect(owner).triggerGraduation()
     );
     state = await project.projectState();
   }
@@ -1136,10 +1493,8 @@ async function main() {
     throw new Error("Graduation did not clear reserve/floor/pledge accounting");
   }
   for (const account of [deployment.accounts.owner, ...deployment.accounts.users]) {
-    if (
-      await project.pledgedAmount(account.address) !== 0n ||
-      await project.pledgeDebt(account.address) !== 0n
-    ) {
+    const position = await project.pledgePosition(account.address);
+    if (position.amount !== 0n || position.debt !== 0n || position.costBasis !== 0n) {
       throw new Error(`Graduated pledge getter is not zero for ${account.address}`);
     }
   }
@@ -1282,6 +1637,8 @@ async function main() {
   if (!feeBefore) {
     feeBefore = {
       issuerClaimable: (await project.claimableFees(owner.address)).toString(),
+      nodeClaimable: (await project.claimableFees(userA.address)).toString(),
+      nodeStableBalance: (await stable.balanceOf(userA.address)).toString(),
       platformClaimable: (
         await project.claimableFees(deployment.roles.platformPayout)
       ).toString(),
@@ -1299,6 +1656,9 @@ async function main() {
     deployment.graduationProgress.feeCollection = { before: feeBefore };
     saveDeployment(deployment);
   }
+  if (feeBefore.nodeClaimable == null || feeBefore.nodeStableBalance == null) {
+    throw new Error("Fee checkpoint is missing UserA node accounting");
+  }
   if (BigInt(feeBefore.totalSupply) !== BigInt(feeBefore.classifiedSupply)) {
     throw new Error("Supply classification invariant failed before fee collection");
   }
@@ -1314,16 +1674,36 @@ async function main() {
     project,
     "LPFeeDistributed"
   );
-  const supplyAfterCollection = await project.totalSupply();
-  const classifiedAfterCollection =
-    (await project.supplyUserTotal()) +
-    (await project.supplyNode()) +
-    (await project.supplyPledged());
-  const issuerClaimableAfter = await project.claimableFees(owner.address);
-  const platformClaimableAfter = await project.claimableFees(
-    deployment.roles.platformPayout
-  );
-  const projectStableAfter = await stable.balanceOf(project.target);
+  let feeAfter =
+    deployment.graduationProgress?.feeCollection?.afterDistribution;
+  if (!feeAfter) {
+    feeAfter = {
+      totalSupply: (await project.totalSupply()).toString(),
+      classifiedSupply: (
+        (await project.supplyUserTotal()) +
+        (await project.supplyNode()) +
+        (await project.supplyPledged())
+      ).toString(),
+      issuerClaimable: (await project.claimableFees(owner.address)).toString(),
+      nodeClaimable: (await project.claimableFees(userA.address)).toString(),
+      nodeStableBalance: (await stable.balanceOf(userA.address)).toString(),
+      platformClaimable: (
+        await project.claimableFees(deployment.roles.platformPayout)
+      ).toString(),
+      projectStableBalance: (await stable.balanceOf(project.target)).toString(),
+      protocolNftLiquidity: (
+        await positionManager.getPositionLiquidity(position.tokenId)
+      ).toString()
+    };
+    deployment.graduationProgress.feeCollection.afterDistribution = feeAfter;
+    saveDeployment(deployment);
+  }
+  const supplyAfterCollection = BigInt(feeAfter.totalSupply);
+  const classifiedAfterCollection = BigInt(feeAfter.classifiedSupply);
+  const issuerClaimableAfter = BigInt(feeAfter.issuerClaimable);
+  const nodeClaimableAfterDistribution = BigInt(feeAfter.nodeClaimable);
+  const platformClaimableAfter = BigInt(feeAfter.platformClaimable);
+  const projectStableAfterDistribution = BigInt(feeAfter.projectStableBalance);
   const nftLiquidityAfterFees = await positionManager.getPositionLiquidity(
     position.tokenId
   );
@@ -1333,9 +1713,11 @@ async function main() {
   const burnedFromSupply =
     BigInt(feeBefore.totalSupply) - supplyAfterCollection;
   const stableBalanceIncrease =
-    projectStableAfter - BigInt(feeBefore.projectStableBalance);
+    projectStableAfterDistribution - BigInt(feeBefore.projectStableBalance);
   const issuerClaimableIncrease =
     issuerClaimableAfter - BigInt(feeBefore.issuerClaimable);
+  const nodeClaimableIncrease =
+    nodeClaimableAfterDistribution - BigInt(feeBefore.nodeClaimable);
   const platformClaimableIncrease =
     platformClaimableAfter - BigInt(feeBefore.platformClaimable);
   if (
@@ -1347,14 +1729,40 @@ async function main() {
         distributed.args.creatorPart +
         distributed.args.platformPart !==
       distributed.args.distributedUsdt ||
-    issuerClaimableIncrease !==
-      distributed.args.nodePart + distributed.args.creatorPart ||
+    issuerClaimableIncrease !== distributed.args.creatorPart ||
+    nodeClaimableIncrease !== distributed.args.nodePart ||
     platformClaimableIncrease !== distributed.args.platformPart ||
     supplyAfterCollection !== classifiedAfterCollection ||
+    nftLiquidityAfterFees !== BigInt(feeAfter.protocolNftLiquidity) ||
     nftLiquidityAfterFees !== BigInt(feeBefore.protocolNftLiquidity) ||
     positionAfterFees.stableDust !== 0n
   ) {
     throw new Error("LP fee balance, distribution, or supply verification failed");
+  }
+
+  if (nodeClaimableAfterDistribution === 0n) {
+    throw new Error("UserA has no node fees to claim after LP distribution");
+  }
+  const claimNodeFees = await checkpointedTransaction(
+    deployment,
+    ["transactions", "graduation", "nodeClaimFees"],
+    "Claim UserA node LP fees",
+    () => project.connect(userA).claimFees()
+  );
+  const feesClaimed = parseEvent(claimNodeFees.receipt, project, "FeesClaimed");
+  const nodeStableAfterClaim = await stable.balanceOf(userA.address);
+  const nodeClaimableAfterClaim = await project.claimableFees(userA.address);
+  const projectStableAfterNodeClaim = await stable.balanceOf(project.target);
+  if (
+    ethers.getAddress(feesClaimed.args.user) !== ethers.getAddress(userA.address) ||
+    feesClaimed.args.amount !== nodeClaimableAfterDistribution ||
+    nodeStableAfterClaim - BigInt(feeAfter.nodeStableBalance) !==
+      feesClaimed.args.amount ||
+    nodeClaimableAfterClaim !== 0n ||
+    projectStableAfterDistribution - projectStableAfterNodeClaim !==
+      feesClaimed.args.amount
+  ) {
+    throw new Error("UserA node fee claim verification failed");
   }
 
   const accountBalances = [];
@@ -1374,7 +1782,7 @@ async function main() {
   deployment.status.graduationVerified = true;
   deployment.status.graduationTestedAgainstOfficialUniswapV4 = true;
   deployment.status.note =
-    "Live/fork closure passed with resumable checkpoints: exact graduation accounting and price, official PositionManager LP lock selector, third-party LP add/remove, bidirectional Universal Router swaps, zero temporary allowances, and exact LP-fee balances were verified.";
+    "Live/fork closure passed with resumable checkpoints: exact graduation accounting and price, official PositionManager LP lock selector, third-party LP add/remove, bidirectional Universal Router swaps, zero temporary allowances, exact LP-fee allocation, and UserA node-fee claim were verified.";
   deployment.accounts.balances = accountBalances;
   deployment.graduationProgress.completed = true;
   deployment.graduationVerification = {
@@ -1435,6 +1843,7 @@ async function main() {
       stableToToken
     },
     lpFeeDistribution: {
+      nodeSubscriber: userA.address,
       burnedTokens: distributed.args.burnedTokens.toString(),
       distributedStable: distributed.args.distributedUsdt.toString(),
       nodePart: distributed.args.nodePart.toString(),
@@ -1445,10 +1854,24 @@ async function main() {
       classifiedSupplyAfter: classifiedAfterCollection.toString(),
       issuerClaimableBefore: feeBefore.issuerClaimable,
       issuerClaimableAfter: issuerClaimableAfter.toString(),
+      nodeClaimableBefore: feeBefore.nodeClaimable,
+      nodeClaimableAfterDistribution:
+        nodeClaimableAfterDistribution.toString(),
       platformClaimableBefore: feeBefore.platformClaimable,
       platformClaimableAfter: platformClaimableAfter.toString(),
       projectStableBefore: feeBefore.projectStableBalance,
-      projectStableAfter: projectStableAfter.toString()
+      projectStableAfterDistribution:
+        projectStableAfterDistribution.toString(),
+      projectStableAfterNodeClaim: projectStableAfterNodeClaim.toString(),
+      nodeClaim: {
+        claimedAmount: feesClaimed.args.amount.toString(),
+        stableBefore: feeAfter.nodeStableBalance,
+        stableAfter: nodeStableAfterClaim.toString(),
+        claimableAfter: nodeClaimableAfterClaim.toString(),
+        txHash: claimNodeFees.txHash,
+        blockNumber: claimNodeFees.blockNumber,
+        gasUsed: claimNodeFees.gasUsed
+      }
     }
   };
   saveDeployment(deployment);

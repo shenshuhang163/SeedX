@@ -29,7 +29,10 @@ contract SeedXPlatform {
         uint256 defaultNodePrice;
         uint256 maxNodePrice;
         uint16 maxNodePurchaseBps;
+        uint16 maxSingleTradeBps;
         uint256 nodeSaleDuration;
+        uint256 nodeVestingCliffDuration;
+        uint256 nodeVestingTotalDuration;
         uint256 governanceVotingPeriod;
         uint256 governanceTimelock;
         uint256 graduationMinTradingDuration;
@@ -97,7 +100,10 @@ contract SeedXPlatform {
         uint256 defaultNodePrice,
         uint256 maxNodePrice,
         uint16 maxNodePurchaseBps,
+        uint16 maxSingleTradeBps,
         uint256 nodeSaleDuration,
+        uint256 nodeVestingCliffDuration,
+        uint256 nodeVestingTotalDuration,
         uint256 governanceVotingPeriod,
         uint256 governanceTimelock,
         uint256 graduationMinTradingDuration,
@@ -181,7 +187,7 @@ contract SeedXPlatform {
                 || curveRegistry_.code.length == 0
         ) revert InvalidConfig();
         uint8 stableDecimals_ = IERC20Metadata(stableToken_).decimals();
-        if (stableDecimals_ != 6 && stableDecimals_ != 18) revert InvalidConfig();
+        if (stableDecimals_ > 18) revert InvalidConfig();
 
         address adapter;
         if (graduationVenue_ == GRADUATION_VENUE_PANCAKE_INFINITY) {
@@ -221,7 +227,10 @@ contract SeedXPlatform {
         uint256 defaultNodePrice,
         uint256 maxNodePrice,
         uint16 maxNodePurchaseBps,
+        uint16 maxSingleTradeBps,
         uint256 nodeSaleDuration,
+        uint256 nodeVestingCliffDuration,
+        uint256 nodeVestingTotalDuration,
         uint256 governanceVotingPeriod,
         uint256 governanceTimelock,
         uint256 graduationMinTradingDuration,
@@ -246,7 +255,11 @@ contract SeedXPlatform {
                 maxNodePurchaseBps == 0 ||
                 maxNodePurchaseBps > 10_000 ||
                 minNodeCount * maxNodePurchaseBps / 10_000 == 0 ||
+                maxSingleTradeBps == 0 ||
+                maxSingleTradeBps > 10_000 ||
                 nodeSaleDuration == 0 ||
+                nodeVestingCliffDuration == 0 ||
+                nodeVestingTotalDuration <= nodeVestingCliffDuration ||
                 governanceVotingPeriod == 0 ||
                 governanceTimelock == 0 ||
                 graduationMinTradingDuration == 0 ||
@@ -265,13 +278,11 @@ contract SeedXPlatform {
                 ICurveTable(curveTable).paramsHash() != curveParamsHash ||
                 ICurveTable(curveTable).pointsHash() != curvePointsHash ||
                 ICurveTable(curveTable).rawPriceAtSupply(0) != fOpen ||
-                (ICurveTable(curveTable).productionTable() && ICurveTable(curveTable).pointCount() < 513)
+                (ICurveTable(curveTable).productionTable()
+                    && ICurveTable(curveTable).pointCount() < 513)
             ) revert InvalidConfig();
             _validateLaunchFeasibility(curveTable, fOpen, defaultNodeCount, defaultNodePrice);
             _validateLaunchFeasibility(curveTable, fOpen, maxNodeCount, maxNodePrice);
-            _validateReferencePoint(curveTable, fOpen, minNodeCount, minNodePrice);
-            _validateReferencePoint(curveTable, fOpen, defaultNodeCount, defaultNodePrice);
-            _validateReferencePoint(curveTable, fOpen, maxNodeCount, maxNodePrice);
             curveCodeHashByTier[scaleTier] = curveTable.codehash;
         } else {
             delete curveCodeHashByTier[scaleTier];
@@ -288,7 +299,10 @@ contract SeedXPlatform {
             defaultNodePrice: defaultNodePrice,
             maxNodePrice: maxNodePrice,
             maxNodePurchaseBps: maxNodePurchaseBps,
+            maxSingleTradeBps: maxSingleTradeBps,
             nodeSaleDuration: nodeSaleDuration,
+            nodeVestingCliffDuration: nodeVestingCliffDuration,
+            nodeVestingTotalDuration: nodeVestingTotalDuration,
             governanceVotingPeriod: governanceVotingPeriod,
             governanceTimelock: governanceTimelock,
             graduationMinTradingDuration: graduationMinTradingDuration,
@@ -313,7 +327,10 @@ contract SeedXPlatform {
             defaultNodePrice,
             maxNodePrice,
             maxNodePurchaseBps,
+            maxSingleTradeBps,
             nodeSaleDuration,
+            nodeVestingCliffDuration,
+            nodeVestingTotalDuration,
             governanceVotingPeriod,
             governanceTimelock,
             graduationMinTradingDuration,
@@ -380,6 +397,9 @@ contract SeedXPlatform {
             fOpen: tier.fOpen,
             nodeSaleDuration: tier.nodeSaleDuration,
             maxNodePurchaseBps: tier.maxNodePurchaseBps,
+            maxSingleTradeBps: tier.maxSingleTradeBps,
+            nodeVestingCliffDuration: tier.nodeVestingCliffDuration,
+            nodeVestingTotalDuration: tier.nodeVestingTotalDuration,
             governanceVotingPeriod: tier.governanceVotingPeriod,
             governanceTimelock: tier.governanceTimelock,
             graduationMinTradingDuration: tier.graduationMinTradingDuration,
@@ -472,11 +492,4 @@ contract SeedXPlatform {
         if (nodeTarget < liability) revert LaunchNotFeasible();
     }
 
-    function _validateReferencePoint(address curveTable, uint256 fOpen, uint256 nodeCount, uint256 nodePrice)
-        internal
-        view
-    {
-        uint256 nodeSupply = nodeCount * (nodePrice * 1e18 / fOpen);
-        if (ICurveTable(curveTable).rawPriceAtSupply(nodeSupply * 10) != fOpen * 10) revert InvalidConfig();
-    }
 }

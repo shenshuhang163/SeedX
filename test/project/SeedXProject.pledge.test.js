@@ -40,6 +40,9 @@ async function deployTradingFixture() {
     fOpen: units("0.001"),
     nodeSaleDuration: 7 * DAY,
     maxNodePurchaseBps: 200,
+    maxSingleTradeBps: 100,
+    nodeVestingCliffDuration: 30 * DAY,
+    nodeVestingTotalDuration: 365 * DAY,
     governanceVotingPeriod: 7 * DAY,
     governanceTimelock: DAY,
     graduationMinTradingDuration: 180 * DAY,
@@ -103,11 +106,12 @@ describe("SeedXProject pledge-buy", function () {
     await expect(project.connect(user).pledgeBuy(pledgeToken, buyToken, ethers.MaxUint256))
       .to.emit(project, "PledgeCreated");
 
-    expect(await project.pledgedAmount(user.address)).to.equal(pledgeToken);
-    expect(await project.pledgeDebt(user.address)).to.equal(units("10"));
+    const position = await project.pledgePosition(user.address);
+    expect(position.amount).to.equal(pledgeToken);
+    expect(position.debt).to.equal(units("10"));
     expect(await project.balanceOf(user.address)).to.equal(balanceBefore - pledgeToken + buyToken);
     expect(await project.supplyPledged()).to.equal(pledgeToken);
-    expect(await project.pledgeCostBasis(user.address)).to.be.gt(0n);
+    expect(position.costBasis).to.be.gt(0n);
     expect(await project.costBasis(user.address)).to.be.lt(costBefore + units("100"));
   });
 
@@ -141,17 +145,18 @@ describe("SeedXProject pledge-buy", function () {
 
     const usdtBefore = await usdt.balanceOf(user.address);
     const freeCostBefore = await project.costBasis(user.address);
-    const pledgeCostBefore = await project.pledgeCostBasis(user.address);
+    const pledgeCostBefore = (await project.pledgePosition(user.address)).costBasis;
     await expect(project.connect(user).unpledge(units("2500")))
       .to.emit(project, "Unpledged")
       .withArgs(user.address, units("2500"), units("2.5"), await project.floorPrice());
 
-    expect(await project.pledgedAmount(user.address)).to.equal(units("7500"));
-    expect(await project.pledgeDebt(user.address)).to.equal(units("7.5"));
+    const position = await project.pledgePosition(user.address);
+    expect(position.amount).to.equal(units("7500"));
+    expect(position.debt).to.equal(units("7.5"));
     expect(await project.supplyPledged()).to.equal(units("7500"));
     expect(await usdt.balanceOf(user.address)).to.equal(usdtBefore - units("2.5"));
     expect(await project.costBasis(user.address)).to.be.gt(freeCostBefore);
-    expect(await project.pledgeCostBasis(user.address)).to.be.lt(pledgeCostBefore);
+    expect(position.costBasis).to.be.lt(pledgeCostBefore);
   });
 
   it("preserves zero-cost classification through pledge and consumes it first on unpledge", async function () {
@@ -168,7 +173,7 @@ describe("SeedXProject pledge-buy", function () {
     await project.connect(user).pledgeBuy(pledgeAmount, units("50000"), ethers.MaxUint256);
 
     expect(await project.zeroCostBalance(user.address)).to.equal(0n);
-    expect(await project.pledgeCostBasis(user.address)).to.equal(expectedPledgeCost);
+    expect((await project.pledgePosition(user.address)).costBasis).to.equal(expectedPledgeCost);
 
     const freeCostBeforeZeroRelease = await project.costBasis(user.address);
     await project.connect(user).unpledge(units("5000"));
@@ -184,11 +189,13 @@ describe("SeedXProject pledge-buy", function () {
     await project.connect(user).unpledge(crossBoundaryAmount);
     expect(await project.zeroCostBalance(user.address)).to.equal(units("5000"));
     expect(await project.costBasis(user.address)).to.equal(freeCostBeforeZeroRelease + expectedPartialCost);
-    expect(await project.pledgeCostBasis(user.address)).to.equal(expectedPledgeCost - expectedPartialCost);
+    expect((await project.pledgePosition(user.address)).costBasis)
+      .to.equal(expectedPledgeCost - expectedPartialCost);
 
     await project.connect(user).unpledge(crossBoundaryAmount);
-    expect(await project.pledgedAmount(user.address)).to.equal(0n);
-    expect(await project.pledgeCostBasis(user.address)).to.equal(0n);
+    const finalPosition = await project.pledgePosition(user.address);
+    expect(finalPosition.amount).to.equal(0n);
+    expect(finalPosition.costBasis).to.equal(0n);
     expect(await project.costBasis(user.address)).to.equal(freeCostBeforeZeroRelease + expectedPledgeCost);
   });
 
@@ -200,7 +207,7 @@ describe("SeedXProject pledge-buy", function () {
     await project.connect(donor).transfer(user.address, zeroAmount);
     await project.connect(user).pledgeBuy(zeroAmount, units("50000"), ethers.MaxUint256);
 
-    expect(await project.pledgeCostBasis(user.address)).to.equal(0n);
+    expect((await project.pledgePosition(user.address)).costBasis).to.equal(0n);
     const freeCostAfterPledge = await project.costBasis(user.address);
 
     await project.connect(user).unpledge(units("4000"));
@@ -210,8 +217,9 @@ describe("SeedXProject pledge-buy", function () {
     await project.connect(user).unpledge(units("6000"));
     expect(await project.zeroCostBalance(user.address)).to.equal(zeroAmount);
     expect(await project.costBasis(user.address)).to.equal(freeCostAfterPledge);
-    expect(await project.pledgedAmount(user.address)).to.equal(0n);
-    expect(await project.pledgeCostBasis(user.address)).to.equal(0n);
+    const finalPosition = await project.pledgePosition(user.address);
+    expect(finalPosition.amount).to.equal(0n);
+    expect(finalPosition.costBasis).to.equal(0n);
   });
 
   it("rejects unpledge above user pledged balance", async function () {
@@ -220,14 +228,14 @@ describe("SeedXProject pledge-buy", function () {
     await expect(project.connect(user).unpledge(1)).to.be.revertedWithCustomError(project, "InvalidPledgeAmount");
   });
 
-  it("enforces maximum payment and the one-percent position limit", async function () {
+  it("enforces maximum payment and the frozen single-trade limit", async function () {
     const { project, user } = await deployTradingFixture();
 
     await expect(project.connect(user).pledgeBuy(units("10000"), units("50000"), 0))
       .to.be.revertedWithCustomError(project, "SlippageExceeded");
 
-    const overOnePercent = await project.totalSupply() / 100n + 1n;
-    await expect(project.connect(user).pledgeBuy(units("10000"), overOnePercent, ethers.MaxUint256))
+    const overLimit = (await project.totalSupply()) * 100n / 10_000n + 1n;
+    await expect(project.connect(user).pledgeBuy(units("10000"), overLimit, ethers.MaxUint256))
       .to.be.revertedWithCustomError(project, "SingleTradeLimit");
   });
 
@@ -238,7 +246,7 @@ describe("SeedXProject pledge-buy", function () {
     while (true) {
       const totalSupply = await project.totalSupply();
       const supplyPledged = await project.supplyPledged();
-      const maxBuy = totalSupply / 100n;
+      const maxBuy = totalSupply * 100n / 10_000n;
       const distance = 70n * totalSupply - 100n * supplyPledged;
       if (distance <= 30n * maxBuy) break;
       await project.connect(user).pledgeBuy(maxBuy * 82n / 100n, maxBuy, ethers.MaxUint256);
@@ -247,7 +255,7 @@ describe("SeedXProject pledge-buy", function () {
     const totalBeforeBoundary = await project.totalSupply();
     const pledgedBeforeBoundary = await project.supplyPledged();
     const distance = 70n * totalBeforeBoundary - 100n * pledgedBeforeBoundary;
-    let boundaryBuy = totalBeforeBoundary / 100n;
+    let boundaryBuy = totalBeforeBoundary * 100n / 10_000n;
     while ((distance + 70n * boundaryBuy) % 100n !== 0n) boundaryBuy -= 1n;
     const boundaryPledge = (distance + 70n * boundaryBuy) / 100n;
 
@@ -265,9 +273,7 @@ describe("SeedXProject pledge-buy", function () {
       userBalance: await project.balanceOf(user.address),
       userCostBasis: await project.costBasis(user.address),
       userZeroCostBalance: await project.zeroCostBalance(user.address),
-      userPledged: await project.pledgedAmount(user.address),
-      userPledgeDebt: await project.pledgeDebt(user.address),
-      userPledgeCostBasis: await project.pledgeCostBasis(user.address),
+      userPledgePosition: await project.pledgePosition(user.address),
       stableBalance: await usdt.balanceOf(user.address),
       floorPool: await project.floorPool(),
       reserveCash: await project.reserveCash(),
@@ -286,9 +292,10 @@ describe("SeedXProject pledge-buy", function () {
     expect(await project.balanceOf(user.address)).to.equal(before.userBalance);
     expect(await project.costBasis(user.address)).to.equal(before.userCostBasis);
     expect(await project.zeroCostBalance(user.address)).to.equal(before.userZeroCostBalance);
-    expect(await project.pledgedAmount(user.address)).to.equal(before.userPledged);
-    expect(await project.pledgeDebt(user.address)).to.equal(before.userPledgeDebt);
-    expect(await project.pledgeCostBasis(user.address)).to.equal(before.userPledgeCostBasis);
+    const position = await project.pledgePosition(user.address);
+    expect(position.amount).to.equal(before.userPledgePosition.amount);
+    expect(position.debt).to.equal(before.userPledgePosition.debt);
+    expect(position.costBasis).to.equal(before.userPledgePosition.costBasis);
     expect(await usdt.balanceOf(user.address)).to.equal(before.stableBalance);
     expect(await project.floorPool()).to.equal(before.floorPool);
     expect(await project.reserveCash()).to.equal(before.reserveCash);

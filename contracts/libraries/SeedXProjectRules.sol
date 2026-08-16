@@ -26,6 +26,9 @@ library SeedXProjectRules {
         uint256 fOpen;
         uint256 nodeSaleDuration;
         uint16 maxNodePurchaseBps;
+        uint16 maxSingleTradeBps;
+        uint256 nodeVestingCliffDuration;
+        uint256 nodeVestingTotalDuration;
         uint256 governanceVotingPeriod;
         uint256 governanceTimelock;
         uint256 graduationMinTradingDuration;
@@ -48,8 +51,20 @@ library SeedXProjectRules {
         bytes32 curveParamsHash;
     }
 
+    struct NodeRewardUser {
+        uint256 feeCheckpoint;
+        uint256 taxCheckpoint;
+        uint128 feeRemainder;
+        uint128 taxRemainder;
+    }
+
+    struct NodeRewardAccounting {
+        mapping(address => NodeRewardUser) users;
+    }
+
     uint256 private constant BPS_DENOMINATOR = 10_000;
     uint256 private constant WAD = 1e18;
+    uint256 private constant NODE_REWARD_PRECISION = 1e36;
     uint256 private constant VOLUME_BUCKET_COUNT = 30;
     uint256 private constant VOLUME_BUCKET_SLOTS = VOLUME_BUCKET_COUNT + 1;
 
@@ -69,6 +84,9 @@ library SeedXProjectRules {
                 || config.fOpen == 0 || config.nodeSaleDuration == 0 || config.maxNodePurchaseBps == 0
                 || config.maxNodePurchaseBps > BPS_DENOMINATOR
                 || config.nodeCount * config.maxNodePurchaseBps / BPS_DENOMINATOR == 0
+                || config.maxSingleTradeBps == 0 || config.maxSingleTradeBps > BPS_DENOMINATOR
+                || config.nodeVestingCliffDuration == 0
+                || config.nodeVestingTotalDuration <= config.nodeVestingCliffDuration
                 || config.governanceVotingPeriod == 0 || config.governanceTimelock == 0
                 || config.graduationMinTradingDuration == 0 || config.graduationNotice == 0
                 || config.graduationVolumeWindow == 0 || config.maxSingleBuy < config.minSingleBuy
@@ -84,9 +102,10 @@ library SeedXProjectRules {
             revert InvalidConfig();
         }
         uint8 stableDecimals = IERC20Metadata(config.stableToken).decimals();
-        if (stableDecimals != 6 && stableDecimals != 18) revert InvalidConfig();
+        if (stableDecimals > 18) revert InvalidConfig();
         uint256 stableUnit = 10 ** uint256(stableDecimals);
         if (config.nodePrice < 100 * stableUnit || config.minSingleBuy < stableUnit) revert InvalidConfig();
+        if (config.nodePrice.mulDiv(WAD, config.fOpen) == 0) revert InvalidConfig();
         if ((config.altToken == address(0)) != (config.altTokenPerNode == 0)) revert InvalidConfig();
         if (config.altToken == config.stableToken || config.altToken == address(this)) revert InvalidConfig();
         if (config.altToken != address(0) && config.altToken.code.length == 0) revert InvalidConfig();
@@ -150,15 +169,90 @@ library SeedXProjectRules {
         address curveTable,
         uint256 currentSupply,
         uint256 cashAmount,
-        uint256 floorPrice
+        uint256 floorPrice,
+        uint16 maxSingleTradeBps
     ) external view returns (uint256 tokenOut) {
-        uint256 maxTokenOut = currentSupply / 100;
+        if (maxSingleTradeBps == BPS_DENOMINATOR) {
+            return ICurveTable(curveTable).tokensForCash(currentSupply, cashAmount, floorPrice);
+        }
+        uint256 maxTokenOut = currentSupply.mulDiv(maxSingleTradeBps, BPS_DENOMINATOR);
         if (
             maxTokenOut == 0
                 || cashAmount > ICurveTable(curveTable).buyCost(currentSupply, maxTokenOut, floorPrice)
         ) revert SingleTradeLimit();
         tokenOut = ICurveTable(curveTable).tokensForCash(currentSupply, cashAmount, floorPrice);
         if (tokenOut > maxTokenOut) revert SingleTradeLimit();
+    }
+
+    function distributeNodeReward(uint256 amount, uint256 supply, uint128 scaledDust)
+        external
+        pure
+        returns (uint256 increment, uint128 nextScaledDust, uint256 distributed)
+    {
+        if (amount == 0 || supply == 0) return (0, scaledDust, 0);
+        increment = amount.mulDiv(NODE_REWARD_PRECISION, supply);
+        uint256 remainder = mulmod(amount, NODE_REWARD_PRECISION, supply);
+        uint256 wholeDust = remainder / NODE_REWARD_PRECISION;
+        uint256 combinedDust = uint256(scaledDust) + remainder % NODE_REWARD_PRECISION;
+        wholeDust += combinedDust / NODE_REWARD_PRECISION;
+        distributed = amount - wholeDust;
+        nextScaledDust = uint128(combinedDust % NODE_REWARD_PRECISION);
+    }
+
+    function updateNodeRewards(
+        NodeRewardAccounting storage accounting,
+        address user,
+        uint256 balance,
+        uint256 feeAccumulator,
+        uint256 taxAccumulator
+    )
+        external
+        returns (uint256 feeAccrued, uint256 taxAccrued)
+    {
+        NodeRewardUser storage rewards = accounting.users[user];
+        uint256 accumulator = feeAccumulator;
+        if (accumulator > rewards.feeCheckpoint) {
+            uint128 remainder;
+            (feeAccrued, remainder) =
+                _accrueNodeReward(balance, accumulator - rewards.feeCheckpoint, rewards.feeRemainder);
+            rewards.feeCheckpoint = accumulator;
+            rewards.feeRemainder = remainder;
+        }
+        accumulator = taxAccumulator;
+        if (accumulator > rewards.taxCheckpoint) {
+            uint128 remainder;
+            (taxAccrued, remainder) =
+                _accrueNodeReward(balance, accumulator - rewards.taxCheckpoint, rewards.taxRemainder);
+            rewards.taxCheckpoint = accumulator;
+            rewards.taxRemainder = remainder;
+        }
+    }
+
+    function pendingNodeReward(
+        NodeRewardAccounting storage accounting,
+        address user,
+        uint256 balance,
+        uint256 accumulator,
+        bool taxReward
+    ) external view returns (uint256 pending) {
+        NodeRewardUser storage rewards = accounting.users[user];
+        uint256 checkpoint = taxReward ? rewards.taxCheckpoint : rewards.feeCheckpoint;
+        uint128 remainder = taxReward ? rewards.taxRemainder : rewards.feeRemainder;
+        if (accumulator <= checkpoint) return 0;
+        (pending,) = _accrueNodeReward(balance, accumulator - checkpoint, remainder);
+    }
+
+    function _accrueNodeReward(uint256 balance, uint256 accumulatorDelta, uint128 scaledRemainder)
+        private
+        pure
+        returns (uint256 accrued, uint128 nextScaledRemainder)
+    {
+        if (balance == 0 || accumulatorDelta == 0) return (0, scaledRemainder);
+        accrued = balance.mulDiv(accumulatorDelta, NODE_REWARD_PRECISION);
+        uint256 combinedRemainder =
+            uint256(scaledRemainder) + mulmod(balance, accumulatorDelta, NODE_REWARD_PRECISION);
+        accrued += combinedRemainder / NODE_REWARD_PRECISION;
+        nextScaledRemainder = uint128(combinedRemainder % NODE_REWARD_PRECISION);
     }
 
     event FeePolicyUpdated(
@@ -260,7 +354,9 @@ library SeedXProjectRules {
             uint256 maxRemainder = floorPrice.mulDiv(redeemable, 5 * WAD, Math.Rounding.Floor) + redeemable;
             if (floorRemainder >= maxRemainder) revert InvariantViolation(2);
         }
-        uint256 liability = ICurveTable(curveTable).effectiveAreaBetween(0, tokenSupply, floorPrice);
+        uint256 liability = tokenSupply == 0
+            ? 0
+            : ICurveTable(curveTable).effectiveAreaBetween(0, tokenSupply, floorPrice);
         uint256 pledgedCredit = floorPrice * supplyPledged / WAD;
         uint256 lCash = liability > pledgedCredit ? liability - pledgedCredit : 0;
         if (reserveCash < lCash) revert InvariantViolation(3);

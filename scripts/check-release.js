@@ -7,6 +7,10 @@ const projectDebugPath = path.join(root, "artifacts/contracts/project/SeedXProje
 const platformArtifactPath = path.join(root, "artifacts/contracts/platform/SeedXPlatform.sol/SeedXPlatform.json");
 const multisigArtifactPath = path.join(root, "artifacts/contracts/platform/PlatformMultisig.sol/PlatformMultisig.json");
 const registryArtifactPath = path.join(root, "artifacts/contracts/curve/CurveTableRegistry.sol/CurveTableRegistry.json");
+const chunkedCurveArtifactPath = path.join(
+  root,
+  "artifacts/contracts/curve/ChunkedCurveTable.sol/ChunkedCurveTable.json"
+);
 const adapterArtifactPath = path.join(
   root,
   "artifacts/contracts/adapters/PancakeInfinityCLGraduationAdapter.sol/PancakeInfinityCLGraduationAdapter.json"
@@ -35,6 +39,7 @@ function main() {
   const platform = JSON.parse(fs.readFileSync(platformArtifactPath, "utf8"));
   const multisig = JSON.parse(fs.readFileSync(multisigArtifactPath, "utf8"));
   const registry = JSON.parse(fs.readFileSync(registryArtifactPath, "utf8"));
+  const chunkedCurve = JSON.parse(fs.readFileSync(chunkedCurveArtifactPath, "utf8"));
   const adapter = JSON.parse(fs.readFileSync(adapterArtifactPath, "utf8"));
   const uniswapAdapter = JSON.parse(fs.readFileSync(uniswapAdapterArtifactPath, "utf8"));
   const uniswapHook = JSON.parse(fs.readFileSync(uniswapHookArtifactPath, "utf8"));
@@ -52,14 +57,32 @@ function main() {
   }
 
   const projectAbi = project.abi.find((item) => item.type === "function" && item.name === "pledgeBuy");
+  const pledgePositionAbi = project.abi.find(
+    (item) => item.type === "function" && item.name === "pledgePosition"
+  );
+  const tradeAndVestingConfigAbi = project.abi.find(
+    (item) => item.type === "function" && item.name === "tradeAndVestingConfig"
+  );
   const zeroCostBalanceAbi = project.abi.find(
     (item) => item.type === "function" && item.name === "zeroCostBalance"
+  );
+  const claimableFeesAbi = project.abi.find(
+    (item) => item.type === "function" && item.name === "claimableFees"
+  );
+  const claimableTaxesAbi = project.abi.find(
+    (item) => item.type === "function" && item.name === "claimableTaxes"
+  );
+  const initializeAbi = project.abi.find(
+    (item) => item.type === "function" && item.name === "initialize"
   );
   const claimAltTokenAbi = project.abi.find((item) => item.type === "function" && item.name === "claimAltToken");
   const proposalSnapshotNodeEpochAbi = project.abi.find(
     (item) => item.type === "function" && item.name === "proposalSnapshotNodeEpoch"
   );
   const tierAbi = platform.abi.find((item) => item.type === "function" && item.name === "setScaleTier");
+  const tierGetterAbi = platform.abi.find(
+    (item) => item.type === "function" && item.name === "scaleTiers"
+  );
   const tierVersionAbi = platform.abi.find(
     (item) => item.type === "function" && item.name === "scaleTierVersion"
   );
@@ -71,6 +94,12 @@ function main() {
   );
   const invariantErrorAbi = project.abi.find(
     (item) => item.type === "error" && item.name === "InvariantViolation"
+  );
+  const unauthorizedErrorAbi = project.abi.find(
+    (item) => item.type === "error" && item.name === "Unauthorized"
+  );
+  const triggerGraduationAbi = project.abi.find(
+    (item) => item.type === "function" && item.name === "triggerGraduation"
   );
   const replaceSignerAbi = multisig.abi.find((item) => item.type === "function" && item.name === "replaceSigner");
   const registryCheckAbi = registry.abi.find((item) => item.type === "function" && item.name === "isRegistered");
@@ -92,8 +121,114 @@ function main() {
   if (!zeroCostBalanceAbi || zeroCostBalanceAbi.inputs.length !== 1) {
     fail("SeedXProject ABI is missing zeroCostBalance(address)");
   }
-  if (!tierAbi || !tierAbi.inputs.some((input) => input.name === "curvePointsHash")) {
-    fail("SeedXPlatform ABI is missing curvePointsHash");
+  if (
+    !pledgePositionAbi ||
+    pledgePositionAbi.inputs.length !== 1 ||
+    pledgePositionAbi.inputs[0].type !== "address" ||
+    pledgePositionAbi.outputs.map((output) => output.name).join(",") !==
+      "amount,debt,costBasis" ||
+    pledgePositionAbi.outputs.some((output) => output.type !== "uint256")
+  ) {
+    fail("SeedXProject ABI is missing pledgePosition(address)");
+  }
+  if (
+    !tradeAndVestingConfigAbi ||
+    tradeAndVestingConfigAbi.inputs.length !== 0 ||
+    tradeAndVestingConfigAbi.outputs.map((output) => `${output.name}:${output.type}`).join(",") !==
+      "maxSingleTradeBps:uint16,nodeVestingCliffDuration:uint256,nodeVestingTotalDuration:uint256"
+  ) {
+    fail("SeedXProject ABI is missing tradeAndVestingConfig()");
+  }
+  for (const [name, abi] of [
+    ["claimableFees", claimableFeesAbi],
+    ["claimableTaxes", claimableTaxesAbi]
+  ]) {
+    if (
+      !abi ||
+      abi.inputs.length !== 1 ||
+      abi.inputs[0].type !== "address" ||
+      abi.outputs.length !== 1 ||
+      abi.outputs[0].type !== "uint256" ||
+      abi.stateMutability !== "view"
+    ) {
+      fail(`SeedXProject ABI is missing ${name}(address)`);
+    }
+  }
+  const forbiddenProjectGetters = [
+    "pledgedAmount",
+    "pledgeDebt",
+    "pledgeCostBasis",
+    "accFeePerNode",
+    "accTaxPerNode",
+    "nodeFeeDebt",
+    "nodeTaxDebt",
+    "claimableNodeFees",
+    "claimableNodeTaxes"
+  ];
+  for (const name of forbiddenProjectGetters) {
+    if (project.abi.some((item) => item.type === "function" && item.name === name)) {
+      fail(`SeedXProject compact ABI unexpectedly exposes ${name}`);
+    }
+  }
+  const expectedTierInputs = [
+    ["scaleTier", "bytes32"],
+    ["curveTable", "address"],
+    ["graduationAdapter", "address"],
+    ["fOpen", "uint256"],
+    ["minNodeCount", "uint256"],
+    ["defaultNodeCount", "uint256"],
+    ["maxNodeCount", "uint256"],
+    ["minNodePrice", "uint256"],
+    ["defaultNodePrice", "uint256"],
+    ["maxNodePrice", "uint256"],
+    ["maxNodePurchaseBps", "uint16"],
+    ["maxSingleTradeBps", "uint16"],
+    ["nodeSaleDuration", "uint256"],
+    ["nodeVestingCliffDuration", "uint256"],
+    ["nodeVestingTotalDuration", "uint256"],
+    ["governanceVotingPeriod", "uint256"],
+    ["governanceTimelock", "uint256"],
+    ["graduationMinTradingDuration", "uint256"],
+    ["graduationNotice", "uint256"],
+    ["graduationVolumeWindow", "uint256"],
+    ["curveParamsHash", "bytes32"],
+    ["curvePointsHash", "bytes32"],
+    ["enabled", "bool"]
+  ];
+  if (
+    !tierAbi ||
+    tierAbi.inputs.length !== expectedTierInputs.length ||
+    tierAbi.inputs.some(
+      (input, index) =>
+        input.name !== expectedTierInputs[index][0] ||
+        input.type !== expectedTierInputs[index][1]
+    )
+  ) {
+    fail("SeedXPlatform setScaleTier ABI does not match the release schema");
+  }
+  if (
+    !tierGetterAbi ||
+    tierGetterAbi.inputs.length !== 1 ||
+    tierGetterAbi.inputs[0].type !== "bytes32" ||
+    tierGetterAbi.outputs.length !== expectedTierInputs.length - 1 ||
+    tierGetterAbi.outputs.some(
+      (output, index) =>
+        output.name !== expectedTierInputs[index + 1][0] ||
+        output.type !== expectedTierInputs[index + 1][1]
+    )
+  ) {
+    fail("SeedXPlatform scaleTiers ABI does not match the release schema");
+  }
+  const initializeComponents = initializeAbi?.inputs[0]?.components ?? [];
+  for (const [name, type] of [
+    ["maxSingleTradeBps", "uint16"],
+    ["nodeVestingCliffDuration", "uint256"],
+    ["nodeVestingTotalDuration", "uint256"]
+  ]) {
+    const field = initializeComponents.find((component) => component.name === name);
+    if (!field || field.type !== type) {
+      fail(`SeedXProject initialize ABI is missing ${name}`);
+    }
   }
   const createComponents = createProjectAbi?.inputs[0]?.components ?? [];
   for (const field of ["maxCreationFee", "expectedTierVersion", "deadline"]) {
@@ -109,6 +244,16 @@ function main() {
   }
   if (!invariantErrorAbi || invariantErrorAbi.inputs[0]?.type !== "uint8") {
     fail("SeedXProject ABI is missing InvariantViolation(uint8)");
+  }
+  if (!unauthorizedErrorAbi || unauthorizedErrorAbi.inputs.length !== 0) {
+    fail("SeedXProject ABI is missing Unauthorized()");
+  }
+  if (
+    !triggerGraduationAbi ||
+    triggerGraduationAbi.inputs.length !== 0 ||
+    triggerGraduationAbi.stateMutability !== "nonpayable"
+  ) {
+    fail("SeedXProject ABI is missing triggerGraduation()");
   }
   if (!claimAltTokenAbi || claimAltTokenAbi.inputs.length !== 0) {
     fail("SeedXProject ABI is missing claimAltToken()");
@@ -127,6 +272,23 @@ function main() {
   }
   if (!dependencyHashesAbi || dependencyHashesAbi.outputs.length !== 3) {
     fail("Pancake Adapter ABI is missing dependencyCodeHashes()");
+  }
+  for (const [name, outputType] of [
+    ["finalized", "bool"],
+    ["productionTable", "bool"],
+    ["pointCount", "uint256"]
+  ]) {
+    const method = chunkedCurve.abi.find(
+      (item) => item.type === "function" && item.name === name
+    );
+    if (
+      !method ||
+      method.inputs.length !== 0 ||
+      method.outputs.length !== 1 ||
+      method.outputs[0].type !== outputType
+    ) {
+      fail(`ChunkedCurveTable ABI is missing ${name}()`);
+    }
   }
 
   const links = project.deployedLinkReferences["contracts/libraries/SeedXProjectRules.sol"]?.SeedXProjectRules;

@@ -73,6 +73,9 @@ describe("SeedXProject + PancakeInfinityCLGraduationAdapter integration", functi
       fOpen: units("0.001"),
       nodeSaleDuration: 7 * 24 * 60 * 60,
       maxNodePurchaseBps: 10_000,
+      maxSingleTradeBps: 100,
+      nodeVestingCliffDuration: 30 * 24 * 60 * 60,
+      nodeVestingTotalDuration: 365 * 24 * 60 * 60,
       governanceVotingPeriod: 1,
       governanceTimelock: 1,
       graduationMinTradingDuration: 1,
@@ -134,7 +137,7 @@ describe("SeedXProject + PancakeInfinityCLGraduationAdapter integration", functi
       await project.connect(issuer).claimFees();
       await project.connect(platform).claimFees();
       await mineAfter(31);
-      await project.connect(caller).triggerGraduation();
+      await project.connect(issuer).triggerGraduation();
       await mineAfter(2);
 
       const migratedCash = await project.reserveCash();
@@ -179,7 +182,7 @@ describe("SeedXProject + PancakeInfinityCLGraduationAdapter integration", functi
       const creatorPart = distributed * 2_500n / 10_000n;
       const nodePart = distributed * 5_000n / 10_000n;
       const platformPart = distributed - creatorPart - nodePart;
-      expect(await project.claimableFees(issuer.address)).to.equal(creatorPart);
+      expect(await project.claimableFees(issuer.address)).to.equal(creatorPart + nodePart);
       expect(await project.claimableFees(platform.address)).to.equal(platformPart);
 
       const issuerBefore = await stable.balanceOf(issuer.address);
@@ -197,7 +200,7 @@ describe("SeedXProject + PancakeInfinityCLGraduationAdapter integration", functi
   }
 
   it("rolls back a failed real-adapter graduation and succeeds on retry", async function () {
-    const { project, stable, adapter, positionManager, feePayer, caller } = await deployFixture(false);
+    const { project, stable, adapter, positionManager, issuer, feePayer } = await deployFixture(false);
     const projectAddress = await project.getAddress();
 
     await stable.mint(feePayer.address, units("100"));
@@ -205,7 +208,7 @@ describe("SeedXProject + PancakeInfinityCLGraduationAdapter integration", functi
     await project.connect(feePayer).buy(units("10"), 0);
     await project.connect(feePayer).pledgeBuy(units("1000"), units("2000"), ethers.MaxUint256);
     await mineAfter(31);
-    await project.connect(caller).triggerGraduation();
+    await project.connect(issuer).triggerGraduation();
     await mineAfter(2);
 
     const before = {

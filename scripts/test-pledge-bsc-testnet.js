@@ -217,6 +217,7 @@ async function main() {
     throw new Error("Zero-basis sell did not accrue profit tax");
   }
 
+  const pledgePosition = await project.pledgePosition(wallet.address);
   const result = {
     project: projectAddress,
     tester: {
@@ -242,8 +243,9 @@ async function main() {
       zeroBasisSeller: zeroBasisSeller.address,
       tokenBalance: (await project.balanceOf(wallet.address)).toString(),
       stableBalance: (await stableToken.balanceOf(wallet.address)).toString(),
-      pledgedAmount: (await project.pledgedAmount(wallet.address)).toString(),
-      pledgeDebt: (await project.pledgeDebt(wallet.address)).toString(),
+      pledgedAmount: pledgePosition.amount.toString(),
+      pledgeDebt: pledgePosition.debt.toString(),
+      pledgeCostBasis: pledgePosition.costBasis.toString(),
       supplyPledged: (await project.supplyPledged()).toString(),
       supplyUserTotal: (await project.supplyUserTotal()).toString(),
       totalSupply: (await project.totalSupply()).toString()

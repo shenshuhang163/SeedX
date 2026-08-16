@@ -13,12 +13,12 @@ contract SeedXProject is SeedXERC20 {
     using SafeERC20 for IERC20;
     using Math for uint256;
 
-    uint256 public constant WAD = 1e18;
-    uint256 public constant RATE_DENOMINATOR = 1e6;
-    uint256 public constant BPS_DENOMINATOR = 10_000;
-    uint256 public constant RATCHET_NUMERATOR = 120;
-    uint256 public constant RATCHET_DENOMINATOR = 100;
-    uint256 public constant VOLUME_BUCKET_COUNT = 30;
+    uint256 private constant WAD = 1e18;
+    uint256 private constant RATE_DENOMINATOR = 1e6;
+    uint256 private constant BPS_DENOMINATOR = 10_000;
+    uint256 private constant RATCHET_NUMERATOR = 120;
+    uint256 private constant RATCHET_DENOMINATOR = 100;
+    uint256 private constant VOLUME_BUCKET_COUNT = 30;
     uint256 private constant VOLUME_BUCKET_SLOTS = VOLUME_BUCKET_COUNT + 1;
 
     enum ProjectState {
@@ -65,6 +65,9 @@ contract SeedXProject is SeedXERC20 {
     uint256 public nodeTokenUnit;
     uint256 public nodeSaleDeadline;
     uint16 public maxNodePurchaseBps;
+    uint16 private _maxSingleTradeBps;
+    uint256 private _nodeVestingCliffDuration;
+    uint256 private _nodeVestingTotalDuration;
     uint256 public altTokenPerNode;
     uint256 public buyFeeRate;
     uint256 public sellFeeRate;
@@ -89,8 +92,11 @@ contract SeedXProject is SeedXERC20 {
     uint256 public supplyNode;
     uint256 public supplyUserTotal;
     uint256 public supplyPledged;
-    uint256 public accFeePerNode;
-    uint256 public accTaxPerNode;
+    uint256 private _accFeePerNode;
+    uint256 private _accTaxPerNode;
+    uint128 private _nodeFeeScaledDust;
+    uint128 private _nodeTaxScaledDust;
+    SeedXProjectRules.NodeRewardAccounting private _nodeRewardAccounting;
     uint256 public nextProposalId;
     uint64 public nodeVotingEpoch;
     uint256 public tradingStartedAt;
@@ -116,12 +122,8 @@ contract SeedXProject is SeedXERC20 {
     mapping(address => uint256) public nodeCostBasisTotal;
     mapping(address => uint256) public nodeCostBasisClaimed;
     mapping(address => uint256) private _nodeZeroCostTotal;
-    mapping(address => uint256) public claimableFees;
-    mapping(address => uint256) public claimableTaxes;
-    mapping(address => uint256) public nodeFeeDebt;
-    mapping(address => uint256) public nodeTaxDebt;
-    mapping(address => uint256) public claimableNodeFees;
-    mapping(address => uint256) public claimableNodeTaxes;
+    mapping(address => uint256) private _claimableFees;
+    mapping(address => uint256) private _claimableTaxes;
     mapping(address => uint256) private _pledgedAmount;
     mapping(address => uint256) private _pledgeDebt;
     mapping(address => uint256) private _pledgeCostBasis;
@@ -194,6 +196,7 @@ contract SeedXProject is SeedXERC20 {
     error AdjustmentTooLarge();
     error GraduationNotReady();
     error StableTransferMismatch();
+    error Unauthorized();
 
     modifier onlyEOA() {
         if (msg.sender.code.length != 0 || msg.sender != tx.origin) revert InvalidConfig();
@@ -218,9 +221,12 @@ contract SeedXProject is SeedXERC20 {
         nodeCount = config.nodeCount;
         nodePrice = config.nodePrice;
         nodeTarget = config.nodeCount * config.nodePrice;
-        nodeTokenUnit = config.nodePrice * WAD / config.fOpen;
+        nodeTokenUnit = config.nodePrice.mulDiv(WAD, config.fOpen);
         nodeSaleDeadline = block.timestamp + config.nodeSaleDuration;
         maxNodePurchaseBps = config.maxNodePurchaseBps;
+        _maxSingleTradeBps = config.maxSingleTradeBps;
+        _nodeVestingCliffDuration = config.nodeVestingCliffDuration;
+        _nodeVestingTotalDuration = config.nodeVestingTotalDuration;
         governanceVotingPeriod = config.governanceVotingPeriod;
         governanceTimelock = config.governanceTimelock;
         graduationMinTradingDuration = config.graduationMinTradingDuration;
@@ -320,19 +326,21 @@ contract SeedXProject is SeedXERC20 {
         uint256 fTx = floorPrice;
         uint256 fee = _ceilMul(cashIn, buyFeeRate);
         uint256 net = cashIn - fee;
+        uint256 supplyBefore = totalSupply();
         _assertCodeHash(curveTable, _curveCodeHash);
-        uint256 tokenOut = SeedXProjectRules.boundedTokensForCash(curveTable, totalSupply(), net, fTx);
+        uint256 tokenOut = SeedXProjectRules.boundedTokensForCash(
+            curveTable, supplyBefore, net, fTx, _maxSingleTradeBps
+        );
         if (tokenOut == 0) revert InvalidTradeAmount();
         if (tokenOut < minTokenOut) revert SlippageExceeded();
-        if (tokenOut > totalSupply() / 100) revert SingleTradeLimit();
 
         _pullStable(msg.sender, cashIn);
 
         (uint256 floorPart, uint256 nodePart, uint256 issuerPart, uint256 platformPart) = _splitFeeAmount(fee);
         uint256 nodeDistributed = _distributeNodeFees(nodePart);
         floorPool += tokenOut * fTx / WAD + floorPart + nodePart - nodeDistributed;
-        claimableFees[issuer] += issuerPart;
-        claimableFees[platformPayout] += platformPart;
+        _claimableFees[issuer] += issuerPart;
+        _claimableFees[platformPayout] += platformPart;
         reserveCash += cashIn - nodeDistributed - issuerPart - platformPart;
 
         supplyUserTotal += tokenOut;
@@ -348,11 +356,15 @@ contract SeedXProject is SeedXERC20 {
     function sell(uint256 tokenIn, uint256 minCashOut) external onlyEOA {
         if (projectState != ProjectState.Trading) revert InvalidState();
         if (tokenIn == 0 || tokenIn > balanceOf(msg.sender)) revert InvalidTradeAmount();
-        if (tokenIn > totalSupply() / 100) revert SingleTradeLimit();
+        uint256 supplyBefore = totalSupply();
+        if (
+            _maxSingleTradeBps < BPS_DENOMINATOR
+                && tokenIn > supplyBefore.mulDiv(_maxSingleTradeBps, BPS_DENOMINATOR)
+        ) revert SingleTradeLimit();
 
         uint256 fTx = floorPrice;
         _assertCodeHash(curveTable, _curveCodeHash);
-        uint256 gross = ICurveTable(curveTable).sellReturn(totalSupply(), tokenIn, fTx);
+        uint256 gross = ICurveTable(curveTable).sellReturn(supplyBefore, tokenIn, fTx);
         uint256 fee = _ceilMul(gross, sellFeeRate);
         uint256 consumedCostBasis = _burnWithCostBasis(msg.sender, tokenIn);
         uint256 profit = gross > consumedCostBasis ? gross - consumedCostBasis : 0;
@@ -374,10 +386,10 @@ contract SeedXProject is SeedXERC20 {
         uint256 feeNodeDistributed = _distributeNodeFees(feeNodePart);
         uint256 taxNodeDistributed = _distributeNodeTaxes(taxNodePart);
         floorPool += feeNodePart - feeNodeDistributed + taxNodePart - taxNodeDistributed;
-        claimableFees[issuer] += feeIssuerPart;
-        claimableFees[platformPayout] += feePlatformPart;
-        claimableTaxes[issuer] += taxIssuerPart;
-        claimableTaxes[platformPayout] += taxPlatformPart;
+        _claimableFees[issuer] += feeIssuerPart;
+        _claimableFees[platformPayout] += feePlatformPart;
+        _claimableTaxes[issuer] += taxIssuerPart;
+        _claimableTaxes[platformPayout] += taxPlatformPart;
 
         uint256 nonReserveParts = feeNodeDistributed + feeIssuerPart + feePlatformPart + taxNodeDistributed
             + taxIssuerPart + taxPlatformPart;
@@ -401,8 +413,9 @@ contract SeedXProject is SeedXERC20 {
         }
 
         uint256 fTx = floorPrice;
+        uint256 supplyBefore = totalSupply();
         _assertCodeHash(curveTable, _curveCodeHash);
-        uint256 curveCost = ICurveTable(curveTable).buyCost(totalSupply(), buyToken, fTx);
+        uint256 curveCost = ICurveTable(curveTable).buyCost(supplyBefore, buyToken, fTx);
         uint256 fee = _ceilMul(curveCost, buyFeeRate);
         uint256 borrowLimit = pledgeToken * fTx / WAD;
         uint256 borrowed = borrowLimit < curveCost ? borrowLimit : curveCost;
@@ -410,7 +423,10 @@ contract SeedXProject is SeedXERC20 {
         if (userPay < curveCost * 20 / 100) revert SelfPayTooLow();
         if (userPay > maxUserPay) revert SlippageExceeded();
         if (curveCost + fee < minSingleBuy || curveCost + fee > maxSingleBuy) revert InvalidTradeAmount();
-        if (buyToken > totalSupply() / 100) revert SingleTradeLimit();
+        if (
+            _maxSingleTradeBps < BPS_DENOMINATOR
+                && buyToken > supplyBefore.mulDiv(_maxSingleTradeBps, BPS_DENOMINATOR)
+        ) revert SingleTradeLimit();
 
         _pullStable(msg.sender, userPay);
         (uint256 pledgedCost, uint256 pledgedZeroCost) = _consumeCostAccounting(msg.sender, pledgeToken);
@@ -430,8 +446,8 @@ contract SeedXProject is SeedXERC20 {
         floorPool = floorPool > (pledgeToken * fTx / WAD) ? floorPool - (pledgeToken * fTx / WAD) : 0;
         uint256 nodeDistributed = _distributeNodeFees(nodePart);
         floorPool += buyToken * fTx / WAD + floorPart + nodePart - nodeDistributed;
-        claimableFees[issuer] += issuerPart;
-        claimableFees[platformPayout] += platformPart;
+        _claimableFees[issuer] += issuerPart;
+        _claimableFees[platformPayout] += platformPart;
         reserveCash += userPay - nodeDistributed - issuerPart - platformPart;
 
         supplyUserTotal += buyToken;
@@ -483,39 +499,51 @@ contract SeedXProject is SeedXERC20 {
         _checkCoreInvariant();
     }
 
-    function pledgedAmount(address user) public view returns (uint256) {
-        if (projectState == ProjectState.Graduated) return 0;
-        return _pledgedAmount[user];
+    function pledgePosition(address user)
+        external
+        view
+        returns (uint256 amount, uint256 debt, uint256 costBasis)
+    {
+        if (projectState == ProjectState.Graduated) return (0, 0, 0);
+        return (_pledgedAmount[user], _pledgeDebt[user], _pledgeCostBasis[user]);
     }
 
-    function pledgeDebt(address user) public view returns (uint256) {
-        if (projectState == ProjectState.Graduated) return 0;
-        return _pledgeDebt[user];
-    }
-
-    function pledgeCostBasis(address user) public view returns (uint256) {
-        if (projectState == ProjectState.Graduated) return 0;
-        return _pledgeCostBasis[user];
+    function tradeAndVestingConfig()
+        external
+        view
+        returns (uint16 maxSingleTradeBps, uint256 nodeVestingCliffDuration, uint256 nodeVestingTotalDuration)
+    {
+        return (_maxSingleTradeBps, _nodeVestingCliffDuration, _nodeVestingTotalDuration);
     }
 
     function claimFees() external {
         _updateNodeRewards(msg.sender);
-        uint256 amount = claimableFees[msg.sender] + claimableNodeFees[msg.sender];
+        uint256 amount = _claimableFees[msg.sender];
         if (amount == 0) revert NothingToClaim();
-        claimableFees[msg.sender] = 0;
-        claimableNodeFees[msg.sender] = 0;
+        _claimableFees[msg.sender] = 0;
         _pushStable(msg.sender, amount);
         emit FeesClaimed(msg.sender, amount);
     }
 
     function claimTaxes() external {
         _updateNodeRewards(msg.sender);
-        uint256 amount = claimableTaxes[msg.sender] + claimableNodeTaxes[msg.sender];
+        uint256 amount = _claimableTaxes[msg.sender];
         if (amount == 0) revert NothingToClaim();
-        claimableTaxes[msg.sender] = 0;
-        claimableNodeTaxes[msg.sender] = 0;
+        _claimableTaxes[msg.sender] = 0;
         _pushStable(msg.sender, amount);
         emit TaxesClaimed(msg.sender, amount);
+    }
+
+    function claimableFees(address user) external view returns (uint256) {
+        return _claimableFees[user] + SeedXProjectRules.pendingNodeReward(
+            _nodeRewardAccounting, user, _nodeUnreleased(user), _accFeePerNode, false
+        );
+    }
+
+    function claimableTaxes(address user) external view returns (uint256) {
+        return _claimableTaxes[user] + SeedXProjectRules.pendingNodeReward(
+            _nodeRewardAccounting, user, _nodeUnreleased(user), _accTaxPerNode, true
+        );
     }
 
     function lockNode(uint256 amount) external onlyEOA {
@@ -525,7 +553,6 @@ contract SeedXProject is SeedXERC20 {
             _nodeUnreleased(msg.sender) > 0 || altTokenClaimed[msg.sender] < altTokenLocked[msg.sender]
         ) revert ExistingNode();
         if (amount > balanceOf(msg.sender)) revert InvalidTradeAmount();
-
         _updateNodeRewards(msg.sender);
 
         (uint256 lockedCost, uint256 lockedZeroCost) = _consumeCostAccounting(msg.sender, amount);
@@ -543,8 +570,6 @@ contract SeedXProject is SeedXERC20 {
         nodeCostBasisTotal[msg.sender] = lockedCost;
         nodeCostBasisClaimed[msg.sender] = 0;
         _nodeZeroCostTotal[msg.sender] = lockedZeroCost;
-        _syncNodeRewardDebt(msg.sender);
-
         emit NodeLocked(msg.sender, amount);
         _checkCoreInvariant();
     }
@@ -565,14 +590,12 @@ contract SeedXProject is SeedXERC20 {
         _protocolTransferWithoutCostBasis(address(this), msg.sender, claimable);
         _restoreCostAccounting(msg.sender, releasedCostBasis, releasedZeroCost);
 
-        _syncNodeRewardDebt(msg.sender);
-
         emit UnlockedClaimed(msg.sender, claimable, 0);
         _checkCoreInvariant();
     }
 
     function claimableUnlocked(address user) public view returns (uint256) {
-        NodeInfo memory info = nodes[user];
+        NodeInfo storage info = nodes[user];
         uint256 vested = _vestedNodeAmount(user);
         if (vested <= info.claimed) return 0;
         return vested - info.claimed;
@@ -583,7 +606,7 @@ contract SeedXProject is SeedXERC20 {
         if (projectState == ProjectState.LaunchFailed) {
             return altTokenLocked[user] - altTokenClaimed[user];
         }
-        NodeInfo memory info = nodes[user];
+        NodeInfo storage info = nodes[user];
         if (info.totalLocked == 0 || altTokenLocked[user] == 0) return 0;
         uint256 vested = _vestedNodeAmount(user);
         uint256 cumulative = altTokenLocked[user] * vested / info.totalLocked;
@@ -688,6 +711,7 @@ contract SeedXProject is SeedXERC20 {
     }
 
     function triggerGraduation() external {
+        if (msg.sender != issuer) revert Unauthorized();
         if (projectState != ProjectState.Trading) revert InvalidState();
         if (block.timestamp < tradingStartedAt + graduationMinTradingDuration) revert GraduationNotReady();
 
@@ -764,8 +788,8 @@ contract SeedXProject is SeedXERC20 {
                 platformPart += nodePart - nodeDistributed;
                 nodePart = nodeDistributed;
             }
-            claimableFees[issuer] += creatorPart;
-            claimableFees[platformPayout] += platformPart;
+            _claimableFees[issuer] += creatorPart;
+            _claimableFees[platformPayout] += platformPart;
         }
 
         emit LPFeeDistributed(tokenFees, stableFees, nodePart, creatorPart, platformPart);
@@ -814,66 +838,58 @@ contract SeedXProject is SeedXERC20 {
     }
 
     function _distributeNodeFees(uint256 amount) internal returns (uint256 distributed) {
-        if (amount == 0 || supplyNode == 0) return 0;
-        uint256 increment = amount * WAD / supplyNode;
-        accFeePerNode += increment;
-        distributed = increment * supplyNode / WAD;
+        uint256 increment;
+        (increment, _nodeFeeScaledDust, distributed) =
+            SeedXProjectRules.distributeNodeReward(amount, supplyNode, _nodeFeeScaledDust);
+        _accFeePerNode += increment;
     }
 
     function _distributeNodeTaxes(uint256 amount) internal returns (uint256 distributed) {
-        if (amount == 0 || supplyNode == 0) return 0;
-        uint256 increment = amount * WAD / supplyNode;
-        accTaxPerNode += increment;
-        distributed = increment * supplyNode / WAD;
+        uint256 increment;
+        (increment, _nodeTaxScaledDust, distributed) =
+            SeedXProjectRules.distributeNodeReward(amount, supplyNode, _nodeTaxScaledDust);
+        _accTaxPerNode += increment;
     }
 
     function _updateNodeRewards(address user) internal {
-        uint256 balance = _nodeUnreleased(user);
-        if (balance > 0) {
-            uint256 feeAccrued = balance * accFeePerNode / WAD;
-            uint256 taxAccrued = balance * accTaxPerNode / WAD;
-            if (feeAccrued > nodeFeeDebt[user]) {
-                claimableNodeFees[user] += feeAccrued - nodeFeeDebt[user];
-            }
-            if (taxAccrued > nodeTaxDebt[user]) {
-                claimableNodeTaxes[user] += taxAccrued - nodeTaxDebt[user];
-            }
-            nodeFeeDebt[user] = feeAccrued;
-            nodeTaxDebt[user] = taxAccrued;
-        }
-    }
-
-    function _syncNodeRewardDebt(address user) internal {
-        uint256 balance = _nodeUnreleased(user);
-        nodeFeeDebt[user] = balance * accFeePerNode / WAD;
-        nodeTaxDebt[user] = balance * accTaxPerNode / WAD;
+        (uint256 fees, uint256 taxes) =
+            SeedXProjectRules.updateNodeRewards(
+                _nodeRewardAccounting, user, _nodeUnreleased(user), _accFeePerNode, _accTaxPerNode
+            );
+        _claimableFees[user] += fees;
+        _claimableTaxes[user] += taxes;
     }
 
     function _nodeUnreleased(address user) internal view returns (uint256) {
-        NodeInfo memory info = nodes[user];
+        NodeInfo storage info = nodes[user];
         if (info.totalLocked <= info.claimed) return 0;
         return info.totalLocked - info.claimed;
     }
 
     function _vestingStart(address user) internal view returns (uint256) {
-        NodeInfo memory info = nodes[user];
+        NodeInfo storage info = nodes[user];
         if (info.isPresaleNode) return presaleLockStart;
         return info.lockStart;
     }
 
     function _vestedNodeAmount(address user) internal view returns (uint256) {
-        NodeInfo memory info = nodes[user];
+        NodeInfo storage info = nodes[user];
         uint256 start = _vestingStart(user);
-        if (info.totalLocked == 0 || start == 0 || block.timestamp < start + 30 days) return 0;
-        if (block.timestamp >= start + 365 days) return info.totalLocked;
-        return info.totalLocked * (block.timestamp - start - 30 days) / 335 days;
+        if (info.totalLocked == 0 || start == 0 || block.timestamp < start) return 0;
+        uint256 elapsed = block.timestamp - start;
+        if (elapsed < _nodeVestingCliffDuration) return 0;
+        if (elapsed >= _nodeVestingTotalDuration) return info.totalLocked;
+        return info.totalLocked.mulDiv(
+            elapsed - _nodeVestingCliffDuration,
+            _nodeVestingTotalDuration - _nodeVestingCliffDuration
+        );
     }
 
     function _claimNodeCostAccounting(address user, uint256 claimAmount)
         internal
         returns (uint256 costBasisPortion, uint256 zeroCostPortion)
     {
-        NodeInfo memory info = nodes[user];
+        NodeInfo storage info = nodes[user];
         uint256 totalZeroCost = _nodeZeroCostTotal[user];
         uint256 claimedBefore = info.claimed - claimAmount;
         uint256 zeroClaimedBefore = claimedBefore < totalZeroCost ? claimedBefore : totalZeroCost;

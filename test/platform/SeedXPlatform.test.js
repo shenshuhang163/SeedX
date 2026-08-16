@@ -102,7 +102,10 @@ async function deployPlatformFixture(overrides = {}) {
     units("100"),
     units("150"),
     200,
+    100,
     7 * DAY,
+    30 * DAY,
+    365 * DAY,
     7 * DAY,
     DAY,
     180 * DAY,
@@ -243,6 +246,10 @@ describe("SeedXPlatform", function () {
     expect(await project.nodeCount()).to.equal(100);
     expect(await project.nodePrice()).to.equal(units("100"));
     expect(await project.maxNodePurchaseBps()).to.equal(200);
+    const tier = await platform.scaleTiers(scaleTier);
+    expect(tier.maxSingleTradeBps).to.equal(100);
+    expect(tier.nodeVestingCliffDuration).to.equal(30 * DAY);
+    expect(tier.nodeVestingTotalDuration).to.equal(365 * DAY);
     expect(await project.governanceVotingPeriod()).to.equal(7 * DAY);
     expect(await project.governanceTimelock()).to.equal(DAY);
     expect(await project.graduationMinTradingDuration()).to.equal(180 * DAY);
@@ -300,7 +307,10 @@ describe("SeedXPlatform", function () {
       usd6("100"),
       usd6("150"),
       10_000,
+      100,
       7 * DAY,
+      30 * DAY,
+      365 * DAY,
       7 * DAY,
       DAY,
       180 * DAY,
@@ -373,6 +383,9 @@ describe("SeedXPlatform", function () {
       scaleTier,
       ethers.ZeroAddress,
       ethers.ZeroAddress,
+      0,
+      0,
+      0,
       0,
       0,
       0,
@@ -491,7 +504,10 @@ describe("SeedXPlatform", function () {
       units("100"),
       units("150"),
       200,
+      100,
       7 * DAY,
+      30 * DAY,
+      365 * DAY,
       7 * DAY,
       DAY,
       180 * DAY,
@@ -514,7 +530,10 @@ describe("SeedXPlatform", function () {
       units("100"),
       units("150"),
       200,
+      100,
       7 * DAY,
+      30 * DAY,
+      365 * DAY,
       7 * DAY,
       DAY,
       180 * DAY,
@@ -566,7 +585,10 @@ describe("SeedXPlatform", function () {
       units("100"),
       units("100"),
       200,
+      100,
       7 * DAY,
+      30 * DAY,
+      365 * DAY,
       7 * DAY,
       DAY,
       180 * DAY,
@@ -593,7 +615,10 @@ describe("SeedXPlatform", function () {
       units("100"),
       units("150"),
       200,
+      100,
       7 * DAY,
+      30 * DAY,
+      365 * DAY,
       7 * DAY,
       DAY,
       180 * DAY,
@@ -615,7 +640,7 @@ describe("SeedXPlatform", function () {
       .to.be.revertedWithCustomError(platform, "ScaleTierNotEnabled");
   });
 
-  it("rejects an EOA project implementation and unsupported stable-token decimals", async function () {
+  it("rejects an EOA project implementation and accepts an eight-decimal stable token", async function () {
     const [platformPayout, platformAdmin, creationFeeAdmin, eoaImplementation] = await ethers.getSigners();
     const USDT = await ethers.getContractFactory("MockUSDT");
     const usdt = await USDT.deploy();
@@ -642,13 +667,13 @@ describe("SeedXPlatform", function () {
     const EightDecimal = await ethers.getContractFactory("MockEightDecimalToken");
     const eightDecimal = await EightDecimal.deploy();
     const { project: implementation } = await deploySeedXProject();
-    await expect(Platform.deploy(
+    const eightDecimalPlatform = await Platform.deploy(
       await eightDecimal.getAddress(),
       platformPayout.address,
       platformAdmin.address,
       creationFeeAdmin.address,
       await implementation.getAddress(),
-      units("100"),
+      100n * 10n ** 8n,
       await infrastructure.registry.getAddress(),
       await infrastructure.positionManager.getAddress(),
       await infrastructure.poolManager.getAddress(),
@@ -657,7 +682,9 @@ describe("SeedXPlatform", function () {
       50,
       0,
       ethers.ZeroHash
-    )).to.be.revertedWithCustomError(Platform, "InvalidConfig");
+    );
+    expect(await eightDecimalPlatform.stableDecimals()).to.equal(8n);
+    expect(await eightDecimalPlatform.stableUnit()).to.equal(10n ** 8n);
   });
 
   it("enforces project name, minimum buy, and fee granularity at the factory", async function () {

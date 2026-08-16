@@ -11,11 +11,11 @@ config_strict_startup = false
 mysql_enabled = false
 mysql_dsn = user:password@tcp(127.0.0.1:3306)/seedx?charset=utf8mb4&parseTime=true&loc=Local
 
-# BSC testnet RPC and observability
+# Ethereum Sepolia RPC and observability
 chain_enabled = true
-chain_id = 97
-chain_rpc_url = https://your-bsc-testnet-rpc.example
-chain_rpc_urls = https://your-bsc-testnet-rpc-1.example,https://your-bsc-testnet-rpc-2.example
+chain_id = 11155111
+chain_rpc_url = https://ethereum-sepolia-rpc.publicnode.com
+chain_rpc_urls = https://ethereum-sepolia-rpc.publicnode.com,https://sepolia.gateway.tenderly.co
 bsc_rpc_observability_enabled = true
 bsc_rpc_log_each_call = false
 bsc_rpc_summary_interval_seconds = 60
@@ -27,17 +27,21 @@ bsc_rpc_retry_base_ms = 200
 bsc_rpc_circuit_open_seconds = 15
 bsc_rpc_latest_block_cache_ms = 750
 
-# Canonical SeedX 20260715 deployment
+# Canonical SeedX Sepolia 20260815 deployment
 chain_event_confirmations = 1
 indexer_reorg_safety_blocks = 128
-chain_deployment_start_block = 119288707
-protocol_version = seedx_20260715_26360957
+chain_deployment_file = sepolia.json
+chain_deployment_start_block = 11493045
+protocol_version = seedx_sepolia_20260812_9a943e14
 chain_testnet_deployer_private_key =
-chain_platform_contract = 0x4810c17427eE96ef030824Cb913677159FA3d840
-chain_stable_token = 0x4d4d433Ca851f147A95350aF1c9bC05d3253fBff
-chain_project_addresses = 0x7191C6bA87985AA63C0f215613C6E8995649236f
-chain_graduation_adapter_contract = 0x91B788BB29d2FA4Aaa008352B08eDfb6165A578D
-platform_multisig_contract = 0xDb11Ba2E85dbfcD00d57c6790eb38540E4E6F5f2
+chain_platform_contract = 0x0fc13300EEF1657E4BC504a983E28EAFeC3Ce820
+chain_stable_token = 0x864Fa400d0a076B57D4A5789eba33316c06D166f
+chain_project_addresses = 0xfEe51A4d11b7FeDeA0468d47d14FD575fF48EAF6,0xD460D77F00cC8f4686180E5C744F44831a8c2286
+chain_graduation_adapter_contract = 0x1Ae55B3E05BBe2764c48049877Ad51Be83856Bde
+chain_uniswap_v4_state_view = 0xe1dd9c3fa50edb962e442f60dfbc432e24537e4c
+platform_multisig_contract = 0x5865a665980Ccf00C10A34BD2932894ad9eD1ab5
+chain_graduation_enabled = true
+chain_bridge_enabled = true
 
 # Indexer
 indexer_inline_enabled = false
@@ -64,7 +68,7 @@ walletconnect_project_id =
 walletconnect_relay_url = wss://relay.walletconnect.com
 walletconnect_app_universal_link =
 
-# Relay bridge. This example enables the Relay testnet flow independently of chain_id=97.
+# Relay bridge. This remains a separate testnet route from the Sepolia launchpad chain.
 bridge_mode = testnet
 bridge_relay_api_url =
 bridge_slippage_bps = 100

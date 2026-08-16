@@ -58,7 +58,7 @@ const configs: Record<string, Web3NetworkConfig> = {
     chainIdHex: '0xaa36a7',
     chainName: 'Ethereum Sepolia',
     nativeCurrency: { name: 'Sepolia Ether', symbol: 'ETH', decimals: 18 },
-    rpcUrl: 'https://thrilling-intensive-dew.ethereum-sepolia.quiknode.pro/6b26040921a8be6333d8022b233eb0c1c3719784/',
+    rpcUrl: 'https://ethereum-sepolia-rpc.publicnode.com',
     explorerUrl: 'https://sepolia.etherscan.io',
     UsdtAbi,
     // 本地兜底地址；运行时以 /api/config/public 覆盖（见 applyPublicWeb3Config）
@@ -72,7 +72,7 @@ const configs: Record<string, Web3NetworkConfig> = {
     chainIdHex: '0xaa36a7',
     chainName: 'Ethereum Sepolia',
     nativeCurrency: { name: 'Sepolia Ether', symbol: 'ETH', decimals: 18 },
-    rpcUrl: 'https://thrilling-intensive-dew.ethereum-sepolia.quiknode.pro/6b26040921a8be6333d8022b233eb0c1c3719784/',
+    rpcUrl: 'https://ethereum-sepolia-rpc.publicnode.com',
     explorerUrl: 'https://sepolia.etherscan.io',
     UsdtAbi,
     UsdtAddress: '0x864Fa400d0a076B57D4A5789eba33316c06D166f',

@@ -1,7 +1,17 @@
-const { Wallet, ZeroAddress, getAddress } = require("ethers");
+const ethers = require("ethers");
+const { Wallet, ZeroAddress, getAddress } = ethers;
+const {
+  standardProductionCurve,
+  standardProductionParamsHash,
+  STANDARD_CURVE_MODEL,
+  STANDARD_SHOULDER_INTERVALS
+} = require("./curve");
 
 const SEPOLIA_CHAIN_ID = 11155111;
 const EXPECTED_HOOK_FLAGS = 0x2200n;
+const TOKEN_UNIT = 10n ** 18n;
+const STABLE_UNIT = 10n ** 6n;
+const PRODUCTION_SCALE_TIER_NAME = "sepolia-uniswap-v4-production-v1";
 const REQUIRED_CONTRACTS = Object.freeze([
   "usdGTest",
   "curveTableRegistry",
@@ -49,6 +59,76 @@ function requireZero(value, label) {
 function requireHash(value, label) {
   if (!/^0x[0-9a-fA-F]{64}$/.test(value || "") || /^0x0{64}$/i.test(value)) {
     fail(`${label} must be a non-zero bytes32 value`);
+  }
+}
+
+function requireConfirmedTransaction(record, label) {
+  requireHash(record?.txHash, `${label}.txHash`);
+  if (
+    record?.status !== "confirmed" ||
+    asBigInt(record?.blockNumber, `${label}.blockNumber`) <= 0n ||
+    asBigInt(record?.gasUsed, `${label}.gasUsed`) <= 0n
+  ) {
+    fail(`${label} must be a confirmed Sepolia transaction`);
+  }
+  return asBigInt(record.blockNumber, `${label}.blockNumber`);
+}
+
+function validateProductionCurve(deployment) {
+  const expectedCurve = standardProductionCurve(TOKEN_UNIT, STABLE_UNIT);
+  const expectedParamsHash = standardProductionParamsHash(ethers, expectedCurve.params);
+  const expectedPointsHash = ethers.keccak256(
+    ethers.AbiCoder.defaultAbiCoder().encode(
+      ["uint256[]", "uint256[]"],
+      [expectedCurve.supplies, expectedCurve.prices]
+    )
+  );
+  const params = deployment.params || {};
+  if (
+    params.scaleTierName !== PRODUCTION_SCALE_TIER_NAME ||
+    String(params.scaleTier || "").toLowerCase() !==
+      ethers.id(PRODUCTION_SCALE_TIER_NAME).toLowerCase() ||
+    params.curveModel !== STANDARD_CURVE_MODEL ||
+    Number(params.curvePointCount) !== expectedCurve.supplies.length ||
+    params.curveProductionTable !== true ||
+    Number(params.curveShoulderIntervals) !== STANDARD_SHOULDER_INTERVALS ||
+    asBigInt(params.curveTokenUnit, "params.curveTokenUnit") !== TOKEN_UNIT ||
+    asBigInt(params.curveStableUnit, "params.curveStableUnit") !== STABLE_UNIT ||
+    asBigInt(params.fOpen, "params.fOpen") !== expectedCurve.params.fOpen ||
+    String(params.curveParamsHash || "").toLowerCase() !== expectedParamsHash.toLowerCase() ||
+    String(params.curvePointsHash || "").toLowerCase() !== expectedPointsHash.toLowerCase()
+  ) {
+    fail("Sepolia production curve metadata does not match the canonical 513-point curve");
+  }
+  for (const [key, expected] of Object.entries(expectedCurve.params)) {
+    if (
+      asBigInt(params.curveParameters?.[key], `params.curveParameters.${key}`) !== expected
+    ) {
+      fail(`params.curveParameters.${key} does not match the canonical curve`);
+    }
+  }
+
+  const productionCurve = deployment.transactions?.productionCurve;
+  if (!Array.isArray(productionCurve?.appendPoints) || productionCurve.appendPoints.length !== 9) {
+    fail("transactions.productionCurve must contain exactly nine append transactions");
+  }
+  const transactionRecords = [
+    [productionCurve.create, "transactions.productionCurve.create"],
+    ...productionCurve.appendPoints.map((record, index) => [
+      record,
+      `transactions.productionCurve.appendPoints[${index}]`
+    ]),
+    [productionCurve.finalize, "transactions.productionCurve.finalize"],
+    [productionCurve.register, "transactions.productionCurve.register"],
+    [deployment.transactions?.configureTier, "transactions.configureTier"]
+  ];
+  let previousBlock = 0n;
+  for (const [record, label] of transactionRecords) {
+    const blockNumber = requireConfirmedTransaction(record, label);
+    if (blockNumber < previousBlock) {
+      fail(`${label} predates the preceding production-curve transaction`);
+    }
+    previousBlock = blockNumber;
   }
 }
 
@@ -186,7 +266,7 @@ function validateDeploymentRecord(deployment, options = {}) {
   ) {
     fail("Current source bundle does not match deployments/sepolia.json");
   }
-  const expectedProtocolVersion = `seedx_sepolia_20260726_${deployment.build.sourceBundleHash.slice(2, 10)}`;
+  const expectedProtocolVersion = `seedx_sepolia_20260812_${deployment.build.sourceBundleHash.slice(2, 10)}`;
   if (
     deployment.protocolVersion !== expectedProtocolVersion ||
     asBigInt(deployment.deploymentStartBlock, "deploymentStartBlock") <= 0n ||
@@ -214,14 +294,177 @@ function validateDeploymentRecord(deployment, options = {}) {
   if (
     Number(deployment.params?.stableDecimals) !== 6 ||
     Number(deployment.params?.stableUnit) !== 1_000_000 ||
+    Number(deployment.params?.maxSingleTradeBps) !== 10_000 ||
+    Number(deployment.params?.timeConfig?.nodeVestingCliffDuration) !== 120 ||
+    Number(deployment.params?.timeConfig?.nodeVestingTotalDuration) !== 1200 ||
     Number(deployment.params?.graduationVenue) !== 1 ||
     Number(deployment.params?.poolFee) !== 3000 ||
     Number(deployment.params?.tickSpacing) !== 60
   ) {
     fail("Sepolia stable-token or Uniswap v4 parameters are unexpected");
   }
+  validateProductionCurve(deployment);
+  const nodeSubscriber = normalizedAddress(
+    deployment.params?.nodeSubscriber,
+    "params.nodeSubscriber"
+  );
+  if (
+    !Array.isArray(deployment.accounts?.users) ||
+    deployment.accounts.users.length !== 4 ||
+    !sameAddress(nodeSubscriber, deployment.accounts.users[0]?.address)
+  ) {
+    fail("Sepolia node subscriber must be deployment UserA");
+  }
   if (asBigInt(deployment.params?.hookFlags, "params.hookFlags") !== EXPECTED_HOOK_FLAGS) {
     fail("params.hookFlags is not the required Uniswap v4 hook mask");
+  }
+
+  const fixes = deployment.verification?.contractFixes;
+  if (
+    Number(fixes?.config?.maxSingleTradeBps) !== 10_000 ||
+    Number(fixes?.config?.nodeVestingCliffDuration) !== 120 ||
+    Number(fixes?.config?.nodeVestingTotalDuration) !== 1200
+  ) {
+    fail("Sepolia Project frozen trade and vesting config evidence is invalid");
+  }
+  const tradeLimit = fixes?.tradeLimit;
+  const limitPlan = tradeLimit?.plan;
+  const disabled = tradeLimit?.disabled;
+  const tradeLimitTransactions =
+    deployment.transactions?.graduation?.contractFixes;
+  const disabledLimitApproval = tradeLimitTransactions?.disabledLimitApproval;
+  const disabledLimitTrade = tradeLimitTransactions?.disabledLimitTrade;
+  const supplyBefore = asBigInt(
+    limitPlan?.supplyBefore,
+    "contractFixes.tradeLimit.plan.supplyBefore"
+  );
+  const requestedTokenBps = asBigInt(
+    limitPlan?.requestedTokenBps,
+    "contractFixes.tradeLimit.plan.requestedTokenBps"
+  );
+  const requestedTokenAmount = asBigInt(
+    limitPlan?.requestedTokenAmount,
+    "contractFixes.tradeLimit.plan.requestedTokenAmount"
+  );
+  const boughtToken = asBigInt(
+    disabled?.boughtToken,
+    "contractFixes.tradeLimit.disabled.boughtToken"
+  );
+  const pledgeToken = asBigInt(
+    limitPlan?.pledgeToken,
+    "contractFixes.tradeLimit.plan.pledgeToken"
+  );
+  const curveCost = asBigInt(
+    limitPlan?.curveCost,
+    "contractFixes.tradeLimit.plan.curveCost"
+  );
+  const fee = asBigInt(
+    limitPlan?.fee,
+    "contractFixes.tradeLimit.plan.fee"
+  );
+  const borrowed = asBigInt(
+    limitPlan?.borrowed,
+    "contractFixes.tradeLimit.plan.borrowed"
+  );
+  const userPay = asBigInt(
+    limitPlan?.userPay,
+    "contractFixes.tradeLimit.plan.userPay"
+  );
+  const supplyAfter = asBigInt(
+    disabled?.supplyAfter,
+    "contractFixes.tradeLimit.disabled.supplyAfter"
+  );
+  const disabledBlockNumber = asBigInt(
+    disabled?.blockNumber,
+    "contractFixes.tradeLimit.disabled.blockNumber"
+  );
+  const approvalBlockNumber = asBigInt(
+    disabledLimitApproval?.blockNumber,
+    "transactions.graduation.contractFixes.disabledLimitApproval.blockNumber"
+  );
+  const tradeBlockNumber = asBigInt(
+    disabledLimitTrade?.blockNumber,
+    "transactions.graduation.contractFixes.disabledLimitTrade.blockNumber"
+  );
+  requireHash(
+    disabled?.approvalTxHash,
+    "contractFixes.tradeLimit.disabled.approvalTxHash"
+  );
+  requireHash(disabled?.txHash, "contractFixes.tradeLimit.disabled.txHash");
+  requireHash(
+    disabledLimitApproval?.txHash,
+    "transactions.graduation.contractFixes.disabledLimitApproval.txHash"
+  );
+  requireHash(
+    disabledLimitTrade?.txHash,
+    "transactions.graduation.contractFixes.disabledLimitTrade.txHash"
+  );
+  if (
+    Number(limitPlan?.maxSingleTradeBps) !== 10_000 ||
+    supplyBefore <= 0n ||
+    requestedTokenBps !== 15_000n ||
+    requestedTokenAmount !== supplyBefore * requestedTokenBps / 10_000n ||
+    requestedTokenAmount <= supplyBefore ||
+    boughtToken !== requestedTokenAmount ||
+    boughtToken <= supplyBefore ||
+    pledgeToken <= 0n ||
+    curveCost <= 0n ||
+    fee <= 0n ||
+    borrowed < 0n ||
+    borrowed > curveCost ||
+    userPay !== curveCost - borrowed + fee ||
+    asBigInt(disabled?.pledgedToken, "contractFixes.tradeLimit.disabled.pledgedToken") !==
+      pledgeToken ||
+    asBigInt(disabled?.userPay, "contractFixes.tradeLimit.disabled.userPay") !== userPay ||
+    supplyAfter !== supplyBefore + boughtToken ||
+    disabledBlockNumber <= 0n ||
+    approvalBlockNumber <= 0n ||
+    tradeBlockNumber <= 0n ||
+    approvalBlockNumber > tradeBlockNumber ||
+    disabledBlockNumber !== tradeBlockNumber ||
+    disabled.approvalTxHash.toLowerCase() !==
+      disabledLimitApproval.txHash.toLowerCase() ||
+    disabled.txHash.toLowerCase() !== disabledLimitTrade.txHash.toLowerCase()
+  ) {
+    fail("Sepolia disabled single-trade percentage-limit evidence is invalid");
+  }
+  const profitTax = fixes?.profitTax;
+  const taxResult = profitTax?.result;
+  requirePositive(taxResult?.gross, "contractFixes.profitTax.gross");
+  requirePositive(taxResult?.tax, "contractFixes.profitTax.tax");
+  requirePositive(taxResult?.nodePart, "contractFixes.profitTax.nodePart");
+  requirePositive(taxResult?.nodeClaimed, "contractFixes.profitTax.nodeClaimed");
+  if (
+    asBigInt(taxResult.costBasisPortion) !== 0n ||
+    asBigInt(taxResult.profit) !== asBigInt(taxResult.gross) ||
+    asBigInt(taxResult.nodeClaimed) > asBigInt(taxResult.nodePart) ||
+    asBigInt(taxResult.nodeClaimableAfter) !== 0n ||
+    !sameAddress(taxResult.seller, deployment.accounts.users[2].address)
+  ) {
+    fail("Sepolia zero-cost transfer profit-tax evidence is invalid");
+  }
+  const vesting = fixes?.vesting;
+  const beforeCliff = vesting?.beforeCliff;
+  const beforePartial = vesting?.beforePartialClaim;
+  const partialClaim = vesting?.partialClaim;
+  if (
+    !sameAddress(beforeCliff?.nodeSubscriber, nodeSubscriber) ||
+    asBigInt(beforeCliff?.claimableUnlocked) !== 0n ||
+    Number(beforeCliff?.cliffDuration) !== 120 ||
+    Number(beforeCliff?.totalDuration) !== 1200 ||
+    asBigInt(beforeCliff?.blockTimestamp) >=
+      asBigInt(beforeCliff?.lockStart) + 120n ||
+    asBigInt(partialClaim?.claimedAmount) <= 0n ||
+    asBigInt(partialClaim?.claimedAfter) -
+        asBigInt(beforePartial?.claimedBefore) !==
+      asBigInt(partialClaim?.claimedAmount) ||
+    asBigInt(beforePartial?.supplyNodeBefore) -
+        asBigInt(partialClaim?.supplyNodeAfter) !==
+      asBigInt(partialClaim?.claimedAmount) ||
+    asBigInt(partialClaim?.claimedAfter) >=
+      asBigInt(partialClaim?.totalLocked)
+  ) {
+    fail("Sepolia accelerated node-vesting evidence is invalid");
   }
 
   const seenContracts = new Set();
@@ -353,10 +596,49 @@ function validateDeploymentRecord(deployment, options = {}) {
     fail("LP fee burn evidence does not match the total-supply delta");
   }
   if (
-    asBigInt(fees.projectStableAfter) - asBigInt(fees.projectStableBefore) !==
+    asBigInt(fees.projectStableAfterDistribution) -
+        asBigInt(fees.projectStableBefore) !==
     asBigInt(fees.distributedStable)
   ) {
     fail("LP fee stable distribution does not match the Project balance delta");
+  }
+  if (
+    !sameAddress(fees.nodeSubscriber, nodeSubscriber) ||
+    asBigInt(fees.issuerClaimableAfter) -
+        asBigInt(fees.issuerClaimableBefore) !==
+      asBigInt(fees.creatorPart) ||
+    asBigInt(fees.nodeClaimableAfterDistribution) -
+        asBigInt(fees.nodeClaimableBefore) !==
+      asBigInt(fees.nodePart) ||
+    asBigInt(fees.platformClaimableAfter) -
+        asBigInt(fees.platformClaimableBefore) !==
+      asBigInt(fees.platformPart)
+  ) {
+    fail("LP fee recipient deltas do not match creator, node and platform parts");
+  }
+  const nodeClaim = fees.nodeClaim;
+  const nodeClaimTransaction = deployment.transactions?.graduation?.nodeClaimFees;
+  requirePositive(nodeClaim?.claimedAmount, "lpFeeDistribution.nodeClaim.claimedAmount");
+  requireZero(nodeClaim?.claimableAfter, "lpFeeDistribution.nodeClaim.claimableAfter");
+  if (
+    asBigInt(nodeClaim.claimedAmount) !==
+      asBigInt(fees.nodeClaimableAfterDistribution) ||
+    asBigInt(nodeClaim.stableAfter) - asBigInt(nodeClaim.stableBefore) !==
+      asBigInt(nodeClaim.claimedAmount) ||
+    asBigInt(fees.projectStableAfterDistribution) -
+        asBigInt(fees.projectStableAfterNodeClaim) !==
+      asBigInt(nodeClaim.claimedAmount) ||
+    !/^0x[0-9a-fA-F]{64}$/.test(nodeClaim.txHash || "") ||
+    nodeClaim.txHash.toLowerCase() !==
+      String(nodeClaimTransaction?.txHash || "").toLowerCase() ||
+    asBigInt(nodeClaim.blockNumber, "lpFeeDistribution.nodeClaim.blockNumber") <= 0n ||
+    asBigInt(nodeClaim.blockNumber) !==
+      asBigInt(
+        nodeClaimTransaction?.blockNumber,
+        "transactions.graduation.nodeClaimFees.blockNumber"
+      )
+  ) {
+    fail("UserA node fee claim evidence is invalid");
   }
 
   const accounting = graduation.accountingAfterGraduation;

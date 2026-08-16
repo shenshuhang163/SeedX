@@ -1,6 +1,9 @@
 const { expect } = require("chai");
 const { ethers, network } = require("hardhat");
-const { densePiecewiseCurve } = require("../../scripts/lib/curve");
+const {
+  standardProductionCurve,
+  standardProductionParamsHash
+} = require("../../scripts/lib/curve");
 const { deploySeedXProject } = require("../helpers/deploySeedXProject");
 
 const DAY = 24 * 60 * 60;
@@ -17,11 +20,7 @@ function deterministicWallet(index) {
 }
 
 function productionCurve() {
-  return densePiecewiseCurve(
-    [units("0"), units("30000000"), units("40000000"), units("100000000"), units("300000000")],
-    [units("0.001"), units("0.001"), units("0.002"), units("0.01"), units("0.01")],
-    [154, 51, 306, 1]
-  );
+  return standardProductionCurve(WAD, WAD);
 }
 
 async function assertTradingAccounting(project, stable, curve, label) {
@@ -67,7 +66,7 @@ productionCurveDescribe("SeedXProject production curve integration", function ()
   it("completes trading, pledge, and graduation flows with the finalized 513-point curve within gas ceilings", async function () {
     const [issuer, platform, buyer, caller] = await ethers.getSigners();
     const curvePoints = productionCurve();
-    const curveParamsHash = ethers.id("standard-prod-sim-v2");
+    const curveParamsHash = standardProductionParamsHash(ethers, curvePoints.params);
 
     const ChunkedCurveTable = await ethers.getContractFactory("ChunkedCurveTable");
     const curve = await ChunkedCurveTable.deploy(curveParamsHash, issuer.address);
@@ -109,6 +108,9 @@ productionCurveDescribe("SeedXProject production curve integration", function ()
       fOpen: units("0.001"),
       nodeSaleDuration: 7 * DAY,
       maxNodePurchaseBps: 200,
+      maxSingleTradeBps: 100,
+      nodeVestingCliffDuration: 30 * DAY,
+      nodeVestingTotalDuration: 365 * DAY,
       governanceVotingPeriod: 7 * DAY,
       governanceTimelock: DAY,
       graduationMinTradingDuration: 180 * DAY,
@@ -163,20 +165,22 @@ productionCurveDescribe("SeedXProject production curve integration", function ()
     const pledgeReceipt = await (
       await project.connect(buyer).pledgeBuy(units("20000"), units("50000"), ethers.MaxUint256)
     ).wait();
-    expect(await project.pledgedAmount(buyer.address)).to.equal(units("20000"));
-    expect(await project.pledgeDebt(buyer.address)).to.equal(units("20"));
+    let position = await project.pledgePosition(buyer.address);
+    expect(position.amount).to.equal(units("20000"));
+    expect(position.debt).to.equal(units("20"));
     expect(pledgeReceipt.gasUsed).to.be.lt(1_750_000n);
     await assertTradingAccounting(project, stable, curve, "production-curve pledge-buy");
 
     const unpledgeReceipt = await (await project.connect(buyer).unpledge(units("5000"))).wait();
-    expect(await project.pledgedAmount(buyer.address)).to.equal(units("15000"));
-    expect(await project.pledgeDebt(buyer.address)).to.equal(units("15"));
+    position = await project.pledgePosition(buyer.address);
+    expect(position.amount).to.equal(units("15000"));
+    expect(position.debt).to.equal(units("15"));
     expect(unpledgeReceipt.gasUsed).to.be.lt(1_250_000n);
     await assertTradingAccounting(project, stable, curve, "production-curve partial unpledge");
 
     await network.provider.send("evm_increaseTime", [180 * DAY + 1]);
     await network.provider.send("evm_mine");
-    const triggerReceipt = await (await project.connect(caller).triggerGraduation()).wait();
+    const triggerReceipt = await (await project.connect(issuer).triggerGraduation()).wait();
     expect(await project.projectState()).to.equal(3n);
     expect(await project.volume30d()).to.equal(0n);
     expect(triggerReceipt.gasUsed).to.be.lt(500_000n);

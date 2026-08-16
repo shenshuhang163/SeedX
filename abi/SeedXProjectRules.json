@@ -116,6 +116,11 @@
         "internalType": "uint256",
         "name": "floorPrice",
         "type": "uint256"
+      },
+      {
+        "internalType": "uint16",
+        "name": "maxSingleTradeBps",
+        "type": "uint16"
       }
     ],
     "name": "boundedTokensForCash",
@@ -216,6 +221,45 @@
         "internalType": "uint16",
         "name": "platformBps",
         "type": "uint16"
+      }
+    ],
+    "stateMutability": "pure",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "amount",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "supply",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint128",
+        "name": "scaledDust",
+        "type": "uint128"
+      }
+    ],
+    "name": "distributeNodeReward",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "increment",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint128",
+        "name": "nextScaledDust",
+        "type": "uint128"
+      },
+      {
+        "internalType": "uint256",
+        "name": "distributed",
+        "type": "uint256"
       }
     ],
     "stateMutability": "pure",
@@ -415,6 +459,21 @@
             "internalType": "uint16",
             "name": "maxNodePurchaseBps",
             "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "maxSingleTradeBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint256",
+            "name": "nodeVestingCliffDuration",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "nodeVestingTotalDuration",
+            "type": "uint256"
           },
           {
             "internalType": "uint256",

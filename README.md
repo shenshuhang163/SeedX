@@ -3,11 +3,13 @@
 This repository contains the reproducible contract source and test toolchain for
 the SeedX Ethereum Sepolia deployment:
 
-- protocol version: `seedx_sepolia_20260726_1a7f3ee7`
-- source bundle hash:
-  `0x1a7f3ee7fe7c7a2a37df3856636f1a48acb6243862044ab0a51f999f45993e6d`
+- deployment-specific protocol version: `seedx_sepolia_20260812_<source-hash-prefix>`
+- source bundle hash: recorded in `deployments/sepolia.json` after deployment
 - Solidity `0.8.24`, `viaIR=true`, optimizer runs `0`, EVM `paris`
 - six-decimal stable-token support
+- stable-token precision discovered from the token contract (up to 18 decimals)
+- Tier-configured single-trade and node-vesting limits
+- high-precision lazy node fee/tax accounting
 - Uniswap v4 graduation adapter and SeedX hook
 - zero-cost transfer accounting for profit-tax calculation
 
@@ -39,23 +41,28 @@ findings are tracked separately from deployed contract-bytecode validation.
 ## Credentials
 
 The Sepolia release private keys, mnemonics, deployment progress files and
-internal handoff archives are deliberately excluded from this release. Live
-deployment and transaction scripts read internal test-only credentials from
-`deployments/sepolia-test-accounts.json`.
+handoff archives are deliberately excluded from this release and from the
+keyless handoff ZIP. Live deployment and transaction scripts read separately
+managed internal test-only credentials from
+`deployments/sepolia-test-accounts.json`; that file is never packaged.
 
 Never commit that file, publish an internal handoff archive, or reuse any
 testnet account on mainnet.
 
 ## Scope
 
-The `1a7f3ee7` release has been validated on Ethereum Sepolia against official
-Uniswap v4. It is the source baseline for subsequent Robinhood Chain mainnet
-deployment work; it is not a Robinhood mainnet deployment manifest or final
-production-parameter approval.
+The deployment recorded in `deployments/sepolia.json` is validated on Ethereum
+Sepolia against official Uniswap v4. It is not a Robinhood mainnet deployment
+manifest or final production-parameter approval. Sepolia uses accelerated
+test-only limits (`maxSingleTradeBps=10000`, which is the sentinel that disables
+only the pre-supply percentage cap on its non-production/debug Tier, plus a
+`120`-second cliff and `1200`-second total node vesting). The cash-denominated
+single-buy bounds, balances, curve pricing, slippage, reserve and pledge
+constraints remain active. Production-table Tiers remain capped at `500` bps.
 
 `deployments/robinhood-testnet.json` records an earlier, different source
 bundle. Its verification and handoff commands are historical and are not
-release evidence for `1a7f3ee7` or Robinhood mainnet. The
+release evidence for the current Sepolia source bundle or Robinhood mainnet. The
 `check:robinhood-mainnet` command is an external-dependency preflight only.
 
 See `docs/SeedX_Sepolia_Testnet_Integration.md` for the deployment and
