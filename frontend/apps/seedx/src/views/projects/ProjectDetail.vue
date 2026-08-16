@@ -645,6 +645,11 @@ function formatUsdAmount(value: number) {
   return `$${value.toFixed(2)}`;
 }
 
+function formatMarketCapPct(value?: number) {
+  if (value == null || !Number.isFinite(value)) return t('launchpad.list.dash');
+  return `${value.toFixed(2)}%`;
+}
+
 const pledgeTokenRangeHint = computed(() => {
   const max = pledgeTokenMax.value;
   if (max > 0) {
@@ -1761,7 +1766,7 @@ function eventTypeBadge(type: string) {
               {{
                 project.status === 'node_sale'
                   ? t('launchpad.detail.overview.nodeLicensePrice')
-                  : t('launchpad.detail.overview.marketCap')
+                  : t('launchpad.detail.overview.totalMarketCap')
               }}
             </span>
             <span
@@ -1772,10 +1777,80 @@ function eventTypeBadge(type: string) {
                 ${{ project.nodePrice.toFixed(2) }}
               </template>
               <template v-else>
-                {{ formatUsdAmount(project.marketCap || 0) }}
+                {{ formatUsdAmount(project.totalMarketCap || 0) }}
               </template>
             </span>
           </div>
+          <template v-if="project.status !== 'node_sale'">
+            <div
+              class="flex items-center justify-between border-b pb-2"
+              :class="theme.isLight ? 'border-slate-200' : 'border-white/5'"
+            >
+              <span
+                class="text-[13px] uppercase"
+                :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+              >
+                {{ t('launchpad.detail.overview.circulatingMarketCap') }}
+              </span>
+              <span
+                class="font-bold text-[14px]"
+                :class="theme.isLight ? 'text-slate-950' : 'text-white'"
+              >
+                {{ formatUsdAmount(project.circulatingMarketCap || 0) }}
+              </span>
+            </div>
+            <div
+              class="flex items-center justify-between border-b pb-2"
+              :class="theme.isLight ? 'border-slate-200' : 'border-white/5'"
+            >
+              <span
+                class="text-[13px] uppercase"
+                :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+              >
+                {{ t('launchpad.detail.overview.lockedMarketCap') }}
+              </span>
+              <span
+                class="font-bold text-[14px]"
+                :class="theme.isLight ? 'text-slate-950' : 'text-white'"
+              >
+                {{ formatUsdAmount(project.lockedMarketCap || 0) }}
+              </span>
+            </div>
+            <div
+              class="flex items-center justify-between border-b pb-2"
+              :class="theme.isLight ? 'border-slate-200' : 'border-white/5'"
+            >
+              <span
+                class="text-[13px] uppercase"
+                :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+              >
+                {{ t('launchpad.detail.overview.circulatingMarketCapPct') }}
+              </span>
+              <span
+                class="font-bold text-[14px]"
+                :class="theme.isLight ? 'text-slate-950' : 'text-white'"
+              >
+                {{ formatMarketCapPct(project.circulatingMarketCapPct) }}
+              </span>
+            </div>
+            <div
+              class="flex items-center justify-between border-b pb-2"
+              :class="theme.isLight ? 'border-slate-200' : 'border-white/5'"
+            >
+              <span
+                class="text-[13px] uppercase"
+                :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+              >
+                {{ t('launchpad.detail.overview.lockedMarketCapPct') }}
+              </span>
+              <span
+                class="font-bold text-[14px]"
+                :class="theme.isLight ? 'text-slate-950' : 'text-white'"
+              >
+                {{ formatMarketCapPct(project.lockedMarketCapPct) }}
+              </span>
+            </div>
+          </template>
           <div
             v-if="project.status === 'node_sale'"
             class="flex items-center justify-between border-b pb-2"

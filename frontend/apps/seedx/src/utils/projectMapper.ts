@@ -363,6 +363,56 @@ function resolveMetricPrice(
   return toNumber('floorPrice' in item ? item.floorPrice : undefined, fallback);
 }
 
+type MarketCapSource = {
+  circulatingMarketCap?: string;
+  lockedMarketCap?: string;
+  totalMarketCap?: string;
+  marketCap?: string;
+  circulatingMarketCapPct?: string;
+  lockedMarketCapPct?: string;
+  supplyTotal?: string;
+  supplyUserTotal?: string;
+  supplyNode?: string;
+  supplyPledged?: string;
+  lockedSupply?: string;
+  currentPrice?: string;
+  marketPrice?: string;
+};
+
+function resolveMarketCapFields(source?: MarketCapSource | null) {
+  const price = toNumber(source?.marketPrice || source?.currentPrice);
+  const supplyTotal = toNumber(source?.supplyTotal);
+  const supplyUserTotal = toNumber(source?.supplyUserTotal);
+  const lockedSupply = toNumber(
+    source?.lockedSupply,
+    toNumber(source?.supplyNode) + toNumber(source?.supplyPledged),
+  );
+
+  const circulatingMarketCap = toNumber(source?.circulatingMarketCap, price * supplyUserTotal);
+  const lockedMarketCap = toNumber(source?.lockedMarketCap, price * lockedSupply);
+  const totalMarketCap = toNumber(
+    source?.totalMarketCap || source?.marketCap,
+    circulatingMarketCap + lockedMarketCap || price * supplyTotal,
+  );
+
+  let circulatingMarketCapPct = toNumber(source?.circulatingMarketCapPct, Number.NaN);
+  let lockedMarketCapPct = toNumber(source?.lockedMarketCapPct, Number.NaN);
+  if (!Number.isFinite(circulatingMarketCapPct) && supplyTotal > 0) {
+    circulatingMarketCapPct = (supplyUserTotal / supplyTotal) * 100;
+  }
+  if (!Number.isFinite(lockedMarketCapPct) && supplyTotal > 0) {
+    lockedMarketCapPct = (lockedSupply / supplyTotal) * 100;
+  }
+
+  return {
+    circulatingMarketCap,
+    lockedMarketCap,
+    totalMarketCap,
+    circulatingMarketCapPct: Number.isFinite(circulatingMarketCapPct) ? circulatingMarketCapPct : 0,
+    lockedMarketCapPct: Number.isFinite(lockedMarketCapPct) ? lockedMarketCapPct : 0,
+  };
+}
+
 function resolveLpSplits(fees?: ProjectFees, pool?: ProjectPoolResponse) {
   if (pool?.lpNodeBps != null || pool?.lpCreatorBps != null || pool?.lpPlatformBps != null) {
     const nodes = toNumber(pool.lpNodeBps);
@@ -401,6 +451,7 @@ export function mapProjectListItem(item: ProjectListItem, fees?: ProjectFees): P
   const maxSupply = resolveCurveAnchorSupply(item);
   const updatedAt = resolveUpdatedAt(item);
   const createdAt = resolveCreatedAt(item);
+  const marketCaps = resolveMarketCapFields(item);
 
   return {
     id: item.projectAddress.toLowerCase(),
@@ -433,7 +484,12 @@ export function mapProjectListItem(item: ProjectListItem, fees?: ProjectFees): P
     creatorAddress: item.issuerAddress,
     brandImage: item.logoUrl || undefined,
     volume24h: 0,
-    marketCap: toNumber(item.circulatingMarketCap),
+    marketCap: marketCaps.circulatingMarketCap,
+    circulatingMarketCap: marketCaps.circulatingMarketCap,
+    lockedMarketCap: marketCaps.lockedMarketCap,
+    totalMarketCap: marketCaps.totalMarketCap,
+    circulatingMarketCapPct: marketCaps.circulatingMarketCapPct,
+    lockedMarketCapPct: marketCaps.lockedMarketCapPct,
     fdv: toNumber(item.fdv),
     nodeProgressPct: nodeProgress,
     updatedAt,
@@ -472,6 +528,16 @@ export function mapProjectDetail(
   const updatedAt = resolveUpdatedAt(detail);
   const createdAt = resolveCreatedAt(detail);
   const curveFirstKnee = resolveCurveFirstKnee(options?.curvePoints);
+  const marketCaps = resolveMarketCapFields({
+    ...metrics,
+    currentPrice: metrics?.currentPrice || metrics?.marketPrice,
+    marketPrice: metrics?.marketPrice,
+    supplyTotal: metrics?.supplyTotal || onChainState?.supplyTotal,
+    supplyUserTotal: metrics?.supplyUserTotal || onChainState?.supplyUserTotal,
+    supplyNode: metrics?.supplyNode || onChainState?.supplyNode,
+    supplyPledged: metrics?.supplyPledged || onChainState?.supplyPledged,
+    lockedSupply: metrics?.lockedSupply,
+  });
 
   return {
     id: detail.projectAddress.toLowerCase(),
@@ -527,7 +593,12 @@ export function mapProjectDetail(
     creatorAddress: detail.issuerAddress,
     brandImage: detail.logoUrl || undefined,
     volume24h: 0,
-    marketCap: toNumber(metrics?.circulatingMarketCap),
+    marketCap: marketCaps.circulatingMarketCap,
+    circulatingMarketCap: marketCaps.circulatingMarketCap,
+    lockedMarketCap: marketCaps.lockedMarketCap,
+    totalMarketCap: marketCaps.totalMarketCap,
+    circulatingMarketCapPct: marketCaps.circulatingMarketCapPct,
+    lockedMarketCapPct: marketCaps.lockedMarketCapPct,
     fdv: toNumber(metrics?.fdv),
     nodeProgressPct: nodeProgress,
     updatedAt,

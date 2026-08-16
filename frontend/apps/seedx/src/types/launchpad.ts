@@ -51,6 +51,11 @@ export interface Project {
   brandImage?: string;
   volume24h?: number;
   marketCap?: number;
+  circulatingMarketCap?: number;
+  lockedMarketCap?: number;
+  totalMarketCap?: number;
+  circulatingMarketCapPct?: number;
+  lockedMarketCapPct?: number;
   holdersCount?: number;
   aboveFloor?: number;
   fdv?: number;
