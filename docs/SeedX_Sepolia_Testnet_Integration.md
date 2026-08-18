@@ -1,145 +1,72 @@
 # SeedX Ethereum Sepolia 测试网对接说明
 
-本交接包对应 Ethereum Sepolia 的完整 SeedX 合约环境，并包含毕业后迁移到官方 Uniswap v4 的链上验证证据。跨链桥由前后端通过 Relay 测试网实现，不部署 SeedX Bridge 合约；不要把本包中的 Sepolia 测试账户用于任何主网资产。
+本文描述 2026-08-18 合约源码的下一次 Sepolia 对接要求。
 
-> 发布状态：新版已于 2026-08-15 完成全量部署、毕业闭环和只读链上验证。`protocolVersion=seedx_sepolia_20260812_9a943e14`，`sourceBundleHash=0x9a943e1468b40865462601051e3f33517ee675735b7af95b9063403feec7b484`，`deploymentStartBlock=11493045`。前后端切换必须从本次 handoff 的 `deployments/sepolia.json` 读取地址和交易证据，不得复用旧部署记录。
+> 当前状态：**predeployment**。交易上限删除、节点募集规则、曲线反解优化和平台聚合领取尚未声明已部署到 Sepolia。仓库现有 `deployments/sepolia.json` 是 2026-08-15 旧协议的历史链上证据，不得把其中地址、protocol version、source hash 或起始区块用于本轮源码。新部署完成并通过链上验收后，部署工程师必须生成新的 manifest 和 integration config。
 
-## 数据源
+## 本轮合约边界
 
-- `deployments/sepolia.json`：真实 Sepolia 部署地址、参数、交易回执和毕业验证证据的唯一机器可读数据源。
-- `deployments/sepolia.json`中的 `accounts`：测试账户的公开标签与地址，不含私钥。
-- `abi/`：由同一源码和编译产物导出的前后端 ABI。
-- `config/sepolia-integration.json`：构建脚本根据真实部署记录生成的应用侧配置样例。
-- `.env.sepolia.example`：RPC 配置样例，不包含私钥。
+本轮继续使用 `seedx-absolute-endpoint-normalized-tanh-v1` 生产曲线：513 点 finalized `ChunkedCurveTable`，绝对 Supply 锚点为：
 
-不要从文档中复制合约地址。前后端必须在运行时读取 `deployments/sepolia.json`：
+- `P(30,000,000) = 0.001 stable/Token`；
+- `P(60,000,000) = 0.002 stable/Token`；
+- `P(300,000,000) = 0.01 stable/Token`；
+- main 段按最后一段斜率继续外推。
 
-- 平台：`contracts.seedXPlatform`
-- Curve Table Registry：`contracts.curveTableRegistry`
-- finalized 513 点生产曲线：`contracts.curveTable`（使用 `abi/ChunkedCurveTable.json`）
-- 6 位测试稳定币：`contracts.usdGTest`
-- 节点销售项目：`contracts.demoNodeSaleProjectSXSN`
-- 毕业项目：`contracts.demoGraduationProjectSXSG`
-- Uniswap v4 适配器：`contracts.uniswapV4GraduationAdapter`
-- SeedX Hook：`contracts.seedXUniswapV4Hook`
-- 官方 Uniswap v4 依赖：`officialUniswapV4.*`
+曲线不按项目的 `S_open` 归一化或横向缩放。稳定币精度必须从合约 `decimals()` 读取；6 位测试币对应的价格整数和 commitment 不得直接复用于其他精度的生产稳定币。完整公式、离散化和 commitment 规则见 `docs/SeedX_Sepolia_Contract_Changes_20260812.md`。
 
-曲线和 Tier 参数同样以部署文件为机器可读真相源：
+2026-08-18 新增/变更如下：
 
-- 曲线模型：`params.curveModel`
-- 曲线点数与生产标记：`params.curvePointCount`、`params.curveProductionTable`
-- 曲线承诺：`params.curveParamsHash`、`params.curvePointsHash`
-- 曲线完整参数：`params.curveParameters`
-- 测试交易限制与时间参数：`params.maxSingleTradeBps`、`params.timeConfig`
+1. 普通买入、普通卖出和质押加仓不再有现金金额或交易前供应量比例上限。旧交易上限字段、错误和 getter 已从 ABI 删除；`minSingleBuy`、余额、授权、状态、滑点、储备与质押安全条件仍生效。
+2. `tokensForCash()` 改为单次曲线分段遍历加最终区间局部二分，并保持逐 wei 报价等价。本地回归中 GMT2 同类状态的 1,000 stable 反解为 `617,436` Gas，跨完整 513 点并进入 tail 的最坏曲线覆盖用例为 `5,434,237`，`cashAmount=uint256.max` 的生产 tail 反解在 6/18 位稳定币表上分别为 `1,399,012` / `1,406,048`；完整 Project 的 100,000 stable 买入、大额质押加仓和全余额卖出分别为 `10,760,332`、`7,411,260`、`7,321,864` Gas，均低于 EIP-7825 的 `16,777,216` 单交易限制。部署后仍须在真实地址和状态上重测。
+3. 创建项目严格要求 `nodeCount * nodePrice == 30,000 * stableUnit`。推荐的最小/默认/最大示例分别为 `100 * 300`、`150 * 200`、`200 * 150`。
+4. `CreateProjectParams` 新增 `maxNodesPerAddress`，要求 `1 <= maxNodesPerAddress <= nodeCount`，并在 Project 创建时永久固化。节点认购按地址累计数量检查该值，不再使用总节点数百分比。
+5. `PlatformMultisig.batchClaimPlatformRevenue()` 可在一个多签 self-call 提案中处理最多 32 个 Project 的平台 fees/taxes。单项调用失败只记录事件，不回滚同批其他成功项；资金直接进入 Multisig。
+6. `triggerGraduation()` 仅允许创建时固化的 issuer 发起；notice 到期后的 `executeGraduation()` 仍允许任意地址执行。
 
-## 环境
+这些改动是 ABI breaking。旧 Project clone 和旧 PlatformMultisig 不可原地获得新行为；需要重新部署 Rules、Project implementation、Platform、Multisig，以及发布架构中绑定新地址的 Adapter/Hook。
+
+## 前后端必须同步的 ABI 与调用
+
+本仓库本轮只修改合约侧源码、测试、根 `abi/` 与交接文档，不修改前后端业务代码。前后端接包后必须完成：
+
+- 从同一 predeployment handoff 的根 `abi/` 覆盖各自 ABI 副本并重新生成类型绑定；不要手工沿用旧 tuple 顺序。
+- `SeedXPlatform.ScaleTierConfig` / `setScaleTier(...)` 删除旧交易比例字段；更新所有 encode、decode、缓存模型和表单映射。
+- `SeedXPlatform.CreateProjectParams` 删除旧最大买入额字段并新增 `maxNodesPerAddress`；创建预览和提交前严格校验 `nodeCount * nodePrice == 30,000 * stableUnit`。
+- `SeedXProject` 使用 `vestingConfig()` 读取 cliff 与总 vesting 周期；删除旧交易上限 getter 和错误解码。
+- 买入、卖出和质押报价不得再主动按百分比或最大现金额拆单；仍要展示链上余额/授权、`minSingleBuy`、滑点和偿付约束错误。
+- 平台收益页读取各 Project 的 `claimableFees(platformMultisig)` / `claimableTaxes(platformMultisig)`，按最多 32 个 Project 组成 `PlatformRevenueClaim[]`，编码 Multisig 自身为 target、value 为 0 的 `batchClaimPlatformRevenue` 提案；签名人 EOA 不得直接调用该 only-self 入口。
+- 索引 `PlatformRevenueClaimProcessed` 和 `PlatformRevenueBatchCompleted`，分别展示每项成功/失败与批次汇总；失败项可进入后续批次重试。
+- 毕业发起按钮必须同时满足毕业条件与 `connectedWallet == issuer`；毕业执行不增加 issuer 限制。
+- 后端创建预览不得派生 `10 * S_open` 价格锚点；2x/10x 展示仍使用生产曲线固定 `x2=60,000,000` 与 `S_ref=300,000,000`。
+
+## 部署与验收顺序
+
+使用 Node.js `20.20.2`：
 
 ```bash
 nvm use
 npm ci --ignore-scripts --no-audit --no-fund
-export SEPOLIA_RPC=https://your-sepolia-rpc.example
-```
-
-Node 版本固定在 `.nvmrc`。验证脚本为只读调用，不需要把私钥写入环境变量。
-
-## 验证
-
-```bash
 npm test
 npm run build
 node scripts/check-release.js
-npm run verify:sepolia
 ```
 
-上述测试、构建、发布检查和 `verify:sepolia` 共同检查：
+predeployment handoff 不需要私钥，也不包含新合约地址。获得部署授权后应按以下顺序完成：
 
-- 当前源码哈希与真实部署记录一致；
-- 从确定性生成器重新生成生产曲线，校验 `paramsHash`、`pointsHash`、513 点、`finalized=true`、`productionTable=true`；
-- 校验 `P(30M)=0.001`、`P(60M)=0.002`、`P(300M)=0.01` 和 main 外推 `P(600M)=0.02`（按 6 位 `USDGTest` 最小单位）；
-- Platform Tier 与 Project 创建时固化的 `maxSingleTradeBps`、节点销售期和 vesting 参数一致；
-- 官方 Uniswap v4 地址和链上 runtime code hash 一致；
-- Platform、Adapter、Hook、Curve 和 Project 依赖关系一致；
-- 已创建并锁定非零流动性的 LP NFT；
-- 双向 Universal Router Swap 已成功；
-- 毕业授权和 Swap 授权均已归零；
-- LP 费用已分配、Token 费用已销毁；
-- Owner/UserA/PlatformMultisig 的 LP 稳定币分配分别严格对应 creator/node/platform 部分，且 UserA 已真实调用 `claimFees()` 到账；
-- 协议 LP 仓位移除操作被 Hook 拒绝；
-- 非 issuer 发起毕业被 `Unauthorized` 拒绝、issuer 发起成功、notice 后非 issuer 完成毕业；
-- 关键部署、毕业和 Swap 交易回执均成功。
+1. 根据目标稳定币实际 `decimals()` 重新生成生产曲线点与 hash，部署并 finalize CurveTable。
+2. 部署新版 Rules/Project implementation/Multisig/Platform 及匹配的 Adapter/Hook，配置 Tier；不得复用旧 clone 或旧 Multisig 地址。
+3. 创建真实 Project，覆盖 `100 * 300`、`150 * 200`、`200 * 150` 和非法募集额/非法地址节点上限。
+4. 执行跨 shoulder、main、tail 的大额买入、卖出和质押路径，记录 estimateGas 与成功回执；逐 wei 比对曲线反解。
+5. 在至少两个 Project 产生平台 fees/taxes，通过一次 Multisig self-call 提案聚合领取，并验证单项失败隔离。
+6. 验证 outsider 发起毕业被拒绝、issuer 发起成功、notice 后另一账户执行成功；完成真实 AMM 双向 Swap、手续费收集与分配。
+7. 生成新的 deployment manifest、integration config、source bundle hash、deployment start block 与关键交易证据，再运行只读链上 verifier。
 
-## 生产曲线与 Sepolia commitment
+只有第 7 步全部通过后，前后端才能切换到新地址。现有 `verify:sepolia` 对旧 manifest 的成功不构成本轮发布证明。
 
-Sepolia 使用与计划生产部署相同的 `seedx-absolute-endpoint-normalized-tanh-v1` 曲线模型，不是先前由 5 个手写控制点线性加密得到的 debug 曲线。链上表仍以分段线性方式逼近确定的数学函数：flat 至 `x1=30,000,000`；在 `x1` 至 `x2=60,000,000` 使用端点归一化 tanh shoulder；之后使用零截距线性 main，固定 `S_ref=300,000,000`、`P_ref=0.01`。完整公式和参数见 `docs/SeedX_Sepolia_Contract_Changes_20260812.md`。
+## 数据与密钥边界
 
-对于 18 位项目 Token 和 Sepolia 6 位稳定币，canonical commitment 为：
-
-```text
-curveModel = seedx-absolute-endpoint-normalized-tanh-v1
-pointCount = 513
-paramsHash = 0xbd23b22ade5f31641d915eb93fc53a8aa8b6f0e8b8d129bcd2c126f27b7b0fa5
-pointsHash = 0x93ac31994dc4f06bfb771adad1c31638b80e6148666b0e144b2ce754ffd1258b
-```
-
-稳定币精度变化时必须按实际 `stableUnit` 重新生成整数点和两个 hash；不得把 6 位 Sepolia commitment 直接用于不同精度的生产稳定币。
-
-## 前后端对接边界
-
-- 测试稳定币是 `USDGTest`，本次部署精度为 6；应用必须从 `SeedXPlatform.stableDecimals()`、`stableUnit()` 或部署配置读取精度，再调用 `parseUnits`，不得把 6 写死为协议常量。
-- 项目代币精度为 18。
-- Sepolia 使用 `productionTable=true` 的 finalized 513 点生产曲线，同时在独立环境 Tier 使用 `maxSingleTradeBps=10000` sentinel，关闭普通买入、普通卖出和质押加仓的交易前总供应量比例上限（不是 100% 上限）。曲线类型与交易限制相互独立，不存在生产曲线必须 ≤500 bps 的规则。稳定币 `minSingleBuy` / `maxSingleBuy`、余额与授权、曲线报价、滑点、储备覆盖、质押 20% 自付比例、70% 总质押率及其他交易条件仍生效。生产运营默认值为 `100`（1%）；Sepolia 的 `10000` 只用于加速测试。
-- `nodeSaleDuration` 是 Platform 管理员维护的 Tier 参数，Sepolia 为 7 天；Issuer 创建项目时不能覆盖。Project 初始化时固化为 `nodeSaleDeadline`，后续 Tier 更新不追溯。创建页只读展示 Tier duration，详情页和后端状态判断读取 Project deadline。
-- 节点释放为 120 秒 cliff、1200 秒总周期；这些是 Sepolia 加速参数，不是生产参数。
-- 质押聚合状态通过 `pledgePosition(address)`读取；节点手续费与盈利税通过 `claimableFees(address)`、`claimableTaxes(address)`读取，不再依赖内部 accumulator/debt getter。
-- 每个 Project 已固化的单笔上限和节点释放时长通过 `tradeAndVestingConfig()`读取；`SeedXPlatform.scaleTiers(scaleTier)`仅代表当前 Tier 默认值，Tier 后续更新不追溯旧 Project。
-- `triggerGraduation()` 仅允许 Project 创建时固化的 issuer 调用。前端操作条件必须包含 `connectedWallet == issuer`；后端交易构造必须把认证钱包与链上 `issuer()` 比对。非 issuer 调用由合约以 `Unauthorized` 拒绝。
-- `executeGraduation()` 在 notice 到期后保持 permissionless；前后端只检查状态和时间，不得增加 issuer 限制。Sepolia 验收由 issuer 发起、另一账户执行并保留两笔回执。
-- 毕业前交易调用 `SeedXProject`；毕业后 Swap 通过官方 Universal Router。
-- Permit2、Universal Router、StateView 和 Quoter 地址从 `officialUniswapV4`读取。
-- `graduationVerification.poolId`和 `poolKey`是毕业池的权威标识。
-- `graduationVerification.tokenId`对应由 Adapter 永久持有的 Uniswap v4 LP NFT。
-
-## 当前前后端对接状态
-
-新部署已通过验证，前后端必须切换到最终 `deployments/sepolia.json` 中记录的 `protocolVersion`，不得根据日期或旧 source hash 手工拼接：
-
-- 后端从 `deployments/sepolia.json`读取协议版本、源码哈希、部署区块、合约地址和 Uniswap v4 依赖，并在启动诊断中校验链上状态。
-- 前端校验同一协议版本和源码哈希，使用 Sepolia chain ID `11155111`、6 位 `USDGTest` 和 Uniswap v4 展示。
-- 后端 `/api/config/public`继续作为前端运行时单一真相源；不要把生成配置中的地址重复手写到多个源码文件。
-
-ABI 与调用逻辑必须同时完成以下同步：
-
-- 从同一次编译产物同步 `abi/`、`backend/chainabi/abi/`、`frontend/packages/web3/src/abi/`。`SeedXPlatform.scaleTiers` / `setScaleTier` 必须使用包含 `maxSingleTradeBps`、`nodeSaleDuration` 和 vesting 字段的新字段顺序，不能继续按旧 19 字段返回值解码或打包。
-- `SeedXProject` ABI 必须包含 `tradeAndVestingConfig()` 与 `Unauthorized` error；Curve 地址使用 `ChunkedCurveTable` ABI。
-- 后端创建预览和创建参数校验必须删除 `tenXSupply = 10 * openingSupply` 以及“该点价格等于 `10 * F_open`”断言。2x/10x 分别是固定 `x2=60,000,000` 和 `S_ref=300,000,000` 处的价格锚点；预览应从实际 `S_open` 对 CurveTable 积分，展示到固定锚点所需资金。
-- 前端不得只以 `ProjectState == Trading` 启用毕业发起按钮；后端也不得仅做状态预检。trigger 使用 issuer gating，execute 保持 permissionless。
-
-运行 Sepolia 全功能环境时，后端配置至少需要满足：
-
-- `chain_id=11155111`；
-- `chain_deployment_file=sepolia.json`；
-- `chain_graduation_enabled=true`；
-- `chain_bridge_enabled=true`；
-- `bridge_mode=testnet`。
-
-完整部署地址和功能开关样例见 `config/sepolia-integration.json`。生产部署仍需通过密钥管理系统或部署平台提供 RPC、数据库和其他运行时配置。
-
-## Bridge 范围
-
-本仓库中的跨链桥是前后端 Relay 集成，不是 Solidity Bridge 合约。Sepolia 测试 Profile 使用方案 1：
-
-- Sepolia native ETH → Base Sepolia native ETH；
-- Base Sepolia native ETH → Sepolia native ETH；
-- Relay API 使用 testnet mode；
-- 报价、待签名交易、sender、recipient、chain ID、金额和状态 endpoint 必须由后端及签名端共同校验。
-
-`USDGTest`仅用于 SeedX 合约业务与毕业池测试，不作为上述测试网 Bridge 路由资产。合约测试总数以本次 handoff 的实际测试输出为准，`verify:sepolia`验证 SeedX 链上逻辑；Bridge 流程由后端测试、前端签名校验和可选 Relay live test 单独验证。
-
-## 私钥与发布约束
-
-- handoff ZIP 必须为 keyless 包，不得包含 `deployments/sepolia-test-accounts.json`、私钥、助记词或 keystore。
-- 需要执行部署或写交易的工程师通过独立的内部密钥渠道获取测试凭据；前后端对接不需要部署私钥。
-- `deployments/sepolia.json`、README、ABI、配置样例和校验日志不得包含任何秘密字段。
-- 任何真实地址或交易哈希都由构建脚本从 `deployments/sepolia.json`生成，不在本文档硬编码。
-
-具体 ABI 和参数变更见 `docs/SeedX_Sepolia_Contract_Changes_20260812.md`。
+- predeployment handoff 是 keyless 包，仅包含源码、ABI、测试、脚本、说明和校验结果，不包含私钥、助记词、keystore 或测试账户凭据。
+- 新部署地址和交易哈希只能由部署产物生成，不在本文硬编码。
+- 前后端运行时应以新部署后的公共配置接口/manifest 为单一地址真相源。
+- 本仓库的跨链桥仍是前后端 Relay 集成，不属于本轮 Solidity 修改范围。

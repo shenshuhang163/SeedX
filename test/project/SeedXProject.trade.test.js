@@ -37,7 +37,7 @@ async function deployTradingFixture(
   const CurveTable = await ethers.getContractFactory("CurveTable");
   const curve = await CurveTable.deploy(
     ethers.keccak256(ethers.toUtf8Bytes("standard")),
-    [units("0"), units("10000000"), units("20000000"), units("100000000")],
+    [units("0"), units("30000000"), units("60000000"), units("300000000")],
     curvePrices,
     false
   );
@@ -54,12 +54,11 @@ async function deployTradingFixture(
     altToken: ethers.ZeroAddress,
     tokenName: "SeedX Demo",
     tokenSymbol: "SDX",
-    nodeCount: 100,
-    nodePrice: units("100"),
+    nodeCount: 150,
+    nodePrice: units("200"),
     fOpen: units("0.001"),
     nodeSaleDuration: 7 * DAY,
-    maxNodePurchaseBps: 200,
-    maxSingleTradeBps: 100,
+    maxNodesPerAddress: 3,
     nodeVestingCliffDuration: 30 * DAY,
     nodeVestingTotalDuration: 365 * DAY,
     governanceVotingPeriod: 7 * DAY,
@@ -72,7 +71,6 @@ async function deployTradingFixture(
     sellFeeRate: 20_000,
     profitTaxRate: 100_000,
     minSingleBuy: units("1"),
-    maxSingleBuy: units("100000"),
     feeFloorBps: 7000,
     feeNodeBps: 1500,
     feeIssuerBps: 750,
@@ -91,15 +89,16 @@ async function deployTradingFixture(
   if (singleNodeSale) {
     await usdt.mint(node.address, BigInt(config.nodeCount) * config.nodePrice);
     await usdt.connect(node).approve(await project.getAddress(), ethers.MaxUint256);
-    await project.connect(node).subscribeNode(config.nodeCount);
+    await project.connect(node).subscribeNode(100);
+    await project.connect(node).subscribeNode(config.nodeCount - 100);
   } else {
-    // Sell out nodes with 50 wallets at the 2-node per-address cap.
+    // Sell out nodes with 50 wallets at the 3-node per-address cap.
     for (let i = 0; i < 50; i++) {
       const wallet = i === 0 ? node : ethers.Wallet.createRandom().connect(ethers.provider);
       await network.provider.send("hardhat_setBalance", [wallet.address, "0x1000000000000000000"]);
       await usdt.mint(wallet.address, units("1000"));
       await usdt.connect(wallet).approve(await project.getAddress(), ethers.MaxUint256);
-      await project.connect(wallet).subscribeNode(2);
+      await project.connect(wallet).subscribeNode(3);
     }
   }
 
@@ -124,11 +123,12 @@ describe("SeedXProject trading", function () {
     expect(await project.claimableFees(issuer.address)).to.equal(fee * 750n / 10000n);
     expect(await project.claimableFees(platform.address)).to.equal(fee * 750n / 10000n);
 
+    const nodeBalanceBefore = await usdt.balanceOf(node.address);
     await project.connect(node).claimFees();
-    expect(await usdt.balanceOf(node.address)).to.be.gt(units("800"));
+    expect(await usdt.balanceOf(node.address)).to.be.gt(nodeBalanceBefore);
 
-    expect(await project.floorPool()).to.be.gt(units("10000"));
-    expect(await project.reserveCash()).to.equal(units("10000") + units("100") - (fee * 1500n / 10000n) - (fee * 750n / 10000n) - (fee * 750n / 10000n));
+    expect(await project.floorPool()).to.be.gt(units("30000"));
+    expect(await project.reserveCash()).to.equal(units("30000") + units("100") - (fee * 1500n / 10000n) - (fee * 750n / 10000n) - (fee * 750n / 10000n));
   });
 
   it("sells tokens, charges profit tax, and keeps floor monotonic", async function () {
@@ -183,8 +183,8 @@ describe("SeedXProject trading", function () {
   it("ratchets the floor upward once accumulated floor surplus reaches the threshold", async function () {
     this.timeout(process.env.SOLIDITY_COVERAGE ? 180_000 : 40_000);
     const flatPrices = [units("0.001"), units("0.001"), units("0.001"), units("0.001")];
-    const { project, buyer, node, config } = await deployTradingFixture({
-      maxNodePurchaseBps: 10_000,
+    const { project, buyer, node } = await deployTradingFixture({
+      maxNodesPerAddress: 150,
       sellFeeRate: 50_000,
       profitTaxRate: 300_000,
       feeFloorBps: 9_999,
@@ -207,10 +207,7 @@ describe("SeedXProject trading", function () {
 
     for (let i = 0; i < 60 && !ratchetEvent; i++) {
       const receipt = await (
-        await project.connect(buyer).sell(
-          (await project.totalSupply()) * BigInt(config.maxSingleTradeBps) / 10_000n,
-          0
-        )
+        await project.connect(buyer).sell((await project.totalSupply()) / 100n, 0)
       ).wait();
       ratchetEvent = receipt.logs
         .map((log) => {
@@ -234,48 +231,10 @@ describe("SeedXProject trading", function () {
     expect(ratchetEvent.args.newFloorPrice).to.equal(await project.floorPool() * units("1") / redeemable);
   });
 
-  it("enforces the frozen 100 and 500 bps limits at exact buy, sell, and pledge-buy boundaries", async function () {
-    for (const bps of [100n, 500n]) {
-      const { project, curve, buyer, config } = await deployTradingFixture({
-        maxNodePurchaseBps: 10_000,
-        maxSingleTradeBps: bps
-      }, undefined, true);
-
-      for (let buyIndex = 0; buyIndex < 2; buyIndex++) {
-        const supplyBefore = await project.totalSupply();
-        const maxTokenOut = supplyBefore * bps / 10_000n;
-        const maxNet = await curve.buyCost(supplyBefore, maxTokenOut, await project.floorPrice());
-        const exactCashIn = cashInForExactNet(maxNet, config.buyFeeRate);
-        const overCashIn = cashInForExactNet(maxNet + 1n, config.buyFeeRate);
-
-        await expect(project.connect(buyer).buy(overCashIn, 0))
-          .to.be.revertedWithCustomError(project, "SingleTradeLimit");
-        const balanceBefore = await project.balanceOf(buyer.address);
-        await project.connect(buyer).buy(exactCashIn, maxTokenOut);
-        expect(await project.balanceOf(buyer.address) - balanceBefore).to.equal(maxTokenOut);
-      }
-
-      const sellSupplyBefore = await project.totalSupply();
-      const maxSell = sellSupplyBefore * bps / 10_000n;
-      await expect(project.connect(buyer).sell(maxSell + 1n, 0))
-        .to.be.revertedWithCustomError(project, "SingleTradeLimit");
-      await expect(project.connect(buyer).sell(maxSell, 0)).to.emit(project, "Sell");
-
-      const pledgeSupplyBefore = await project.totalSupply();
-      const maxPledgeBuy = pledgeSupplyBefore * bps / 10_000n;
-      const pledgeToken = maxPledgeBuy / 2n;
-      await expect(project.connect(buyer).pledgeBuy(pledgeToken, maxPledgeBuy + 1n, ethers.MaxUint256))
-        .to.be.revertedWithCustomError(project, "SingleTradeLimit");
-      await expect(project.connect(buyer).pledgeBuy(pledgeToken, maxPledgeBuy, ethers.MaxUint256))
-        .to.emit(project, "PledgeCreated");
-    }
-  });
-
-  it("disables the supply-percentage limit at 10000 bps on a debug curve", async function () {
+  it("allows large buy, pledge-buy, and sell operations without a supply-percentage limit", async function () {
     const flatPrices = [units("0.001"), units("0.001"), units("0.001"), units("0.001")];
     const { project, curve, buyer, config } = await deployTradingFixture({
-      maxNodePurchaseBps: 10_000,
-      maxSingleTradeBps: 10_000
+      maxNodesPerAddress: 150
     }, flatPrices, true);
 
     const supplyBeforeBuy = await project.totalSupply();
@@ -300,11 +259,10 @@ describe("SeedXProject trading", function () {
     expect(await project.balanceOf(buyer.address)).to.equal(0n);
   });
 
-  it("allows a sentinel project to sell the full supply and trade again from zero", async function () {
+  it("allows a project to sell the full supply and trade again from zero", async function () {
     const flatPrices = [units("0.001"), units("0.001"), units("0.001"), units("0.001")];
     const { project, buyer, node, config } = await deployTradingFixture({
-      maxNodePurchaseBps: 10_000,
-      maxSingleTradeBps: 10_000
+      maxNodesPerAddress: 150
     }, flatPrices, true);
 
     await network.provider.send("evm_increaseTime", [config.nodeVestingTotalDuration + 1]);

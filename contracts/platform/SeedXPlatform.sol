@@ -17,6 +17,7 @@ contract SeedXPlatform {
 
     uint8 public constant GRADUATION_VENUE_PANCAKE_INFINITY = 0;
     uint8 public constant GRADUATION_VENUE_UNISWAP_V4 = 1;
+    uint256 public constant NODE_RAISE_TARGET_UNITS = 30_000;
 
     struct ScaleTierConfig {
         address curveTable;
@@ -28,8 +29,6 @@ contract SeedXPlatform {
         uint256 minNodePrice;
         uint256 defaultNodePrice;
         uint256 maxNodePrice;
-        uint16 maxNodePurchaseBps;
-        uint16 maxSingleTradeBps;
         uint256 nodeSaleDuration;
         uint256 nodeVestingCliffDuration;
         uint256 nodeVestingTotalDuration;
@@ -49,13 +48,13 @@ contract SeedXPlatform {
         bytes32 scaleTier;
         uint256 nodeCount;
         uint256 nodePrice;
+        uint256 maxNodesPerAddress;
         address altToken;
         uint256 altTokenPerNode;
         uint256 buyFeeRate;
         uint256 sellFeeRate;
         uint256 profitTaxRate;
         uint256 minSingleBuy;
-        uint256 maxSingleBuy;
         uint16 feeFloorBps;
         uint16 feeNodeBps;
         uint16 feeIssuerBps;
@@ -72,6 +71,7 @@ contract SeedXPlatform {
     IERC20 public immutable stableToken;
     uint8 public immutable stableDecimals;
     uint256 public immutable stableUnit;
+    uint256 public immutable nodeRaiseTarget;
     address public immutable platformPayout;
     address public immutable platformAdmin;
     address public immutable creationFeeAdmin;
@@ -99,8 +99,6 @@ contract SeedXPlatform {
         uint256 minNodePrice,
         uint256 defaultNodePrice,
         uint256 maxNodePrice,
-        uint16 maxNodePurchaseBps,
-        uint16 maxSingleTradeBps,
         uint256 nodeSaleDuration,
         uint256 nodeVestingCliffDuration,
         uint256 nodeVestingTotalDuration,
@@ -204,6 +202,7 @@ contract SeedXPlatform {
         stableToken = IERC20(stableToken_);
         stableDecimals = stableDecimals_;
         stableUnit = 10 ** uint256(stableDecimals_);
+        nodeRaiseTarget = NODE_RAISE_TARGET_UNITS * stableUnit;
         platformPayout = platformPayout_;
         platformAdmin = platformAdmin_;
         creationFeeAdmin = creationFeeAdmin_;
@@ -226,8 +225,6 @@ contract SeedXPlatform {
         uint256 minNodePrice,
         uint256 defaultNodePrice,
         uint256 maxNodePrice,
-        uint16 maxNodePurchaseBps,
-        uint16 maxSingleTradeBps,
         uint256 nodeSaleDuration,
         uint256 nodeVestingCliffDuration,
         uint256 nodeVestingTotalDuration,
@@ -252,11 +249,8 @@ contract SeedXPlatform {
                 minNodePrice < 100 * stableUnit ||
                 defaultNodePrice < minNodePrice ||
                 defaultNodePrice > maxNodePrice ||
-                maxNodePurchaseBps == 0 ||
-                maxNodePurchaseBps > 10_000 ||
-                minNodeCount * maxNodePurchaseBps / 10_000 == 0 ||
-                maxSingleTradeBps == 0 ||
-                maxSingleTradeBps > 10_000 ||
+                nodeRaiseTarget % defaultNodeCount != 0 ||
+                defaultNodePrice != nodeRaiseTarget / defaultNodeCount ||
                 nodeSaleDuration == 0 ||
                 nodeVestingCliffDuration == 0 ||
                 nodeVestingTotalDuration <= nodeVestingCliffDuration ||
@@ -282,7 +276,6 @@ contract SeedXPlatform {
                     && ICurveTable(curveTable).pointCount() < 513)
             ) revert InvalidConfig();
             _validateLaunchFeasibility(curveTable, fOpen, defaultNodeCount, defaultNodePrice);
-            _validateLaunchFeasibility(curveTable, fOpen, maxNodeCount, maxNodePrice);
             curveCodeHashByTier[scaleTier] = curveTable.codehash;
         } else {
             delete curveCodeHashByTier[scaleTier];
@@ -298,8 +291,6 @@ contract SeedXPlatform {
             minNodePrice: minNodePrice,
             defaultNodePrice: defaultNodePrice,
             maxNodePrice: maxNodePrice,
-            maxNodePurchaseBps: maxNodePurchaseBps,
-            maxSingleTradeBps: maxSingleTradeBps,
             nodeSaleDuration: nodeSaleDuration,
             nodeVestingCliffDuration: nodeVestingCliffDuration,
             nodeVestingTotalDuration: nodeVestingTotalDuration,
@@ -326,8 +317,6 @@ contract SeedXPlatform {
             minNodePrice,
             defaultNodePrice,
             maxNodePrice,
-            maxNodePurchaseBps,
-            maxSingleTradeBps,
             nodeSaleDuration,
             nodeVestingCliffDuration,
             nodeVestingTotalDuration,
@@ -357,7 +346,7 @@ contract SeedXPlatform {
         if (projectBySymbol[symbolKey] != address(0)) revert SymbolAlreadyUsed();
         if (
             bytes(params.tokenName).length == 0 || bytes(params.tokenName).length > 32
-                || params.minSingleBuy < stableUnit || params.maxSingleBuy < params.minSingleBuy
+                || params.minSingleBuy < stableUnit
                 || params.buyFeeRate < 100 || params.buyFeeRate > 50_000 || params.buyFeeRate % 100 != 0
                 || params.sellFeeRate < 100 || params.sellFeeRate > 50_000 || params.sellFeeRate % 100 != 0
                 || params.profitTaxRate > 300_000 || params.profitTaxRate % 100 != 0
@@ -381,6 +370,8 @@ contract SeedXPlatform {
         uint256 nodePrice = params.nodePrice == 0 ? tier.defaultNodePrice : params.nodePrice;
         if (nodeCount < tier.minNodeCount || nodeCount > tier.maxNodeCount) revert InvalidConfig();
         if (nodePrice < tier.minNodePrice || nodePrice > tier.maxNodePrice) revert InvalidConfig();
+        if (nodeRaiseTarget % nodeCount != 0 || nodePrice != nodeRaiseTarget / nodeCount) revert InvalidConfig();
+        if (params.maxNodesPerAddress == 0 || params.maxNodesPerAddress > nodeCount) revert InvalidConfig();
         _validateLaunchFeasibility(tier.curveTable, tier.fOpen, nodeCount, nodePrice);
 
         SeedXProjectRules.ProjectConfig memory config = SeedXProjectRules.ProjectConfig({
@@ -394,10 +385,9 @@ contract SeedXPlatform {
             tokenSymbol: params.tokenSymbol,
             nodeCount: nodeCount,
             nodePrice: nodePrice,
+            maxNodesPerAddress: params.maxNodesPerAddress,
             fOpen: tier.fOpen,
             nodeSaleDuration: tier.nodeSaleDuration,
-            maxNodePurchaseBps: tier.maxNodePurchaseBps,
-            maxSingleTradeBps: tier.maxSingleTradeBps,
             nodeVestingCliffDuration: tier.nodeVestingCliffDuration,
             nodeVestingTotalDuration: tier.nodeVestingTotalDuration,
             governanceVotingPeriod: tier.governanceVotingPeriod,
@@ -410,7 +400,6 @@ contract SeedXPlatform {
             sellFeeRate: params.sellFeeRate,
             profitTaxRate: params.profitTaxRate,
             minSingleBuy: params.minSingleBuy,
-            maxSingleBuy: params.maxSingleBuy,
             feeFloorBps: params.feeFloorBps,
             feeNodeBps: params.feeNodeBps,
             feeIssuerBps: params.feeIssuerBps,

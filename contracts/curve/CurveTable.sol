@@ -95,30 +95,228 @@ contract CurveTable is ICurveTable {
     function tokensForCash(uint256 currentSupply, uint256 cashAmount, uint256 floorPrice) external view returns (uint256) {
         if (cashAmount == 0) return 0;
 
-        uint256 low = 0;
-        uint256 high = 1;
         uint256 maxTokenAmount = type(uint256).max - currentSupply;
-        while (_effectiveAreaBetween(currentSupply, currentSupply + high, floorPrice, Math.Rounding.Ceil) <= cashAmount) {
-            if (high >= maxTokenAmount) {
-                return maxTokenAmount;
-            }
-            if (high > maxTokenAmount / 2) {
-                high = maxTokenAmount;
-                break;
-            }
-            high *= 2;
-        }
+        if (maxTokenAmount == 0) return 0;
 
-        while (low < high) {
-            uint256 mid = (low + high + 1) / 2;
-            uint256 cost = _effectiveAreaBetween(currentSupply, currentSupply + mid, floorPrice, Math.Rounding.Ceil);
-            if (cost <= cashAmount) {
-                low = mid;
-            } else {
-                high = mid - 1;
+        uint256 cursor = currentSupply;
+        uint256 remainingCash = cashAmount;
+        uint256 length = _supplies.length;
+        (uint256 left, uint256 right) = _segmentForSupply(cursor);
+
+        // Consume complete segments once, preserving buyCost's per-segment ceil rounding,
+        // then binary-search only the first segment that the remaining cash cannot cover.
+        while (true) {
+            uint256 segmentEnd = _supplies[right];
+            if (segmentEnd <= cursor) {
+                uint256 tailAmount = _maxAffordableTailAmount(
+                    cursor,
+                    type(uint256).max - cursor,
+                    remainingCash,
+                    left,
+                    right,
+                    floorPrice
+                );
+                return cursor - currentSupply + tailAmount;
             }
+
+            (bool segmentCostFits, uint256 segmentCost) = _tryEffectiveAreaInSegment(
+                cursor,
+                segmentEnd,
+                left,
+                right,
+                floorPrice
+            );
+            if (!segmentCostFits || segmentCost > remainingCash) {
+                return _maxAffordableEndInSegment(
+                    cursor,
+                    segmentEnd,
+                    remainingCash,
+                    left,
+                    right,
+                    floorPrice
+                ) - currentSupply;
+            }
+
+            remainingCash -= segmentCost;
+            cursor = segmentEnd;
+            if (right < length - 1) {
+                left = right;
+                right++;
+            }
+        }
+        revert InvalidAmount();
+    }
+
+    function _maxAffordableTailAmount(
+        uint256 fromSupply,
+        uint256 maxAmount,
+        uint256 cashAmount,
+        uint256 left,
+        uint256 right,
+        uint256 floorPrice
+    ) internal view returns (uint256) {
+        if (maxAmount == 0) return 0;
+
+        (bool rawPriceFits, uint256 rawPrice) = _tryRawPriceInSegment(fromSupply, left, right);
+        if (!rawPriceFits) return 0;
+        uint256 effectivePrice = rawPrice > floorPrice ? rawPrice : floorPrice;
+        if (effectivePrice == 0) return maxAmount;
+
+        // Effective prices are nondecreasing, so the constant start price gives a safe upper bound.
+        uint256 constantPriceBound = _constantPriceTokenBound(cashAmount, effectivePrice, maxAmount);
+        uint256 highAmount = constantPriceBound < maxAmount ? constantPriceBound + 1 : maxAmount;
+        uint256 endSupply = fromSupply + highAmount;
+        return _maxAffordableEndInSegment(
+            fromSupply,
+            endSupply,
+            cashAmount,
+            left,
+            right,
+            floorPrice
+        ) - fromSupply;
+    }
+
+    function _constantPriceTokenBound(uint256 cashAmount, uint256 price, uint256 cap)
+        internal
+        pure
+        returns (uint256)
+    {
+        // Split the quotient so cashAmount * WAD never has to fit in uint256.
+        uint256 wholeTokens = cashAmount / price;
+        if (wholeTokens > cap / WAD) return cap;
+
+        uint256 base = wholeTokens * WAD;
+        uint256 fractional = (cashAmount % price).mulDiv(WAD, price, Math.Rounding.Floor);
+        uint256 remaining = cap - base;
+        return fractional >= remaining ? cap : base + fractional;
+    }
+
+    function _maxAffordableEndInSegment(
+        uint256 fromSupply,
+        uint256 toSupply,
+        uint256 cashAmount,
+        uint256 left,
+        uint256 right,
+        uint256 floorPrice
+    ) internal view returns (uint256) {
+        uint256 low = fromSupply;
+        uint256 high = toSupply;
+        while (low < high) {
+            uint256 mid = low + (high - low + 1) / 2;
+            (bool costFits, uint256 cost) = _tryEffectiveAreaInSegment(
+                fromSupply,
+                mid,
+                left,
+                right,
+                floorPrice
+            );
+            if (costFits && cost <= cashAmount) low = mid;
+            else high = mid - 1;
         }
         return low;
+    }
+
+    /// @dev Returns false when the exact ceil-rounded area is larger than uint256.
+    ///      An unrepresentable cost is unaffordable for every uint256 cash input.
+    function _tryEffectiveAreaInSegment(
+        uint256 fromSupply,
+        uint256 toSupply,
+        uint256 left,
+        uint256 right,
+        uint256 floorPrice
+    ) internal view returns (bool fits, uint256 area) {
+        if (fromSupply == toSupply) return (true, 0);
+
+        (bool startFits, uint256 startPrice) = _tryRawPriceInSegment(fromSupply, left, right);
+        if (!startFits) return (false, 0);
+        (bool endFits, uint256 endPrice) = _tryRawPriceInSegment(toSupply, left, right);
+        if (!endFits) return (false, 0);
+
+        if (floorPrice <= startPrice) {
+            return _tryTrapezoidArea(fromSupply, toSupply, startPrice, endPrice);
+        }
+        if (floorPrice >= endPrice) {
+            return _tryMulDivCeil(floorPrice, toSupply - fromSupply, WAD);
+        }
+
+        uint256 cross = _crossSupply(left, right, floorPrice);
+        if (cross < fromSupply) cross = fromSupply;
+        if (cross > toSupply) cross = toSupply;
+
+        (bool floorFits, uint256 floorArea) = _tryMulDivCeil(floorPrice, cross - fromSupply, WAD);
+        if (!floorFits) return (false, 0);
+        (bool curveFits, uint256 curveArea) = _tryTrapezoidArea(cross, toSupply, floorPrice, endPrice);
+        if (!curveFits) return (false, 0);
+        return Math.tryAdd(floorArea, curveArea);
+    }
+
+    function _tryTrapezoidArea(
+        uint256 fromSupply,
+        uint256 toSupply,
+        uint256 startPrice,
+        uint256 endPrice
+    ) internal pure returns (bool fits, uint256 area) {
+        uint256 width = toSupply - fromSupply;
+        uint256 denominator = 2 * WAD;
+
+        (bool startFits, uint256 startQuotient, uint256 startRemainder) =
+            _tryMulDivFloorWithRemainder(startPrice, width, denominator);
+        if (!startFits) return (false, 0);
+        (bool endFits, uint256 endQuotient, uint256 endRemainder) =
+            _tryMulDivFloorWithRemainder(endPrice, width, denominator);
+        if (!endFits) return (false, 0);
+
+        (bool quotientFits, uint256 quotient) = Math.tryAdd(startQuotient, endQuotient);
+        if (!quotientFits) return (false, 0);
+
+        uint256 remainder = startRemainder + endRemainder;
+        uint256 roundedRemainder = remainder == 0 ? 0 : (remainder - 1) / denominator + 1;
+        return Math.tryAdd(quotient, roundedRemainder);
+    }
+
+    function _tryMulDivCeil(uint256 x, uint256 y, uint256 denominator)
+        internal
+        pure
+        returns (bool fits, uint256 result)
+    {
+        (bool quotientFits, uint256 quotient, uint256 remainder) =
+            _tryMulDivFloorWithRemainder(x, y, denominator);
+        if (!quotientFits) return (false, 0);
+        if (remainder == 0) return (true, quotient);
+        return Math.tryAdd(quotient, 1);
+    }
+
+    function _tryMulDivFloorWithRemainder(uint256 x, uint256 y, uint256 denominator)
+        internal
+        pure
+        returns (bool fits, uint256 quotient, uint256 remainder)
+    {
+        if (denominator == 0) return (false, 0, 0);
+        (uint256 high,) = Math.mul512(x, y);
+        if (high >= denominator) return (false, 0, 0);
+        quotient = x.mulDiv(y, denominator, Math.Rounding.Floor);
+        remainder = mulmod(x, y, denominator);
+        return (true, quotient, remainder);
+    }
+
+    function _tryRawPriceInSegment(uint256 supply, uint256 left, uint256 right)
+        internal
+        view
+        returns (bool fits, uint256 price)
+    {
+        uint256 leftSupply = _supplies[left];
+        uint256 rightSupply = _supplies[right];
+        uint256 leftPrice = _prices[left];
+        uint256 rightPrice = _prices[right];
+        if (rightPrice == leftPrice) return (true, leftPrice);
+
+        (bool slopeFits, uint256 increment,) = _tryMulDivFloorWithRemainder(
+            rightPrice - leftPrice,
+            supply - leftSupply,
+            rightSupply - leftSupply
+        );
+        if (!slopeFits) return (false, 0);
+        return Math.tryAdd(leftPrice, increment);
     }
 
     function _effectiveAreaBetween(

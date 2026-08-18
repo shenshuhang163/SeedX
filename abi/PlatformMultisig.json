@@ -38,6 +38,22 @@
   },
   {
     "inputs": [],
+    "name": "InvalidRevenueBatch",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "claimIndex",
+        "type": "uint256"
+      }
+    ],
+    "name": "InvalidRevenueClaim",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "InvalidSignerSet",
     "type": "error"
   },
@@ -93,6 +109,68 @@
       }
     ],
     "name": "NativeReceived",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "requestedClaims",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "successfulClaims",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "failedClaims",
+        "type": "uint256"
+      }
+    ],
+    "name": "PlatformRevenueBatchCompleted",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "uint256",
+        "name": "claimIndex",
+        "type": "uint256"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "project",
+        "type": "address"
+      },
+      {
+        "indexed": true,
+        "internalType": "uint8",
+        "name": "revenueType",
+        "type": "uint8"
+      },
+      {
+        "indexed": false,
+        "internalType": "bool",
+        "name": "success",
+        "type": "bool"
+      },
+      {
+        "indexed": false,
+        "internalType": "bytes",
+        "name": "result",
+        "type": "bytes"
+      }
+    ],
+    "name": "PlatformRevenueClaimProcessed",
     "type": "event"
   },
   {
@@ -247,6 +325,19 @@
     "type": "event"
   },
   {
+    "inputs": [],
+    "name": "MAX_PLATFORM_REVENUE_CLAIMS",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [
       {
         "internalType": "address",
@@ -294,6 +385,47 @@
       }
     ],
     "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "components": [
+          {
+            "internalType": "address",
+            "name": "project",
+            "type": "address"
+          },
+          {
+            "internalType": "bool",
+            "name": "claimFees",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "claimTaxes",
+            "type": "bool"
+          }
+        ],
+        "internalType": "struct PlatformMultisig.PlatformRevenueClaim[]",
+        "name": "claims",
+        "type": "tuple[]"
+      }
+    ],
+    "name": "batchClaimPlatformRevenue",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "successfulClaims",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "failedClaims",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable",
     "type": "function"
   },
   {

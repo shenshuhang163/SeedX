@@ -1,5 +1,6 @@
 const { expect } = require("chai");
 const { ethers } = require("hardhat");
+const { deploySeedXProject } = require("../helpers/deploySeedXProject");
 
 const WAD = 10n ** 18n;
 
@@ -19,6 +20,56 @@ describe("SeedXProjectRules boundaries", function () {
       false
     );
     return { rules, curve };
+  }
+
+  async function deployProjectConfigFixture() {
+    const [issuer, platform] = await ethers.getSigners();
+    const { rules, curve } = await deployFixture();
+    const USDT = await ethers.getContractFactory("MockUSDT");
+    const stable = await USDT.deploy();
+    const Adapter = await ethers.getContractFactory("MockGraduationAdapter");
+    const adapter = await Adapter.deploy();
+    return { rules, curve, stable, adapter, issuer, platform };
+  }
+
+  function validProjectConfig(fixture, overrides = {}) {
+    return {
+      issuer: fixture.issuer.address,
+      platformPayout: fixture.platform.address,
+      stableToken: fixture.stable.target,
+      curveTable: fixture.curve.target,
+      graduationAdapter: fixture.adapter.target,
+      altToken: ethers.ZeroAddress,
+      tokenName: "Rules Boundary",
+      tokenSymbol: "RULE",
+      nodeCount: 100,
+      nodePrice: units("300"),
+      maxNodesPerAddress: 1,
+      fOpen: WAD,
+      nodeSaleDuration: 7 * 24 * 60 * 60,
+      nodeVestingCliffDuration: 30 * 24 * 60 * 60,
+      nodeVestingTotalDuration: 365 * 24 * 60 * 60,
+      governanceVotingPeriod: 7 * 24 * 60 * 60,
+      governanceTimelock: 24 * 60 * 60,
+      graduationMinTradingDuration: 180 * 24 * 60 * 60,
+      graduationNotice: 7 * 24 * 60 * 60,
+      graduationVolumeWindow: 30 * 24 * 60 * 60,
+      altTokenPerNode: 0,
+      buyFeeRate: 20_000,
+      sellFeeRate: 20_000,
+      profitTaxRate: 100_000,
+      minSingleBuy: units("1"),
+      feeFloorBps: 7_000,
+      feeNodeBps: 1_500,
+      feeIssuerBps: 750,
+      feePlatformBps: 750,
+      taxFloorBps: 7_000,
+      taxNodeBps: 1_500,
+      taxIssuerBps: 750,
+      taxPlatformBps: 750,
+      curveParamsHash: ethers.id("rules-flat"),
+      ...overrides
+    };
   }
 
   it("validates initial fee and tax splits at every policy boundary", async function () {
@@ -107,25 +158,37 @@ describe("SeedXProjectRules boundaries", function () {
     )).to.be.revertedWithCustomError(rules, "InvariantViolation").withArgs(7);
   });
 
-  it("bounds inverse curve searches before an oversized trade", async function () {
-    const { rules, curve } = await deployFixture();
-    const curveAddress = await curve.getAddress();
-    await expect(rules.boundedTokensForCash(curveAddress, 99, 1, WAD, 100))
-      .to.be.revertedWithCustomError(rules, "SingleTradeLimit");
-
+  it("leaves inverse output unrestricted by a supply-percentage cap", async function () {
+    const { curve } = await deployFixture();
     const supply = units("100");
-    for (const bps of [100n, 500n, 9_999n]) {
-      const maxOut = supply * bps / 10_000n;
-      const maxCost = await curve.buyCost(supply, maxOut, WAD);
-      expect(await rules.boundedTokensForCash(curveAddress, supply, maxCost, WAD, bps)).to.equal(maxOut);
-      await expect(rules.boundedTokensForCash(curveAddress, supply, maxCost + 1n, WAD, bps))
-        .to.be.revertedWithCustomError(rules, "SingleTradeLimit");
-    }
+    const cash = units("250");
+    const tokenOut = await curve.tokensForCash(supply, cash, WAD);
+    expect(tokenOut).to.equal(units("250"));
+    expect(tokenOut).to.be.gt(supply);
+    expect(await curve.buyCost(supply, tokenOut, WAD)).to.equal(cash);
+  });
 
-    const disabledLimitCash = units("250");
-    expect(
-      await rules.boundedTokensForCash(curveAddress, supply, disabledLimitCash, WAD, 10_000)
-    ).to.equal(units("250"));
+  it("requires an exact 30000-stable node raise and explicit per-address node cap", async function () {
+    const fixture = await deployProjectConfigFixture();
+    const validate = async (overrides = {}) => {
+      const { project } = await deploySeedXProject();
+      return project.initialize(validProjectConfig(fixture, overrides));
+    };
+
+    await expect(validate()).to.not.be.reverted;
+    await expect(validate({ nodeCount: 150, nodePrice: units("200"), maxNodesPerAddress: 150 }))
+      .to.not.be.reverted;
+    await expect(validate({ nodeCount: 200, nodePrice: units("150"), maxNodesPerAddress: 200 }))
+      .to.not.be.reverted;
+
+    await expect(validate({ nodePrice: units("299") }))
+      .to.be.revertedWithCustomError(fixture.rules, "InvalidConfig");
+    await expect(validate({ nodeCount: 128, nodePrice: units("234") }))
+      .to.be.revertedWithCustomError(fixture.rules, "InvalidConfig");
+    await expect(validate({ maxNodesPerAddress: 0 }))
+      .to.be.revertedWithCustomError(fixture.rules, "InvalidConfig");
+    await expect(validate({ maxNodesPerAddress: 101 }))
+      .to.be.revertedWithCustomError(fixture.rules, "InvalidConfig");
   });
 
   it("enforces governance hard caps, granularity, lifecycle, and adjustment limits", async function () {

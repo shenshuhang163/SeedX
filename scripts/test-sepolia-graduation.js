@@ -992,7 +992,7 @@ async function verifyContractFixes({
     saveDeployment(deployment);
   }
 
-  let limitPlan = progress.tradeLimit?.plan;
+  let limitPlan = progress.unlimitedTrade?.plan;
   if (!limitPlan) {
     const supplyBefore = await project.totalSupply();
     // Exceed the pre-trade supply while staying inside the production curve's flat segment.
@@ -1014,18 +1014,15 @@ async function verifyContractFixes({
     const borrowed = borrowLimit < curveCost ? borrowLimit : curveCost;
     const userPay = curveCost - borrowed + fee;
     if (
-      BigInt(deployment.params.maxSingleTradeBps) !== 10_000n ||
       requestedTokenAmount <= supplyBefore ||
       pledgeToken === 0n ||
       pledgeToken > userBBalance ||
       userPay < curveCost * 20n / 100n ||
-      curveCost + fee > await project.maxSingleBuy() ||
       userPay > await stable.balanceOf(userB.address)
     ) {
-      throw new Error("UserB cannot execute the disabled trade-limit proof");
+      throw new Error("UserB cannot execute the uncapped-trade proof");
     }
     limitPlan = {
-      maxSingleTradeBps: deployment.params.maxSingleTradeBps,
       supplyBefore: supplyBefore.toString(),
       requestedTokenBps: requestedTokenBps.toString(),
       requestedTokenAmount: requestedTokenAmount.toString(),
@@ -1035,22 +1032,22 @@ async function verifyContractFixes({
       borrowed: borrowed.toString(),
       userPay: userPay.toString()
     };
-    progress.tradeLimit = { plan: limitPlan };
+    progress.unlimitedTrade = { plan: limitPlan };
     saveDeployment(deployment);
   }
   const limitApproval = await checkpointedTransaction(
     deployment,
-    ["transactions", "graduation", "contractFixes", "disabledLimitApproval"],
-    "Approve disabled-limit pledge-buy",
+    ["transactions", "graduation", "contractFixes", "unlimitedTradeApproval"],
+    "Approve uncapped pledge-buy",
     () =>
       stable
         .connect(userB)
         .approve(project.target, BigInt(limitPlan.userPay))
   );
-  const disabledLimitBuy = await checkpointedTransaction(
+  const unlimitedTradeBuy = await checkpointedTransaction(
     deployment,
-    ["transactions", "graduation", "contractFixes", "disabledLimitTrade"],
-    "Execute greater-than-100% disabled-limit pledge-buy",
+    ["transactions", "graduation", "contractFixes", "unlimitedTrade"],
+    "Execute greater-than-100% uncapped pledge-buy",
     async () => {
       const buyer = project.connect(userB);
       const args = [
@@ -1065,45 +1062,38 @@ async function verifyContractFixes({
       });
     }
   );
-  const disabledLimitPledge = parseEvent(
-    disabledLimitBuy.receipt,
+  const unlimitedTradePledge = parseEvent(
+    unlimitedTradeBuy.receipt,
     project,
     "PledgeCreated"
   );
-  const supplyAfterDisabledLimit = await project.totalSupply({
-    blockTag: disabledLimitBuy.blockNumber
+  const supplyAfterUnlimitedTrade = await project.totalSupply({
+    blockTag: unlimitedTradeBuy.blockNumber
   });
   if (
-    disabledLimitPledge.args.boughtToken !==
+    unlimitedTradePledge.args.boughtToken !==
       BigInt(limitPlan.requestedTokenAmount) ||
-    disabledLimitPledge.args.boughtToken <= BigInt(limitPlan.supplyBefore) ||
-    supplyAfterDisabledLimit - BigInt(limitPlan.supplyBefore) !==
+    unlimitedTradePledge.args.boughtToken <= BigInt(limitPlan.supplyBefore) ||
+    supplyAfterUnlimitedTrade - BigInt(limitPlan.supplyBefore) !==
       BigInt(limitPlan.requestedTokenAmount)
   ) {
-    throw new Error("Disabled single-trade percentage-limit proof failed");
+    throw new Error("Uncapped trade proof failed");
   }
-  progress.tradeLimit.disabled = {
-    supplyAfter: supplyAfterDisabledLimit.toString(),
-    boughtToken: disabledLimitPledge.args.boughtToken.toString(),
-    pledgedToken: disabledLimitPledge.args.pledgedToken.toString(),
-    userPay: disabledLimitPledge.args.userPay.toString(),
+  progress.unlimitedTrade.executed = {
+    supplyAfter: supplyAfterUnlimitedTrade.toString(),
+    boughtToken: unlimitedTradePledge.args.boughtToken.toString(),
+    pledgedToken: unlimitedTradePledge.args.pledgedToken.toString(),
+    userPay: unlimitedTradePledge.args.userPay.toString(),
     approvalTxHash: limitApproval.txHash,
-    txHash: disabledLimitBuy.txHash,
-    blockNumber: disabledLimitBuy.blockNumber
+    txHash: unlimitedTradeBuy.txHash,
+    blockNumber: unlimitedTradeBuy.blockNumber
   };
   saveDeployment(deployment);
 
   let taxPlan = progress.profitTax?.plan;
   if (!taxPlan) {
     const userBBalance = await project.balanceOf(userB.address);
-    const maxTrade =
-      (await project.totalSupply()) *
-      BigInt(deployment.params.maxSingleTradeBps) /
-      10_000n;
-    const transferAmount =
-      userBBalance / 10n < maxTrade / 10n
-        ? userBBalance / 10n
-        : maxTrade / 10n;
+    const transferAmount = userBBalance / 10n;
     if (transferAmount < 10n ** 18n) {
       throw new Error("UserB cannot fund the zero-cost profit-tax proof");
     }
@@ -1245,7 +1235,7 @@ async function verifyContractFixes({
   }
 
   deployment.verification.contractFixes = {
-    tradeLimit: progress.tradeLimit,
+    unlimitedTrade: progress.unlimitedTrade,
     profitTax: progress.profitTax,
     config: deployment.verification.contractFixes.config,
     vesting
@@ -1354,7 +1344,7 @@ async function main() {
     const volumeTransactionBlocks = await Promise.all(
       [
         deployment.transactions.preGraduationTrade.buy.blockNumber,
-        deployment.transactions.graduation.contractFixes.disabledLimitTrade
+        deployment.transactions.graduation.contractFixes.unlimitedTrade
           .blockNumber,
         deployment.transactions.graduation.contractFixes.profitTaxSell.blockNumber
       ].map((blockNumber) => ethers.provider.getBlock(blockNumber))

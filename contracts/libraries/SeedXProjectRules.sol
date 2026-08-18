@@ -23,10 +23,9 @@ library SeedXProjectRules {
         string tokenSymbol;
         uint256 nodeCount;
         uint256 nodePrice;
+        uint256 maxNodesPerAddress;
         uint256 fOpen;
         uint256 nodeSaleDuration;
-        uint16 maxNodePurchaseBps;
-        uint16 maxSingleTradeBps;
         uint256 nodeVestingCliffDuration;
         uint256 nodeVestingTotalDuration;
         uint256 governanceVotingPeriod;
@@ -39,7 +38,6 @@ library SeedXProjectRules {
         uint256 sellFeeRate;
         uint256 profitTaxRate;
         uint256 minSingleBuy;
-        uint256 maxSingleBuy;
         uint16 feeFloorBps;
         uint16 feeNodeBps;
         uint16 feeIssuerBps;
@@ -73,7 +71,6 @@ library SeedXProjectRules {
     error AdjustmentTooLarge();
     error InvariantViolation(uint8 invariantId);
     error StableTransferMismatch();
-    error SingleTradeLimit();
 
     function validateProjectConfig(ProjectConfig memory config) external view {
         if (
@@ -81,15 +78,13 @@ library SeedXProjectRules {
                 || config.curveTable == address(0) || config.graduationAdapter == address(0)
                 || bytes(config.tokenName).length == 0 || bytes(config.tokenName).length > 32
                 || bytes(config.tokenSymbol).length == 0 || config.nodeCount < 100
-                || config.fOpen == 0 || config.nodeSaleDuration == 0 || config.maxNodePurchaseBps == 0
-                || config.maxNodePurchaseBps > BPS_DENOMINATOR
-                || config.nodeCount * config.maxNodePurchaseBps / BPS_DENOMINATOR == 0
-                || config.maxSingleTradeBps == 0 || config.maxSingleTradeBps > BPS_DENOMINATOR
+                || config.maxNodesPerAddress == 0 || config.maxNodesPerAddress > config.nodeCount
+                || config.fOpen == 0 || config.nodeSaleDuration == 0
                 || config.nodeVestingCliffDuration == 0
                 || config.nodeVestingTotalDuration <= config.nodeVestingCliffDuration
                 || config.governanceVotingPeriod == 0 || config.governanceTimelock == 0
                 || config.graduationMinTradingDuration == 0 || config.graduationNotice == 0
-                || config.graduationVolumeWindow == 0 || config.maxSingleBuy < config.minSingleBuy
+                || config.graduationVolumeWindow == 0
                 || config.buyFeeRate < 100
                 || config.buyFeeRate > 50_000 || config.buyFeeRate % 100 != 0 || config.sellFeeRate < 100
                 || config.sellFeeRate > 50_000 || config.sellFeeRate % 100 != 0
@@ -105,6 +100,10 @@ library SeedXProjectRules {
         if (stableDecimals > 18) revert InvalidConfig();
         uint256 stableUnit = 10 ** uint256(stableDecimals);
         if (config.nodePrice < 100 * stableUnit || config.minSingleBuy < stableUnit) revert InvalidConfig();
+        uint256 nodeRaiseTarget = 30_000 * stableUnit;
+        if (nodeRaiseTarget % config.nodeCount != 0 || config.nodePrice != nodeRaiseTarget / config.nodeCount) {
+            revert InvalidConfig();
+        }
         if (config.nodePrice.mulDiv(WAD, config.fOpen) == 0) revert InvalidConfig();
         if ((config.altToken == address(0)) != (config.altTokenPerNode == 0)) revert InvalidConfig();
         if (config.altToken == config.stableToken || config.altToken == address(this)) revert InvalidConfig();
@@ -163,25 +162,6 @@ library SeedXProjectRules {
             balanceAfter > balanceBefore || balanceBefore - balanceAfter != migratedCash
         ) revert StableTransferMismatch();
         if (poolId == bytes32(0) || hookOrLock == address(0)) revert InvalidConfig();
-    }
-
-    function boundedTokensForCash(
-        address curveTable,
-        uint256 currentSupply,
-        uint256 cashAmount,
-        uint256 floorPrice,
-        uint16 maxSingleTradeBps
-    ) external view returns (uint256 tokenOut) {
-        if (maxSingleTradeBps == BPS_DENOMINATOR) {
-            return ICurveTable(curveTable).tokensForCash(currentSupply, cashAmount, floorPrice);
-        }
-        uint256 maxTokenOut = currentSupply.mulDiv(maxSingleTradeBps, BPS_DENOMINATOR);
-        if (
-            maxTokenOut == 0
-                || cashAmount > ICurveTable(curveTable).buyCost(currentSupply, maxTokenOut, floorPrice)
-        ) revert SingleTradeLimit();
-        tokenOut = ICurveTable(curveTable).tokensForCash(currentSupply, cashAmount, floorPrice);
-        if (tokenOut > maxTokenOut) revert SingleTradeLimit();
     }
 
     function distributeNodeReward(uint256 amount, uint256 supply, uint128 scaledDust)

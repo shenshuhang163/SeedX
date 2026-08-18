@@ -13,8 +13,8 @@ const DEPLOYMENT_PATH = path.join(ROOT, "deployments", "bsc-testnet.json");
 const DEPLOYMENTS_DIR = path.join(ROOT, "deployments");
 const BSC_TESTNET_CHAIN_ID = 97n;
 const LAUNCH_FAILED_STATE = 1n;
-const NODE_COUNT = 100n;
-const NODE_PRICE = ethers.parseUnits("100", 18);
+const NODE_COUNT = 150n;
+const NODE_PRICE = ethers.parseUnits("200", 18);
 const ALT_TOKEN_PER_NODE = ethers.parseUnits("10", 18);
 const NODE_SALE_DURATION = 45;
 const NODE_VESTING_CLIFF_DURATION = 30 * 24 * 60 * 60;
@@ -300,8 +300,6 @@ async function main() {
       NODE_PRICE,
       NODE_PRICE,
       NODE_PRICE,
-      10_000,
-      100,
       NODE_SALE_DURATION,
       NODE_VESTING_CLIFF_DURATION,
       NODE_VESTING_TOTAL_DURATION,
@@ -358,13 +356,13 @@ async function main() {
     scaleTier,
     nodeCount: NODE_COUNT,
     nodePrice: NODE_PRICE,
+    maxNodesPerAddress: NODE_COUNT,
     altToken: altTokenAddress,
     altTokenPerNode: ALT_TOKEN_PER_NODE,
     buyFeeRate: 20_000,
     sellFeeRate: 20_000,
     profitTaxRate: 100_000,
     minSingleBuy: ethers.parseUnits("1", 18),
-    maxSingleBuy: ethers.parseUnits("100000", 18),
     feeFloorBps: 7000,
     feeNodeBps: 1500,
     feeIssuerBps: 750,
@@ -394,7 +392,7 @@ async function main() {
   assertAddress(await project.altToken(), altTokenAddress, "Project Alt Token");
   assertEqual(await project.nodeCount(), NODE_COUNT, "Project node count");
   assertEqual(await project.nodePrice(), NODE_PRICE, "Project node price");
-  assertEqual(await project.maxNodePurchaseBps(), 10_000n, "Project max node purchase bps");
+  assertEqual(await project.maxNodesPerAddress(), NODE_COUNT, "Project max nodes per address");
   assertEqual(
     await project.nodeSaleDeadline(),
     BigInt((await provider.getBlock(projectCreation.receipt.blockNumber)).timestamp + NODE_SALE_DURATION),

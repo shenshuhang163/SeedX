@@ -155,13 +155,13 @@ async function createProject(platform, owner, stable, symbol, name, scaleTier, c
     scaleTier,
     nodeCount: 0,
     nodePrice: 0,
+    maxNodesPerAddress: 150,
     altToken: ethers.ZeroAddress,
     altTokenPerNode: 0,
     buyFeeRate: 20_000,
     sellFeeRate: 20_000,
     profitTaxRate: 100_000,
     minSingleBuy: usd6("1"),
-    maxSingleBuy: usd6("100000"),
     feeFloorBps: 7_000,
     feeNodeBps: 1_500,
     feeIssuerBps: 750,
@@ -314,7 +314,6 @@ async function main() {
   const curve = await ethers.getContractAt("CurveTable", curveAddress, owner);
   const curvePointsHash = await curve.pointsHash();
   const scaleTier = ethers.id(SCALE_TIER_NAME);
-  const maxSingleTradeBps = 100;
   const timeConfig = {
     nodeSaleDuration: 7 * 24 * 60 * 60,
     nodeVestingCliffDuration: 30 * 24 * 60 * 60,
@@ -333,13 +332,11 @@ async function main() {
       adapterAddress,
       usd6("0.001"),
       100,
-      100,
+      150,
       200,
-      usd6("100"),
-      usd6("100"),
       usd6("150"),
-      10_000,
-      maxSingleTradeBps,
+      usd6("200"),
+      usd6("300"),
       timeConfig.nodeSaleDuration,
       timeConfig.nodeVestingCliffDuration,
       timeConfig.nodeVestingTotalDuration,
@@ -387,11 +384,15 @@ async function main() {
   const trading = await ethers.getContractAt("SeedXProject", tradingProject.address, owner);
   const approveNodes = await waitFor(
     "Approve USDGTest node subscription",
-    stable.contract.connect(owner).approve(tradingProject.address, usd6("10000"))
+    stable.contract.connect(owner).approve(tradingProject.address, usd6("30000"))
+  );
+  const subscribeNodesInitial = await waitFor(
+    "Subscribe first 100 nodes",
+    trading.connect(owner).subscribeNode(100)
   );
   const subscribeNodes = await waitFor(
-    "Subscribe 100 nodes and start trading",
-    trading.connect(owner).subscribeNode(100)
+    "Subscribe final 50 nodes and start trading",
+    trading.connect(owner).subscribeNode(50)
   );
 
   const userB = users[1];
@@ -509,15 +510,16 @@ async function main() {
     params: {
       stableDecimals: 6,
       stableUnit: "1000000",
+      nodeRaiseTarget: usd6("30000").toString(),
       creationFee: creationFee.toString(),
       scaleTierName: SCALE_TIER_NAME,
       scaleTier,
       curveParamsHash,
       curvePointsHash,
       fOpen: usd6("0.001").toString(),
-      nodeCount: 100,
-      nodePrice: usd6("100").toString(),
-      maxSingleTradeBps,
+      nodeCount: 150,
+      nodePrice: usd6("200").toString(),
+      maxNodesPerAddress: 150,
       timeConfig,
       graduationVenue: GRADUATION_VENUE_UNISWAP_V4,
       poolFee: POOL_FEE,
@@ -565,6 +567,7 @@ async function main() {
       createNodeSaleProject: nodeSaleProject,
       createTradingProject: tradingProject,
       approveNodes,
+      subscribeNodesInitial,
       subscribeNodes,
       profitTaxPath: { approveTrade, buy, transfer, sell }
     },

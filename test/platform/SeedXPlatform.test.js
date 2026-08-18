@@ -96,13 +96,11 @@ async function deployPlatformFixture(overrides = {}) {
     await adapter.getAddress(),
     units("0.001"),
     100,
-    100,
+    150,
     200,
-    units("100"),
-    units("100"),
     units("150"),
-    200,
-    100,
+    units("200"),
+    units("300"),
     7 * DAY,
     30 * DAY,
     365 * DAY,
@@ -143,13 +141,13 @@ function projectParams(overrides = {}) {
     scaleTier: ethers.id("standard-tier"),
     nodeCount: 0,
     nodePrice: 0,
+    maxNodesPerAddress: 100,
     altToken: ethers.ZeroAddress,
     altTokenPerNode: 0,
     buyFeeRate: 20_000,
     sellFeeRate: 20_000,
     profitTaxRate: 100_000,
     minSingleBuy: units("1"),
-    maxSingleBuy: units("100000"),
     feeFloorBps: 7000,
     feeNodeBps: 1500,
     feeIssuerBps: 750,
@@ -235,6 +233,7 @@ describe("SeedXPlatform", function () {
 
     expect(await platform.projectCount()).to.equal(1);
     expect(await usdt.balanceOf(platformPayout.address)).to.equal(units("100"));
+    expect(await platform.nodeRaiseTarget()).to.equal(units("30000"));
 
     expect(projectAddress).to.not.equal(ethers.ZeroAddress);
 
@@ -243,11 +242,11 @@ describe("SeedXPlatform", function () {
     expect(await project.platformPayout()).to.equal(platformPayout.address);
     expect(await platform.platformAdmin()).to.equal(platformAdmin.address);
     expect(await platform.creationFeeAdmin()).to.equal(creationFeeAdmin.address);
-    expect(await project.nodeCount()).to.equal(100);
-    expect(await project.nodePrice()).to.equal(units("100"));
-    expect(await project.maxNodePurchaseBps()).to.equal(200);
+    expect(await project.nodeCount()).to.equal(150);
+    expect(await project.nodePrice()).to.equal(units("200"));
+    expect(await project.nodeTarget()).to.equal(units("30000"));
+    expect(await project.maxNodesPerAddress()).to.equal(100);
     const tier = await platform.scaleTiers(scaleTier);
-    expect(tier.maxSingleTradeBps).to.equal(100);
     expect(tier.nodeVestingCliffDuration).to.equal(30 * DAY);
     expect(tier.nodeVestingTotalDuration).to.equal(365 * DAY);
     expect(await project.governanceVotingPeriod()).to.equal(7 * DAY);
@@ -261,7 +260,7 @@ describe("SeedXPlatform", function () {
   });
 
   it("runs project creation and trading with six-decimal stable-token accounting", async function () {
-    const [platformPayout, platformAdmin, creationFeeAdmin, issuer] = await ethers.getSigners();
+    const [platformPayout, platformAdmin, creationFeeAdmin, issuer, other] = await ethers.getSigners();
     const SixDecimal = await ethers.getContractFactory("MockSixDecimalToken");
     const stable = await SixDecimal.deploy();
     const infrastructure = await deployPlatformInfrastructure();
@@ -301,13 +300,11 @@ describe("SeedXPlatform", function () {
       await adapter.getAddress(),
       usd6("0.001"),
       100,
-      100,
+      150,
       200,
-      usd6("100"),
-      usd6("100"),
       usd6("150"),
-      10_000,
-      100,
+      usd6("200"),
+      usd6("300"),
       7 * DAY,
       30 * DAY,
       365 * DAY,
@@ -320,13 +317,13 @@ describe("SeedXPlatform", function () {
       await curve.pointsHash(),
       true
     );
-    await stable.mint(issuer.address, usd6("20000"));
+    await stable.mint(issuer.address, usd6("20110"));
+    await stable.mint(other.address, usd6("10000"));
     await stable.connect(issuer).approve(await platform.getAddress(), ethers.MaxUint256);
 
     await platform.connect(issuer).createProject(projectParams({
       scaleTier,
       minSingleBuy: usd6("1"),
-      maxSingleBuy: usd6("100000"),
       maxCreationFee: usd6("100")
     }));
 
@@ -336,11 +333,16 @@ describe("SeedXPlatform", function () {
     const project = await ethers.getContractAt("SeedXProject", projectAddress);
     expect(await platform.stableDecimals()).to.equal(6n);
     expect(await platform.stableUnit()).to.equal(1_000_000n);
-    expect(await project.nodePrice()).to.equal(usd6("100"));
+    expect(await platform.nodeRaiseTarget()).to.equal(usd6("30000"));
+    expect(await project.nodeCount()).to.equal(150n);
+    expect(await project.nodePrice()).to.equal(usd6("200"));
+    expect(await project.nodeTarget()).to.equal(usd6("30000"));
     expect(await stable.balanceOf(platformPayout.address)).to.equal(usd6("100"));
 
     await stable.connect(issuer).approve(projectAddress, ethers.MaxUint256);
+    await stable.connect(other).approve(projectAddress, ethers.MaxUint256);
     await project.connect(issuer).subscribeNode(100);
+    await project.connect(other).subscribeNode(50);
     await project.connect(issuer).buy(usd6("1"), 0);
     expect(await project.costBasis(issuer.address)).to.equal(usd6("1"));
     const bought = await project.balanceOf(issuer.address);
@@ -383,8 +385,6 @@ describe("SeedXPlatform", function () {
       scaleTier,
       ethers.ZeroAddress,
       ethers.ZeroAddress,
-      0,
-      0,
       0,
       0,
       0,
@@ -456,19 +456,44 @@ describe("SeedXPlatform", function () {
     )).to.be.revertedWithCustomError(platform, "ContractCaller");
   });
 
-  it("allows project node sizing within the selected tier range", async function () {
+  it("accepts every in-range node configuration that raises exactly 30,000", async function () {
     const { platform, issuer, scaleTier } = await deployPlatformFixture();
+    const accepted = [
+      ["N100", 100, units("300")],
+      ["N150", 150, units("200")],
+      ["N200", 200, units("150")]
+    ];
 
-    await platform.connect(issuer).createProject(projectParams({
-      scaleTier,
-      nodeCount: 150,
-      nodePrice: units("125")
-    }));
+    for (const [tokenSymbol, nodeCount, nodePrice] of accepted) {
+      await platform.connect(issuer).createProject(projectParams({
+        tokenSymbol,
+        scaleTier,
+        nodeCount,
+        nodePrice
+      }));
+      const projectAddress = await platform.projectBySymbol(
+        ethers.keccak256(ethers.toUtf8Bytes(tokenSymbol))
+      );
+      const project = await ethers.getContractAt("SeedXProject", projectAddress);
+      expect(await project.nodeCount()).to.equal(nodeCount);
+      expect(await project.nodePrice()).to.equal(nodePrice);
+      expect(await project.nodeTarget()).to.equal(units("30000"));
+    }
+  });
 
-    const projectAddress = await platform.projectBySymbol(ethers.keccak256(ethers.toUtf8Bytes("SDX")));
-    const project = await ethers.getContractAt("SeedXProject", projectAddress);
-    expect(await project.nodeCount()).to.equal(150);
-    expect(await project.nodePrice()).to.equal(units("125"));
+  it("rejects in-range node configurations below, above, or not exactly divisible into 30,000", async function () {
+    const { platform, issuer, scaleTier } = await deployPlatformFixture();
+    const target = await platform.nodeRaiseTarget();
+    const invalid = [
+      { nodeCount: 150, nodePrice: units("199") },
+      { nodeCount: 150, nodePrice: units("201") },
+      { nodeCount: 137, nodePrice: target / 137n }
+    ];
+
+    for (const overrides of invalid) {
+      await expect(platform.connect(issuer).createProject(projectParams({ scaleTier, ...overrides })))
+        .to.be.revertedWithCustomError(platform, "InvalidConfig");
+    }
   });
 
   it("rejects project node sizing outside the selected tier range", async function () {
@@ -476,7 +501,7 @@ describe("SeedXPlatform", function () {
 
     await expect(platform.connect(issuer).createProject(projectParams({ scaleTier, nodeCount: 201 })))
       .to.be.revertedWithCustomError(platform, "InvalidConfig");
-    await expect(platform.connect(issuer).createProject(projectParams({ scaleTier, nodePrice: units("151") })))
+    await expect(platform.connect(issuer).createProject(projectParams({ scaleTier, nodePrice: units("301") })))
       .to.be.revertedWithCustomError(platform, "InvalidConfig");
   });
 
@@ -498,13 +523,11 @@ describe("SeedXPlatform", function () {
       await adapter.getAddress(),
       units("0.001"),
       100,
-      100,
+      150,
       200,
-      units("100"),
-      units("100"),
       units("150"),
-      200,
-      100,
+      units("200"),
+      units("300"),
       7 * DAY,
       30 * DAY,
       365 * DAY,
@@ -524,13 +547,11 @@ describe("SeedXPlatform", function () {
       await adapter.getAddress(),
       units("0.001"),
       100,
-      100,
+      150,
       200,
-      units("100"),
-      units("100"),
       units("150"),
-      200,
-      100,
+      units("200"),
+      units("300"),
       7 * DAY,
       30 * DAY,
       365 * DAY,
@@ -579,13 +600,11 @@ describe("SeedXPlatform", function () {
       await adapter.getAddress(),
       units("0.001"),
       100,
-      100,
-      100,
-      units("100"),
-      units("100"),
-      units("100"),
+      150,
       200,
-      100,
+      units("150"),
+      units("200"),
+      units("300"),
       7 * DAY,
       30 * DAY,
       365 * DAY,
@@ -609,13 +628,11 @@ describe("SeedXPlatform", function () {
       await adapter.getAddress(),
       units("0.001"),
       100,
-      100,
+      150,
       200,
-      units("100"),
-      units("100"),
       units("150"),
-      200,
-      100,
+      units("200"),
+      units("300"),
       7 * DAY,
       30 * DAY,
       365 * DAY,
@@ -685,6 +702,7 @@ describe("SeedXPlatform", function () {
     );
     expect(await eightDecimalPlatform.stableDecimals()).to.equal(8n);
     expect(await eightDecimalPlatform.stableUnit()).to.equal(10n ** 8n);
+    expect(await eightDecimalPlatform.nodeRaiseTarget()).to.equal(30_000n * 10n ** 8n);
   });
 
   it("enforces project name, minimum buy, and fee granularity at the factory", async function () {

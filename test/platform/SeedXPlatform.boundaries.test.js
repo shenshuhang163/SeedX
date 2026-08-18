@@ -88,11 +88,9 @@ function validTierConfig(fixture, overrides = {}) {
     minNodeCount: 100,
     defaultNodeCount: 150,
     maxNodeCount: 200,
-    minNodePrice: units("100"),
-    defaultNodePrice: units("125"),
-    maxNodePrice: units("150"),
-    maxNodePurchaseBps: 200,
-    maxSingleTradeBps: 100,
+    minNodePrice: units("150"),
+    defaultNodePrice: units("200"),
+    maxNodePrice: units("300"),
     nodeSaleDuration: 7 * DAY,
     nodeVestingCliffDuration: 30 * DAY,
     nodeVestingTotalDuration: 365 * DAY,
@@ -119,8 +117,6 @@ function disabledTierConfig() {
     minNodePrice: 0,
     defaultNodePrice: 0,
     maxNodePrice: 0,
-    maxNodePurchaseBps: 0,
-    maxSingleTradeBps: 0,
     nodeSaleDuration: 0,
     nodeVestingCliffDuration: 0,
     nodeVestingTotalDuration: 0,
@@ -147,8 +143,6 @@ function tierArguments(scaleTier, config) {
     config.minNodePrice,
     config.defaultNodePrice,
     config.maxNodePrice,
-    config.maxNodePurchaseBps,
-    config.maxSingleTradeBps,
     config.nodeSaleDuration,
     config.nodeVestingCliffDuration,
     config.nodeVestingTotalDuration,
@@ -234,13 +228,13 @@ function projectParams(overrides = {}) {
     scaleTier: STANDARD_TIER,
     nodeCount: 0,
     nodePrice: 0,
+    maxNodesPerAddress: 100,
     altToken: ethers.ZeroAddress,
     altTokenPerNode: 0,
     buyFeeRate: 20_000,
     sellFeeRate: 20_000,
     profitTaxRate: 100_000,
     minSingleBuy: units("1"),
-    maxSingleBuy: units("100000"),
     feeFloorBps: 7000,
     feeNodeBps: 1500,
     feeIssuerBps: 750,
@@ -467,14 +461,15 @@ describe("SeedXPlatform boundary coverage", function () {
         ["zero min node price", { minNodePrice: 0 }],
         ["node price below lower bound", { minNodePrice: units("100") - 1n }],
         ["zero default node price", { defaultNodePrice: 0 }],
-        ["default node price below min", { defaultNodePrice: units("100") - 1n }],
+        ["default node price below min", { defaultNodePrice: units("150") - 1n }],
         ["zero max node price", { maxNodePrice: 0 }],
-        ["default node price above max", { defaultNodePrice: units("150") + 1n }],
-        ["zero max node purchase bps", { maxNodePurchaseBps: 0 }],
-        ["max node purchase rounds to zero nodes", { maxNodePurchaseBps: 99 }],
-        ["max node purchase above bps upper bound", { maxNodePurchaseBps: 10_001 }],
-        ["zero max single trade bps", { maxSingleTradeBps: 0 }],
-        ["max single trade above bps upper bound", { maxSingleTradeBps: 10_001 }],
+        ["default node price above max", { defaultNodePrice: units("300") + 1n }],
+        ["default raise below 30,000", { defaultNodePrice: units("199") }],
+        ["default raise above 30,000", { defaultNodePrice: units("201") }],
+        ["default node count does not divide 30,000", {
+          defaultNodeCount: 137,
+          defaultNodePrice: units("30000") / 137n
+        }],
         ["zero node sale duration", { nodeSaleDuration: 0 }],
         ["zero node vesting cliff", { nodeVestingCliffDuration: 0 }],
         ["node vesting total equals cliff", {
@@ -506,12 +501,12 @@ describe("SeedXPlatform boundary coverage", function () {
       const lowerTier = ethers.id("inclusive-lower-tier");
       const upperTier = ethers.id("inclusive-upper-tier");
       const lowerBounds = {
+        minNodeCount: 100,
         defaultNodeCount: 100,
         maxNodeCount: 100,
-        defaultNodePrice: units("100"),
-        maxNodePrice: units("100"),
-        maxNodePurchaseBps: 100,
-        maxSingleTradeBps: 1,
+        minNodePrice: units("300"),
+        defaultNodePrice: units("300"),
+        maxNodePrice: units("300"),
         nodeSaleDuration: 1,
         nodeVestingCliffDuration: 1,
         nodeVestingTotalDuration: 2,
@@ -522,10 +517,12 @@ describe("SeedXPlatform boundary coverage", function () {
         graduationVolumeWindow: 1
       };
       const upperBounds = {
+        minNodeCount: 200,
         defaultNodeCount: 200,
+        maxNodeCount: 200,
+        minNodePrice: units("150"),
         defaultNodePrice: units("150"),
-        maxNodePurchaseBps: 10_000,
-        maxSingleTradeBps: 10_000
+        maxNodePrice: units("150")
       };
 
       await setScaleTier(fixture, lowerTier, lowerBounds);
@@ -535,11 +532,9 @@ describe("SeedXPlatform boundary coverage", function () {
       expect(lower.minNodeCount).to.equal(100n);
       expect(lower.defaultNodeCount).to.equal(100n);
       expect(lower.maxNodeCount).to.equal(100n);
-      expect(lower.minNodePrice).to.equal(units("100"));
-      expect(lower.defaultNodePrice).to.equal(units("100"));
-      expect(lower.maxNodePrice).to.equal(units("100"));
-      expect(lower.maxNodePurchaseBps).to.equal(100n);
-      expect(lower.maxSingleTradeBps).to.equal(1n);
+      expect(lower.minNodePrice).to.equal(units("300"));
+      expect(lower.defaultNodePrice).to.equal(units("300"));
+      expect(lower.maxNodePrice).to.equal(units("300"));
       expect(lower.nodeSaleDuration).to.equal(1n);
       expect(lower.nodeVestingCliffDuration).to.equal(1n);
       expect(lower.nodeVestingTotalDuration).to.equal(2n);
@@ -548,8 +543,6 @@ describe("SeedXPlatform boundary coverage", function () {
       const upper = await fixture.platform.scaleTiers(upperTier);
       expect(upper.defaultNodeCount).to.equal(upper.maxNodeCount);
       expect(upper.defaultNodePrice).to.equal(upper.maxNodePrice);
-      expect(upper.maxNodePurchaseBps).to.equal(10_000n);
-      expect(upper.maxSingleTradeBps).to.equal(10_000n);
       expect(await fixture.platform.scaleTierVersion(lowerTier)).to.equal(1n);
       expect(await fixture.platform.scaleTierVersion(upperTier)).to.equal(1n);
     });
@@ -564,10 +557,8 @@ describe("SeedXPlatform boundary coverage", function () {
       await expect(setScaleTier(fixture, tier, {
         curveTable: await curve.getAddress(),
         curveParamsHash: paramsHash,
-        curvePointsHash: pointsHash,
-        maxSingleTradeBps: 10_000
+        curvePointsHash: pointsHash
       })).to.emit(fixture.platform, "ScaleTierVersionUpdated").withArgs(tier, 1n);
-      expect((await fixture.platform.scaleTiers(tier)).maxSingleTradeBps).to.equal(10_000n);
       expect(await fixture.platform.curveCodeHashByTier(tier)).to.equal(
         ethers.keccak256(await ethers.provider.getCode(await curve.getAddress()))
       );
@@ -579,7 +570,7 @@ describe("SeedXPlatform boundary coverage", function () {
         expectedTierVersion: 1
       });
       expect(await created.project.curveTable()).to.equal(await curve.getAddress());
-      expect((await created.project.tradeAndVestingConfig()).maxSingleTradeBps).to.equal(10_000n);
+      expect((await created.project.vestingConfig()).nodeVestingCliffDuration).to.equal(30 * DAY);
     });
 
     it("rejects direct, forged-getter, and proxy curves plus every non-fixed adapter", async function () {
@@ -755,11 +746,10 @@ describe("SeedXPlatform boundary coverage", function () {
       }
     });
 
-    it("enforces exact buy, sell, profit-tax, and single-buy boundaries", async function () {
+    it("enforces exact buy, sell, profit-tax, and minimum-buy boundaries", async function () {
       const fixture = await loadFixture(deployFundedPlatformFixture);
       const invalidCases = [
         ["min single buy below 1 token", { minSingleBuy: units("1") - 1n }],
-        ["max single buy below min", { minSingleBuy: units("1"), maxSingleBuy: units("1") - 1n }],
         ["buy fee below lower bound", { buyFeeRate: 99 }],
         ["buy fee above upper bound", { buyFeeRate: 50_100 }],
         ["buy fee off step", { buyFeeRate: 101 }],
@@ -781,8 +771,7 @@ describe("SeedXPlatform boundary coverage", function () {
           buyFeeRate: 100,
           sellFeeRate: 100,
           profitTaxRate: 0,
-          minSingleBuy: units("1"),
-          maxSingleBuy: units("1")
+          minSingleBuy: units("1")
         },
         {
           tokenSymbol: "RATEHIGH",
@@ -801,7 +790,6 @@ describe("SeedXPlatform boundary coverage", function () {
       const lowProjectAddress = await zeroFeeFixture.platform.projectBySymbol(symbolKey("RATELOW"));
       const lowProject = await ethers.getContractAt("SeedXProject", lowProjectAddress);
       expect(await lowProject.minSingleBuy()).to.equal(units("1"));
-      expect(await lowProject.maxSingleBuy()).to.equal(units("1"));
     });
 
     it("rejects both asymmetric alt-token configurations and the stable token itself", async function () {
@@ -871,11 +859,11 @@ describe("SeedXPlatform boundary coverage", function () {
       expect(projectAddress).to.not.equal(ethers.ZeroAddress);
     });
 
-    it("resolves zero node inputs to defaults and accepts explicit inclusive bounds", async function () {
+    it("resolves zero node inputs and accepts all exact 30,000 node configurations", async function () {
       const fixture = await loadFixture(deployZeroFeePlatformFixture);
       const acceptedCases = [
-        ["NODEDEF", 0, 0, 150n, units("125")],
-        ["NODEMIN", 100, units("100"), 100n, units("100")],
+        ["NODEDEF", 0, 0, 150n, units("200")],
+        ["NODEMIN", 100, units("300"), 100n, units("300")],
         ["NODEMAX", 200, units("150"), 200n, units("150")]
       ];
 
@@ -883,61 +871,54 @@ describe("SeedXPlatform boundary coverage", function () {
         const { project } = await createAndLoadProject(fixture, { tokenSymbol, nodeCount, nodePrice });
         expect(await project.nodeCount()).to.equal(expectedCount);
         expect(await project.nodePrice()).to.equal(expectedPrice);
+        expect(await project.nodeTarget()).to.equal(units("30000"));
       }
     });
 
-    it("does not change an existing Project's frozen dependencies when its tier changes", async function () {
+    it("freezes the per-address node cap and dependencies when its tier changes", async function () {
       const fixture = await loadFixture(deployZeroFeePlatformFixture);
-      await setScaleTier(fixture, STANDARD_TIER, { maxNodePurchaseBps: 10_000 });
       const { project } = await createAndLoadProject(fixture, {
         tokenSymbol: "FROZEN",
-        nodeCount: 100,
-        nodePrice: units("100"),
-        expectedTierVersion: 2
+        nodeCount: 150,
+        nodePrice: units("200"),
+        maxNodesPerAddress: 2
       });
       const curveBefore = await project.curveTable();
       const adapterBefore = await project.graduationAdapter();
-      const frozenConfigBefore = await project.tradeAndVestingConfig();
-      expect(frozenConfigBefore.maxSingleTradeBps).to.equal(100n);
+      const frozenConfigBefore = await project.vestingConfig();
       expect(frozenConfigBefore.nodeVestingCliffDuration).to.equal(BigInt(30 * DAY));
       expect(frozenConfigBefore.nodeVestingTotalDuration).to.equal(BigInt(365 * DAY));
+      expect(await project.maxNodesPerAddress()).to.equal(2n);
 
-      await fixture.usdt.mint(fixture.issuer.address, units("10000"));
+      await fixture.usdt.mint(fixture.issuer.address, units("600"));
+      await fixture.usdt.mint(fixture.other.address, units("400"));
       await fixture.usdt.connect(fixture.issuer).approve(await project.getAddress(), ethers.MaxUint256);
-      await project.connect(fixture.issuer).subscribeNode(100);
-      const presaleLockStart = Number(await project.presaleLockStart());
+      await fixture.usdt.connect(fixture.other).approve(await project.getAddress(), ethers.MaxUint256);
+      await project.connect(fixture.issuer).subscribeNode(2);
+      await expect(project.connect(fixture.issuer).subscribeNode(1))
+        .to.be.revertedWithCustomError(project, "PerAddressNodeLimit");
+      await project.connect(fixture.other).subscribeNode(2);
 
       await fixture.platform.connect(fixture.platformAdmin).setScaleTier(
         ...tierArguments(STANDARD_TIER, validTierConfig(fixture, {
-          maxNodePurchaseBps: 10_000,
-          maxSingleTradeBps: 10_000,
           nodeVestingCliffDuration: 1,
           nodeVestingTotalDuration: 2
         }))
       );
 
       const updatedTier = await fixture.platform.scaleTiers(STANDARD_TIER);
-      expect(updatedTier.maxSingleTradeBps).to.equal(10_000n);
       expect(updatedTier.nodeVestingCliffDuration).to.equal(1n);
       expect(updatedTier.nodeVestingTotalDuration).to.equal(2n);
       expect(await project.curveTable()).to.equal(curveBefore);
       expect(await project.graduationAdapter()).to.equal(adapterBefore);
-      const frozenConfigAfter = await project.tradeAndVestingConfig();
-      expect(frozenConfigAfter.maxSingleTradeBps).to.equal(frozenConfigBefore.maxSingleTradeBps);
+      const frozenConfigAfter = await project.vestingConfig();
       expect(frozenConfigAfter.nodeVestingCliffDuration).to.equal(
         frozenConfigBefore.nodeVestingCliffDuration
       );
       expect(frozenConfigAfter.nodeVestingTotalDuration).to.equal(
         frozenConfigBefore.nodeVestingTotalDuration
       );
-      await ethers.provider.send("evm_setNextBlockTimestamp", [presaleLockStart + 10]);
-      await ethers.provider.send("evm_mine", []);
-      expect(await project.claimableUnlocked(fixture.issuer.address)).to.equal(0n);
-
-      await fixture.usdt.mint(fixture.other.address, units("200"));
-      await fixture.usdt.connect(fixture.other).approve(await project.getAddress(), ethers.MaxUint256);
-      await expect(project.connect(fixture.other).buy(units("200"), 0))
-        .to.be.revertedWithCustomError(project, "SingleTradeLimit");
+      expect(await project.maxNodesPerAddress()).to.equal(2n);
     });
 
     it("rejects node values immediately outside tier bounds without registration or payment", async function () {
@@ -945,8 +926,10 @@ describe("SeedXPlatform boundary coverage", function () {
       const invalidCases = [
         ["node count below min", { nodeCount: 99 }],
         ["node count above max", { nodeCount: 201 }],
-        ["node price below min", { nodePrice: units("100") - 1n }],
-        ["node price above max", { nodePrice: units("150") + 1n }]
+        ["node price below min", { nodePrice: units("150") - 1n }],
+        ["node price above max", { nodePrice: units("300") + 1n }],
+        ["zero per-address node cap", { maxNodesPerAddress: 0 }],
+        ["per-address node cap above project node count", { maxNodesPerAddress: 151 }]
       ];
 
       for (const [label, overrides] of invalidCases) {

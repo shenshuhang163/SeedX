@@ -60,8 +60,8 @@ function main() {
   const pledgePositionAbi = project.abi.find(
     (item) => item.type === "function" && item.name === "pledgePosition"
   );
-  const tradeAndVestingConfigAbi = project.abi.find(
-    (item) => item.type === "function" && item.name === "tradeAndVestingConfig"
+  const vestingConfigAbi = project.abi.find(
+    (item) => item.type === "function" && item.name === "vestingConfig"
   );
   const zeroCostBalanceAbi = project.abi.find(
     (item) => item.type === "function" && item.name === "zeroCostBalance"
@@ -89,6 +89,9 @@ function main() {
   const graduationVenueAbi = platform.abi.find(
     (item) => item.type === "function" && item.name === "graduationVenue"
   );
+  const nodeRaiseTargetAbi = platform.abi.find(
+    (item) => item.type === "function" && item.name === "nodeRaiseTarget"
+  );
   const createProjectAbi = platform.abi.find(
     (item) => item.type === "function" && item.name === "createProject"
   );
@@ -102,6 +105,9 @@ function main() {
     (item) => item.type === "function" && item.name === "triggerGraduation"
   );
   const replaceSignerAbi = multisig.abi.find((item) => item.type === "function" && item.name === "replaceSigner");
+  const batchClaimPlatformRevenueAbi = multisig.abi.find(
+    (item) => item.type === "function" && item.name === "batchClaimPlatformRevenue"
+  );
   const registryCheckAbi = registry.abi.find((item) => item.type === "function" && item.name === "isRegistered");
   const productionFactoryAbi = registry.abi.find(
     (item) => item.type === "function" && item.name === "createProductionCurve"
@@ -132,12 +138,12 @@ function main() {
     fail("SeedXProject ABI is missing pledgePosition(address)");
   }
   if (
-    !tradeAndVestingConfigAbi ||
-    tradeAndVestingConfigAbi.inputs.length !== 0 ||
-    tradeAndVestingConfigAbi.outputs.map((output) => `${output.name}:${output.type}`).join(",") !==
-      "maxSingleTradeBps:uint16,nodeVestingCliffDuration:uint256,nodeVestingTotalDuration:uint256"
+    !vestingConfigAbi ||
+    vestingConfigAbi.inputs.length !== 0 ||
+    vestingConfigAbi.outputs.map((output) => `${output.name}:${output.type}`).join(",") !==
+      "nodeVestingCliffDuration:uint256,nodeVestingTotalDuration:uint256"
   ) {
-    fail("SeedXProject ABI is missing tradeAndVestingConfig()");
+    fail("SeedXProject ABI is missing vestingConfig()");
   }
   for (const [name, abi] of [
     ["claimableFees", claimableFeesAbi],
@@ -163,12 +169,23 @@ function main() {
     "nodeFeeDebt",
     "nodeTaxDebt",
     "claimableNodeFees",
-    "claimableNodeTaxes"
+    "claimableNodeTaxes",
+    "maxNodePurchaseBps",
+    "maxSingleBuy",
+    "tradeAndVestingConfig"
   ];
   for (const name of forbiddenProjectGetters) {
     if (project.abi.some((item) => item.type === "function" && item.name === name)) {
       fail(`SeedXProject compact ABI unexpectedly exposes ${name}`);
     }
+  }
+  if (
+    project.abi.some((item) => item.type === "error" && item.name === "SingleTradeLimit") ||
+    project.abi.some((item) => JSON.stringify(item).includes("maxSingleTradeBps")) ||
+    platform.abi.some((item) => JSON.stringify(item).includes("maxSingleTradeBps")) ||
+    platform.abi.some((item) => JSON.stringify(item).includes("maxSingleBuy"))
+  ) {
+    fail("Release ABI still exposes a removed transaction-limit field or error");
   }
   const expectedTierInputs = [
     ["scaleTier", "bytes32"],
@@ -181,8 +198,6 @@ function main() {
     ["minNodePrice", "uint256"],
     ["defaultNodePrice", "uint256"],
     ["maxNodePrice", "uint256"],
-    ["maxNodePurchaseBps", "uint16"],
-    ["maxSingleTradeBps", "uint16"],
     ["nodeSaleDuration", "uint256"],
     ["nodeVestingCliffDuration", "uint256"],
     ["nodeVestingTotalDuration", "uint256"],
@@ -221,7 +236,7 @@ function main() {
   }
   const initializeComponents = initializeAbi?.inputs[0]?.components ?? [];
   for (const [name, type] of [
-    ["maxSingleTradeBps", "uint16"],
+    ["maxNodesPerAddress", "uint256"],
     ["nodeVestingCliffDuration", "uint256"],
     ["nodeVestingTotalDuration", "uint256"]
   ]) {
@@ -231,9 +246,17 @@ function main() {
     }
   }
   const createComponents = createProjectAbi?.inputs[0]?.components ?? [];
-  for (const field of ["maxCreationFee", "expectedTierVersion", "deadline"]) {
+  for (const field of ["maxNodesPerAddress", "maxCreationFee", "expectedTierVersion", "deadline"]) {
     if (!createComponents.some((component) => component.name === field)) {
       fail(`SeedXPlatform createProject ABI is missing ${field}`);
+    }
+  }
+  for (const removed of ["maxSingleBuy", "maxSingleTradeBps", "maxNodePurchaseBps"]) {
+    if (
+      initializeComponents.some((component) => component.name === removed) ||
+      createComponents.some((component) => component.name === removed)
+    ) {
+      fail(`Release tuple still exposes removed field ${removed}`);
     }
   }
   if (!tierVersionAbi || tierVersionAbi.outputs[0]?.type !== "uint64") {
@@ -241,6 +264,9 @@ function main() {
   }
   if (!graduationVenueAbi || graduationVenueAbi.outputs[0]?.type !== "uint8") {
     fail("SeedXPlatform ABI is missing graduationVenue()");
+  }
+  if (!nodeRaiseTargetAbi || nodeRaiseTargetAbi.outputs[0]?.type !== "uint256") {
+    fail("SeedXPlatform ABI is missing nodeRaiseTarget()");
   }
   if (!invariantErrorAbi || invariantErrorAbi.inputs[0]?.type !== "uint8") {
     fail("SeedXProject ABI is missing InvariantViolation(uint8)");
@@ -263,6 +289,18 @@ function main() {
   }
   if (!replaceSignerAbi || replaceSignerAbi.inputs.length !== 2) {
     fail("PlatformMultisig ABI is missing replaceSigner(address,address)");
+  }
+  const revenueClaimComponents = batchClaimPlatformRevenueAbi?.inputs[0]?.components ?? [];
+  if (
+    !batchClaimPlatformRevenueAbi ||
+    batchClaimPlatformRevenueAbi.inputs.length !== 1 ||
+    batchClaimPlatformRevenueAbi.inputs[0].type !== "tuple[]" ||
+    revenueClaimComponents.map((component) => `${component.name}:${component.type}`).join(",") !==
+      "project:address,claimFees:bool,claimTaxes:bool" ||
+    batchClaimPlatformRevenueAbi.outputs.map((output) => `${output.name}:${output.type}`).join(",") !==
+      "successfulClaims:uint256,failedClaims:uint256"
+  ) {
+    fail("PlatformMultisig ABI is missing batchClaimPlatformRevenue((address,bool,bool)[])");
   }
   if (!registryCheckAbi || registryCheckAbi.inputs.length !== 3 || !productionFactoryAbi) {
     fail("CurveTableRegistry ABI is missing trusted factory checks");

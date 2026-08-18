@@ -4,9 +4,24 @@ const {
   standardProductionCurve,
   standardProductionParamsHash
 } = require("../../scripts/lib/curve");
-const { deploySeedXProject } = require("../helpers/deploySeedXProject");
 
 const WAD = 10n ** 18n;
+const MAX_UINT256 = ethers.MaxUint256;
+
+function divideRoundUp(numerator, denominator) {
+  return numerator === 0n ? 0n : (numerator - 1n) / denominator + 1n;
+}
+
+function productionTailCost(tokenAmount, stableUnit) {
+  const fOpen = stableUnit / 1_000n;
+  const x2 = 60_000_000n * WAD;
+  const sRef = 300_000_000n * WAD;
+  const startPrice = 10n * fOpen;
+  const endSupply = sRef + tokenAmount;
+  const endPrice = 2n * fOpen
+    + (8n * fOpen) * (endSupply - x2) / (sRef - x2);
+  return divideRoundUp((startPrice + endPrice) * tokenAmount, 2n * WAD);
+}
 
 function tokens(value) {
   return ethers.parseUnits(value, 18);
@@ -116,6 +131,52 @@ describe("CurveTable", function () {
     expect(nextCost).to.be.gt(cash);
   });
 
+  it("handles a saturating low-price tail without overflowing", async function () {
+    const CurveTable = await ethers.getContractFactory("CurveTable");
+    const table = await CurveTable.deploy(
+      ethers.id("low-price-tail"),
+      [0n, 1n, 2n],
+      [1n, 1n, 1n],
+      false
+    );
+
+    expect(await table.tokensForCash(2n, ethers.MaxUint256, 0n))
+      .to.equal(ethers.MaxUint256 - 2n);
+    expect(await table.tokensForCash(ethers.MaxUint256, ethers.MaxUint256, 0n)).to.equal(0n);
+  });
+
+  it("returns the exact maximal production-tail output for MaxUint cash at 6 and 18 decimals", async function () {
+    const CurveTable = await ethers.getContractFactory("CurveTable");
+    const cases = [
+      [
+        10n ** 6n,
+        83_351_816_742_282_058_824_198_888_769_440_638_633_142_200_671_599_022_653_739n
+      ],
+      [
+        10n ** 18n,
+        83_351_816_742_282_058_824_198_888_469_440_938_621_571_110_671_599_023n
+      ]
+    ];
+
+    for (const [stableUnit, expectedOut] of cases) {
+      const fOpen = stableUnit / 1_000n;
+      const x2 = 60_000_000n * WAD;
+      const sRef = 300_000_000n * WAD;
+      const table = await CurveTable.deploy(
+        ethers.id(`max-cash-tail-${stableUnit}`),
+        [0n, x2, sRef],
+        [fOpen, 2n * fOpen, 10n * fOpen],
+        false
+      );
+
+      expect(await table.tokensForCash(sRef, MAX_UINT256, fOpen)).to.equal(expectedOut);
+      expect(await table.buyCost(sRef, expectedOut, fOpen))
+        .to.equal(productionTailCost(expectedOut, stableUnit));
+      expect(productionTailCost(expectedOut, stableUnit)).to.be.lte(MAX_UINT256);
+      expect(productionTailCost(expectedOut + 1n, stableUnit)).to.be.gt(MAX_UINT256);
+    }
+  });
+
   it("preserves inverse and no-round-trip-profit properties across deterministic samples", async function () {
     this.timeout(process.env.SOLIDITY_COVERAGE ? 180_000 : 40_000);
     const table = await deployBasicTable();
@@ -207,58 +268,17 @@ describe("CurveTable", function () {
     }
   });
 
-  it("rejects an over-limit production-curve buy before expensive inverse search", async function () {
-    const [issuer, platform] = await ethers.getSigners();
-    const { table, paramsHash } = await deployProductionTable();
-    const USDT = await ethers.getContractFactory("MockUSDT");
-    const usdt = await USDT.deploy();
-    const Adapter = await ethers.getContractFactory("MockGraduationAdapter");
-    const adapter = await Adapter.deploy();
-    const { project } = await deploySeedXProject();
+  it("executes an unrestricted full-range production-curve buy below the transaction gas cap", async function () {
+    const { table } = await deployProductionTable();
+    const currentSupply = tokens("30000000");
+    const cash = tokens("100000");
+    const floor = price("0.001");
+    const tokenOut = await table.tokensForCash(currentSupply, cash, floor);
 
-    await project.initialize({
-      issuer: issuer.address,
-      platformPayout: platform.address,
-      stableToken: await usdt.getAddress(),
-      curveTable: await table.getAddress(),
-      graduationAdapter: await adapter.getAddress(),
-      altToken: ethers.ZeroAddress,
-      tokenName: "Production Gas Test",
-      tokenSymbol: "PGAS",
-      nodeCount: 100,
-      nodePrice: tokens("100"),
-      fOpen: price("0.001"),
-      nodeSaleDuration: 7 * 24 * 60 * 60,
-      maxNodePurchaseBps: 10_000,
-      maxSingleTradeBps: 100,
-      nodeVestingCliffDuration: 30 * 24 * 60 * 60,
-      nodeVestingTotalDuration: 365 * 24 * 60 * 60,
-      governanceVotingPeriod: 7 * 24 * 60 * 60,
-      governanceTimelock: 24 * 60 * 60,
-      graduationMinTradingDuration: 180 * 24 * 60 * 60,
-      graduationNotice: 7 * 24 * 60 * 60,
-      graduationVolumeWindow: 30 * 24 * 60 * 60,
-      altTokenPerNode: 0,
-      buyFeeRate: 20_000,
-      sellFeeRate: 20_000,
-      profitTaxRate: 100_000,
-      minSingleBuy: tokens("1"),
-      maxSingleBuy: tokens("100000"),
-      feeFloorBps: 7000,
-      feeNodeBps: 1500,
-      feeIssuerBps: 750,
-      feePlatformBps: 750,
-      taxFloorBps: 7000,
-      taxNodeBps: 1500,
-      taxIssuerBps: 750,
-      taxPlatformBps: 750,
-      curveParamsHash: paramsHash
-    });
-    await usdt.mint(issuer.address, tokens("200000"));
-    await usdt.approve(await project.getAddress(), ethers.MaxUint256);
-    await project.subscribeNode(100);
-
-    await expect(project.buy(tokens("100000"), 0, { gasLimit: 2_000_000 }))
-      .to.be.revertedWithCustomError(project, "SingleTradeLimit");
+    expect(tokenOut).to.be.gt(tokens("30000000"));
+    expect(await table.buyCost(currentSupply, tokenOut, floor)).to.be.lte(cash);
+    expect(await table.buyCost(currentSupply, tokenOut + 1n, floor)).to.be.gt(cash);
+    const gas = await table.tokensForCash.estimateGas(currentSupply, cash, floor);
+    expect(gas).to.be.lt(16_777_216n);
   });
 });

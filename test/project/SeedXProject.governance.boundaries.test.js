@@ -25,7 +25,7 @@ async function deployGovernanceFixture(configOverrides = {}) {
   const CurveTable = await ethers.getContractFactory("CurveTable");
   const curve = await CurveTable.deploy(
     ethers.keccak256(ethers.toUtf8Bytes("standard")),
-    [units("0"), units("10000000"), units("20000000"), units("100000000")],
+    [units("0"), units("30000000"), units("60000000"), units("300000000")],
     [units("0.001"), units("0.001"), units("0.002"), units("0.01")],
     false
   );
@@ -42,12 +42,11 @@ async function deployGovernanceFixture(configOverrides = {}) {
     altToken: ethers.ZeroAddress,
     tokenName: "SeedX Governance",
     tokenSymbol: "SDXG",
-    nodeCount: 100,
-    nodePrice: units("100"),
+    nodeCount: 150,
+    nodePrice: units("200"),
     fOpen: units("0.001"),
     nodeSaleDuration: 7 * 24 * 60 * 60,
-    maxNodePurchaseBps: 10_000,
-    maxSingleTradeBps: 100,
+    maxNodesPerAddress: 150,
     nodeVestingCliffDuration: 30 * 24 * 60 * 60,
     nodeVestingTotalDuration: 365 * 24 * 60 * 60,
     governanceVotingPeriod: VOTING_PERIOD,
@@ -60,7 +59,6 @@ async function deployGovernanceFixture(configOverrides = {}) {
     sellFeeRate: 20_000,
     profitTaxRate: 100_000,
     minSingleBuy: units("1"),
-    maxSingleBuy: units("100000"),
     feeFloorBps: 7_000,
     feeNodeBps: 1_500,
     feeIssuerBps: 750,
@@ -79,7 +77,8 @@ async function deployGovernanceFixture(configOverrides = {}) {
   const nodeCost = config.nodePrice * BigInt(config.nodeCount);
   await usdt.mint(node.address, nodeCost);
   await usdt.connect(node).approve(await project.getAddress(), nodeCost);
-  await project.connect(node).subscribeNode(config.nodeCount);
+  await project.connect(node).subscribeNode(100);
+  await project.connect(node).subscribeNode(config.nodeCount - 100);
 
   await usdt.mint(feePayer.address, units("1000"));
   await usdt.connect(feePayer).approve(await adapter.getAddress(), ethers.MaxUint256);
@@ -366,11 +365,14 @@ describe("SeedXProject governance boundaries", function () {
       expect(await project.claimableFees(issuer.address)).to.equal(units("30"));
       expect(await project.claimableFees(platform.address)).to.equal(units("20"));
 
+      const nodeClaimable = await project.claimableFees(node.address);
+      expect(nodeClaimable).to.be.gte(units("50") - 1n);
+      expect(nodeClaimable).to.be.lte(units("50"));
       const nodeBalanceBefore = await usdt.balanceOf(node.address);
       await expect(project.connect(node).claimFees())
         .to.emit(project, "FeesClaimed")
-        .withArgs(node.address, units("50"));
-      expect(await usdt.balanceOf(node.address)).to.equal(nodeBalanceBefore + units("50"));
+        .withArgs(node.address, nodeClaimable);
+      expect(await usdt.balanceOf(node.address)).to.equal(nodeBalanceBefore + nodeClaimable);
     });
   });
 

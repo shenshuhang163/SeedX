@@ -9,6 +9,22 @@ const {
 const WAD = 10n ** 18n;
 const POINT_COUNT = 513;
 const CHUNK_SIZE = 64;
+const EIP_7825_TRANSACTION_GAS_CAP = 16_777_216n;
+
+function divideRoundUp(numerator, denominator) {
+  return numerator === 0n ? 0n : (numerator - 1n) / denominator + 1n;
+}
+
+function productionTailCost(tokenAmount, stableUnit) {
+  const fOpen = stableUnit / 1_000n;
+  const x2 = 60_000_000n * WAD;
+  const sRef = 300_000_000n * WAD;
+  const startPrice = 10n * fOpen;
+  const endSupply = sRef + tokenAmount;
+  const endPrice = 2n * fOpen
+    + (8n * fOpen) * (endSupply - x2) / (sRef - x2);
+  return divideRoundUp((startPrice + endPrice) * tokenAmount, 2n * WAD);
+}
 
 function tokens(value) {
   return ethers.parseUnits(value, 18);
@@ -57,6 +73,13 @@ function flatBoundaryCurve() {
   };
 }
 
+function lowPriceTailCurve() {
+  return {
+    supplies: Array.from({ length: POINT_COUNT }, (_, index) => BigInt(index) * WAD),
+    prices: Array.from({ length: POINT_COUNT }, () => 1n)
+  };
+}
+
 function productionCurve() {
   return standardProductionCurve(WAD, WAD);
 }
@@ -84,12 +107,39 @@ async function deployFlatBoundaryFixture() {
   return { table };
 }
 
+async function deployLowPriceTailFixture() {
+  const curve = lowPriceTailCurve();
+  const { table } = await deployChunkedTable(curve.supplies, curve.prices, {
+    paramsHash: ethers.id("chunked-low-price-tail")
+  });
+  return { table, curve };
+}
+
 async function deployProductionFixture() {
   const curve = productionCurve();
   const { table } = await deployChunkedTable(curve.supplies, curve.prices, {
     paramsHash: standardProductionParamsHash(ethers, curve.params)
   });
   return { table, curve };
+}
+
+async function deploySixDecimalProductionFixture() {
+  const curve = standardProductionCurve(WAD, 10n ** 6n);
+  const { table } = await deployChunkedTable(curve.supplies, curve.prices, {
+    paramsHash: standardProductionParamsHash(ethers, curve.params)
+  });
+  return { table, curve };
+}
+
+async function expectMaximalInverse(table, currentSupply, cashAmount, floorPrice) {
+  const tokenOut = await table.tokensForCash(currentSupply, cashAmount, floorPrice);
+  if (tokenOut > 0n) {
+    expect(await table.buyCost(currentSupply, tokenOut, floorPrice)).to.be.lte(cashAmount);
+  }
+  if (tokenOut < ethers.MaxUint256 - currentSupply) {
+    expect(await table.buyCost(currentSupply, tokenOut + 1n, floorPrice)).to.be.gt(cashAmount);
+  }
+  return tokenOut;
 }
 
 describe("ChunkedCurveTable", function () {
@@ -224,6 +274,49 @@ describe("ChunkedCurveTable", function () {
     expect(await table.tokensForCash(max - 1n, 1, WAD)).to.equal(1n);
   });
 
+  it("saturates the tail bound without overflowing full-precision mulDiv", async function () {
+    const { table, curve } = await loadFixture(deployLowPriceTailFixture);
+    const currentSupply = curve.supplies[curve.supplies.length - 1];
+    const expected = ethers.MaxUint256 - currentSupply;
+
+    expect(await table.tokensForCash(currentSupply, ethers.MaxUint256, 0)).to.equal(expected);
+    expect(await table.tokensForCash(0n, ethers.MaxUint256, 0)).to.equal(ethers.MaxUint256);
+    expect(await table.tokensForCash(ethers.MaxUint256, ethers.MaxUint256, 0)).to.equal(0n);
+    expect(await table.tokensForCash.estimateGas(currentSupply, ethers.MaxUint256, 0))
+      .to.be.lt(EIP_7825_TRANSACTION_GAS_CAP);
+    expect(await table.tokensForCash.estimateGas(0n, ethers.MaxUint256, 0))
+      .to.be.lt(EIP_7825_TRANSACTION_GAS_CAP);
+  });
+
+  it("returns the exact maximal production-tail output for MaxUint cash at 6 and 18 decimals", async function () {
+    const cases = [
+      [
+        10n ** 6n,
+        83_351_816_742_282_058_824_198_888_769_440_638_633_142_200_671_599_022_653_739n
+      ],
+      [
+        10n ** 18n,
+        83_351_816_742_282_058_824_198_888_469_440_938_621_571_110_671_599_023n
+      ]
+    ];
+
+    for (const [stableUnit, expectedOut] of cases) {
+      const curve = standardProductionCurve(WAD, stableUnit);
+      const { table } = await deployChunkedTable(curve.supplies, curve.prices, {
+        paramsHash: standardProductionParamsHash(ethers, curve.params)
+      });
+      const { sRef, fOpen } = curve.params;
+
+      expect(await table.tokensForCash(sRef, ethers.MaxUint256, fOpen)).to.equal(expectedOut);
+      expect(await table.buyCost(sRef, expectedOut, fOpen))
+        .to.equal(productionTailCost(expectedOut, stableUnit));
+      expect(productionTailCost(expectedOut, stableUnit)).to.be.lte(ethers.MaxUint256);
+      expect(productionTailCost(expectedOut + 1n, stableUnit)).to.be.gt(ethers.MaxUint256);
+      expect(await table.tokensForCash.estimateGas(sRef, ethers.MaxUint256, fOpen))
+        .to.be.lt(EIP_7825_TRANSACTION_GAS_CAP);
+    }
+  });
+
   stressIt("preserves inverse maximality and prevents round-trip profit for deterministic samples", async function () {
     const { table } = await loadFixture(deployParityFixture);
     let seed = 0x5eedc0den;
@@ -263,5 +356,40 @@ describe("ChunkedCurveTable", function () {
     expect(buyGas).to.be.lt(1_500_000n);
     expect(sellGas).to.be.lt(1_500_000n);
     expect(inverseGas).to.be.lt(8_000_000n);
+  });
+
+  stressIt("reproduces the Sepolia 1000-stable inverse below the transaction gas cap", async function () {
+    const { table } = await loadFixture(deploySixDecimalProductionFixture);
+    const currentSupply = 30_489_374_838_484_546_360_917_247n;
+    const netCash = 980_000_000n;
+    const floor = 1_000n;
+
+    const tokenOut = await expectMaximalInverse(table, currentSupply, netCash, floor);
+    expect(tokenOut).to.equal(974_003_591_877_489_434_570_422n);
+
+    const inverseGas = await table.tokensForCash.estimateGas(currentSupply, netCash, floor);
+    expect(inverseGas).to.be.lt(EIP_7825_TRANSACTION_GAS_CAP);
+  });
+
+  stressIt("bounds inverse gas across all 510 shoulder intervals and into the linear tail", async function () {
+    const { table, curve } = await loadFixture(deploySixDecimalProductionFixture);
+    const { x1, x2, sRef, fOpen } = curve.params;
+
+    const shoulderCash = await table.buyCost(x1, x2 - x1, fOpen);
+    const shoulderOut = await expectMaximalInverse(table, x1, shoulderCash, fOpen);
+    expect(shoulderOut).to.be.gte(x2 - x1);
+    expect(await table.tokensForCash.estimateGas(x1, shoulderCash, fOpen))
+      .to.be.lt(EIP_7825_TRANSACTION_GAS_CAP);
+
+    const maxConfiguredCash = 100_000n * 10n ** 6n;
+    const fullRangeOut = await expectMaximalInverse(table, 0n, maxConfiguredCash, fOpen);
+    expect(fullRangeOut).to.be.gt(x2);
+    expect(await table.tokensForCash.estimateGas(0n, maxConfiguredCash, fOpen))
+      .to.be.lt(EIP_7825_TRANSACTION_GAS_CAP);
+
+    const tailOut = await expectMaximalInverse(table, sRef, maxConfiguredCash, fOpen);
+    expect(tailOut).to.be.gt(0n);
+    expect(await table.tokensForCash.estimateGas(sRef, maxConfiguredCash, fOpen))
+      .to.be.lt(EIP_7825_TRANSACTION_GAS_CAP);
   });
 });

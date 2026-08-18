@@ -30,7 +30,7 @@ async function deployNodeFixture(configOverrides = {}, subscriptionWalletCount =
   const CurveTable = await ethers.getContractFactory("CurveTable");
   const curve = await CurveTable.deploy(
     ethers.keccak256(ethers.toUtf8Bytes("standard")),
-    [units("0"), units("10000000"), units("20000000"), units("100000000")],
+    [units("0"), units("30000000"), units("60000000"), units("300000000")],
     [units("0.001"), units("0.001"), units("0.002"), units("0.01")],
     false
   );
@@ -47,12 +47,11 @@ async function deployNodeFixture(configOverrides = {}, subscriptionWalletCount =
     altToken: await alt.getAddress(),
     tokenName: "SeedX Demo",
     tokenSymbol: "SDX",
-    nodeCount: 100,
-    nodePrice: units("100"),
+    nodeCount: 150,
+    nodePrice: units("200"),
     fOpen: units("0.001"),
     nodeSaleDuration: 7 * DAY,
-    maxNodePurchaseBps: 200,
-    maxSingleTradeBps: 100,
+    maxNodesPerAddress: 3,
     nodeVestingCliffDuration: 30 * DAY,
     nodeVestingTotalDuration: 365 * DAY,
     governanceVotingPeriod: 7 * DAY,
@@ -65,7 +64,6 @@ async function deployNodeFixture(configOverrides = {}, subscriptionWalletCount =
     sellFeeRate: 20_000,
     profitTaxRate: 100_000,
     minSingleBuy: units("1"),
-    maxSingleBuy: units("100000"),
     feeFloorBps: 7000,
     feeNodeBps: 1500,
     feeIssuerBps: 750,
@@ -90,7 +88,7 @@ async function deployNodeFixture(configOverrides = {}, subscriptionWalletCount =
     await usdt.connect(wallet).approve(await project.getAddress(), ethers.MaxUint256);
     await alt.mint(wallet.address, units("1000"));
     await alt.connect(wallet).approve(await project.getAddress(), ethers.MaxUint256);
-    await project.connect(wallet).subscribeNode(2);
+    await project.connect(wallet).subscribeNode(3);
   }
 
   await usdt.mint(user.address, units("1000000"));
@@ -149,15 +147,15 @@ describe("SeedXProject node release and active lock", function () {
     expect(await project.balanceOf(node.address)).to.be.gte(claimable);
     expect(await project.costBasis(node.address)).to.be.gt(0n);
     await expect(project.connect(node).claimAltToken()).to.emit(project, "AltTokenClaimed");
-    expect(await alt.balanceOf(node.address)).to.be.gt(units("980"));
+    expect(await alt.balanceOf(node.address)).to.be.gt(units("970"));
   });
 
   it("moves cost basis into and out of the active-node category", async function () {
     const { project, user, donor } = await deployNodeFixture();
 
-    await project.connect(user).buy(units("100"), 0);
+    await project.connect(user).buy(units("250"), 0);
     await project.connect(user).buy(units("10"), 0);
-    const zeroAmount = units("20000");
+    const zeroAmount = units("50000");
     await project.connect(user).transfer(donor.address, zeroAmount);
     await project.connect(donor).transfer(user.address, zeroAmount);
     const balance = await project.balanceOf(user.address);
@@ -170,7 +168,7 @@ describe("SeedXProject node release and active lock", function () {
     expect(await project.costBasis(user.address)).to.equal(0n);
     expect(await project.zeroCostBalance(user.address)).to.equal(0n);
     expect(await project.nodeCostBasisTotal(user.address)).to.equal(basis);
-    expect(await project.supplyNode()).to.be.gt(units("10000000"));
+    expect(await project.supplyNode()).to.be.gt(units("30000000"));
 
     await network.provider.send("evm_increaseTime", [60 * DAY]);
     await network.provider.send("evm_mine");
@@ -203,7 +201,7 @@ describe("SeedXProject node release and active lock", function () {
   it("releases an all-zero-cost active node without creating paid cost", async function () {
     const { project, user, donor } = await deployNodeFixture();
 
-    await project.connect(user).buy(units("100"), 0);
+    await project.connect(user).buy(units("250"), 0);
     await project.connect(user).buy(units("10"), 0);
     const balance = await project.balanceOf(user.address);
     await project.connect(user).transfer(donor.address, balance);
@@ -240,7 +238,7 @@ describe("SeedXProject node release and active lock", function () {
       nodeVestingCliffDuration: cliff,
       nodeVestingTotalDuration: total
     });
-    await project.connect(user).buy(units("100"), 0);
+    await project.connect(user).buy(units("250"), 0);
     await project.connect(user).buy(units("10"), 0);
 
     const nodeUnit = await project.nodeTokenUnit();
@@ -350,7 +348,7 @@ describe("SeedXProject node release and active lock", function () {
     await expect(project.connect(user).lockNode(nodeUnit))
       .to.be.revertedWithCustomError(project, "InvalidTradeAmount");
 
-    await project.connect(user).buy(units("100"), 0);
+    await project.connect(user).buy(units("250"), 0);
     await project.connect(user).buy(units("10"), 0);
     await project.connect(user).lockNode(nodeUnit);
     await expect(project.connect(user).lockNode(nodeUnit))
@@ -359,7 +357,7 @@ describe("SeedXProject node release and active lock", function () {
 
   it("allows a fully released active node to relock with a fresh position", async function () {
     const { project, user, config } = await deployNodeFixture();
-    await project.connect(user).buy(units("100"), 0);
+    await project.connect(user).buy(units("250"), 0);
     await project.connect(user).buy(units("10"), 0);
     const nodeUnit = await project.nodeTokenUnit();
 
@@ -405,7 +403,7 @@ describe("SeedXProject node release and active lock", function () {
     await project.connect(node).claimUnlocked();
 
     const nodeUnit = await project.nodeTokenUnit();
-    expect(await project.claimableAltToken(node.address)).to.equal(units("20"));
+    expect(await project.claimableAltToken(node.address)).to.equal(units("30"));
     await expect(project.connect(node).lockNode(nodeUnit))
       .to.be.revertedWithCustomError(project, "ExistingNode");
 

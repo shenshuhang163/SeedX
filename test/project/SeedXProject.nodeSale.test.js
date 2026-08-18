@@ -38,12 +38,11 @@ describe("SeedXProject node sale", function () {
       altToken: overrides.altToken === false ? ethers.ZeroAddress : await alt.getAddress(),
       tokenName: "SeedX Demo",
       tokenSymbol: "SDX",
-      nodeCount: overrides.nodeCount ?? 100,
-      nodePrice: overrides.nodePrice ?? units("100"),
+      nodeCount: overrides.nodeCount ?? 150,
+      nodePrice: overrides.nodePrice ?? units("200"),
       fOpen: overrides.fOpen ?? units("0.001"),
       nodeSaleDuration: overrides.nodeSaleDuration ?? 7 * DAY,
-      maxNodePurchaseBps: overrides.maxNodePurchaseBps ?? 200,
-      maxSingleTradeBps: overrides.maxSingleTradeBps ?? 100,
+      maxNodesPerAddress: overrides.maxNodesPerAddress ?? 3,
       nodeVestingCliffDuration: overrides.nodeVestingCliffDuration ?? 30 * DAY,
       nodeVestingTotalDuration: overrides.nodeVestingTotalDuration ?? 365 * DAY,
       governanceVotingPeriod: overrides.governanceVotingPeriod ?? 7 * DAY,
@@ -56,7 +55,6 @@ describe("SeedXProject node sale", function () {
       sellFeeRate: 20_000,
       profitTaxRate: 100_000,
       minSingleBuy: units("1"),
-      maxSingleBuy: units("100000"),
       feeFloorBps: 7000,
       feeNodeBps: 1500,
       feeIssuerBps: 750,
@@ -84,26 +82,27 @@ describe("SeedXProject node sale", function () {
   it("accepts node subscriptions and enforces per-address cap", async function () {
     const { project, alice, config } = await deployFixture();
 
-    await expect(project.connect(alice).subscribeNode(2))
+    await expect(project.connect(alice).subscribeNode(3))
       .to.emit(project, "NodeSubscribed")
-      .withArgs(alice.address, 2, config.nodePrice * 2n, units("200000"), units("20"));
+      .withArgs(alice.address, 3, config.nodePrice * 3n, units("600000"), units("30"));
 
-    expect(await project.nodeSold()).to.equal(2n);
-    expect(await project.nodeSoldBy(alice.address)).to.equal(2n);
+    expect(await project.nodeSold()).to.equal(3n);
+    expect(await project.nodeSoldBy(alice.address)).to.equal(3n);
 
     await expect(project.connect(alice).subscribeNode(1)).to.be.revertedWithCustomError(project, "PerAddressNodeLimit");
   });
 
   it("finalizes automatically when nodes sell out", async function () {
-    const { project, alice, config } = await deployFixture({ nodeCount: 100, altToken: false, maxNodePurchaseBps: 10_000 });
+    const { project, alice, config } = await deployFixture({ altToken: false, maxNodesPerAddress: 150 });
 
     await project.connect(alice).subscribeNode(100);
+    await project.connect(alice).subscribeNode(50);
 
     expect(await project.projectState()).to.equal(2n);
-    expect(await project.supplyNode()).to.equal(units("10000000"));
-    expect(await project.balanceOf(await project.getAddress())).to.equal(units("10000000"));
-    expect(await project.floorPool()).to.equal(config.nodePrice * 100n);
-    expect(await project.reserveCash()).to.equal(config.nodePrice * 100n);
+    expect(await project.supplyNode()).to.equal(units("30000000"));
+    expect(await project.balanceOf(await project.getAddress())).to.equal(units("30000000"));
+    expect(await project.floorPool()).to.equal(config.nodePrice * 150n);
+    expect(await project.reserveCash()).to.equal(config.nodePrice * 150n);
     expect(await project.floorPrice()).to.equal(units("0.001"));
   });
 
@@ -122,9 +121,9 @@ describe("SeedXProject node sale", function () {
 
     await expect(project.connect(alice).claimRefund())
       .to.emit(project, "RefundClaimed")
-      .withArgs(alice.address, units("200"), 0);
+      .withArgs(alice.address, units("400"), 0);
 
-    expect(await usdt.balanceOf(alice.address)).to.equal(beforeUsdt + units("200"));
+    expect(await usdt.balanceOf(alice.address)).to.equal(beforeUsdt + units("400"));
     expect(await alt.balanceOf(alice.address)).to.equal(beforeAlt);
     await expect(project.connect(alice).claimAltToken())
       .to.emit(project, "AltTokenClaimed")
@@ -140,7 +139,7 @@ describe("SeedXProject node sale", function () {
 
     await expect(project.connect(alice).subscribeNode(2))
       .to.emit(project, "NodeSubscribed")
-      .withArgs(alice.address, 2, units("200"), units("200000"), units("18"));
+      .withArgs(alice.address, 2, units("400"), units("400000"), units("18"));
 
     expect(await project.altTokenLocked(alice.address)).to.equal(units("18"));
     expect(await alt.balanceOf(await project.getAddress())).to.equal(units("18"));
@@ -187,7 +186,7 @@ describe("SeedXProject node sale", function () {
 
     const stableBefore = await usdt.balanceOf(alice.address);
     await expect(project.connect(alice).claimRefund()).to.emit(project, "RefundClaimed");
-    expect(await usdt.balanceOf(alice.address)).to.equal(stableBefore + units("200"));
+    expect(await usdt.balanceOf(alice.address)).to.equal(stableBefore + units("400"));
     await expect(project.connect(alice).claimAltToken()).to.be.revertedWith("balance disabled");
   });
 
@@ -196,10 +195,11 @@ describe("SeedXProject node sale", function () {
     const alt = await ToggleToken.deploy();
     const { project, alice, bob } = await deployFixture({
       altTokenContract: alt,
-      maxNodePurchaseBps: 10_000
+      maxNodesPerAddress: 150
     });
 
     await project.connect(alice).subscribeNode(100);
+    await project.connect(alice).subscribeNode(50);
     await alt.setBalanceReadsDisabled(true);
     await expect(project.connect(bob).buy(units("100"), 0)).to.emit(project, "Buy");
 

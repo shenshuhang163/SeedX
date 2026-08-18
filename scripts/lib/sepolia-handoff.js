@@ -266,7 +266,7 @@ function validateDeploymentRecord(deployment, options = {}) {
   ) {
     fail("Current source bundle does not match deployments/sepolia.json");
   }
-  const expectedProtocolVersion = `seedx_sepolia_20260812_${deployment.build.sourceBundleHash.slice(2, 10)}`;
+  const expectedProtocolVersion = `seedx_sepolia_20260818_${deployment.build.sourceBundleHash.slice(2, 10)}`;
   if (
     deployment.protocolVersion !== expectedProtocolVersion ||
     asBigInt(deployment.deploymentStartBlock, "deploymentStartBlock") <= 0n ||
@@ -294,7 +294,10 @@ function validateDeploymentRecord(deployment, options = {}) {
   if (
     Number(deployment.params?.stableDecimals) !== 6 ||
     Number(deployment.params?.stableUnit) !== 1_000_000 ||
-    Number(deployment.params?.maxSingleTradeBps) !== 10_000 ||
+    asBigInt(deployment.params?.nodeRaiseTarget, "params.nodeRaiseTarget") !== 30_000_000_000n ||
+    Number(deployment.params?.nodeCount) !== 150 ||
+    asBigInt(deployment.params?.nodePrice, "params.nodePrice") !== 200_000_000n ||
+    Number(deployment.params?.maxNodesPerAddress) !== 150 ||
     Number(deployment.params?.timeConfig?.nodeVestingCliffDuration) !== 120 ||
     Number(deployment.params?.timeConfig?.nodeVestingTotalDuration) !== 1200 ||
     Number(deployment.params?.graduationVenue) !== 1 ||
@@ -321,86 +324,85 @@ function validateDeploymentRecord(deployment, options = {}) {
 
   const fixes = deployment.verification?.contractFixes;
   if (
-    Number(fixes?.config?.maxSingleTradeBps) !== 10_000 ||
+    Number(fixes?.config?.maxNodesPerAddress) !== 150 ||
     Number(fixes?.config?.nodeVestingCliffDuration) !== 120 ||
     Number(fixes?.config?.nodeVestingTotalDuration) !== 1200
   ) {
-    fail("Sepolia Project frozen trade and vesting config evidence is invalid");
+    fail("Sepolia Project frozen vesting config evidence is invalid");
   }
-  const tradeLimit = fixes?.tradeLimit;
-  const limitPlan = tradeLimit?.plan;
-  const disabled = tradeLimit?.disabled;
-  const tradeLimitTransactions =
+  const unlimitedTrade = fixes?.unlimitedTrade;
+  const limitPlan = unlimitedTrade?.plan;
+  const executed = unlimitedTrade?.executed;
+  const unlimitedTradeTransactions =
     deployment.transactions?.graduation?.contractFixes;
-  const disabledLimitApproval = tradeLimitTransactions?.disabledLimitApproval;
-  const disabledLimitTrade = tradeLimitTransactions?.disabledLimitTrade;
+  const unlimitedTradeApproval = unlimitedTradeTransactions?.unlimitedTradeApproval;
+  const unlimitedTradeTransaction = unlimitedTradeTransactions?.unlimitedTrade;
   const supplyBefore = asBigInt(
     limitPlan?.supplyBefore,
-    "contractFixes.tradeLimit.plan.supplyBefore"
+    "contractFixes.unlimitedTrade.plan.supplyBefore"
   );
   const requestedTokenBps = asBigInt(
     limitPlan?.requestedTokenBps,
-    "contractFixes.tradeLimit.plan.requestedTokenBps"
+    "contractFixes.unlimitedTrade.plan.requestedTokenBps"
   );
   const requestedTokenAmount = asBigInt(
     limitPlan?.requestedTokenAmount,
-    "contractFixes.tradeLimit.plan.requestedTokenAmount"
+    "contractFixes.unlimitedTrade.plan.requestedTokenAmount"
   );
   const boughtToken = asBigInt(
-    disabled?.boughtToken,
-    "contractFixes.tradeLimit.disabled.boughtToken"
+    executed?.boughtToken,
+    "contractFixes.unlimitedTrade.executed.boughtToken"
   );
   const pledgeToken = asBigInt(
     limitPlan?.pledgeToken,
-    "contractFixes.tradeLimit.plan.pledgeToken"
+    "contractFixes.unlimitedTrade.plan.pledgeToken"
   );
   const curveCost = asBigInt(
     limitPlan?.curveCost,
-    "contractFixes.tradeLimit.plan.curveCost"
+    "contractFixes.unlimitedTrade.plan.curveCost"
   );
   const fee = asBigInt(
     limitPlan?.fee,
-    "contractFixes.tradeLimit.plan.fee"
+    "contractFixes.unlimitedTrade.plan.fee"
   );
   const borrowed = asBigInt(
     limitPlan?.borrowed,
-    "contractFixes.tradeLimit.plan.borrowed"
+    "contractFixes.unlimitedTrade.plan.borrowed"
   );
   const userPay = asBigInt(
     limitPlan?.userPay,
-    "contractFixes.tradeLimit.plan.userPay"
+    "contractFixes.unlimitedTrade.plan.userPay"
   );
   const supplyAfter = asBigInt(
-    disabled?.supplyAfter,
-    "contractFixes.tradeLimit.disabled.supplyAfter"
+    executed?.supplyAfter,
+    "contractFixes.unlimitedTrade.executed.supplyAfter"
   );
-  const disabledBlockNumber = asBigInt(
-    disabled?.blockNumber,
-    "contractFixes.tradeLimit.disabled.blockNumber"
+  const executedBlockNumber = asBigInt(
+    executed?.blockNumber,
+    "contractFixes.unlimitedTrade.executed.blockNumber"
   );
   const approvalBlockNumber = asBigInt(
-    disabledLimitApproval?.blockNumber,
-    "transactions.graduation.contractFixes.disabledLimitApproval.blockNumber"
+    unlimitedTradeApproval?.blockNumber,
+    "transactions.graduation.contractFixes.unlimitedTradeApproval.blockNumber"
   );
   const tradeBlockNumber = asBigInt(
-    disabledLimitTrade?.blockNumber,
-    "transactions.graduation.contractFixes.disabledLimitTrade.blockNumber"
+    unlimitedTradeTransaction?.blockNumber,
+    "transactions.graduation.contractFixes.unlimitedTrade.blockNumber"
   );
   requireHash(
-    disabled?.approvalTxHash,
-    "contractFixes.tradeLimit.disabled.approvalTxHash"
+    executed?.approvalTxHash,
+    "contractFixes.unlimitedTrade.executed.approvalTxHash"
   );
-  requireHash(disabled?.txHash, "contractFixes.tradeLimit.disabled.txHash");
+  requireHash(executed?.txHash, "contractFixes.unlimitedTrade.executed.txHash");
   requireHash(
-    disabledLimitApproval?.txHash,
-    "transactions.graduation.contractFixes.disabledLimitApproval.txHash"
+    unlimitedTradeApproval?.txHash,
+    "transactions.graduation.contractFixes.unlimitedTradeApproval.txHash"
   );
   requireHash(
-    disabledLimitTrade?.txHash,
-    "transactions.graduation.contractFixes.disabledLimitTrade.txHash"
+    unlimitedTradeTransaction?.txHash,
+    "transactions.graduation.contractFixes.unlimitedTrade.txHash"
   );
   if (
-    Number(limitPlan?.maxSingleTradeBps) !== 10_000 ||
     supplyBefore <= 0n ||
     requestedTokenBps !== 15_000n ||
     requestedTokenAmount !== supplyBefore * requestedTokenBps / 10_000n ||
@@ -413,20 +415,20 @@ function validateDeploymentRecord(deployment, options = {}) {
     borrowed < 0n ||
     borrowed > curveCost ||
     userPay !== curveCost - borrowed + fee ||
-    asBigInt(disabled?.pledgedToken, "contractFixes.tradeLimit.disabled.pledgedToken") !==
+    asBigInt(executed?.pledgedToken, "contractFixes.unlimitedTrade.executed.pledgedToken") !==
       pledgeToken ||
-    asBigInt(disabled?.userPay, "contractFixes.tradeLimit.disabled.userPay") !== userPay ||
+    asBigInt(executed?.userPay, "contractFixes.unlimitedTrade.executed.userPay") !== userPay ||
     supplyAfter !== supplyBefore + boughtToken ||
-    disabledBlockNumber <= 0n ||
+    executedBlockNumber <= 0n ||
     approvalBlockNumber <= 0n ||
     tradeBlockNumber <= 0n ||
     approvalBlockNumber > tradeBlockNumber ||
-    disabledBlockNumber !== tradeBlockNumber ||
-    disabled.approvalTxHash.toLowerCase() !==
-      disabledLimitApproval.txHash.toLowerCase() ||
-    disabled.txHash.toLowerCase() !== disabledLimitTrade.txHash.toLowerCase()
+    executedBlockNumber !== tradeBlockNumber ||
+    executed.approvalTxHash.toLowerCase() !==
+      unlimitedTradeApproval.txHash.toLowerCase() ||
+    executed.txHash.toLowerCase() !== unlimitedTradeTransaction.txHash.toLowerCase()
   ) {
-    fail("Sepolia disabled single-trade percentage-limit evidence is invalid");
+    fail("Sepolia uncapped-trade evidence is invalid");
   }
   const profitTax = fixes?.profitTax;
   const taxResult = profitTax?.result;

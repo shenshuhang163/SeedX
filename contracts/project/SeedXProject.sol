@@ -64,8 +64,7 @@ contract SeedXProject is SeedXERC20 {
     uint256 public nodeTarget;
     uint256 public nodeTokenUnit;
     uint256 public nodeSaleDeadline;
-    uint16 public maxNodePurchaseBps;
-    uint16 private _maxSingleTradeBps;
+    uint256 public maxNodesPerAddress;
     uint256 private _nodeVestingCliffDuration;
     uint256 private _nodeVestingTotalDuration;
     uint256 public altTokenPerNode;
@@ -73,7 +72,6 @@ contract SeedXProject is SeedXERC20 {
     uint256 public sellFeeRate;
     uint256 public profitTaxRate;
     uint256 public minSingleBuy;
-    uint256 public maxSingleBuy;
     uint16 public feeFloorBps;
     uint16 public feeNodeBps;
     uint16 public feeIssuerBps;
@@ -177,7 +175,6 @@ contract SeedXProject is SeedXERC20 {
     error AltTokenReceivedTooLittle();
     error InvalidTradeAmount();
     error SlippageExceeded();
-    error SingleTradeLimit();
     error InsufficientReserve();
     error InvariantViolation(uint8 invariantId);
     error AltTokenTransferMismatch();
@@ -223,8 +220,7 @@ contract SeedXProject is SeedXERC20 {
         nodeTarget = config.nodeCount * config.nodePrice;
         nodeTokenUnit = config.nodePrice.mulDiv(WAD, config.fOpen);
         nodeSaleDeadline = block.timestamp + config.nodeSaleDuration;
-        maxNodePurchaseBps = config.maxNodePurchaseBps;
-        _maxSingleTradeBps = config.maxSingleTradeBps;
+        maxNodesPerAddress = config.maxNodesPerAddress;
         _nodeVestingCliffDuration = config.nodeVestingCliffDuration;
         _nodeVestingTotalDuration = config.nodeVestingTotalDuration;
         governanceVotingPeriod = config.governanceVotingPeriod;
@@ -237,7 +233,6 @@ contract SeedXProject is SeedXERC20 {
         sellFeeRate = config.sellFeeRate;
         profitTaxRate = config.profitTaxRate;
         minSingleBuy = config.minSingleBuy;
-        maxSingleBuy = config.maxSingleBuy;
         feeFloorBps = config.feeFloorBps;
         feeNodeBps = config.feeNodeBps;
         feeIssuerBps = config.feeIssuerBps;
@@ -255,8 +250,7 @@ contract SeedXProject is SeedXERC20 {
         if (amount == 0 || amount > 100) revert InvalidNodeAmount();
         if (nodeSold + amount > nodeCount) revert NodeSoldOut();
 
-        uint256 maxByAddress = nodeCount * maxNodePurchaseBps / BPS_DENOMINATOR;
-        if (nodeSoldBy[msg.sender] + amount > maxByAddress) revert PerAddressNodeLimit();
+        if (nodeSoldBy[msg.sender] + amount > maxNodesPerAddress) revert PerAddressNodeLimit();
 
         uint256 usdtAmount = amount * nodePrice;
         _pullStable(msg.sender, usdtAmount);
@@ -321,16 +315,14 @@ contract SeedXProject is SeedXERC20 {
 
     function buy(uint256 cashIn, uint256 minTokenOut) external onlyEOA {
         if (projectState != ProjectState.Trading) revert InvalidState();
-        if (cashIn < minSingleBuy || cashIn > maxSingleBuy) revert InvalidTradeAmount();
+        if (cashIn < minSingleBuy) revert InvalidTradeAmount();
 
         uint256 fTx = floorPrice;
         uint256 fee = _ceilMul(cashIn, buyFeeRate);
         uint256 net = cashIn - fee;
         uint256 supplyBefore = totalSupply();
         _assertCodeHash(curveTable, _curveCodeHash);
-        uint256 tokenOut = SeedXProjectRules.boundedTokensForCash(
-            curveTable, supplyBefore, net, fTx, _maxSingleTradeBps
-        );
+        uint256 tokenOut = ICurveTable(curveTable).tokensForCash(supplyBefore, net, fTx);
         if (tokenOut == 0) revert InvalidTradeAmount();
         if (tokenOut < minTokenOut) revert SlippageExceeded();
 
@@ -357,10 +349,6 @@ contract SeedXProject is SeedXERC20 {
         if (projectState != ProjectState.Trading) revert InvalidState();
         if (tokenIn == 0 || tokenIn > balanceOf(msg.sender)) revert InvalidTradeAmount();
         uint256 supplyBefore = totalSupply();
-        if (
-            _maxSingleTradeBps < BPS_DENOMINATOR
-                && tokenIn > supplyBefore.mulDiv(_maxSingleTradeBps, BPS_DENOMINATOR)
-        ) revert SingleTradeLimit();
 
         uint256 fTx = floorPrice;
         _assertCodeHash(curveTable, _curveCodeHash);
@@ -422,11 +410,7 @@ contract SeedXProject is SeedXERC20 {
         uint256 userPay = curveCost - borrowed + fee;
         if (userPay < curveCost * 20 / 100) revert SelfPayTooLow();
         if (userPay > maxUserPay) revert SlippageExceeded();
-        if (curveCost + fee < minSingleBuy || curveCost + fee > maxSingleBuy) revert InvalidTradeAmount();
-        if (
-            _maxSingleTradeBps < BPS_DENOMINATOR
-                && buyToken > supplyBefore.mulDiv(_maxSingleTradeBps, BPS_DENOMINATOR)
-        ) revert SingleTradeLimit();
+        if (curveCost + fee < minSingleBuy) revert InvalidTradeAmount();
 
         _pullStable(msg.sender, userPay);
         (uint256 pledgedCost, uint256 pledgedZeroCost) = _consumeCostAccounting(msg.sender, pledgeToken);
@@ -508,12 +492,12 @@ contract SeedXProject is SeedXERC20 {
         return (_pledgedAmount[user], _pledgeDebt[user], _pledgeCostBasis[user]);
     }
 
-    function tradeAndVestingConfig()
+    function vestingConfig()
         external
         view
-        returns (uint16 maxSingleTradeBps, uint256 nodeVestingCliffDuration, uint256 nodeVestingTotalDuration)
+        returns (uint256 nodeVestingCliffDuration, uint256 nodeVestingTotalDuration)
     {
-        return (_maxSingleTradeBps, _nodeVestingCliffDuration, _nodeVestingTotalDuration);
+        return (_nodeVestingCliffDuration, _nodeVestingTotalDuration);
     }
 
     function claimFees() external {

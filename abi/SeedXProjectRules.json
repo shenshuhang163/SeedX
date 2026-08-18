@@ -38,11 +38,6 @@
   },
   {
     "inputs": [],
-    "name": "SingleTradeLimit",
-    "type": "error"
-  },
-  {
-    "inputs": [],
     "name": "StableTransferMismatch",
     "type": "error"
   },
@@ -94,45 +89,6 @@
     ],
     "name": "FeePolicyUpdated",
     "type": "event"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "curveTable",
-        "type": "address"
-      },
-      {
-        "internalType": "uint256",
-        "name": "currentSupply",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "cashAmount",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "floorPrice",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint16",
-        "name": "maxSingleTradeBps",
-        "type": "uint16"
-      }
-    ],
-    "name": "boundedTokensForCash",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "tokenOut",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
   },
   {
     "inputs": [
@@ -447,6 +403,11 @@
           },
           {
             "internalType": "uint256",
+            "name": "maxNodesPerAddress",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
             "name": "fOpen",
             "type": "uint256"
           },
@@ -454,16 +415,6 @@
             "internalType": "uint256",
             "name": "nodeSaleDuration",
             "type": "uint256"
-          },
-          {
-            "internalType": "uint16",
-            "name": "maxNodePurchaseBps",
-            "type": "uint16"
-          },
-          {
-            "internalType": "uint16",
-            "name": "maxSingleTradeBps",
-            "type": "uint16"
           },
           {
             "internalType": "uint256",
@@ -523,11 +474,6 @@
           {
             "internalType": "uint256",
             "name": "minSingleBuy",
-            "type": "uint256"
-          },
-          {
-            "internalType": "uint256",
-            "name": "maxSingleBuy",
             "type": "uint256"
           },
           {

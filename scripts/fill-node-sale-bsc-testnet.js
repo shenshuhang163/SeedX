@@ -128,7 +128,7 @@ async function main() {
     nodeTokenUnit,
     nodeTarget,
     curveTableAddress,
-    maxNodePurchaseBps
+    maxNodesPerAddress
   ] = await Promise.all([
     project.projectState(),
     project.nodeCount(),
@@ -141,12 +141,12 @@ async function main() {
     project.nodeTokenUnit(),
     project.nodeTarget(),
     project.curveTable(),
-    project.maxNodePurchaseBps()
+    project.maxNodesPerAddress()
   ]);
 
   const state = PROJECT_STATES[Number(stateValue)] || `Unknown(${stateValue})`;
   const remaining = nodeCount - nodeSold;
-  const perWalletCap = nodeCount * maxNodePurchaseBps / 10_000n;
+  const perWalletCap = maxNodesPerAddress;
 
   console.log(`RPC: ${rpc}`);
   console.log(`Owner: ${owner.address}`);
@@ -154,7 +154,7 @@ async function main() {
   console.log(`State: ${state}`);
   console.log(`Node sold: ${nodeSold}/${nodeCount}`);
   console.log(`Node price: ${ethers.formatEther(nodePrice)} stable`);
-  console.log(`Per-wallet cap: ${perWalletCap} (${maxNodePurchaseBps} bps)`);
+  console.log(`Per-wallet cap: ${perWalletCap} nodes`);
   console.log(`Gas price: ${ethers.formatUnits(gasPrice, "gwei")} gwei`);
 
   if (stateValue !== 0n) {
@@ -194,7 +194,8 @@ async function main() {
   const planned = [];
   let left = remaining;
   while (left > 0n) {
-    const amount = left > perWalletCap ? perWalletCap : left;
+    const walletAmount = left > perWalletCap ? perWalletCap : left;
+    const amount = walletAmount > 100n ? 100n : walletAmount;
     planned.push(amount);
     left -= amount;
   }
@@ -230,7 +231,7 @@ async function main() {
       nodeSold: nodeSold.toString(),
       nodeCount: nodeCount.toString(),
       remaining: remaining.toString(),
-      maxNodePurchaseBps: maxNodePurchaseBps.toString(),
+      maxNodesPerAddress: maxNodesPerAddress.toString(),
       perWalletCap: perWalletCap.toString(),
       nodePrice: nodePrice.toString()
     },

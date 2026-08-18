@@ -1,4 +1,6 @@
-# SeedX BSC 测试网合约对接说明
+# SeedX BSC 测试网合约对接说明（历史归档）
+
+> **历史资料，禁止用于 2026-08-18 合约发布。** 本文仅记录 2026-07-15 的旧 BSC 测试网地址、旧曲线和旧 ABI。当前 predeployment 版本已经删除 `maxSingleTradeBps` / `maxSingleBuy`，新增 30,000 stable 固定节点募集、`maxNodesPerAddress`、优化 CurveTable 和平台收益聚合领取；当前交接以 [`docs/SeedX_Contract_Handoff_20260818.md`](docs/SeedX_Contract_Handoff_20260818.md) 与根 `abi/` 为准。完成新 BSC 部署和链上验收前，不得把下列地址或参数提供给新版本前后端。
 
 本文档面向后端和前端联调用。下列地址对应 2026-07-15 SX-007 修复版，source bundle hash 为 `0x263609570a3c74040cae2a18184c3851de4104c5077ae9e9724af76750cf355f`。机器可读详情以 `deployments/bsc-testnet.json` 和自动生成的 `docs/SeedX_BSC测试网部署证据.generated.md` 为准。普通用户业务函数 selector 未变化，但前后端必须整套切换新地址并使用本 handoff 生成的 ABI，不能与旧部署混用。
 

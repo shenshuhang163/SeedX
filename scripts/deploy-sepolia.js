@@ -55,7 +55,7 @@ const OFFICIAL_UNISWAP_V4 = Object.freeze({
   poolSwapTest: "0x9B6b46e2c869aa39918Db7f52f5557FE577B6eEe",
   poolModifyLiquidityTest: "0x0C478023803a644c94c4CE1C1e7b9A087e411B0A"
 });
-const PROGRESS_VERSION = 4;
+const PROGRESS_VERSION = 5;
 const PLATFORM_STEP_KEY = "deploy-SeedXPlatform";
 let progress;
 
@@ -660,13 +660,13 @@ async function recoverProjectPlan(platform, transactionHash) {
     scaleTier: value.scaleTier,
     nodeCount: Number(value.nodeCount),
     nodePrice: value.nodePrice,
+    maxNodesPerAddress: Number(value.maxNodesPerAddress),
     altToken: value.altToken,
     altTokenPerNode: value.altTokenPerNode,
     buyFeeRate: Number(value.buyFeeRate),
     sellFeeRate: Number(value.sellFeeRate),
     profitTaxRate: Number(value.profitTaxRate),
     minSingleBuy: value.minSingleBuy,
-    maxSingleBuy: value.maxSingleBuy,
     feeFloorBps: Number(value.feeFloorBps),
     feeNodeBps: Number(value.feeNodeBps),
     feeIssuerBps: Number(value.feeIssuerBps),
@@ -707,13 +707,13 @@ async function createProject(platform, owner, stable, symbol, name, scaleTier, c
       scaleTier,
       nodeCount: 0,
       nodePrice: 0,
+      maxNodesPerAddress: 150,
       altToken: ethers.ZeroAddress,
       altTokenPerNode: 0,
       buyFeeRate: 20_000,
       sellFeeRate: 20_000,
       profitTaxRate: 100_000,
       minSingleBuy: usd6("1"),
-      maxSingleBuy: usd6("100000"),
       feeFloorBps: 7_000,
       feeNodeBps: 1_500,
       feeIssuerBps: 750,
@@ -895,7 +895,6 @@ async function main() {
     throw new Error("Sepolia production curve commitment or anchors mismatch");
   }
   const scaleTier = ethers.id(SCALE_TIER_NAME);
-  const maxSingleTradeBps = 10_000;
   const timeConfig = {
     nodeSaleDuration: 7 * 24 * 60 * 60,
     nodeVestingCliffDuration: 120,
@@ -916,13 +915,11 @@ async function main() {
         adapterAddress,
         usd6("0.001"),
         100,
-        100,
+        150,
         200,
-        usd6("100"),
-        usd6("100"),
         usd6("150"),
-        10_000,
-        maxSingleTradeBps,
+        usd6("200"),
+        usd6("300"),
         timeConfig.nodeSaleDuration,
         timeConfig.nodeVestingCliffDuration,
         timeConfig.nodeVestingTotalDuration,
@@ -973,12 +970,17 @@ async function main() {
   const approveNodes = await waitFor(
     "Approve USDGTest node subscription",
     "approve-usdgtest-node-subscription",
-    () => stable.contract.connect(nodeSubscriber).approve(tradingProject.address, usd6("10000"))
+    () => stable.contract.connect(nodeSubscriber).approve(tradingProject.address, usd6("30000"))
+  );
+  const subscribeNodesInitial = await waitFor(
+    "Subscribe first 100 nodes",
+    "subscribe-first-100-nodes",
+    () => trading.connect(nodeSubscriber).subscribeNode(100)
   );
   const subscribeNodes = await waitFor(
-    "Subscribe 100 nodes and start trading",
-    "subscribe-100-nodes",
-    () => trading.connect(nodeSubscriber).subscribeNode(100)
+    "Subscribe final 50 nodes and start trading",
+    "subscribe-final-50-nodes",
+    () => trading.connect(nodeSubscriber).subscribeNode(50)
   );
   const nodePositionAtSubscription = await trading.nodes(nodeSubscriber.address, {
     blockTag: subscribeNodes.blockNumber
@@ -991,7 +993,7 @@ async function main() {
     blockTag: subscribeNodes.blockNumber
   });
   const subscriptionBlock = await provider.getBlock(subscribeNodes.blockNumber);
-  const frozenTradeAndVesting = await trading.tradeAndVestingConfig();
+  const frozenVesting = await trading.vestingConfig();
   if (
     claimableAtSubscription !== 0n ||
     nodePositionAtSubscription.totalLocked === 0n ||
@@ -1004,20 +1006,19 @@ async function main() {
     throw new Error("UserA node vesting is not zero at the subscription block");
   }
   if (
-    frozenTradeAndVesting.maxSingleTradeBps !== BigInt(maxSingleTradeBps) ||
-    frozenTradeAndVesting.nodeVestingCliffDuration !==
+    frozenVesting.nodeVestingCliffDuration !==
       BigInt(timeConfig.nodeVestingCliffDuration) ||
-    frozenTradeAndVesting.nodeVestingTotalDuration !==
+    frozenVesting.nodeVestingTotalDuration !==
       BigInt(timeConfig.nodeVestingTotalDuration)
   ) {
-    throw new Error("SXSG frozen trade and vesting config mismatch");
+    throw new Error("SXSG frozen vesting config mismatch");
   }
   progress.contractFixes.config = {
-    maxSingleTradeBps: frozenTradeAndVesting.maxSingleTradeBps.toString(),
+    maxNodesPerAddress: (await trading.maxNodesPerAddress()).toString(),
     nodeVestingCliffDuration:
-      frozenTradeAndVesting.nodeVestingCliffDuration.toString(),
+      frozenVesting.nodeVestingCliffDuration.toString(),
     nodeVestingTotalDuration:
-      frozenTradeAndVesting.nodeVestingTotalDuration.toString()
+      frozenVesting.nodeVestingTotalDuration.toString()
   };
   progress.contractFixes.vesting ||= {};
   progress.contractFixes.vesting.beforeCliff ||= {
@@ -1183,7 +1184,7 @@ async function main() {
       await provider.getCode(address)
     );
   }
-  const protocolVersion = `seedx_sepolia_20260812_${sourceBundleHash.slice(2, 10)}`;
+  const protocolVersion = `seedx_sepolia_20260818_${sourceBundleHash.slice(2, 10)}`;
   const ownerBalanceAfter = await provider.getBalance(owner.address);
   const accountBalances = [];
   for (const account of [accounts.owner, ...accounts.users]) {
@@ -1272,6 +1273,7 @@ async function main() {
     params: {
       stableDecimals: 6,
       stableUnit: "1000000",
+      nodeRaiseTarget: usd6("30000").toString(),
       creationFee: creationFee.toString(),
       scaleTierName: SCALE_TIER_NAME,
       scaleTier,
@@ -1287,10 +1289,10 @@ async function main() {
         Object.entries(productionCurve.params).map(([key, value]) => [key, value.toString()])
       ),
       fOpen: usd6("0.001").toString(),
-      nodeCount: 100,
-      nodePrice: usd6("100").toString(),
+      nodeCount: 150,
+      nodePrice: usd6("200").toString(),
+      maxNodesPerAddress: 150,
       nodeSubscriber: nodeSubscriber.address,
-      maxSingleTradeBps,
       timeConfig,
       graduationVenue: GRADUATION_VENUE_UNISWAP_V4,
       poolFee: POOL_FEE,
@@ -1339,6 +1341,7 @@ async function main() {
       createNodeSaleProject: nodeSaleProject,
       createGraduationProject: tradingProject,
       approveNodes,
+      subscribeNodesInitial,
       subscribeNodes,
       contractFixes: {
         partialNodeUnlock: partialUnlock

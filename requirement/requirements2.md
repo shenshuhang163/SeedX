@@ -127,6 +127,7 @@
 4. THE Platform_Multisig 的成员变更、阈值调整、资金转出 SHALL 严格通过多签流程执行；成员数量始终至少为 3 且阈值始终不低于 2/3，并 SHALL 提供在仅剩当前合法 quorum 时可执行的原子 `replaceSigner(old,new)` 恢复路径。
 5. THE Platform SHALL 不允许任何单一地址（包括平台开发方）直接支配 Platform_Multisig 中的资金。
 6. THE Platform SHALL 在合约部署时固化成员初始名单，初始名单的修改也必须通过多签流程进行。
+7. THE Platform_Multisig SHALL 允许签名人通过标准多签提案 self-call `batchClaimPlatformRevenue(claims)`，在一次批准执行中从最多 32 个 Project 聚合领取平台手续费和/或盈利税；Project 仍以 Platform_Multisig 作为 `msg.sender` 和最终收款方，任一领取 action 失败不得回滚同批其他成功 action，并须发出逐项结果与批次汇总事件。
 
 ### Requirement 8：平台级可调参数
 
@@ -136,8 +137,8 @@
 
 1. THE Platform SHALL 维护以下平台级可调参数，分为两类管理方式：
    - **多签管理（涉及资金流向）**：`项目创建费`（初始 100 USDC），由 Platform_Multisig 通过多签流程调整。
-   - **platformAdmin 链上管理（不直接转移资金）**：`Scale_Tier` 的曲线、节点范围、认购上限和时间参数，由 `platformAdmin` 调用 `setScaleTier()` 配置。平台可新增档位；用户只能选择已启用档位。
-2. WHEN 项目创建时，THE Platform SHALL 从链上 Scale_Tier 读取当前参数并复制到新 Project 固化；后续档位修改不得追溯影响已创建项目。
+   - **platformAdmin 链上管理（不直接转移资金）**：`Scale_Tier` 的曲线、节点数量/价格范围和时间参数，由 `platformAdmin` 调用 `setScaleTier()` 配置。平台可新增档位；用户只能选择已启用档位。单地址节点认购上限不属于 Tier 参数，由 issuer 在创建请求中提交 `maxNodesPerAddress`。
+2. WHEN 项目创建时，THE Platform SHALL 从链上 Scale_Tier 读取当前曲线与时间参数并复制到新 Project 固化；同时校验 issuer 提交的 `1 ≤ maxNodesPerAddress ≤ nodeCount`，并把该绝对节点数上限永久固化。后续档位修改不得追溯影响已创建项目。
 3. WHEN Platform_Multisig 调整项目创建费，THE Platform SHALL 发出 `CreationFeeUpdated(oldFee,newFee)`；实际生效时间由事件区块时间确定。
 4. WHEN platformAdmin 变更档位时，THE Platform SHALL 发出完整的 `ScaleTierUpdated` 事件，后端以链上事件作为审计变更日志。
 

@@ -256,14 +256,12 @@ async function main() {
   const scaleTier = ethers.id(STANDARD_SCALE_TIER_NAME);
   const nodeSizing = {
     minNodeCount: 100,
-    defaultNodeCount: 100,
+    defaultNodeCount: 150,
     maxNodeCount: 200,
-    minNodePrice: units("100"),
-    defaultNodePrice: units("100"),
-    maxNodePrice: units("150")
+    minNodePrice: units("150"),
+    defaultNodePrice: units("200"),
+    maxNodePrice: units("300")
   };
-  const maxNodePurchaseBps = 10_000;
-  const maxSingleTradeBps = 10_000;
   const timeConfig = {
     nodeSaleDuration: 7 * 24 * 60 * 60,
     nodeVestingCliffDuration: 30 * 24 * 60 * 60,
@@ -306,8 +304,6 @@ async function main() {
         nodeSizing.minNodePrice,
         nodeSizing.defaultNodePrice,
         nodeSizing.maxNodePrice,
-        maxNodePurchaseBps,
-        maxSingleTradeBps,
         timeConfig.nodeSaleDuration,
         timeConfig.nodeVestingCliffDuration,
         timeConfig.nodeVestingTotalDuration,
@@ -354,13 +350,13 @@ async function main() {
     scaleTier,
     nodeCount: 0,
     nodePrice: 0,
+    maxNodesPerAddress: 150,
     altToken: ethers.ZeroAddress,
     altTokenPerNode: 0,
     buyFeeRate: 20_000,
     sellFeeRate: 20_000,
     profitTaxRate: 100_000,
     minSingleBuy: units("1"),
-    maxSingleBuy: units("100000"),
     feeFloorBps: 7000,
     feeNodeBps: 1500,
     feeIssuerBps: 750,
@@ -468,6 +464,7 @@ async function main() {
     },
     params: {
       creationFee: creationFee.toString(),
+      nodeRaiseTarget: units("30000").toString(),
       scaleTier,
       scaleTierName: STANDARD_SCALE_TIER_NAME,
       nodeSizing: {
@@ -478,8 +475,6 @@ async function main() {
         defaultNodePrice: nodeSizing.defaultNodePrice.toString(),
         maxNodePrice: nodeSizing.maxNodePrice.toString()
       },
-      maxNodePurchaseBps,
-      maxSingleTradeBps,
       timeConfig,
       infinityPoolFee: PANCAKE_INFINITY_POOL_FEE,
       infinityTickSpacing: PANCAKE_INFINITY_TICK_SPACING,
@@ -509,7 +504,7 @@ async function main() {
         sellFeeRate: demoParams.sellFeeRate,
         profitTaxRate: demoParams.profitTaxRate,
         minSingleBuy: demoParams.minSingleBuy.toString(),
-        maxSingleBuy: demoParams.maxSingleBuy.toString(),
+        maxNodesPerAddress: demoParams.maxNodesPerAddress,
         nodePrice: demoParams.nodePrice.toString(),
         altTokenPerNode: demoParams.altTokenPerNode.toString(),
         maxCreationFee: demoParams.maxCreationFee.toString(),

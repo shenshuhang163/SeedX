@@ -1,0 +1,215 @@
+const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
+const { execFileSync } = require("child_process");
+const { exportSepoliaAbis } = require("./export-sepolia-abis");
+const { computeSourceBundleHash } = require("./lib/source-bundle");
+
+const ROOT = path.join(__dirname, "..");
+const HANDOFF_ROOT = path.join(ROOT, "handoff");
+const DATE = "20260818";
+
+const ROOT_FILES = Object.freeze([
+  ".npmrc",
+  ".nvmrc",
+  "hardhat.config.js",
+  "package.json",
+  "package-lock.json",
+  "README.md"
+]);
+const SCRIPT_FILES = Object.freeze([
+  "scripts/build-contract-handoff.js",
+  "scripts/build-sepolia-handoff.js",
+  "scripts/check-release.js",
+  "scripts/create-handoff-zip.py",
+  "scripts/deploy-bsc-testnet.js",
+  "scripts/deploy-sepolia.js",
+  "scripts/export-sepolia-abis.js",
+  "scripts/generate-sepolia-integration-config.js",
+  "scripts/test-sepolia-fork-e2e.js",
+  "scripts/test-sepolia-graduation.js",
+  "scripts/verify-deployment-bsc-testnet.js",
+  "scripts/verify-sepolia-handoff.js",
+  "scripts/verify-sepolia.js",
+  "scripts/lib/curve.js",
+  "scripts/lib/sepolia-handoff.js",
+  "scripts/lib/source-bundle.js",
+  "scripts/lib/uniswap-v4-hook.js"
+]);
+
+function run(command, args, cwd = ROOT) {
+  execFileSync(command, args, { cwd, env: process.env, stdio: "inherit" });
+}
+
+function copy(output, source, destination = source) {
+  const from = path.join(ROOT, source);
+  if (!fs.existsSync(from)) throw new Error(`Missing handoff source: ${source}`);
+  const to = path.join(output, destination);
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.cpSync(from, to, { recursive: true });
+}
+
+function filesUnder(directory) {
+  return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(directory, entry.name);
+    return entry.isDirectory() ? filesUnder(full) : [full];
+  });
+}
+
+function sha256(file) {
+  return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+}
+
+function writeChecksums(output) {
+  const files = filesUnder(output)
+    .filter((file) => path.basename(file) !== "SHA256SUMS.txt")
+    .sort((left, right) => path.relative(output, left).localeCompare(path.relative(output, right), "en"));
+  fs.writeFileSync(
+    path.join(output, "SHA256SUMS.txt"),
+    `${files
+      .map((file) => `${sha256(file)}  ./${path.relative(output, file).replaceAll(path.sep, "/")}`)
+      .join("\n")}\n`
+  );
+}
+
+function assertNoSecrets(output) {
+  const forbiddenPath = /(^|\/)(deployments|node_modules|artifacts|cache)(\/|$)|\.env($|\.)|test-accounts|progress\.json/i;
+  const secretAssignment = /\b(privateKey|mnemonic|seedPhrase)\s*[:=]\s*["'](?:0x)?[0-9a-f]{64}["']/i;
+  const privateKeyPem = /-----BEGIN (?:EC |RSA )?PRIVATE KEY-----/;
+  for (const file of filesUnder(output)) {
+    const relative = path.relative(output, file).replaceAll(path.sep, "/");
+    if (forbiddenPath.test(relative)) throw new Error(`Forbidden handoff path: ${relative}`);
+    const content = fs.readFileSync(file);
+    if (content.includes(0)) continue;
+    const text = content.toString("utf8");
+    if (secretAssignment.test(text) || privateKeyPem.test(text)) {
+      throw new Error(`Potential credential in handoff file: ${relative}`);
+    }
+  }
+}
+
+function renderReadme(manifest) {
+  return `# SeedX Production Contract Handoff ${DATE}
+
+This is a source and ABI handoff for the next SeedX deployment. It is **not** a live-chain deployment package and contains no contract addresses, transaction hashes, private keys or deployment credentials.
+
+## Release identity
+
+- Status: \`${manifest.status}\`
+- Source bundle hash: \`${manifest.sourceBundleHash}\`
+- Source commit: \`${manifest.sourceCommit}\`
+- Required Node.js: \`20.20.2\`
+
+## Protocol changes
+
+1. The protocol has no \`maxSingleTradeBps\` or \`maxSingleBuy\`; buy, sell and pledge-buy no longer apply an artificial transaction-size cap.
+2. \`tokensForCash\` traverses the 513-point table once and only binary-searches the final segment, keeping full-range transactions below the EIP-7825 per-transaction gas ceiling in the included tests.
+3. Every Project node sale must satisfy \`nodeCount * nodePrice = 30,000\` stable-token units.
+4. \`maxNodesPerAddress\` is supplied at Project creation, must be in \`[1, nodeCount]\`, and is frozen in the Project.
+5. Platform revenue can be collected from up to 32 Projects in one existing-multisig proposal by self-calling \`batchClaimPlatformRevenue(...)\`.
+
+## Deployment boundary
+
+This ABI-breaking release requires fresh deployments of the Registry/production CurveTable, SeedXProjectRules, SeedXProject implementation, PlatformMultisig and SeedXPlatform. The Platform constructor also creates the matching Adapter/Hook. Existing Projects remain bound to their old implementation, curve and payout multisig.
+
+Do not reuse the historical \`deployments/sepolia.json\` as evidence for this source bundle. After deployment, regenerate the deployment manifest, integration config and live-chain handoff, then run the chain verifier.
+
+## Verification
+
+\`SHA256SUMS.txt\` covers every packaged file. From a clean extraction:
+
+\`\`\`bash
+nvm use
+npm ci --ignore-scripts --no-audit --no-fund
+npm test
+npm run build
+node scripts/check-release.js
+\`\`\`
+`;
+}
+
+function main() {
+  if (process.versions.node !== "20.20.2") {
+    throw new Error(`Contract handoff requires Node.js 20.20.2; current runtime is ${process.version}`);
+  }
+
+  const hardhat = path.join(ROOT, "node_modules", ".bin", "hardhat");
+  run(process.execPath, [hardhat, "compile"]);
+  run(process.execPath, [hardhat, "test"]);
+  run(process.execPath, [path.join(ROOT, "scripts", "check-release.js")]);
+  exportSepoliaAbis(path.join(ROOT, "abi"));
+
+  const sourceBundleHash = computeSourceBundleHash(ROOT);
+  const sourceCommit = execFileSync("git", ["rev-parse", "HEAD"], {
+    cwd: ROOT,
+    encoding: "utf8"
+  }).trim();
+  const name = `SeedX_Production_Contract_Handoff_${DATE}_${sourceBundleHash.slice(2, 10)}`;
+  const output = path.join(HANDOFF_ROOT, "builds", name);
+  const zipPath = path.join(HANDOFF_ROOT, "packages", `${name}.zip`);
+  if (fs.existsSync(output) || fs.existsSync(zipPath)) {
+    throw new Error(`Refusing to overwrite existing handoff: ${name}`);
+  }
+
+  const manifest = {
+    status: "PREDEPLOYMENT_SOURCE_ONLY",
+    generatedAt: new Date().toISOString(),
+    sourceBundleHash,
+    sourceCommit,
+    liveDeploymentIncluded: false,
+    stableDecimals: "deployment-specific; regenerate curve pointsHash for the production stable token",
+    nodeRaiseTargetStableUnits: 30_000,
+    maxProjectsPerRevenueBatch: 32,
+    removedLimits: ["maxSingleTradeBps", "maxSingleBuy"],
+    requiredFreshDeployments: [
+      "CurveTableRegistry",
+      "ChunkedCurveTable",
+      "SeedXProjectRules",
+      "SeedXProject implementation",
+      "PlatformMultisig",
+      "SeedXPlatform",
+      "graduation Adapter/Hook created by SeedXPlatform"
+    ]
+  };
+
+  fs.mkdirSync(output, { recursive: true });
+  fs.mkdirSync(path.dirname(zipPath), { recursive: true });
+  try {
+    copy(output, "contracts");
+    copy(output, "test");
+    copy(output, "requirement");
+    copy(output, "docs");
+    for (const file of ROOT_FILES) copy(output, file);
+    for (const file of SCRIPT_FILES) copy(output, file);
+    exportSepoliaAbis(path.join(output, "abi"));
+    fs.mkdirSync(path.join(output, "manifest"), { recursive: true });
+    fs.writeFileSync(
+      path.join(output, "manifest", "predeployment.json"),
+      `${JSON.stringify(manifest, null, 2)}\n`
+    );
+    fs.writeFileSync(path.join(output, "HANDOFF_README.md"), renderReadme(manifest));
+    assertNoSecrets(output);
+    writeChecksums(output);
+    run("python3", [path.join(ROOT, "scripts", "create-handoff-zip.py"), output, zipPath]);
+    run("python3", ["-m", "zipfile", "-t", zipPath]);
+  } catch (error) {
+    fs.rmSync(output, { recursive: true, force: true });
+    fs.rmSync(zipPath, { force: true });
+    throw error;
+  }
+
+  console.log(`Handoff directory: ${output}`);
+  console.log(`Handoff ZIP: ${zipPath}`);
+  console.log(`Handoff ZIP SHA256: ${sha256(zipPath)}`);
+}
+
+module.exports = { main };
+
+if (require.main === module) {
+  try {
+    main();
+  } catch (error) {
+    console.error(error);
+    process.exitCode = 1;
+  }
+}
