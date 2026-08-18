@@ -1,4 +1,6 @@
-# SeedX 测试网信息
+# SeedX 测试网信息（历史归档）
+
+> **历史资料，禁止用于 2026-08-18 合约发布。** 本文仅记录旧 BSC 测试网部署。当前合约版本尚处于 predeployment，已经删除普通交易数量上限，并新增 30,000 stable 固定节点募集、`maxNodesPerAddress`、优化 CurveTable 和平台收益聚合领取。新版本请以 [`../docs/SeedX_Contract_Handoff_20260818.md`](../docs/SeedX_Contract_Handoff_20260818.md) 与根 `abi/` 为准；在重新部署并生成新 manifest 前，不得复用本文地址、曲线或旧 ABI。
 
 ## DAPP
 

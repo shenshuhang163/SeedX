@@ -18,7 +18,7 @@ async function deployTradingFixture() {
   const CurveTable = await ethers.getContractFactory("CurveTable");
   const curve = await CurveTable.deploy(
     ethers.keccak256(ethers.toUtf8Bytes("standard")),
-    [units("0"), units("10000000"), units("20000000"), units("100000000")],
+    [units("0"), units("30000000"), units("60000000"), units("300000000")],
     [units("0.001"), units("0.001"), units("0.002"), units("0.01")],
     false
   );
@@ -35,12 +35,11 @@ async function deployTradingFixture() {
     altToken: ethers.ZeroAddress,
     tokenName: "SeedX Demo",
     tokenSymbol: "SDX",
-    nodeCount: 100,
-    nodePrice: units("100"),
+    nodeCount: 150,
+    nodePrice: units("200"),
     fOpen: units("0.001"),
     nodeSaleDuration: 7 * DAY,
-    maxNodePurchaseBps: 200,
-    maxSingleTradeBps: 100,
+    maxNodesPerAddress: 3,
     nodeVestingCliffDuration: 30 * DAY,
     nodeVestingTotalDuration: 365 * DAY,
     governanceVotingPeriod: 7 * DAY,
@@ -53,7 +52,6 @@ async function deployTradingFixture() {
     sellFeeRate: 20_000,
     profitTaxRate: 100_000,
     minSingleBuy: units("1"),
-    maxSingleBuy: units("100000"),
     feeFloorBps: 7000,
     feeNodeBps: 1500,
     feeIssuerBps: 750,
@@ -72,7 +70,7 @@ async function deployTradingFixture() {
     await network.provider.send("hardhat_setBalance", [wallet.address, "0x1000000000000000000"]);
     await usdt.mint(wallet.address, units("1000"));
     await usdt.connect(wallet).approve(await project.getAddress(), ethers.MaxUint256);
-    await project.connect(wallet).subscribeNode(2);
+    await project.connect(wallet).subscribeNode(3);
   }
 
   await usdt.mint(user.address, units("1000000"));
@@ -228,20 +226,24 @@ describe("SeedXProject pledge-buy", function () {
     await expect(project.connect(user).unpledge(1)).to.be.revertedWithCustomError(project, "InvalidPledgeAmount");
   });
 
-  it("enforces maximum payment and the frozen single-trade limit", async function () {
+  it("enforces maximum payment and allows a position above one percent", async function () {
     const { project, user } = await deployTradingFixture();
 
     await expect(project.connect(user).pledgeBuy(units("10000"), units("50000"), 0))
       .to.be.revertedWithCustomError(project, "SlippageExceeded");
 
-    const overLimit = (await project.totalSupply()) * 100n / 10_000n + 1n;
-    await expect(project.connect(user).pledgeBuy(units("10000"), overLimit, ethers.MaxUint256))
-      .to.be.revertedWithCustomError(project, "SingleTradeLimit");
+    const supplyBefore = await project.totalSupply();
+    const overOnePercent = supplyBefore / 100n + 1n;
+    await expect(project.connect(user).pledgeBuy(units("10000"), overOnePercent, ethers.MaxUint256))
+      .to.emit(project, "PledgeCreated");
+    expect(overOnePercent).to.be.gt(supplyBefore / 100n);
+    expect((await project.pledgePosition(user.address)).amount).to.equal(units("10000"));
   });
 
   stressIt("allows exactly 70 percent pledged supply and atomically rejects one unit above", async function () {
     this.timeout(120_000);
     const { project, usdt, user, donor } = await deployTradingFixture();
+    await project.connect(user).buy(units("10000"), 0);
 
     while (true) {
       const totalSupply = await project.totalSupply();

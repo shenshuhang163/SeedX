@@ -24,6 +24,7 @@
     "check:robinhood-mainnet": "hardhat run scripts/check-robinhood-mainnet.js --network robinhood",
     "handoff:robinhood-testnet": "node scripts/build-robinhood-testnet-handoff.js",
     "handoff:sepolia": "node scripts/build-sepolia-handoff.js",
+    "handoff:contracts": "node scripts/build-contract-handoff.js",
     "audit:build": "npm audit --audit-level=high",
     "check:release": "hardhat test && hardhat compile && npm run audit:build && node scripts/check-release.js",
     "handoff:bsc-testnet": "node scripts/build-handoff.js",

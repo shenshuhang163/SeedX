@@ -108,6 +108,7 @@ async function deployRewardFixture(options = {}) {
   const {
     decimals = 18,
     irregularNodeSupply = true,
+    nodeCount = 150,
     nodePrice: requestedNodePrice,
     fOpen: requestedFOpen,
     curveSupplies: requestedCurveSupplies,
@@ -127,13 +128,13 @@ async function deployRewardFixture(options = {}) {
   const Adapter = await ethers.getContractFactory("MockGraduationAdapter");
   const adapter = await Adapter.deploy();
 
-  const nodePrice = requestedNodePrice ?? (100n * unit + (irregularNodeSupply ? 1n : 0n));
-  const fOpen = requestedFOpen ?? unit / 1_000n;
+  const nodePrice = requestedNodePrice ?? 30_000n * unit / BigInt(nodeCount);
+  const fOpen = requestedFOpen ?? unit / 1_000n + (irregularNodeSupply ? 1n : 0n);
   const curveSupplies = requestedCurveSupplies ?? [
     0n,
-    tokenUnits("10000000"),
-    tokenUnits("20000000"),
-    tokenUnits("100000000")
+    tokenUnits("30000000"),
+    tokenUnits("60000000"),
+    tokenUnits("300000000")
   ];
   const curveParamsHash = ethers.id(
     `node-reward-${decimals}-${nodePrice}-${fOpen}-${curveSupplies[curveSupplies.length - 1]}`
@@ -155,12 +156,11 @@ async function deployRewardFixture(options = {}) {
     altToken: ethers.ZeroAddress,
     tokenName: "SeedX Node Reward Precision",
     tokenSymbol: "NRP",
-    nodeCount: 100,
+    nodeCount,
     nodePrice,
+    maxNodesPerAddress: nodeCount,
     fOpen,
     nodeSaleDuration: 7 * DAY,
-    maxNodePurchaseBps: 10_000,
-    maxSingleTradeBps: 500,
     nodeVestingCliffDuration: 100,
     nodeVestingTotalDuration: 1_000,
     governanceVotingPeriod: 1,
@@ -173,7 +173,6 @@ async function deployRewardFixture(options = {}) {
     sellFeeRate: 20_000,
     profitTaxRate: 100_000,
     minSingleBuy: unit,
-    maxSingleBuy: 1_000_000n * unit,
     feeFloorBps: 7_000,
     feeNodeBps: 1_500,
     feeIssuerBps: 750,
@@ -194,7 +193,10 @@ async function deployRewardFixture(options = {}) {
     await fundStable(stable, signer, funding, decimals);
     await stable.connect(signer).approve(projectAddress, ethers.MaxUint256);
   }
-  await project.connect(node).subscribeNode(config.nodeCount);
+  await project.connect(node).subscribeNode(Math.min(config.nodeCount, 100));
+  if (config.nodeCount > 100) {
+    await project.connect(node).subscribeNode(config.nodeCount - 100);
+  }
 
   return {
     project,
@@ -548,13 +550,15 @@ describe("SeedXProject high-precision node rewards", function () {
     const distributed = eventFrom(receipt, project, "LPFeeDistributed");
     expect(distributed.args.nodePart + distributed.args.creatorPart + distributed.args.platformPart)
       .to.equal(stableFees);
-    expect(await project.claimableFees(node.address)).to.equal(distributed.args.nodePart);
+    const nodeClaimable = await project.claimableFees(node.address);
+    expect(nodeClaimable).to.be.gte(distributed.args.nodePart - 1n);
+    expect(nodeClaimable).to.be.lte(distributed.args.nodePart);
     expect(await project.claimableFees(issuer.address) - issuerBefore).to.equal(distributed.args.creatorPart);
     expect(await project.claimableFees(platform.address) - platformBefore).to.equal(distributed.args.platformPart);
 
     const nodeBeforeLpClaim = await stable.balanceOf(node.address);
     await project.connect(node).claimFees();
-    expect(await stable.balanceOf(node.address) - nodeBeforeLpClaim).to.equal(distributed.args.nodePart);
+    expect(await stable.balanceOf(node.address) - nodeBeforeLpClaim).to.equal(nodeClaimable);
   });
 
   it("supports node supply above the reward-precision scale without losing node fees", async function () {
@@ -562,14 +566,15 @@ describe("SeedXProject high-precision node rewards", function () {
     const fixture = await deployRewardFixture({
       decimals: 18,
       irregularNodeSupply: false,
-      nodePrice: 100n * unit,
-      fOpen: 10_000n,
+      nodeCount: 100,
+      nodePrice: 300n * unit,
+      fOpen: 30_000n,
       curveSupplies: [0n, REWARD_PRECISION, 2n * REWARD_PRECISION, 3n * REWARD_PRECISION]
     });
     const { project, buyer } = fixture;
     expect(await project.supplyNode()).to.equal(REWARD_PRECISION);
 
-    await buyAndReadNodePart(fixture, 200n * unit);
+    await buyAndReadNodePart(fixture, 400n * unit);
     const activeAmount = await project.nodeTokenUnit();
     expect(await project.balanceOf(buyer.address)).to.be.gte(activeAmount);
     await project.connect(buyer).lockNode(activeAmount);

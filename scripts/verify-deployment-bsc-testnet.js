@@ -306,7 +306,7 @@ async function main() {
   const project = await ethers.getContractAt("SeedXProject", c.demoProjectSDXT, provider);
   const signers = await multisig.getSigners();
   assert(deployment.params.scaleTierName === STANDARD_SCALE_TIER_NAME, "Unexpected scale tier name");
-  assert(deployment.params.maxSingleTradeBps === 10_000, "Testnet maxSingleTradeBps is not disabled");
+  assert(BigInt(deployment.params.nodeRaiseTarget) === 30_000n * WAD, "Node raise target mismatch");
   assert(signers.length === 3 && await multisig.threshold() === 2n, "Multisig is not 2-of-3");
   assert(
     ethers.getAddress(await platform.projectImplementation()) === ethers.getAddress(c.seedXProjectImplementation),
@@ -337,7 +337,10 @@ async function main() {
     ethers.getAddress(config.graduationAdapter) === ethers.getAddress(c.pancakeInfinityCLGraduationAdapter),
     "Production tier Adapter mismatch"
   );
-  assert(config.maxSingleTradeBps === 10_000n, "On-chain testnet maxSingleTradeBps is not disabled");
+  assert(config.defaultNodeCount === 150n, "On-chain default node count mismatch");
+  assert(config.defaultNodePrice === 200n * WAD, "On-chain default node price mismatch");
+  assert(await platform.nodeRaiseTarget() === 30_000n * WAD, "On-chain node raise target mismatch");
+  assert(await project.maxNodesPerAddress() === 150n, "Project maxNodesPerAddress mismatch");
   assert(config.curveParamsHash === expectedParamsHash, "Tier curve paramsHash mismatch");
   assert(config.curvePointsHash === expectedPointsHash, "Tier curve pointsHash mismatch");
   assert(

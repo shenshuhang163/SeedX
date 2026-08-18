@@ -49,6 +49,137 @@ describe("PlatformMultisig", function () {
     expect(await multisig.threshold()).to.equal(3);
   });
 
+  it("claims fee and tax revenue from multiple projects through one approved self-call", async function () {
+    const { multisig, alice, bob } = await deployMultisigFixture();
+    const Target = await ethers.getContractFactory("MockMultisigTarget");
+    const projectA = await Target.deploy();
+    const projectB = await Target.deploy();
+    const multisigAddress = await multisig.getAddress();
+    const projectAAddress = await projectA.getAddress();
+    const projectBAddress = await projectB.getAddress();
+    const claims = [
+      { project: projectAAddress, claimFees: true, claimTaxes: true },
+      { project: projectBAddress, claimFees: true, claimTaxes: false }
+    ];
+    const data = multisig.interface.encodeFunctionData("batchClaimPlatformRevenue", [claims]);
+
+    await expect(multisig.connect(alice).batchClaimPlatformRevenue(claims))
+      .to.be.revertedWithCustomError(multisig, "OnlySelf");
+
+    await multisig.connect(alice).submit(multisigAddress, 0, data);
+    await expect(multisig.connect(bob).approve(0))
+      .to.emit(multisig, "PlatformRevenueClaimProcessed")
+      .withArgs(0, projectAAddress, 0, true, "0x")
+      .and.to.emit(multisig, "PlatformRevenueClaimProcessed")
+      .withArgs(0, projectAAddress, 1, true, "0x")
+      .and.to.emit(multisig, "PlatformRevenueClaimProcessed")
+      .withArgs(1, projectBAddress, 0, true, "0x")
+      .and.to.emit(multisig, "PlatformRevenueBatchCompleted")
+      .withArgs(3, 3, 0)
+      .and.to.emit(multisig, "TransactionExecuted");
+
+    expect(await projectA.feeClaimCount()).to.equal(1n);
+    expect(await projectA.taxClaimCount()).to.equal(1n);
+    expect(await projectB.feeClaimCount()).to.equal(1n);
+    expect(await projectB.taxClaimCount()).to.equal(0n);
+    expect(await projectA.lastFeeClaimCaller()).to.equal(multisigAddress);
+    expect(await projectA.lastTaxClaimCaller()).to.equal(multisigAddress);
+    expect(await projectB.lastFeeClaimCaller()).to.equal(multisigAddress);
+  });
+
+  it("isolates a failed project claim and completes the remaining revenue claims", async function () {
+    const { multisig, alice, bob } = await deployMultisigFixture();
+    const Target = await ethers.getContractFactory("MockMultisigTarget");
+    const projectA = await Target.deploy();
+    const projectB = await Target.deploy();
+    const multisigAddress = await multisig.getAddress();
+    const projectAAddress = await projectA.getAddress();
+    const projectBAddress = await projectB.getAddress();
+    await projectA.setRevenueClaimReverts(true, false);
+    const claims = [
+      { project: projectAAddress, claimFees: true, claimTaxes: true },
+      { project: projectBAddress, claimFees: true, claimTaxes: true }
+    ];
+    const data = multisig.interface.encodeFunctionData("batchClaimPlatformRevenue", [claims]);
+    const feeFailure = projectA.interface.encodeErrorResult("ForcedFeeRevert");
+
+    await multisig.connect(alice).submit(multisigAddress, 0, data);
+    await expect(multisig.connect(bob).approve(0))
+      .to.emit(multisig, "PlatformRevenueClaimProcessed")
+      .withArgs(0, projectAAddress, 0, false, feeFailure)
+      .and.to.emit(multisig, "PlatformRevenueBatchCompleted")
+      .withArgs(4, 3, 1)
+      .and.to.emit(multisig, "TransactionExecuted");
+
+    expect(await projectA.feeClaimCount()).to.equal(0n);
+    expect(await projectA.taxClaimCount()).to.equal(1n);
+    expect(await projectB.feeClaimCount()).to.equal(1n);
+    expect(await projectB.taxClaimCount()).to.equal(1n);
+    expect((await multisig.transactions(0)).executed).to.equal(true);
+  });
+
+  it("validates the complete revenue batch before calling any project", async function () {
+    const { multisig, alice, bob, recipient } = await deployMultisigFixture();
+    const Target = await ethers.getContractFactory("MockMultisigTarget");
+    const project = await Target.deploy();
+    const multisigAddress = await multisig.getAddress();
+    const claims = [
+      { project: await project.getAddress(), claimFees: true, claimTaxes: true },
+      { project: recipient.address, claimFees: true, claimTaxes: false }
+    ];
+    const data = multisig.interface.encodeFunctionData("batchClaimPlatformRevenue", [claims]);
+    const invalidClaim = multisig.interface.encodeErrorResult("InvalidRevenueClaim", [1]);
+
+    await multisig.connect(alice).submit(multisigAddress, 0, data);
+    await expect(multisig.connect(bob).approve(0))
+      .to.be.revertedWithCustomError(multisig, "CallFailed")
+      .withArgs(invalidClaim);
+
+    expect(await project.feeClaimCount()).to.equal(0n);
+    expect(await project.taxClaimCount()).to.equal(0n);
+    expect((await multisig.transactions(0)).approvalCount).to.equal(1n);
+    expect(await multisig.approvedBy(0, bob.address)).to.equal(false);
+  });
+
+  it("rejects empty, oversized, and actionless revenue batches", async function () {
+    const { multisig, alice, bob } = await deployMultisigFixture();
+    const Target = await ethers.getContractFactory("MockMultisigTarget");
+    const project = await Target.deploy();
+    const projectAddress = await project.getAddress();
+    const multisigAddress = await multisig.getAddress();
+
+    const invalidBatches = [
+      {
+        claims: [],
+        error: multisig.interface.encodeErrorResult("InvalidRevenueBatch")
+      },
+      {
+        claims: Array.from({ length: 33 }, () => ({
+          project: projectAddress,
+          claimFees: true,
+          claimTaxes: false
+        })),
+        error: multisig.interface.encodeErrorResult("InvalidRevenueBatch")
+      },
+      {
+        claims: [{ project: projectAddress, claimFees: false, claimTaxes: false }],
+        error: multisig.interface.encodeErrorResult("InvalidRevenueClaim", [0])
+      }
+    ];
+
+    for (const { claims, error } of invalidBatches) {
+      const transactionId = await multisig.transactionCount();
+      const data = multisig.interface.encodeFunctionData("batchClaimPlatformRevenue", [claims]);
+      await multisig.connect(alice).submit(multisigAddress, 0, data);
+      await expect(multisig.connect(bob).approve(transactionId))
+        .to.be.revertedWithCustomError(multisig, "CallFailed")
+        .withArgs(error);
+    }
+
+    expect(await project.feeClaimCount()).to.equal(0n);
+    expect(await project.taxClaimCount()).to.equal(0n);
+  });
+
   it("rejects non-signers and duplicate approvals", async function () {
     const { multisig, usdt, alice, stranger, recipient } = await deployMultisigFixture();
     const data = usdt.interface.encodeFunctionData("transfer", [recipient.address, units("1")]);

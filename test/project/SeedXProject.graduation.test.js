@@ -20,7 +20,7 @@ async function deployGraduationFixture(
   const CurveTable = await ethers.getContractFactory("CurveTable");
   const curve = await CurveTable.deploy(
     ethers.keccak256(ethers.toUtf8Bytes("standard")),
-    [units("0"), units("10000000"), units("20000000"), units("100000000")],
+    [units("0"), units("30000000"), units("60000000"), units("300000000")],
     curvePrices,
     false
   );
@@ -37,12 +37,11 @@ async function deployGraduationFixture(
     altToken: ethers.ZeroAddress,
     tokenName: "SeedX Demo",
     tokenSymbol: "SDX",
-    nodeCount: 100,
-    nodePrice: units("100"),
+    nodeCount: 150,
+    nodePrice: units("200"),
     fOpen: units("0.001"),
     nodeSaleDuration: 7 * DAY,
-    maxNodePurchaseBps: 200,
-    maxSingleTradeBps: 100,
+    maxNodesPerAddress: 3,
     nodeVestingCliffDuration: 30 * DAY,
     nodeVestingTotalDuration: 365 * DAY,
     governanceVotingPeriod: 7 * DAY,
@@ -55,7 +54,6 @@ async function deployGraduationFixture(
     sellFeeRate: 20_000,
     profitTaxRate: 100_000,
     minSingleBuy: units("1"),
-    maxSingleBuy: units("100000"),
     feeFloorBps: 7000,
     feeNodeBps: 1500,
     feeIssuerBps: 750,
@@ -77,7 +75,7 @@ async function deployGraduationFixture(
     await network.provider.send("hardhat_setBalance", [wallet.address, "0x1000000000000000000"]);
     await usdt.mint(wallet.address, units("1000"));
     await usdt.connect(wallet).approve(await project.getAddress(), ethers.MaxUint256);
-    await project.connect(wallet).subscribeNode(2);
+    await project.connect(wallet).subscribeNode(3);
   }
 
   await usdt.mint(feePayer.address, units("1000000"));
@@ -291,11 +289,11 @@ describe("SeedXProject graduation", function () {
       return volume * 10_000n / totalValue;
     }
 
-    expect(await accrueVolume(1108)).to.equal(999n);
+    expect(await accrueVolume(3325)).to.equal(999n);
     await expect(project.triggerGraduation()).to.emit(project, "GraduationAnnounced");
 
     expect(await network.provider.send("evm_revert", [snapshot])).to.equal(true);
-    expect(await accrueVolume(1109)).to.equal(1_000n);
+    expect(await accrueVolume(3326)).to.equal(1_000n);
     await expect(project.triggerGraduation()).to.be.revertedWithCustomError(project, "GraduationNotReady");
     expect(await project.projectState()).to.equal(2n);
   });
@@ -334,7 +332,7 @@ describe("SeedXProject graduation", function () {
     });
 
     await project.connect(feePayer).buy(units("100"), 0);
-    await project.connect(feePayer).buy(units("100"), 0);
+    await project.connect(feePayer).buy(units("200"), 0);
     await network.provider.send("evm_increaseTime", [180 * DAY + 1]);
     await network.provider.send("evm_mine");
     await project.connect(issuer).triggerGraduation();
@@ -395,7 +393,7 @@ describe("SeedXProject graduation", function () {
     const { project, adapter, issuer, feePayer } = await deployGraduationFixture();
 
     await project.connect(feePayer).buy(units("100"), 0);
-    await project.connect(feePayer).buy(units("100"), 0);
+    await project.connect(feePayer).buy(units("200"), 0);
     await network.provider.send("evm_increaseTime", [180 * DAY + 1]);
     await network.provider.send("evm_mine");
     await project.connect(issuer).triggerGraduation();

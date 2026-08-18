@@ -200,7 +200,7 @@ async function main() {
   const activeLiquidity = await stateView.getLiquidity(poolId);
   const dependencyCodeHashes = await adapter.dependencyCodeHashes();
   const scaleTier = await platform.scaleTiers(deployment.params.scaleTier);
-  const projectTradeAndVesting = await graduated.tradeAndVestingConfig();
+  const projectVesting = await graduated.vestingConfig();
   const nodeSaleCreationBlock = await ethers.provider.getBlock(
     deployment.transactions.createNodeSaleProject.creation.blockNumber
   );
@@ -235,6 +235,7 @@ async function main() {
     platformStable: await platform.stableToken(),
     platformStableDecimals: Number(await platform.stableDecimals()),
     platformStableUnit: (await platform.stableUnit()).toString(),
+    platformNodeRaiseTarget: (await platform.nodeRaiseTarget()).toString(),
     graduationVenue: Number(await platform.graduationVenue()),
     trustedGraduationAdapter: await platform.trustedGraduationAdapter(),
     trustedGraduationAdapterCodeHash:
@@ -243,7 +244,8 @@ async function main() {
     projectImplementation: await platform.projectImplementation(),
     scaleTierCurve: scaleTier.curveTable,
     scaleTierAdapter: scaleTier.graduationAdapter,
-    scaleTierMaxSingleTradeBps: Number(scaleTier.maxSingleTradeBps),
+    scaleTierDefaultNodeCount: Number(scaleTier.defaultNodeCount),
+    scaleTierDefaultNodePrice: scaleTier.defaultNodePrice.toString(),
     scaleTierNodeSaleDuration: Number(scaleTier.nodeSaleDuration),
     scaleTierNodeVestingCliffDuration: Number(
       scaleTier.nodeVestingCliffDuration
@@ -251,14 +253,14 @@ async function main() {
     scaleTierNodeVestingTotalDuration: Number(
       scaleTier.nodeVestingTotalDuration
     ),
-    projectMaxSingleTradeBps: Number(
-      projectTradeAndVesting.maxSingleTradeBps
-    ),
+    projectNodeCount: Number(await graduated.nodeCount()),
+    projectNodePrice: (await graduated.nodePrice()).toString(),
+    projectMaxNodesPerAddress: Number(await graduated.maxNodesPerAddress()),
     projectNodeVestingCliffDuration: Number(
-      projectTradeAndVesting.nodeVestingCliffDuration
+      projectVesting.nodeVestingCliffDuration
     ),
     projectNodeVestingTotalDuration: Number(
-      projectTradeAndVesting.nodeVestingTotalDuration
+      projectVesting.nodeVestingTotalDuration
     ),
     scaleTierEnabled: scaleTier.enabled,
     curveRegistered: await registry.isRegistered(
@@ -353,6 +355,7 @@ async function main() {
     !sameAddress(checks.platformStable, stable.target) ||
     checks.platformStableDecimals !== 6 ||
     checks.platformStableUnit !== "1000000" ||
+    checks.platformNodeRaiseTarget !== "30000000000" ||
     checks.graduationVenue !== 1 ||
     !sameAddress(checks.trustedGraduationAdapter, adapter.target) ||
     !equalHash(
@@ -370,9 +373,8 @@ async function main() {
     ) ||
     !sameAddress(checks.scaleTierCurve, curve.target) ||
     !sameAddress(checks.scaleTierAdapter, adapter.target) ||
-    checks.scaleTierMaxSingleTradeBps !== 10_000 ||
-    checks.scaleTierMaxSingleTradeBps !==
-      Number(deployment.params.maxSingleTradeBps) ||
+    checks.scaleTierDefaultNodeCount !== Number(deployment.params.nodeCount) ||
+    checks.scaleTierDefaultNodePrice !== deployment.params.nodePrice ||
     checks.scaleTierNodeSaleDuration !== 7 * 24 * 60 * 60 ||
     checks.scaleTierNodeSaleDuration !==
       Number(deployment.params.timeConfig.nodeSaleDuration) ||
@@ -382,9 +384,11 @@ async function main() {
     checks.scaleTierNodeVestingTotalDuration !== 1200 ||
     checks.scaleTierNodeVestingTotalDuration !==
       Number(deployment.params.timeConfig.nodeVestingTotalDuration) ||
-    checks.projectMaxSingleTradeBps !== checks.scaleTierMaxSingleTradeBps ||
-    checks.projectMaxSingleTradeBps !==
-      Number(deployment.verification.contractFixes.config.maxSingleTradeBps) ||
+    checks.projectNodeCount !== Number(deployment.params.nodeCount) ||
+    checks.projectNodePrice !== deployment.params.nodePrice ||
+    checks.projectMaxNodesPerAddress !== Number(deployment.params.maxNodesPerAddress) ||
+    checks.projectMaxNodesPerAddress !==
+      Number(deployment.verification.contractFixes.config.maxNodesPerAddress) ||
     checks.projectNodeVestingCliffDuration !==
       checks.scaleTierNodeVestingCliffDuration ||
     checks.projectNodeVestingCliffDuration !==
@@ -537,8 +541,8 @@ async function main() {
     "transactions.createGraduationProject.creation",
     "transactions.graduation.trigger",
     "transactions.graduation.execute",
-    "transactions.graduation.contractFixes.disabledLimitApproval",
-    "transactions.graduation.contractFixes.disabledLimitTrade",
+    "transactions.graduation.contractFixes.unlimitedTradeApproval",
+    "transactions.graduation.contractFixes.unlimitedTrade",
     "transactions.graduation.contractFixes.zeroCostTransfer",
     "transactions.graduation.contractFixes.profitTaxSell",
     "transactions.graduation.contractFixes.nodeClaimTaxes",
@@ -570,16 +574,16 @@ async function main() {
   ) {
     fail("Graduation execution was not completed by the recorded non-issuer test account");
   }
-  const disabledLimitEvent = requireEvent(
+  const unlimitedTradeEvent = requireEvent(
     criticalReceipts[
-      "transactions.graduation.contractFixes.disabledLimitTrade"
+      "transactions.graduation.contractFixes.unlimitedTrade"
     ],
     graduated,
     "PledgeCreated"
   );
-  const disabledLimitApprovalEvent = requireEvent(
+  const unlimitedTradeApprovalEvent = requireEvent(
     criticalReceipts[
-      "transactions.graduation.contractFixes.disabledLimitApproval"
+      "transactions.graduation.contractFixes.unlimitedTradeApproval"
     ],
     stable,
     "Approval"
@@ -607,106 +611,105 @@ async function main() {
     "FeesClaimed"
   );
   const fixEvidence = deployment.verification.contractFixes;
-  const tradeLimitEvidence = fixEvidence.tradeLimit;
-  const limitPlan = tradeLimitEvidence?.plan;
-  const disabledLimit = tradeLimitEvidence?.disabled;
-  const disabledLimitApprovalReceipt =
+  const unlimitedTradeEvidence = fixEvidence.unlimitedTrade;
+  const limitPlan = unlimitedTradeEvidence?.plan;
+  const unlimitedTrade = unlimitedTradeEvidence?.executed;
+  const unlimitedTradeApprovalReceipt =
     criticalReceipts[
-      "transactions.graduation.contractFixes.disabledLimitApproval"
+      "transactions.graduation.contractFixes.unlimitedTradeApproval"
     ];
-  const disabledLimitReceipt =
+  const unlimitedTradeReceipt =
     criticalReceipts[
-      "transactions.graduation.contractFixes.disabledLimitTrade"
+      "transactions.graduation.contractFixes.unlimitedTrade"
     ];
-  const disabledLimitApprovalTransaction = getPath(
+  const unlimitedTradeApprovalTransaction = getPath(
     deployment,
-    "transactions.graduation.contractFixes.disabledLimitApproval"
+    "transactions.graduation.contractFixes.unlimitedTradeApproval"
   );
-  const disabledLimitTransaction = getPath(
+  const unlimitedTradeTransaction = getPath(
     deployment,
-    "transactions.graduation.contractFixes.disabledLimitTrade"
+    "transactions.graduation.contractFixes.unlimitedTrade"
   );
-  const disabledLimitSupplyAfter = await graduated.totalSupply({
-    blockTag: disabledLimitReceipt.blockNumber
+  const unlimitedTradeSupplyAfter = await graduated.totalSupply({
+    blockTag: unlimitedTradeReceipt.blockNumber
   });
-  const disabledLimitSupplyBefore = await graduated.totalSupply({
-    blockTag: disabledLimitReceipt.blockNumber - 1
+  const unlimitedTradeSupplyBefore = await graduated.totalSupply({
+    blockTag: unlimitedTradeReceipt.blockNumber - 1
   });
-  const supplyBeforeDisabledLimit = BigInt(limitPlan?.supplyBefore);
+  const supplyBeforeUnlimitedTrade = BigInt(limitPlan?.supplyBefore);
   const requestedTokenAmount = BigInt(limitPlan?.requestedTokenAmount);
   const requestedTokenBps = BigInt(limitPlan?.requestedTokenBps);
-  const boughtToken = BigInt(disabledLimit?.boughtToken);
-  const pledgedToken = BigInt(disabledLimit?.pledgedToken);
-  const userPay = BigInt(disabledLimit?.userPay);
+  const boughtToken = BigInt(unlimitedTrade?.boughtToken);
+  const pledgedToken = BigInt(unlimitedTrade?.pledgedToken);
+  const userPay = BigInt(unlimitedTrade?.userPay);
   const curveCost = await curve.buyCost(
-    disabledLimitSupplyBefore,
+    unlimitedTradeSupplyBefore,
     requestedTokenAmount,
-    disabledLimitEvent.args.floorPrice,
-    { blockTag: disabledLimitReceipt.blockNumber - 1 }
+    unlimitedTradeEvent.args.floorPrice,
+    { blockTag: unlimitedTradeReceipt.blockNumber - 1 }
   );
   const buyFeeRate = await graduated.buyFeeRate({
-    blockTag: disabledLimitReceipt.blockNumber - 1
+    blockTag: unlimitedTradeReceipt.blockNumber - 1
   });
   const fee = (curveCost * buyFeeRate + 999_999n) / 1_000_000n;
-  const borrowLimit = pledgedToken * disabledLimitEvent.args.floorPrice / 10n ** 18n;
+  const borrowLimit = pledgedToken * unlimitedTradeEvent.args.floorPrice / 10n ** 18n;
   const borrowed = borrowLimit < curveCost ? borrowLimit : curveCost;
   const expectedUserPay = curveCost - borrowed + fee;
   if (
-    Number(limitPlan?.maxSingleTradeBps) !== 10_000 ||
-    disabledLimitSupplyBefore !== supplyBeforeDisabledLimit ||
+    unlimitedTradeSupplyBefore !== supplyBeforeUnlimitedTrade ||
     requestedTokenBps !== 15_000n ||
     requestedTokenAmount !==
-      supplyBeforeDisabledLimit * requestedTokenBps / 10_000n ||
-    requestedTokenAmount <= supplyBeforeDisabledLimit ||
+      supplyBeforeUnlimitedTrade * requestedTokenBps / 10_000n ||
+    requestedTokenAmount <= supplyBeforeUnlimitedTrade ||
     boughtToken !== requestedTokenAmount ||
-    boughtToken <= supplyBeforeDisabledLimit ||
+    boughtToken <= supplyBeforeUnlimitedTrade ||
     pledgedToken !== BigInt(limitPlan?.pledgeToken) ||
     userPay !== BigInt(limitPlan?.userPay) ||
     curveCost !== BigInt(limitPlan?.curveCost) ||
     fee !== BigInt(limitPlan?.fee) ||
     borrowed !== BigInt(limitPlan?.borrowed) ||
     expectedUserPay !== userPay ||
-    disabledLimitEvent.args.boughtToken !== boughtToken ||
-    disabledLimitEvent.args.pledgedToken !== pledgedToken ||
-    disabledLimitEvent.args.userPay !== userPay ||
-    disabledLimitEvent.args.borrowed !== borrowed ||
-    disabledLimitApprovalEvent.args.value !== userPay ||
+    unlimitedTradeEvent.args.boughtToken !== boughtToken ||
+    unlimitedTradeEvent.args.pledgedToken !== pledgedToken ||
+    unlimitedTradeEvent.args.userPay !== userPay ||
+    unlimitedTradeEvent.args.borrowed !== borrowed ||
+    unlimitedTradeApprovalEvent.args.value !== userPay ||
     !sameAddress(
-      disabledLimitApprovalEvent.args.owner,
+      unlimitedTradeApprovalEvent.args.owner,
       deployment.accounts.users[1].address
     ) ||
     !sameAddress(
-      disabledLimitApprovalEvent.args.spender,
+      unlimitedTradeApprovalEvent.args.spender,
       graduated.target
     ) ||
     !sameAddress(
-      disabledLimitEvent.args.user,
+      unlimitedTradeEvent.args.user,
       deployment.accounts.users[1].address
     ) ||
-    BigInt(disabledLimit?.supplyAfter) !==
-      supplyBeforeDisabledLimit + boughtToken ||
-    disabledLimitSupplyAfter !== BigInt(disabledLimit?.supplyAfter) ||
+    BigInt(unlimitedTrade?.supplyAfter) !==
+      supplyBeforeUnlimitedTrade + boughtToken ||
+    unlimitedTradeSupplyAfter !== BigInt(unlimitedTrade?.supplyAfter) ||
     !equalHash(
-      disabledLimit?.approvalTxHash,
-      disabledLimitApprovalReceipt.hash
+      unlimitedTrade?.approvalTxHash,
+      unlimitedTradeApprovalReceipt.hash
     ) ||
-    !equalHash(disabledLimit?.txHash, disabledLimitReceipt.hash) ||
+    !equalHash(unlimitedTrade?.txHash, unlimitedTradeReceipt.hash) ||
     !equalHash(
-      disabledLimitApprovalTransaction.txHash,
-      disabledLimitApprovalReceipt.hash
+      unlimitedTradeApprovalTransaction.txHash,
+      unlimitedTradeApprovalReceipt.hash
     ) ||
     !equalHash(
-      disabledLimitTransaction.txHash,
-      disabledLimitReceipt.hash
+      unlimitedTradeTransaction.txHash,
+      unlimitedTradeReceipt.hash
     ) ||
-    Number(disabledLimit?.blockNumber) !== disabledLimitReceipt.blockNumber ||
-    Number(disabledLimitTransaction.blockNumber) !==
-      disabledLimitReceipt.blockNumber ||
-    Number(disabledLimitApprovalTransaction.blockNumber) !==
-      disabledLimitApprovalReceipt.blockNumber ||
-    disabledLimitApprovalReceipt.blockNumber > disabledLimitReceipt.blockNumber
+    Number(unlimitedTrade?.blockNumber) !== unlimitedTradeReceipt.blockNumber ||
+    Number(unlimitedTradeTransaction.blockNumber) !==
+      unlimitedTradeReceipt.blockNumber ||
+    Number(unlimitedTradeApprovalTransaction.blockNumber) !==
+      unlimitedTradeApprovalReceipt.blockNumber ||
+    unlimitedTradeApprovalReceipt.blockNumber > unlimitedTradeReceipt.blockNumber
   ) {
-    fail("Sepolia disabled single-trade limit evidence is invalid");
+    fail("Sepolia uncapped-trade evidence is invalid");
   }
   const feeClaimEvidence =
     deployment.graduationVerification.lpFeeDistribution.nodeClaim;

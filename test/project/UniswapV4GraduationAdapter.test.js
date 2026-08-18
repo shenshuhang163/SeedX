@@ -16,13 +16,17 @@ async function mineAfter(seconds) {
   await network.provider.send("evm_mine");
 }
 
-async function deployAdapter(stableIsCurrency0, projectAddress) {
+async function deployAdapter(stableIsCurrency0) {
+  const Project = await ethers.getContractFactory("MockGraduationProject");
   const Stable = await ethers.getContractFactory("MockSixDecimalToken");
+  let project;
   let stable;
-  for (let i = 0; i < 64; i++) {
-    const candidate = await Stable.deploy();
-    if ((BigInt(await candidate.getAddress()) < BigInt(projectAddress)) === stableIsCurrency0) {
-      stable = candidate;
+  for (let i = 0; i < 32; i++) {
+    const projectCandidate = await Project.deploy();
+    const stableCandidate = await Stable.deploy();
+    if ((BigInt(await stableCandidate.getAddress()) < BigInt(await projectCandidate.getAddress())) === stableIsCurrency0) {
+      project = projectCandidate;
+      stable = stableCandidate;
       break;
     }
   }
@@ -58,19 +62,14 @@ async function deployAdapter(stableIsCurrency0, projectAddress) {
     60,
     hookSalt
   );
-  return { stable, permit2, poolManager, positionManager, adapter };
+  return { project, stable, permit2, poolManager, positionManager, adapter };
 }
 
 describe("UniswapV4GraduationAdapter", function () {
   for (const stableIsCurrency0 of [false, true]) {
     it(`creates an adapter-locked USDG position (${stableIsCurrency0 ? "stable0" : "stable1"})`, async function () {
       const [feePayer, outsider] = await ethers.getSigners();
-      const Project = await ethers.getContractFactory("MockGraduationProject");
-      const project = await Project.deploy();
-      const { stable, permit2, poolManager, positionManager, adapter } = await deployAdapter(
-        stableIsCurrency0,
-        await project.getAddress()
-      );
+      const { project, stable, permit2, poolManager, positionManager, adapter } = await deployAdapter(stableIsCurrency0);
 
       const [currency0, currency1] = BigInt(await stable.getAddress()) < BigInt(await project.getAddress())
         ? [await stable.getAddress(), await project.getAddress()]
@@ -157,7 +156,7 @@ describe("UniswapV4GraduationAdapter", function () {
     const curveParamsHash = ethers.id("robinhood-usdg-uniswap-v4");
     const curve = await CurveTable.deploy(
       curveParamsHash,
-      [tokenUnits("0"), tokenUnits("10000000"), tokenUnits("100000000")],
+      [tokenUnits("0"), tokenUnits("30000000"), tokenUnits("300000000")],
       [usd6("0.001"), usd6("0.001"), usd6("0.01")],
       false
     );
@@ -171,12 +170,11 @@ describe("UniswapV4GraduationAdapter", function () {
       altToken: ethers.ZeroAddress,
       tokenName: "SeedX Robinhood USDG",
       tokenSymbol: "SXUSDG",
-      nodeCount: 100,
-      nodePrice: usd6("100"),
+      nodeCount: 150,
+      nodePrice: usd6("200"),
       fOpen: usd6("0.001"),
       nodeSaleDuration: 7 * 24 * 60 * 60,
-      maxNodePurchaseBps: 10_000,
-      maxSingleTradeBps: 100,
+      maxNodesPerAddress: 150,
       nodeVestingCliffDuration: 30 * 24 * 60 * 60,
       nodeVestingTotalDuration: 365 * 24 * 60 * 60,
       governanceVotingPeriod: 1,
@@ -189,7 +187,6 @@ describe("UniswapV4GraduationAdapter", function () {
       sellFeeRate: 20_000,
       profitTaxRate: 100_000,
       minSingleBuy: usd6("1"),
-      maxSingleBuy: usd6("100000"),
       feeFloorBps: 7_000,
       feeNodeBps: 1_500,
       feeIssuerBps: 750,
@@ -201,9 +198,10 @@ describe("UniswapV4GraduationAdapter", function () {
       curveParamsHash
     });
 
-    await stable.mint(issuer.address, usd6("20000"));
+    await stable.mint(issuer.address, usd6("30000"));
     await stable.connect(issuer).approve(await project.getAddress(), ethers.MaxUint256);
     await project.connect(issuer).subscribeNode(100);
+    await project.connect(issuer).subscribeNode(50);
     expect(await stable.decimals()).to.equal(6n);
 
     await stable.mint(feePayer.address, usd6("10"));

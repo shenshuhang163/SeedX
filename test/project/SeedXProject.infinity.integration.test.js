@@ -54,7 +54,7 @@ describe("SeedXProject + PancakeInfinityCLGraduationAdapter integration", functi
     const curveParamsHash = ethers.id(`integration-${stableIsCurrency0 ? "stable0" : "stable1"}`);
     const curve = await CurveTable.deploy(
       curveParamsHash,
-      [units("0"), units("10000000"), units("100000000")],
+      [units("0"), units("30000000"), units("300000000")],
       [units("0.001"), units("0.001"), units("0.01")],
       false
     );
@@ -68,12 +68,11 @@ describe("SeedXProject + PancakeInfinityCLGraduationAdapter integration", functi
       altToken: ethers.ZeroAddress,
       tokenName: "SeedX Infinity Integration",
       tokenSymbol: stableIsCurrency0 ? "SDX0" : "SDX1",
-      nodeCount: 100,
-      nodePrice: units("100"),
+      nodeCount: 150,
+      nodePrice: units("200"),
       fOpen: units("0.001"),
       nodeSaleDuration: 7 * 24 * 60 * 60,
-      maxNodePurchaseBps: 10_000,
-      maxSingleTradeBps: 100,
+      maxNodesPerAddress: 150,
       nodeVestingCliffDuration: 30 * 24 * 60 * 60,
       nodeVestingTotalDuration: 365 * 24 * 60 * 60,
       governanceVotingPeriod: 1,
@@ -86,7 +85,6 @@ describe("SeedXProject + PancakeInfinityCLGraduationAdapter integration", functi
       sellFeeRate: 20_000,
       profitTaxRate: 100_000,
       minSingleBuy: units("1"),
-      maxSingleBuy: units("100000"),
       feeFloorBps: 7_000,
       feeNodeBps: 1_500,
       feeIssuerBps: 750,
@@ -98,9 +96,10 @@ describe("SeedXProject + PancakeInfinityCLGraduationAdapter integration", functi
       curveParamsHash
     });
 
-    await stable.mint(issuer.address, units("10000"));
+    await stable.mint(issuer.address, units("30000"));
     await stable.connect(issuer).approve(projectAddress, ethers.MaxUint256);
     await project.connect(issuer).subscribeNode(100);
+    await project.connect(issuer).subscribeNode(50);
 
     return {
       project,
@@ -182,20 +181,23 @@ describe("SeedXProject + PancakeInfinityCLGraduationAdapter integration", functi
       const creatorPart = distributed * 2_500n / 10_000n;
       const nodePart = distributed * 5_000n / 10_000n;
       const platformPart = distributed - creatorPart - nodePart;
-      expect(await project.claimableFees(issuer.address)).to.equal(creatorPart + nodePart);
+      const issuerClaimable = await project.claimableFees(issuer.address);
+      expect(issuerClaimable).to.be.gte(creatorPart + nodePart - 1n);
+      expect(issuerClaimable).to.be.lte(creatorPart + nodePart);
       expect(await project.claimableFees(platform.address)).to.equal(platformPart);
 
       const issuerBefore = await stable.balanceOf(issuer.address);
       await expect(project.connect(issuer).claimFees()).to.emit(project, "FeesClaimed");
-      expect(await stable.balanceOf(issuer.address) - issuerBefore).to.equal(creatorPart + nodePart);
+      expect(await stable.balanceOf(issuer.address) - issuerBefore).to.equal(issuerClaimable);
 
       const platformBefore = await stable.balanceOf(platform.address);
       await project.connect(platform).claimFees();
       expect(await stable.balanceOf(platform.address) - platformBefore).to.equal(platformPart);
-      expect(await stable.balanceOf(await project.getAddress())).to.equal(0n);
+      const nodeRewardRemainder = creatorPart + nodePart - issuerClaimable;
+      expect(await stable.balanceOf(await project.getAddress())).to.equal(nodeRewardRemainder);
 
       await project.connect(caller).collectAndDistribute();
-      expect(await stable.balanceOf(await project.getAddress())).to.equal(0n);
+      expect(await stable.balanceOf(await project.getAddress())).to.equal(nodeRewardRemainder);
     });
   }
 

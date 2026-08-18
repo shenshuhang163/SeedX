@@ -2,6 +2,12 @@
 pragma solidity ^0.8.24;
 
 contract PlatformMultisig {
+    struct PlatformRevenueClaim {
+        address project;
+        bool claimFees;
+        bool claimTaxes;
+    }
+
     struct Transaction {
         address target;
         uint256 value;
@@ -20,6 +26,10 @@ contract PlatformMultisig {
     uint256 public transactionCount;
     uint256 public configVersion;
 
+    uint256 public constant MAX_PLATFORM_REVENUE_CLAIMS = 32;
+    bytes4 private constant CLAIM_FEES_SELECTOR = bytes4(keccak256("claimFees()"));
+    bytes4 private constant CLAIM_TAXES_SELECTOR = bytes4(keccak256("claimTaxes()"));
+
     event SignerAdded(address indexed signer);
     event SignerRemoved(address indexed signer);
     event SignerReplaced(address indexed oldSigner, address indexed newSigner);
@@ -28,6 +38,14 @@ contract PlatformMultisig {
     event TransactionApproved(uint256 indexed transactionId, address indexed signer, uint256 approvalCount);
     event TransactionExecuted(uint256 indexed transactionId, address indexed executor, bytes result);
     event NativeReceived(address indexed sender, uint256 amount);
+    event PlatformRevenueClaimProcessed(
+        uint256 indexed claimIndex,
+        address indexed project,
+        uint8 indexed revenueType,
+        bool success,
+        bytes result
+    );
+    event PlatformRevenueBatchCompleted(uint256 requestedClaims, uint256 successfulClaims, uint256 failedClaims);
 
     error ZeroAddress();
     error InvalidSignerSet();
@@ -40,6 +58,8 @@ contract PlatformMultisig {
     error ThresholdNotMet();
     error CallFailed(bytes result);
     error StaleTransaction();
+    error InvalidRevenueBatch();
+    error InvalidRevenueClaim(uint256 claimIndex);
 
     modifier onlySigner() {
         if (!isSigner[msg.sender]) revert NotSigner();
@@ -157,6 +177,49 @@ contract PlatformMultisig {
         threshold = newThreshold;
         configVersion += 1;
         emit ThresholdUpdated(oldThreshold, newThreshold);
+    }
+
+    function batchClaimPlatformRevenue(PlatformRevenueClaim[] calldata claims)
+        external
+        onlySelf
+        returns (uint256 successfulClaims, uint256 failedClaims)
+    {
+        uint256 length = claims.length;
+        if (length == 0 || length > MAX_PLATFORM_REVENUE_CLAIMS) revert InvalidRevenueBatch();
+
+        uint256 requestedClaims;
+        for (uint256 i = 0; i < length; i++) {
+            PlatformRevenueClaim calldata claim = claims[i];
+            if (
+                claim.project == address(0) || claim.project.code.length == 0
+                    || (!claim.claimFees && !claim.claimTaxes)
+            ) {
+                revert InvalidRevenueClaim(i);
+            }
+            requestedClaims += (claim.claimFees ? 1 : 0) + (claim.claimTaxes ? 1 : 0);
+        }
+
+        for (uint256 i = 0; i < length; i++) {
+            PlatformRevenueClaim calldata claim = claims[i];
+            if (claim.claimFees) {
+                bool success;
+                bytes memory result;
+                (success, result) = claim.project.call(abi.encodeWithSelector(CLAIM_FEES_SELECTOR));
+                if (success) successfulClaims += 1;
+                else failedClaims += 1;
+                emit PlatformRevenueClaimProcessed(i, claim.project, 0, success, result);
+            }
+            if (claim.claimTaxes) {
+                bool success;
+                bytes memory result;
+                (success, result) = claim.project.call(abi.encodeWithSelector(CLAIM_TAXES_SELECTOR));
+                if (success) successfulClaims += 1;
+                else failedClaims += 1;
+                emit PlatformRevenueClaimProcessed(i, claim.project, 1, success, result);
+            }
+        }
+
+        emit PlatformRevenueBatchCompleted(requestedClaims, successfulClaims, failedClaims);
     }
 
     function getSigners() external view returns (address[] memory) {

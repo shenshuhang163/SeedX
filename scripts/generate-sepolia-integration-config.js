@@ -42,7 +42,10 @@ function buildIntegrationConfig(deployment) {
     scaleTier: {
       name: deployment.params.scaleTierName,
       id: deployment.params.scaleTier,
-      maxSingleTradeBps: deployment.params.maxSingleTradeBps,
+      nodeRaiseTarget: deployment.params.nodeRaiseTarget,
+      defaultNodeCount: deployment.params.nodeCount,
+      defaultNodePrice: deployment.params.nodePrice,
+      maxNodesPerAddress: deployment.params.maxNodesPerAddress,
       nodeSaleDuration: deployment.params.timeConfig.nodeSaleDuration,
       nodeVestingCliffDuration:
         deployment.params.timeConfig.nodeVestingCliffDuration,
@@ -77,8 +80,8 @@ function buildIntegrationConfig(deployment) {
     },
     projectReadApi: {
       pledgePosition: "pledgePosition(address):(uint256,uint256,uint256)",
-      tradeAndVestingConfig:
-        "tradeAndVestingConfig():(uint16,uint256,uint256)",
+      vestingConfig: "vestingConfig():(uint256,uint256)",
+      maxNodesPerAddress: "maxNodesPerAddress():uint256",
       currentPrice: "currentPrice():uint256",
       issuer: "issuer():address",
       curveTable: "curveTable():address",
@@ -86,7 +89,13 @@ function buildIntegrationConfig(deployment) {
       claimableFees: "claimableFees(address):uint256",
       claimableTaxes: "claimableTaxes(address):uint256",
       parameterSource:
-        "Read each Project's frozen maxSingleTradeBps and node vesting durations from tradeAndVestingConfig(); use SeedXPlatform.scaleTiers(scaleTier) only for current Tier defaults."
+        "Read each Project's frozen maxNodesPerAddress and node vesting durations from the Project; use SeedXPlatform.scaleTiers(scaleTier) only for current Tier defaults."
+    },
+    platformRevenue: {
+      batchMethod:
+        "PlatformMultisig.batchClaimPlatformRevenue((address project,bool claimFees,bool claimTaxes)[])",
+      authorization:
+        "Submit a PlatformMultisig self-call and reach the existing signer threshold; at most 32 projects per batch."
     },
     graduationPermissions: {
       triggerGraduation: "issuer-only",

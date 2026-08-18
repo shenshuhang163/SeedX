@@ -29,6 +29,7 @@ const ROOT_FILES = Object.freeze([
 ]);
 const SCRIPT_FILES = Object.freeze([
   "scripts/build-sepolia-handoff.js",
+  "scripts/build-contract-handoff.js",
   "scripts/check-release.js",
   "scripts/create-handoff-zip.py",
   "scripts/deploy-sepolia.js",
@@ -44,6 +45,7 @@ const SCRIPT_FILES = Object.freeze([
   "scripts/lib/uniswap-v4-hook.js"
 ]);
 const DOC_FILES = Object.freeze([
+  "docs/SeedX_Contract_Handoff_20260818.md",
   "docs/SeedX_Sepolia_Testnet_Integration.md",
   "docs/SeedX_Sepolia_Contract_Changes_20260812.md",
   "requirement/requirements1.md"
@@ -146,7 +148,11 @@ This is a keyless, test-only Hardhat verification package for the SeedX contract
 - Points hash: \`${curve.curvePointsHash}\`
 - Stable precision: \`${curve.stableDecimals}\` decimals
 
-This deployment has one canonical \`production-v1\` curve table. The Sepolia Tier intentionally sets \`maxSingleTradeBps=${curve.maxSingleTradeBps}\` to disable the supply-percentage limit for accelerated test execution; this is a test-environment policy and does not change the production curve or its 513-point commitment.
+This deployment has one canonical \`production-v1\` curve table. The protocol has no per-transaction cash cap or supply-percentage cap. Normal balance, allowance, state, slippage, reserve and pledge safety checks still apply.
+
+Every Project must raise exactly 30,000 stable-token units in its node sale: \`nodeCount * nodePrice = 30,000\`. The per-wallet node cap is frozen as \`maxNodesPerAddress\` at creation.
+
+Platform fee and tax revenue can be claimed across up to 32 Projects in one existing-multisig proposal by self-calling \`PlatformMultisig.batchClaimPlatformRevenue(...)\`.
 
 ## Graduation authority
 
