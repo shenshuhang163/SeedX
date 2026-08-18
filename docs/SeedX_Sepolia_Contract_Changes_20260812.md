@@ -1,8 +1,8 @@
 # SeedX Sepolia 合约变更说明（2026-08-12，2026-08-18 协议更新）
 
-本文供前端、后端和部署工程师对接下一次全量新合约。旧项目和旧地址不迁移；部署完成后，所有应用配置、ABI、曲线承诺和索引起始区块必须以该次部署生成的新 handoff 为准。
+本文供前端、后端和部署工程师对接 2026-08-18 已验证的 Sepolia 全量新合约。旧项目和旧地址不迁移；所有应用配置、ABI、曲线承诺和索引起始区块必须以本次部署生成的新 handoff 为准。
 
-> 发布状态：2026-08-18 的交易上限、节点规则、曲线反解和平台聚合领取变更目前是 **predeployment source handoff**，尚未声称部署到 Sepolia。仓库现有 `deployments/sepolia.json` 只证明 2026-08-15 的历史部署，不能作为本轮源码的地址或链上验收证据。新部署必须生成新的 protocol version、source hash、地址、起始区块和回执后才能切换应用。
+> 发布状态：**VERIFIED LIVE**。Protocol version 为 `seedx_sepolia_20260818_8182b971`，source bundle hash 为 `0x8182b97160361636824803846fc3cd133b42c11819d556e2c1c561da2b2ca276`，deployment start block 为 `11514481`。`liveAcceptanceVerified` 和 `graduationVerified` 均为 `true`，只读 `verify:sepolia` 已重验 46 笔关键交易回执与事件。
 
 ## 1. Standard Production Curve V1
 
@@ -92,7 +92,7 @@ productionTable = true
 - 协议 ABI 和执行路径已完全删除 `maxSingleTradeBps`、`maxSingleBuy`、`SingleTradeLimit` 以及普通买入、普通卖出、质押加仓的现金/供应量比例上限。测试网和生产代码使用同一语义，不存在环境 sentinel 或生产 1% 默认值。
 - 仍保留余额、授权、生命周期状态、`minSingleBuy`、曲线定价、滑点、现金储备不变量、质押 20% 自付比例、70% 总质押率及整数定义域/溢出检查。这些是安全或偿付约束，不是人为单笔购买数量限制。
 - `CurveTable.tokensForCash()` 与 `ChunkedCurveTable.tokensForCash()` 改为一次顺序遍历定位现金落入的曲线区间，只在最终分段或 tail 内局部二分；不再为二分的每个候选供应量反复从起点积分 513 点。优化保持与原算法逐 wei 等价。
-- 本地回归中，GMT2 同类状态下 1,000 stable 的反解执行 Gas 为 `617,436`，跨完整 513 点并进入 tail 的最坏曲线覆盖用例为 `5,434,237`，`cashAmount=uint256.max` 的生产 tail 反解在 6/18 位稳定币表上分别为 `1,399,012` / `1,406,048`；完整 Project 路径的 `buy(100,000 stable)`、`pledgeBuy(250,000,000 Token)` 与全余额 `sell` 分别为 `10,760,332`、`7,411,260`、`7,321,864` Gas，均低于 [EIP-7825](https://eips.ethereum.org/EIPS/eip-7825) 的 `16,777,216` 单交易 Gas 上限。这是 predeployment 测试结果；目标链部署后仍须对真实状态重新 estimate 并执行回执验收。
+- 本地回归中，GMT2 同类状态下 1,000 stable 的反解执行 Gas 为 `617,436`，跨完整 513 点并进入 tail 的最坏曲线覆盖用例为 `5,434,237`，`cashAmount=uint256.max` 的生产 tail 反解在 6/18 位稳定币表上分别为 `1,399,012` / `1,406,048`；完整 Project 路径的 `buy(100,000 stable)`、`pledgeBuy(250,000,000 Token)` 与全余额 `sell` 分别为 `10,760,332`、`7,411,260`、`7,321,864` Gas，均低于 [EIP-7825](https://eips.ethereum.org/EIPS/eip-7825) 的 `16,777,216` 单交易 Gas 上限。Sepolia 真实状态另已完成两笔 1,000 USDGTest 普通买入，回执 Gas 分别为 `1,019,412` 与 `1,016,612`；150% 交易前 Supply 的质押买入使用 `12,000,000` 显式 limit，receipt Gas 为 `7,245,464`。
 
 ## 4. 节点创建与认购规则
 
@@ -143,22 +143,18 @@ productionTable = true
 - 后端创建预览和交易参数校验必须删除 `tenXSupply = 10 * openingSupply` 及“该点价格必须等于 `10 * F_open`”断言，改用 CurveTable 固定 `x2`、`S_ref` 与实际积分输出。
 - 事件索引器应从新部署的 `deploymentStartBlock` 重新同步，不得把旧项目事件与新项目状态合并。
 
-## 9. 下一次 Sepolia 部署验收边界
+## 9. 2026-08-18 Sepolia 部署与验收结果
 
-- 曲线：从脚本重新生成 513 点，逐项校验 `paramsHash` / `pointsHash`、`finalized=true`、`productionTable=true` 和 `x1` / `x2` / `S_ref` / main 外推锚点。
-- Tier：校验不再存在交易上限字段；校验 `nodeSaleDuration=7 days`、vesting 加速时长以及创建后 Project 的固化值；创建真实 Project，避免只验证 `setScaleTier()`。
-- 创建：部署脚本固定创建 SXSN=`100 * 300`、SXSG=`150 * 200`、SXSR=`200 * 150`，断言募集额均严格为 30,000 stable；SXSN 保持 NodeSale，SXSG 由 UserA 按 `100 + 50` 完成，SXSR 由 UserD 按 `100 + 100` 完成。另保存非 30,000 组合的历史 `eth_call` 回滚证据，不发送失败交易。
-- 交易：执行跨 shoulder/main/tail 的大额买入、全部可卖余额卖出及大额质押加仓；不得出现人为单笔上限错误。逐 wei 对比优化前后的曲线反解结果，并记录 provider 原始 estimate、显式 Gas limit 与真实 receipt Gas。大于交易前 Supply 的质押买入以 `12,000,000` Gas 先 static call、再发送；若 Hardhat EDR 保守 estimate 超过 EIP-7825 cap，但显式调用成功且 receipt 低于 limit/cap，以成功 receipt 为验收依据并记录 fallback 原因。
-- 平台收益：SXSG、SXSR 各执行普通 1,000 stable 买入并产生平台 fee；Owner submit、UserA approve 的同一 Multisig self-call 聚合领取两项目 fee，链上 verifier 复核事件、两个项目在执行区块的清零状态和 Multisig 精确余额增量。单项失败隔离由本地真实 Project 集成测试覆盖。
-- 节点窗口：校验 `nodeSaleDeadline` 与 Project 初始化区块时间及冻结时长一致，并验证后续 Tier 更新不追溯。
-- 毕业：校验 outsider `triggerGraduation()` 返回 `Unauthorized`、issuer 发起成功、notice 后非 issuer `executeGraduation()` 成功。
-- SXSG 节点由 UserA、SXSR 节点由 UserD 在各自 `maxNodesPerAddress` 范围内认购；Owner 仅作为 issuer，节点身份与发行人身份分离。
-- 毕业验证执行真实 Uniswap v4 双向 Swap、`collectAndDistribute()` 和 UserA 的 `claimFees()`；分别断言 Owner/UserA/PlatformMultisig 的增量对应 creator/node/platform 分配。
-- 需要重新部署优化后的 `ChunkedCurveTable`（按相同生产曲线参数重新生成并登记）、`SeedXProjectRules`、`SeedXProject` implementation、`SeedXPlatform`、`PlatformMultisig`，以及发布架构中与新 Platform/Project 地址绑定的 Adapter/Hook。旧 curve table、clone 与 Multisig 不可原地升级获得本轮运行时逻辑。
-- 新部署完成后，新的部署 manifest 必须记录上述参数、commitment、调用者和交易回执；只读 verifier 再次核验链上最终状态。在此之前不得把现有 `deployments/sepolia.json` 标记为本轮发布证据。
+- 核心地址：Platform `0xaFC9Ac19E6591016e0dC774D0d3e0094de7337fE`，Multisig `0x379BCE69A135cd63f9C6E58ff74f8c1FE52b20e2`，CurveTable `0xF06aF5C8686E77F5c4A3A9409116daf017E3A891`，Adapter `0xAFAbA632ae0cf52387Cd5A87De69376A384BE1Aa`，Hook `0x0E9A4E4AAef3063cbD5F306B632eDa1eC0186200`。
+- 曲线：513 点表已 finalized/registered，`paramsHash=0xbd23b22ade5f31641d915eb93fc53a8aa8b6f0e8b8d129bcd2c126f27b7b0fa5`，`pointsHash=0x93ac31994dc4f06bfb771adad1c31638b80e6148666b0e144b2ce754ffd1258b`。
+- 创建：SXSN=`100 * 300` 保持 NodeSale（`0x688702dEEf3f98Bd4D0C37AA2b1EAc8cBafA85e7`）；SXSG=`150 * 200` 由 UserA 按 `100 + 50` 完成（`0x477b2A400213677A19C692D6d34ebE74dDC3fAbA`）；SXSR=`200 * 150` 由 UserD 按 `100 + 100` 完成（`0x7A467958DBE810E6Cf4d7310Ba0fA864153e4d52`）。区块 `11514520` 的历史 `eth_call` 证明 `100 * 200` 被拒绝，没有广播必然回滚的交易。
+- 交易：SXSG 与 SXSR 各完成单笔 `1,000 USDGTest` 普通买入，receipt Gas 分别为 `1,019,412` 和 `1,016,612`。SXSG 还完成相对交易前 Supply `150%` 的质押买入，`12,000,000` Gas static call 成功，provider estimate `7,514,707`，receipt Gas `7,245,464`，区块 `11514556`。
+- 平台收益：Owner submit、UserA 第二签执行同一 Multisig self-call，两个 Project 各领取 `1.5 USDGTest` fee；2 项成功、0 项失败，claimable 清零，Multisig 精确增加 `3 USDGTest`。
+- 毕业：issuer/Owner 在区块 `11514564` 发起，notice 后非 issuer 的 UserC 在区块 `11514566` 执行；随后完成真实 Uniswap v4 双向 Swap、第三方 LP 增减、`collectAndDistribute()` 和 UserA `claimFees()`。
+- 校验：新 manifest 已记录参数、commitment、地址、调用者和回执；只读 verifier 对 46 笔关键交易及最终状态通过。旧 curve table、clone 与 Multisig 仍不可原地升级获得本轮逻辑。
 
 ## 10. Handoff 安全边界
 
 - handoff ZIP 是 keyless 包，不包含 `deployments/sepolia-test-accounts.json`、私钥、助记词或 keystore。
 - 编译、单元测试和只读 Sepolia 验证不需要私钥；部署和交易脚本需要通过独立的内部密钥渠道获得测试凭据。
-- predeployment handoff 只提供源码、ABI、测试和变更说明，不包含伪造或复用的最新地址。链上部署完成后再生成包含新 manifest 与集成配置的部署 handoff；任何 handoff 均不应接收部署私钥。
+- 已验证 live handoff 包含本次公开 manifest、integration config、源码、ABI、测试和变更说明；不包含测试账户文件、progress/fork 文件或任何部署私钥。

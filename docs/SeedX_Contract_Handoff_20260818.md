@@ -1,14 +1,42 @@
-# SeedX 合约 Predeployment Handoff（2026-08-18）
+# SeedX 合约 Sepolia Verified Handoff（2026-08-18）
 
 ## 状态与范围
 
-本交接说明对应 2026-08-18 合约源码候选版本，仅覆盖 Solidity 合约、合约测试、部署/校验脚本、根 ABI 与交接文档。
+本交接说明对应已于 2026-08-18 部署并完成链上校验的 Ethereum Sepolia 合约版本，仅覆盖 Solidity 合约、合约测试、部署/校验脚本、根 ABI 与交接文档。
 
-- 状态：`PREDEPLOYMENT`，没有为本轮变更声明任何新链上地址或交易回执。
-- 仓库现有 `deployments/sepolia.json`：2026-08-15 旧协议的历史证据，不能证明本轮源码已部署。
+- 状态：`VERIFIED_LIVE`，`liveAcceptanceVerified=true` 且 `graduationVerified=true`。
+- Protocol version：`seedx_sepolia_20260818_8182b971`。
+- Source bundle hash：`0x8182b97160361636824803846fc3cd133b42c11819d556e2c1c561da2b2ca276`。
+- Deployment start block：`11514481`；46 笔关键交易回执/事件已由只读 `verify:sepolia` 重验，验收回执范围至区块 `11514586`。
+- `deployments/sepolia.json` 和 `config/sepolia-integration.json` 是本轮公开地址、起始区块与链上证据的单一真相源。
 - 前端和后端业务代码未在本轮修改；下面列出其接包后必须完成的 ABI 与调用配合。
 - 生产曲线形状不变：继续使用 absolute `seedx-absolute-endpoint-normalized-tanh-v1`、513 点 finalized 表和既有参数承诺规则。
 - 旧 Project clone、旧 Platform 和旧 PlatformMultisig 不升级、不迁移、不改变行为。
+
+### 已验证地址
+
+| 合约/项目 | Sepolia 地址 |
+| --- | --- |
+| USDGTest | `0xc21Ce8039312D91dCbe1632D0fB8bed5C1d078A4` |
+| CurveTableRegistry | `0x5638237af213032D7bAfBD9F5632f4eFc5748Ffc` |
+| ChunkedCurveTable | `0xF06aF5C8686E77F5c4A3A9409116daf017E3A891` |
+| SeedXProjectRules | `0xb94Fb0b7110453EA88cb4a203A90266A5852C461` |
+| SeedXProject implementation | `0xB8cfa8050B66D23C97cd3eC82b4b5d3BAFf4D710` |
+| PlatformMultisig | `0x379BCE69A135cd63f9C6E58ff74f8c1FE52b20e2` |
+| SeedXPlatform | `0xaFC9Ac19E6591016e0dC774D0d3e0094de7337fE` |
+| UniswapV4GraduationAdapter | `0xAFAbA632ae0cf52387Cd5A87De69376A384BE1Aa` |
+| SeedXUniswapV4Hook | `0x0E9A4E4AAef3063cbD5F306B632eDa1eC0186200` |
+| SXSN `100 * 300` | `0x688702dEEf3f98Bd4D0C37AA2b1EAc8cBafA85e7` |
+| SXSG `150 * 200` | `0x477b2A400213677A19C692D6d34ebE74dDC3fAbA` |
+| SXSR `200 * 150` | `0x7A467958DBE810E6Cf4d7310Ba0fA864153e4d52` |
+
+### 关键链上验收
+
+- SXSG：UserB 在区块 `11514546` 单笔买入 `1,000 USDGTest`，Gas estimate/limit/receipt 分别为 `1,042,805 / 1,405,646 / 1,019,412`，tx `0xc173f744ad623ade08391391e2becb635ff9441ec1a60d3ca99a273e3a0ff0d5`。
+- SXSR：UserC 在区块 `11514549` 单笔买入 `1,000 USDGTest`，Gas estimate/limit/receipt 分别为 `1,039,961 / 1,401,949 / 1,016,612`，tx `0xf732c943be4f37f0ec0b0706475ac43e711dff0f6e4931d53695b05f7a8438f4`。
+- 两项目分别产生 `1.5 USDGTest` 平台 fee。Owner 在区块 `11514550` submit，UserA 在区块 `11514551` 第二签并执行 Multisig self-call；2 项成功、0 项失败，两项目 fee/tax claimable 清零，Multisig 精确增加 `3 USDGTest`。
+- SXSG 完成相对交易前 Supply 的 `150%` 质押买入：显式 `12,000,000` Gas static call 成功，provider estimate `7,514,707`，receipt Gas `7,245,464`，低于显式 limit 和 `16,777,216` cap；区块 `11514556`，tx `0xb91e6a5048e99f90f6bf1afc018d27a5842999453525ce5d1e8c02e58252284f`。
+- Project issuer/Owner `0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92` 在区块 `11514564` 发起毕业；notice 到期后，非 issuer 的 UserC `0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F` 在区块 `11514566` 执行毕业。
 
 ## 协议变更
 
@@ -51,7 +79,7 @@
 | 完整 Project 全余额 `sell`，跨 tail/main/shoulder | `7,321,864` |
 | EIP-7825 单交易上限 | `16,777,216` |
 
-以上为本地 predeployment 证据。目标链验收仍必须在真实部署状态上执行 estimate 和成功交易，不能仅依赖单测数值。
+上表为本地回归证据；上文同时记录了真实 Sepolia 的 1,000 stable 买入与 150% Supply 质押买入回执，链上结果已由只读 verifier 复核。
 
 ### 3. 固定节点募集额与地址上限
 
@@ -143,16 +171,16 @@ batchClaimPlatformRevenue(PlatformRevenueClaim[] claims)
 - 索引聚合领取事件并允许仅重试失败 action。
 - 曲线预览继续使用固定绝对锚点；不得使用 `2 * S_open` / `10 * S_open` 代替 `x2` / `S_ref`。
 
-## 重新部署与验收门禁
+## 已完成的重新部署与验收
 
-为获得本轮行为，至少需要部署/配置：
+本轮已部署/配置：
 
 - 优化后的 finalized `ChunkedCurveTable` 并在 Registry 登记；参数与点 hash 应按目标稳定币精度重新生成，曲线数学形状不变；
 - `SeedXProjectRules`、`SeedXProject` implementation、`SeedXPlatform`、`PlatformMultisig`；
 - 发布架构中绑定新 Platform/Project/Multisig 地址的 Adapter/Hook；
 - 新 Project 实例和 Tier。
 
-验收至少覆盖：
+已完成的验收覆盖：
 
 1. 编译、全量单测、ABI 导出和 source/hash 一致性检查；
 2. Sepolia 部署固定提供 SXSN=`100 * 300`（保持 NodeSale）、SXSG=`150 * 200`（UserA `100 + 50` 完成）和 SXSR=`200 * 150`（UserD `100 + 100` 完成）；非 30,000 stable 组合保存 `eth_call` 拒绝证据；
@@ -162,4 +190,4 @@ batchClaimPlatformRevenue(PlatformRevenueClaim[] claims)
 6. 曲线 `paramsHash` / `pointsHash` / point count / finalized / production flag 与生成器一致；
 7. 新 manifest 记录新地址、protocol version、source bundle hash、deployment start block 与关键回执，再执行只读链上 verifier。
 
-在第 7 项完成前，本包只能标记为 predeployment，不能作为“当前测试网已经部署”的证明。
+上述 7 项已全部完成。本文与新 `deployments/sepolia.json` 可作为当前 Sepolia 已部署且已验证的交接证据；前后端切换时仍必须使用同一 protocol version、source hash、ABI 和 integration config。

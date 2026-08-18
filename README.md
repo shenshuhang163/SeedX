@@ -1,8 +1,18 @@
 # SeedX contracts
 
 This repository contains the reproducible contract source and test toolchain for
-SeedX. The 2026-08-18 source is a predeployment candidate for the next Ethereum
-Sepolia release:
+SeedX. The 2026-08-18 source is deployed and verified on Ethereum Sepolia as:
+
+- protocol version `seedx_sepolia_20260818_8182b971`
+- source bundle hash `0x8182b97160361636824803846fc3cd133b42c11819d556e2c1c561da2b2ca276`
+- deployment start block `11514481`
+- SeedXPlatform `0xaFC9Ac19E6591016e0dC774D0d3e0094de7337fE`
+- PlatformMultisig `0x379BCE69A135cd63f9C6E58ff74f8c1FE52b20e2`
+- SXSN `0x688702dEEf3f98Bd4D0C37AA2b1EAc8cBafA85e7`
+- SXSG `0x477b2A400213677A19C692D6d34ebE74dDC3fAbA`
+- SXSR `0x7A467958DBE810E6Cf4d7310Ba0fA864153e4d52`
+
+The release includes:
 
 - production-v1 absolute 513-point curve with deterministic commitments
 - no cash-denominated or supply-percentage buy/sell/pledge transaction cap
@@ -17,10 +27,17 @@ Sepolia release:
 - Uniswap v4 graduation adapter and SeedX hook
 - zero-cost transfer accounting for profit-tax calculation
 
-The checked-in `deployments/sepolia.json` is historical evidence for the prior
-2026-08-15 deployment. It is not a deployment record for the current source.
-A new protocol version, source hash, addresses and integration config must be
-generated only after the next deployment and chain verification.
+The checked-in `deployments/sepolia.json` and
+`config/sepolia-integration.json` are the public source of truth for this
+release. The read-only verifier revalidated 46 critical transaction receipts
+and events spanning blocks `11514481` through `11514586`.
+
+Live acceptance included ordinary 1,000 USDGTest buys on both SXSG and SXSR,
+one multisig self-call batch that collected both projects' platform fees, a
+150%-of-prior-Supply pledge buy using a successful 12,000,000 Gas static call
+and transaction (`7,514,707` estimate, `7,245,464` receipt Gas), an
+issuer-triggered graduation at block `11514564`, and permissionless execution
+by a different account at block `11514566` after notice expiry.
 
 ## Clean verification
 
@@ -34,10 +51,10 @@ npm run build
 node scripts/check-release.js
 ```
 
-`verify:sepolia` remains a read-only verifier and does not require a private
-key, but the current source intentionally fails its historical source-hash
-gate. Audit the old manifest only from its matching historical checkout; after
-redeployment, regenerate the manifest before running the verifier here.
+`verify:sepolia` is a read-only verifier and does not require a private key. It
+checks current source/deployment identity, bytecode and dependency integrity,
+curve commitments, project configuration, historical receipts/events and the
+graduation invariants recorded in the manifest.
 
 The exact deployed lockfile has zero production dependency vulnerabilities
 under `npm audit --omit=dev`. The aggregate `npm run check:release` command also
@@ -71,15 +88,16 @@ frozen in the Project. Platform revenue remains accounted per Project, while
 the PlatformMultisig can claim fees/taxes from up to 32 projects in one approved
 self-call batch with per-action failure isolation.
 
-These changes are ABI-breaking and require a newly generated/deployed
+These ABI-breaking changes were deployed with a newly generated
 ChunkedCurveTable plus new Rules, Project implementation, Platform and
-PlatformMultisig deployments (and address-bound Adapter/Hook components in the
-release architecture). Existing Project clones are unchanged.
+PlatformMultisig deployments and address-bound Adapter/Hook components.
+Existing Project clones remain unchanged.
 
 `deployments/robinhood-testnet.json` records an earlier, different source
 bundle. Its verification and handoff commands are historical and are not
 release evidence for the current Sepolia source bundle or Robinhood mainnet. The
 `check:robinhood-mainnet` command is an external-dependency preflight only.
 
-See `docs/SeedX_Contract_Handoff_20260818.md` for the predeployment handoff and
-`docs/SeedX_Sepolia_Testnet_Integration.md` for the deployment/integration gate.
+See `docs/SeedX_Contract_Handoff_20260818.md` for the verified live handoff and
+`docs/SeedX_Sepolia_Testnet_Integration.md` for the current integration
+addresses and acceptance evidence.

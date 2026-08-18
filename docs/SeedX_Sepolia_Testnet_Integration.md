@@ -1,8 +1,25 @@
 # SeedX Ethereum Sepolia 测试网对接说明
 
-本文描述 2026-08-18 合约源码的下一次 Sepolia 对接要求。
+本文描述 2026-08-18 已验证 Sepolia 合约发布的对接要求。
 
-> 当前状态：**predeployment**。交易上限删除、节点募集规则、曲线反解优化和平台聚合领取尚未声明已部署到 Sepolia。仓库现有 `deployments/sepolia.json` 是 2026-08-15 旧协议的历史链上证据，不得把其中地址、protocol version、source hash 或起始区块用于本轮源码。新部署完成并通过链上验收后，部署工程师必须生成新的 manifest 和 integration config。
+> 当前状态：**VERIFIED LIVE**。Protocol version 为 `seedx_sepolia_20260818_8182b971`，source bundle hash 为 `0x8182b97160361636824803846fc3cd133b42c11819d556e2c1c561da2b2ca276`，deployment start block 为 `11514481`。`liveAcceptanceVerified=true`、`graduationVerified=true`，只读 `verify:sepolia` 已复核 46 笔关键交易回执/事件。
+
+## 当前 Sepolia 地址
+
+| 合约/项目 | 地址 |
+| --- | --- |
+| USDGTest | `0xc21Ce8039312D91dCbe1632D0fB8bed5C1d078A4` |
+| CurveTableRegistry | `0x5638237af213032D7bAfBD9F5632f4eFc5748Ffc` |
+| ChunkedCurveTable | `0xF06aF5C8686E77F5c4A3A9409116daf017E3A891` |
+| SeedXProjectRules | `0xb94Fb0b7110453EA88cb4a203A90266A5852C461` |
+| SeedXProject implementation | `0xB8cfa8050B66D23C97cd3eC82b4b5d3BAFf4D710` |
+| PlatformMultisig | `0x379BCE69A135cd63f9C6E58ff74f8c1FE52b20e2` |
+| SeedXPlatform | `0xaFC9Ac19E6591016e0dC774D0d3e0094de7337fE` |
+| UniswapV4GraduationAdapter | `0xAFAbA632ae0cf52387Cd5A87De69376A384BE1Aa` |
+| SeedXUniswapV4Hook | `0x0E9A4E4AAef3063cbD5F306B632eDa1eC0186200` |
+| SXSN `100 * 300` | `0x688702dEEf3f98Bd4D0C37AA2b1EAc8cBafA85e7` |
+| SXSG `150 * 200` | `0x477b2A400213677A19C692D6d34ebE74dDC3fAbA` |
+| SXSR `200 * 150` | `0x7A467958DBE810E6Cf4d7310Ba0fA864153e4d52` |
 
 ## 本轮合约边界
 
@@ -30,7 +47,7 @@
 
 本仓库本轮只修改合约侧源码、测试、根 `abi/` 与交接文档，不修改前后端业务代码。前后端接包后必须完成：
 
-- 从同一 predeployment handoff 的根 `abi/` 覆盖各自 ABI 副本并重新生成类型绑定；不要手工沿用旧 tuple 顺序。
+- 从同一 verified live handoff 的根 `abi/` 覆盖各自 ABI 副本并重新生成类型绑定；不要手工沿用旧 tuple 顺序。
 - `SeedXPlatform.ScaleTierConfig` / `setScaleTier(...)` 删除旧交易比例字段；更新所有 encode、decode、缓存模型和表单映射。
 - `SeedXPlatform.CreateProjectParams` 删除旧最大买入额字段并新增 `maxNodesPerAddress`；创建预览和提交前严格校验 `nodeCount * nodePrice == 30,000 * stableUnit`。
 - `SeedXProject` 使用 `vestingConfig()` 读取 cliff 与总 vesting 周期；删除旧交易上限 getter 和错误解码。
@@ -40,7 +57,7 @@
 - 毕业发起按钮必须同时满足毕业条件与 `connectedWallet == issuer`；毕业执行不增加 issuer 限制。
 - 后端创建预览不得派生 `10 * S_open` 价格锚点；2x/10x 展示仍使用生产曲线固定 `x2=60,000,000` 与 `S_ref=300,000,000`。
 
-## 部署与验收顺序
+## 已完成的部署与验收
 
 使用 Node.js `20.20.2`：
 
@@ -52,21 +69,21 @@ npm run build
 node scripts/check-release.js
 ```
 
-predeployment handoff 不需要私钥，也不包含新合约地址。获得部署授权后应按以下顺序完成：
+本轮已按以下顺序完成：
 
-1. 根据目标稳定币实际 `decimals()` 重新生成生产曲线点与 hash，部署并 finalize CurveTable。
-2. 部署新版 Rules/Project implementation/Multisig/Platform 及匹配的 Adapter/Hook，配置 Tier；不得复用旧 clone 或旧 Multisig 地址。
-3. 部署脚本创建三个明确配置的真实 Project：SXSN=`100 * 300` 且保持 NodeSale；SXSG=`150 * 200`，UserA 以 `100 + 50` 完成认购；SXSR=`200 * 150`，UserD 以 `100 + 100` 完成认购。脚本另以 `eth_call` 证明 `100 * 200` 被拒绝，不广播必然回滚的交易。
-4. UserB 对 SXSG、UserC 对 SXSR 分别执行普通 `1,000 USDGTest` 买入。每笔买入先读取 `estimateGas`，再以 30% 加固定缓冲生成交易 Gas limit；manifest 记录 estimate、limit、receipt gas、Supply/Token/平台费增量。
-5. 两个 Project 均产生平台 fee 后，Owner 向 PlatformMultisig 提交以 Multisig 自身为 target 的批量领取，UserA 第二签触发执行。脚本和 verifier 必须验证两个 `FeesClaimed`、两个成功处理事件、零失败、两项目该区块后的 fee/tax claimable 均为零，以及 Multisig 稳定币精确增加两项 fee 之和。单项失败隔离继续由合约集成测试覆盖。
-6. 大于交易前 Supply 的 SXSG 质押买入先以明确的 `12,000,000` Gas limit 执行 `staticCall`，再以同一 limit 发送交易；manifest 同时记录 provider 原始 estimate、limit、receipt gas、`16,777,216` cap 和 fallback 原因。当 Hardhat EDR 给出超过 cap 的保守估算但显式 static call 与交易均成功时，以低于 limit/cap 的成功 receipt 为验收依据。随后验证 outsider 发起毕业被拒绝、issuer 发起成功、notice 后另一账户执行成功，并完成真实 AMM 双向 Swap、手续费收集与分配。
-7. 生成新的 deployment manifest、integration config、source bundle hash、deployment start block 与上述全部地址、交易和历史区块状态证据，再运行只读链上 verifier。
+1. 按 6 位 `USDGTest` 生成、部署并 finalize 513 点 CurveTable；`paramsHash` 和 `pointsHash` 与生成器一致。
+2. 部署新 Rules/Project implementation/Multisig/Platform 及匹配 Adapter/Hook，配置 Tier，未复用旧 clone 或旧 Multisig。
+3. 创建 SXSN=`100 * 300` 并保持 NodeSale；SXSG=`150 * 200` 由 UserA 以 `100 + 50` 完成认购；SXSR=`200 * 150` 由 UserD 以 `100 + 100` 完成认购。区块 `11514520` 的 `eth_call` 证明 `100 * 200` 被拒绝，未广播必然回滚的交易。
+4. UserB 对 SXSG 单笔买入 `1,000 USDGTest`：estimate/limit/receipt Gas 为 `1,042,805 / 1,405,646 / 1,019,412`，区块 `11514546`。UserC 对 SXSR 单笔买入 `1,000 USDGTest`：`1,039,961 / 1,401,949 / 1,016,612`，区块 `11514549`。
+5. 两个 Project 各产生 `1.5 USDGTest` 平台 fee。Owner 在区块 `11514550` submit，UserA 在区块 `11514551` 第二签执行 Multisig self-call；2 项成功、0 项失败，两项目 claimable 清零，Multisig 精确增加 `3 USDGTest`。
+6. SXSG 完成交易前 Supply `150%` 的质押买入：`12,000,000` Gas static call 成功，provider estimate `7,514,707`，receipt Gas `7,245,464`，区块 `11514556`。Issuer/Owner 在区块 `11514564` 发起毕业，notice 到期后非 issuer UserC 在区块 `11514566` 执行；随后完成真实 AMM 双向 Swap、第三方 LP 增减、手续费收集与分配。
+7. 新 manifest、integration config、source hash、起始区块、地址与历史回执证据已生成；只读 verifier 对 46 笔关键交易全部通过。
 
-只有第 7 步全部通过后，前后端才能切换到新地址。现有 `verify:sepolia` 对旧 manifest 的成功不构成本轮发布证明。
+上述 7 步已全部通过。前后端可按本文与新 integration config 切换到新地址；不得混用旧 protocol version、ABI 或起始区块。
 
 ## 数据与密钥边界
 
-- predeployment handoff 是 keyless 包，仅包含源码、ABI、测试、脚本、说明和校验结果，不包含私钥、助记词、keystore 或测试账户凭据。
-- 新部署地址和交易哈希只能由部署产物生成，不在本文硬编码。
+- verified live handoff 是 keyless 包，包含公开 manifest、integration config、源码、ABI、测试、脚本、说明和校验结果，不包含私钥、助记词、keystore、progress/fork 文件或测试账户凭据。
+- 本文中的地址来自本次已验证部署产物；完整交易哈希、事件和历史状态证据以 `deployments/sepolia.json` 为准。
 - 前后端运行时应以新部署后的公共配置接口/manifest 为单一地址真相源。
 - 本仓库的跨链桥仍是前后端 Relay 集成，不属于本轮 Solidity 修改范围。
