@@ -130,6 +130,7 @@ This is a keyless, test-only Hardhat verification package for the SeedX contract
 - USDGTest (6 decimals): \`${contracts.usdGTest}\`
 - Node-sale project SXSN: \`${contracts.demoNodeSaleProjectSXSN}\`
 - Graduation project SXSG: \`${contracts.demoGraduationProjectSXSG}\`
+- Trading/revenue acceptance project SXSR: \`${contracts.demoTradingRevenueProjectSXSR}\`
 - Uniswap v4 graduation adapter: \`${contracts.uniswapV4GraduationAdapter}\`
 - SeedX Uniswap v4 Hook: \`${contracts.seedXUniswapV4Hook}\`
 - CurveTableRegistry: \`${contracts.curveTableRegistry}\`
@@ -154,9 +155,19 @@ Every Project must raise exactly 30,000 stable-token units in its node sale: \`n
 
 Platform fee and tax revenue can be claimed across up to 32 Projects in one existing-multisig proposal by self-calling \`PlatformMultisig.batchClaimPlatformRevenue(...)\`.
 
+## Live acceptance evidence
+
+- SXSN is an explicit \`100 x 300\` Project and remains in NodeSale.
+- SXSG is an explicit \`150 x 200\` Project; UserA completed its node sale as \`100 + 50\`.
+- SXSR is an explicit \`200 x 150\` Project; UserD completed its node sale as \`100 + 100\`.
+- SXSG and SXSR each have a confirmed ordinary \`1,000 USDGTest\` buy sent with an estimate-derived gas limit. The receipt gas usage and token/fee deltas are recorded in \`deployments/sepolia.json\`.
+- The greater-than-100% uncapped SXSG pledge-buy first passes \`staticCall\` with an explicit \`12,000,000\` gas limit. Its provider raw estimate, explicit limit, successful receipt usage, EIP-7825 cap and fallback reason are all recorded; the successful receipt below the cap is authoritative when Hardhat EDR reports a conservative over-cap estimate.
+- Owner submitted one PlatformMultisig self-call and UserA supplied the threshold approval. The same execution claimed both Projects' platform fees, cleared both fee claimables at that block, and increased the Multisig USDGTest balance by the exact claimed sum.
+- A non-\`30,000\` node raise is recorded as a reproducible historical \`eth_call\` rejection; no reverting transaction was broadcast.
+
 ## Graduation authority
 
-Only the Project issuer returned by \`issuer()\` may call \`triggerGraduation()\`. For both packaged demo projects the issuer is \`${deployment.accounts.owner.address}\`. Once the notice period has elapsed, \`executeGraduation()\` remains permissionless when its on-chain conditions are satisfied.
+Only the Project issuer returned by \`issuer()\` may call \`triggerGraduation()\`. For all three packaged demo projects the issuer is \`${deployment.accounts.owner.address}\`. Once the notice period has elapsed, \`executeGraduation()\` remains permissionless when its on-chain conditions are satisfied.
 
 ## Official Uniswap v4 Sepolia dependencies
 

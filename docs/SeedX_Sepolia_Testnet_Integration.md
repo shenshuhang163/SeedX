@@ -56,11 +56,11 @@ predeployment handoff 不需要私钥，也不包含新合约地址。获得部�
 
 1. 根据目标稳定币实际 `decimals()` 重新生成生产曲线点与 hash，部署并 finalize CurveTable。
 2. 部署新版 Rules/Project implementation/Multisig/Platform 及匹配的 Adapter/Hook，配置 Tier；不得复用旧 clone 或旧 Multisig 地址。
-3. 创建真实 Project，覆盖 `100 * 300`、`150 * 200`、`200 * 150` 和非法募集额/非法地址节点上限。
-4. 执行跨 shoulder、main、tail 的大额买入、卖出和质押路径，记录 estimateGas 与成功回执；逐 wei 比对曲线反解。
-5. 在至少两个 Project 产生平台 fees/taxes，通过一次 Multisig self-call 提案聚合领取，并验证单项失败隔离。
-6. 验证 outsider 发起毕业被拒绝、issuer 发起成功、notice 后另一账户执行成功；完成真实 AMM 双向 Swap、手续费收集与分配。
-7. 生成新的 deployment manifest、integration config、source bundle hash、deployment start block 与关键交易证据，再运行只读链上 verifier。
+3. 部署脚本创建三个明确配置的真实 Project：SXSN=`100 * 300` 且保持 NodeSale；SXSG=`150 * 200`，UserA 以 `100 + 50` 完成认购；SXSR=`200 * 150`，UserD 以 `100 + 100` 完成认购。脚本另以 `eth_call` 证明 `100 * 200` 被拒绝，不广播必然回滚的交易。
+4. UserB 对 SXSG、UserC 对 SXSR 分别执行普通 `1,000 USDGTest` 买入。每笔买入先读取 `estimateGas`，再以 30% 加固定缓冲生成交易 Gas limit；manifest 记录 estimate、limit、receipt gas、Supply/Token/平台费增量。
+5. 两个 Project 均产生平台 fee 后，Owner 向 PlatformMultisig 提交以 Multisig 自身为 target 的批量领取，UserA 第二签触发执行。脚本和 verifier 必须验证两个 `FeesClaimed`、两个成功处理事件、零失败、两项目该区块后的 fee/tax claimable 均为零，以及 Multisig 稳定币精确增加两项 fee 之和。单项失败隔离继续由合约集成测试覆盖。
+6. 大于交易前 Supply 的 SXSG 质押买入先以明确的 `12,000,000` Gas limit 执行 `staticCall`，再以同一 limit 发送交易；manifest 同时记录 provider 原始 estimate、limit、receipt gas、`16,777,216` cap 和 fallback 原因。当 Hardhat EDR 给出超过 cap 的保守估算但显式 static call 与交易均成功时，以低于 limit/cap 的成功 receipt 为验收依据。随后验证 outsider 发起毕业被拒绝、issuer 发起成功、notice 后另一账户执行成功，并完成真实 AMM 双向 Swap、手续费收集与分配。
+7. 生成新的 deployment manifest、integration config、source bundle hash、deployment start block 与上述全部地址、交易和历史区块状态证据，再运行只读链上 verifier。
 
 只有第 7 步全部通过后，前后端才能切换到新地址。现有 `verify:sepolia` 对旧 manifest 的成功不构成本轮发布证明。
 

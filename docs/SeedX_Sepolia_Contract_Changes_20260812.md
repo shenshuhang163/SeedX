@@ -147,12 +147,12 @@ productionTable = true
 
 - 曲线：从脚本重新生成 513 点，逐项校验 `paramsHash` / `pointsHash`、`finalized=true`、`productionTable=true` 和 `x1` / `x2` / `S_ref` / main 外推锚点。
 - Tier：校验不再存在交易上限字段；校验 `nodeSaleDuration=7 days`、vesting 加速时长以及创建后 Project 的固化值；创建真实 Project，避免只验证 `setScaleTier()`。
-- 创建：分别创建 `100 * 300`、`150 * 200`、`200 * 150` 或等价合法组合，断言募集额均严格为 30,000 stable；非 30,000 组合和非法 `maxNodesPerAddress` 必须回滚。
-- 交易：执行跨 shoulder/main/tail 的大额买入、全部可卖余额卖出及大额质押加仓；不得出现人为单笔上限错误。逐 wei 对比优化前后的曲线反解结果，并记录真实 estimate/receipt Gas。
-- 平台收益：至少准备两个 Project 的 fees/taxes，通过 Multisig self-call 在一次多签提案中聚合领取；断言成功余额进入 Multisig，并覆盖单个 Project 失败但其他项继续成功的事件证据。
+- 创建：部署脚本固定创建 SXSN=`100 * 300`、SXSG=`150 * 200`、SXSR=`200 * 150`，断言募集额均严格为 30,000 stable；SXSN 保持 NodeSale，SXSG 由 UserA 按 `100 + 50` 完成，SXSR 由 UserD 按 `100 + 100` 完成。另保存非 30,000 组合的历史 `eth_call` 回滚证据，不发送失败交易。
+- 交易：执行跨 shoulder/main/tail 的大额买入、全部可卖余额卖出及大额质押加仓；不得出现人为单笔上限错误。逐 wei 对比优化前后的曲线反解结果，并记录 provider 原始 estimate、显式 Gas limit 与真实 receipt Gas。大于交易前 Supply 的质押买入以 `12,000,000` Gas 先 static call、再发送；若 Hardhat EDR 保守 estimate 超过 EIP-7825 cap，但显式调用成功且 receipt 低于 limit/cap，以成功 receipt 为验收依据并记录 fallback 原因。
+- 平台收益：SXSG、SXSR 各执行普通 1,000 stable 买入并产生平台 fee；Owner submit、UserA approve 的同一 Multisig self-call 聚合领取两项目 fee，链上 verifier 复核事件、两个项目在执行区块的清零状态和 Multisig 精确余额增量。单项失败隔离由本地真实 Project 集成测试覆盖。
 - 节点窗口：校验 `nodeSaleDeadline` 与 Project 初始化区块时间及冻结时长一致，并验证后续 Tier 更新不追溯。
 - 毕业：校验 outsider `triggerGraduation()` 返回 `Unauthorized`、issuer 发起成功、notice 后非 issuer `executeGraduation()` 成功。
-- 示例项目的节点由 UserA 在 `maxNodesPerAddress` 范围内认购；Owner 仅作为 issuer，节点身份与发行人身份分离。
+- SXSG 节点由 UserA、SXSR 节点由 UserD 在各自 `maxNodesPerAddress` 范围内认购；Owner 仅作为 issuer，节点身份与发行人身份分离。
 - 毕业验证执行真实 Uniswap v4 双向 Swap、`collectAndDistribute()` 和 UserA 的 `claimFees()`；分别断言 Owner/UserA/PlatformMultisig 的增量对应 creator/node/platform 分配。
 - 需要重新部署优化后的 `ChunkedCurveTable`（按相同生产曲线参数重新生成并登记）、`SeedXProjectRules`、`SeedXProject` implementation、`SeedXPlatform`、`PlatformMultisig`，以及发布架构中与新 Platform/Project 地址绑定的 Adapter/Hook。旧 curve table、clone 与 Multisig 不可原地升级获得本轮运行时逻辑。
 - 新部署完成后，新的部署 manifest 必须记录上述参数、commitment、调用者和交易回执；只读 verifier 再次核验链上最终状态。在此之前不得把现有 `deployments/sepolia.json` 标记为本轮发布证据。

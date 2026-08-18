@@ -96,6 +96,37 @@ function requireEvent(receipt, contract, eventName) {
   fail(`${eventName} is missing from ${receipt.hash}`);
 }
 
+function requireEvents(receipt, contract, eventName, count) {
+  const events = [];
+  for (const log of receipt.logs) {
+    if (!sameAddress(log.address, contract.target)) continue;
+    try {
+      const event = contract.interface.parseLog(log);
+      if (event?.name === eventName) events.push(event);
+    } catch {
+      // Ignore unrelated logs from the same transaction.
+    }
+  }
+  if (events.length !== count) {
+    fail(`${eventName} count ${events.length} does not match ${count} in ${receipt.hash}`);
+  }
+  return events;
+}
+
+function revertData(error) {
+  for (const candidate of [
+    error?.data,
+    error?.error?.data,
+    error?.info?.error?.data,
+    error?.info?.error?.error?.data
+  ]) {
+    if (typeof candidate === "string" && /^0x[0-9a-fA-F]+$/.test(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 async function main() {
   if (!fs.existsSync(DEPLOYMENT_PATH)) {
     fail(`Missing live Sepolia deployment record: ${DEPLOYMENT_PATH}`);
@@ -169,6 +200,16 @@ async function main() {
     deployment.contracts.demoGraduationProjectSXSG,
     ethers.provider
   );
+  const revenueProject = await ethers.getContractAt(
+    "SeedXProject",
+    deployment.contracts.demoTradingRevenueProjectSXSR,
+    ethers.provider
+  );
+  const multisig = await ethers.getContractAt(
+    "PlatformMultisig",
+    deployment.contracts.platformMultisig,
+    ethers.provider
+  );
   const positionManager = new ethers.Contract(
     deployment.officialUniswapV4.positionManager,
     POSITION_MANAGER_ABI,
@@ -215,6 +256,59 @@ async function main() {
   const nodeSubscriber = deployment.params.nodeSubscriber;
   const nodeSubscriberPosition = await graduated.nodes(nodeSubscriber);
   const ownerNodePosition = await graduated.nodes(deployment.accounts.owner.address);
+  const revenueNodeSubscriber = deployment.params.revenueNodeSubscriber;
+  const revenueNodePosition = await revenueProject.nodes(revenueNodeSubscriber);
+  const liveAcceptance = deployment.verification.liveAcceptance;
+  const negativeProof = liveAcceptance.nonTargetNodeRaiseProof;
+  const negativeProofBlock = await ethers.provider.getBlock(Number(negativeProof.blockNumber));
+  if (!negativeProofBlock || !equalHash(negativeProofBlock.hash, negativeProof.blockHash)) {
+    fail("Recorded non-30,000 node-raise eth_call block hash is invalid");
+  }
+  let replayedRevertData;
+  try {
+    await ethers.provider.call({
+      from: negativeProof.from,
+      to: negativeProof.to,
+      data: negativeProof.calldata,
+      blockTag: Number(negativeProof.blockNumber)
+    });
+  } catch (error) {
+    replayedRevertData = revertData(error);
+  }
+  if (
+    !replayedRevertData ||
+    replayedRevertData.toLowerCase() !== negativeProof.revertData.toLowerCase()
+  ) {
+    fail("Recorded non-30,000 node-raise eth_call proof is not reproducible");
+  }
+
+  const revenueApprovalBlock = Number(
+    deployment.transactions.liveAcceptance.platformRevenueBatch.approve.blockNumber
+  );
+  const revenueBeforeBlock = revenueApprovalBlock - 1;
+  const [
+    sxsgPlatformFeesBeforeBatch,
+    sxsrPlatformFeesBeforeBatch,
+    sxsgPlatformTaxesBeforeBatch,
+    sxsrPlatformTaxesBeforeBatch,
+    multisigStableBeforeBatch,
+    sxsgPlatformFeesAfterBatch,
+    sxsrPlatformFeesAfterBatch,
+    sxsgPlatformTaxesAfterBatch,
+    sxsrPlatformTaxesAfterBatch,
+    multisigStableAfterBatch
+  ] = await Promise.all([
+    graduated.claimableFees(multisig.target, { blockTag: revenueBeforeBlock }),
+    revenueProject.claimableFees(multisig.target, { blockTag: revenueBeforeBlock }),
+    graduated.claimableTaxes(multisig.target, { blockTag: revenueBeforeBlock }),
+    revenueProject.claimableTaxes(multisig.target, { blockTag: revenueBeforeBlock }),
+    stable.balanceOf(multisig.target, { blockTag: revenueBeforeBlock }),
+    graduated.claimableFees(multisig.target, { blockTag: revenueApprovalBlock }),
+    revenueProject.claimableFees(multisig.target, { blockTag: revenueApprovalBlock }),
+    graduated.claimableTaxes(multisig.target, { blockTag: revenueApprovalBlock }),
+    revenueProject.claimableTaxes(multisig.target, { blockTag: revenueApprovalBlock }),
+    stable.balanceOf(multisig.target, { blockTag: revenueApprovalBlock })
+  ]);
   const thirdPartyTokenId =
     deployment.graduationVerification.thirdPartyLp.mint.tokenId;
   const expectedCurve = standardProductionCurve(10n ** 18n, 10n ** 6n);
@@ -262,6 +356,32 @@ async function main() {
     projectNodeVestingTotalDuration: Number(
       projectVesting.nodeVestingTotalDuration
     ),
+    nodeSaleNodeCount: Number(await nodeSale.nodeCount()),
+    nodeSaleNodePrice: (await nodeSale.nodePrice()).toString(),
+    nodeSaleMaxNodesPerAddress: Number(await nodeSale.maxNodesPerAddress()),
+    nodeSaleNodeSold: (await nodeSale.nodeSold()).toString(),
+    revenueProjectNodeCount: Number(await revenueProject.nodeCount()),
+    revenueProjectNodePrice: (await revenueProject.nodePrice()).toString(),
+    revenueProjectMaxNodesPerAddress: Number(await revenueProject.maxNodesPerAddress()),
+    revenueProjectNodeSold: (await revenueProject.nodeSold()).toString(),
+    revenueProjectState: Number(await revenueProject.projectState()),
+    revenueNodeSubscriber,
+    revenueNodeSubscriberSold: (
+      await revenueProject.nodeSoldBy(revenueNodeSubscriber)
+    ).toString(),
+    revenueNodeSubscriberLocked: revenueNodePosition.totalLocked.toString(),
+    revenueNodeSubscriberIsPresaleNode: revenueNodePosition.isPresaleNode,
+    nonTargetNodeRaiseProofReplayed: true,
+    sxsgPlatformFeesBeforeBatch: sxsgPlatformFeesBeforeBatch.toString(),
+    sxsrPlatformFeesBeforeBatch: sxsrPlatformFeesBeforeBatch.toString(),
+    sxsgPlatformTaxesBeforeBatch: sxsgPlatformTaxesBeforeBatch.toString(),
+    sxsrPlatformTaxesBeforeBatch: sxsrPlatformTaxesBeforeBatch.toString(),
+    sxsgPlatformFeesAfterBatch: sxsgPlatformFeesAfterBatch.toString(),
+    sxsrPlatformFeesAfterBatch: sxsrPlatformFeesAfterBatch.toString(),
+    sxsgPlatformTaxesAfterBatch: sxsgPlatformTaxesAfterBatch.toString(),
+    sxsrPlatformTaxesAfterBatch: sxsrPlatformTaxesAfterBatch.toString(),
+    multisigStableBeforeBatch: multisigStableBeforeBatch.toString(),
+    multisigStableAfterBatch: multisigStableAfterBatch.toString(),
     scaleTierEnabled: scaleTier.enabled,
     curveRegistered: await registry.isRegistered(
       curve.target,
@@ -403,6 +523,30 @@ async function main() {
         deployment.verification.contractFixes.config
           .nodeVestingTotalDuration
       ) ||
+    checks.nodeSaleNodeCount !== 100 ||
+    checks.nodeSaleNodePrice !== "300000000" ||
+    checks.nodeSaleMaxNodesPerAddress !== 100 ||
+    checks.nodeSaleNodeSold !== "0" ||
+    checks.revenueProjectNodeCount !== 200 ||
+    checks.revenueProjectNodePrice !== "150000000" ||
+    checks.revenueProjectMaxNodesPerAddress !== 200 ||
+    checks.revenueProjectNodeSold !== "200" ||
+    checks.revenueProjectState !== 2 ||
+    !sameAddress(checks.revenueNodeSubscriber, deployment.accounts.users[3].address) ||
+    checks.revenueNodeSubscriberSold !== "200" ||
+    BigInt(checks.revenueNodeSubscriberLocked) === 0n ||
+    checks.revenueNodeSubscriberIsPresaleNode !== true ||
+    checks.nonTargetNodeRaiseProofReplayed !== true ||
+    checks.sxsgPlatformFeesBeforeBatch !== liveAcceptance.platformRevenueBatch.feesBefore[0] ||
+    checks.sxsrPlatformFeesBeforeBatch !== liveAcceptance.platformRevenueBatch.feesBefore[1] ||
+    checks.sxsgPlatformTaxesBeforeBatch !== "0" ||
+    checks.sxsrPlatformTaxesBeforeBatch !== "0" ||
+    checks.sxsgPlatformFeesAfterBatch !== "0" ||
+    checks.sxsrPlatformFeesAfterBatch !== "0" ||
+    checks.sxsgPlatformTaxesAfterBatch !== "0" ||
+    checks.sxsrPlatformTaxesAfterBatch !== "0" ||
+    BigInt(checks.multisigStableAfterBatch) - BigInt(checks.multisigStableBeforeBatch) !==
+      BigInt(liveAcceptance.platformRevenueBatch.expectedStableDelta) ||
     checks.scaleTierEnabled !== true ||
     checks.curveRegistered !== true ||
     checks.curveFinalized !== true ||
@@ -538,7 +682,19 @@ async function main() {
     "transactions.productionCurve.finalize",
     "transactions.productionCurve.register",
     "transactions.configureTier",
+    "transactions.createNodeSaleProject.creation",
     "transactions.createGraduationProject.creation",
+    "transactions.createRevenueProject.creation",
+    "transactions.subscribeNodesInitial",
+    "transactions.subscribeNodes",
+    "transactions.revenueNodeSale.subscribeNodesInitial",
+    "transactions.revenueNodeSale.subscribeNodes",
+    "transactions.preGraduationTrade.approveTrade",
+    "transactions.preGraduationTrade.buy",
+    "transactions.liveAcceptance.approveRevenueTrade",
+    "transactions.liveAcceptance.revenueTrade",
+    "transactions.liveAcceptance.platformRevenueBatch.submit",
+    "transactions.liveAcceptance.platformRevenueBatch.approve",
     "transactions.graduation.trigger",
     "transactions.graduation.execute",
     "transactions.graduation.contractFixes.unlimitedTradeApproval",
@@ -560,6 +716,134 @@ async function main() {
       deployment,
       dottedPath
     );
+  }
+  const projectCreationEvidence = [
+    ["transactions.createNodeSaleProject.creation", "SXSN", nodeSale.target],
+    ["transactions.createGraduationProject.creation", "SXSG", graduated.target],
+    ["transactions.createRevenueProject.creation", "SXSR", revenueProject.target]
+  ];
+  for (const [path, symbol, projectAddress] of projectCreationEvidence) {
+    const event = requireEvent(criticalReceipts[path], platform, "ProjectCreated");
+    if (
+      event.args.project.toLowerCase() !== projectAddress.toLowerCase() ||
+      event.args.issuer.toLowerCase() !== deployment.accounts.owner.address.toLowerCase() ||
+      event.args.tokenSymbol !== symbol ||
+      !equalHash(event.args.scaleTier, deployment.params.scaleTier)
+    ) {
+      fail(`${symbol} ProjectCreated evidence is invalid`);
+    }
+  }
+
+  const nodeSubscriptionEvidence = [
+    ["transactions.subscribeNodesInitial", graduated, deployment.accounts.users[0].address, 100n, 20_000_000_000n],
+    ["transactions.subscribeNodes", graduated, deployment.accounts.users[0].address, 50n, 10_000_000_000n],
+    ["transactions.revenueNodeSale.subscribeNodesInitial", revenueProject, deployment.accounts.users[3].address, 100n, 15_000_000_000n],
+    ["transactions.revenueNodeSale.subscribeNodes", revenueProject, deployment.accounts.users[3].address, 100n, 15_000_000_000n]
+  ];
+  for (const [path, project, subscriber, nodes, stablePaid] of nodeSubscriptionEvidence) {
+    const event = requireEvent(criticalReceipts[path], project, "NodeSubscribed");
+    if (
+      event.args.user.toLowerCase() !== subscriber.toLowerCase() ||
+      event.args.nodes !== nodes ||
+      event.args.usdtAmount !== stablePaid ||
+      event.args.tokenAmount <= 0n
+    ) {
+      fail(`${path} NodeSubscribed evidence is invalid`);
+    }
+  }
+
+  const tradeEvidence = [
+    [
+      "transactions.preGraduationTrade.approveTrade",
+      "transactions.preGraduationTrade.buy",
+      graduated,
+      deployment.accounts.users[1].address,
+      liveAcceptance.sxsgTrade
+    ],
+    [
+      "transactions.liveAcceptance.approveRevenueTrade",
+      "transactions.liveAcceptance.revenueTrade",
+      revenueProject,
+      deployment.accounts.users[2].address,
+      liveAcceptance.sxsrTrade
+    ]
+  ];
+  for (const [approvalPath, buyPath, project, buyer, evidence] of tradeEvidence) {
+    const approvalEvent = requireEvent(criticalReceipts[approvalPath], stable, "Approval");
+    const buyReceipt = criticalReceipts[buyPath];
+    const buyEvent = requireEvent(buyReceipt, project, "Buy");
+    const transaction = await ethers.provider.getTransaction(buyReceipt.hash);
+    if (
+      approvalEvent.args.owner.toLowerCase() !== buyer.toLowerCase() ||
+      approvalEvent.args.spender.toLowerCase() !== project.target.toLowerCase() ||
+      approvalEvent.args.value !== 1_000_000_000n ||
+      buyEvent.args.buyer.toLowerCase() !== buyer.toLowerCase() ||
+      buyEvent.args.cashIn !== 1_000_000_000n ||
+      buyEvent.args.tokenOut !== BigInt(evidence.tokenOut) ||
+      buyEvent.args.fee !== BigInt(evidence.fee) ||
+      transaction.gasLimit !== BigInt(evidence.gasLimit) ||
+      buyReceipt.gasUsed.toString() !== evidence.gasUsed ||
+      buyReceipt.gasUsed >= transaction.gasLimit
+    ) {
+      fail(`${buyPath} dynamic-gas trade evidence is invalid`);
+    }
+  }
+
+  const revenueSubmitReceipt =
+    criticalReceipts["transactions.liveAcceptance.platformRevenueBatch.submit"];
+  const revenueApproveReceipt =
+    criticalReceipts["transactions.liveAcceptance.platformRevenueBatch.approve"];
+  const revenueEvidence = liveAcceptance.platformRevenueBatch;
+  const transactionId = BigInt(revenueEvidence.transactionId);
+  const submittedEvent = requireEvent(
+    revenueSubmitReceipt,
+    multisig,
+    "TransactionSubmitted"
+  );
+  const processedEvents = requireEvents(
+    revenueApproveReceipt,
+    multisig,
+    "PlatformRevenueClaimProcessed",
+    2
+  );
+  const completedEvent = requireEvent(
+    revenueApproveReceipt,
+    multisig,
+    "PlatformRevenueBatchCompleted"
+  );
+  const executedEvent = requireEvent(revenueApproveReceipt, multisig, "TransactionExecuted");
+  const sxsgFeesClaimed = requireEvent(revenueApproveReceipt, graduated, "FeesClaimed");
+  const sxsrFeesClaimed = requireEvent(revenueApproveReceipt, revenueProject, "FeesClaimed");
+  const multisigTransaction = await multisig.transactions(transactionId);
+  if (
+    submittedEvent.args.transactionId !== transactionId ||
+    submittedEvent.args.proposer.toLowerCase() !== deployment.accounts.owner.address.toLowerCase() ||
+    submittedEvent.args.target.toLowerCase() !== multisig.target.toLowerCase() ||
+    submittedEvent.args.value !== 0n ||
+    submittedEvent.args.data.toLowerCase() !== revenueEvidence.calldata.toLowerCase() ||
+    processedEvents.some((event, index) =>
+      event.args.claimIndex !== BigInt(index) ||
+      event.args.project.toLowerCase() !== revenueEvidence.claims[index].project.toLowerCase() ||
+      event.args.revenueType !== 0n ||
+      event.args.success !== true
+    ) ||
+    completedEvent.args.requestedClaims !== 2n ||
+    completedEvent.args.successfulClaims !== 2n ||
+    completedEvent.args.failedClaims !== 0n ||
+    executedEvent.args.transactionId !== transactionId ||
+    sxsgFeesClaimed.args.user.toLowerCase() !== multisig.target.toLowerCase() ||
+    sxsgFeesClaimed.args.amount !== BigInt(revenueEvidence.feesBefore[0]) ||
+    sxsrFeesClaimed.args.user.toLowerCase() !== multisig.target.toLowerCase() ||
+    sxsrFeesClaimed.args.amount !== BigInt(revenueEvidence.feesBefore[1]) ||
+    multisigTransaction.target.toLowerCase() !== multisig.target.toLowerCase() ||
+    multisigTransaction.value !== 0n ||
+    multisigTransaction.data.toLowerCase() !== revenueEvidence.calldata.toLowerCase() ||
+    multisigTransaction.approvalCount !== 2n ||
+    multisigTransaction.executed !== true ||
+    !(await multisig.approvedBy(transactionId, deployment.accounts.owner.address)) ||
+    !(await multisig.approvedBy(transactionId, deployment.accounts.users[0].address))
+  ) {
+    fail("Sepolia aggregated platform-revenue receipt/event evidence is invalid");
   }
   const triggerReceipt =
     criticalReceipts["transactions.graduation.trigger"];
@@ -630,6 +914,9 @@ async function main() {
     deployment,
     "transactions.graduation.contractFixes.unlimitedTrade"
   );
+  const unlimitedTradeChainTransaction = await ethers.provider.getTransaction(
+    unlimitedTradeReceipt.hash
+  );
   const unlimitedTradeSupplyAfter = await graduated.totalSupply({
     blockTag: unlimitedTradeReceipt.blockNumber
   });
@@ -655,6 +942,10 @@ async function main() {
   const borrowLimit = pledgedToken * unlimitedTradeEvent.args.floorPrice / 10n ** 18n;
   const borrowed = borrowLimit < curveCost ? borrowLimit : curveCost;
   const expectedUserPay = curveCost - borrowed + fee;
+  const rawGasEstimate = BigInt(unlimitedTrade?.rawGasEstimate);
+  const unlimitedTradeGasLimit = BigInt(unlimitedTrade?.gasLimit);
+  const unlimitedTradeGasUsed = BigInt(unlimitedTrade?.gasUsed);
+  const transactionGasCap = BigInt(unlimitedTrade?.transactionGasCap);
   if (
     unlimitedTradeSupplyBefore !== supplyBeforeUnlimitedTrade ||
     requestedTokenBps !== 15_000n ||
@@ -707,7 +998,20 @@ async function main() {
       unlimitedTradeReceipt.blockNumber ||
     Number(unlimitedTradeApprovalTransaction.blockNumber) !==
       unlimitedTradeApprovalReceipt.blockNumber ||
-    unlimitedTradeApprovalReceipt.blockNumber > unlimitedTradeReceipt.blockNumber
+    unlimitedTradeApprovalReceipt.blockNumber > unlimitedTradeReceipt.blockNumber ||
+    rawGasEstimate <= 0n ||
+    unlimitedTradeGasLimit !== 12_000_000n ||
+    unlimitedTradeChainTransaction.gasLimit !== unlimitedTradeGasLimit ||
+    unlimitedTradeGasUsed !== unlimitedTradeReceipt.gasUsed ||
+    unlimitedTradeTransaction.gasUsed !== unlimitedTradeGasUsed.toString() ||
+    unlimitedTradeGasUsed >= unlimitedTradeGasLimit ||
+    unlimitedTradeGasUsed >= transactionGasCap ||
+    transactionGasCap !== 16_777_216n ||
+    unlimitedTrade?.staticCallSucceeded !== true ||
+    typeof unlimitedTrade?.fallbackReason !== "string" ||
+    unlimitedTrade.fallbackReason.length === 0 ||
+    (rawGasEstimate >= transactionGasCap &&
+      !/estimate exceeded/i.test(unlimitedTrade.fallbackReason))
   ) {
     fail("Sepolia uncapped-trade evidence is invalid");
   }

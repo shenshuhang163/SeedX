@@ -342,12 +342,17 @@ contract ChunkedCurveTable is ICurveTable {
         returns (uint256 area)
     {
         uint256 cursor = fromSupply;
+        uint256 length = _supplies.length;
+        (uint256 left, uint256 right) = _segmentForSupply(cursor);
         while (cursor < toSupply) {
-            (uint256 left, uint256 right) = _segmentForSupply(cursor);
             uint256 segmentEnd = _supplies[right];
             if (segmentEnd <= cursor || segmentEnd > toSupply) segmentEnd = toSupply;
             area += _effectiveAreaInSegment(cursor, segmentEnd, left, right, floorPrice, rounding);
             cursor = segmentEnd;
+            if (cursor < toSupply && right < length - 1) {
+                left = right;
+                right++;
+            }
         }
     }
 

@@ -23,7 +23,8 @@ const REQUIRED_CONTRACTS = Object.freeze([
   "uniswapV4GraduationAdapter",
   "seedXUniswapV4Hook",
   "demoNodeSaleProjectSXSN",
-  "demoGraduationProjectSXSG"
+  "demoGraduationProjectSXSG",
+  "demoTradingRevenueProjectSXSR"
 ]);
 const OFFICIAL_UNISWAP_V4 = Object.freeze({
   poolManager: "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543",
@@ -278,6 +279,7 @@ function validateDeploymentRecord(deployment, options = {}) {
   if (
     deployment.status?.platformProjectTestnetReady !== true ||
     deployment.status?.officialUniswapV4OnTestnet !== true ||
+    deployment.status?.liveAcceptanceVerified !== true ||
     deployment.status?.graduationVerified !== true ||
     deployment.status?.graduationTestedAgainstOfficialUniswapV4 !== true
   ) {
@@ -306,6 +308,24 @@ function validateDeploymentRecord(deployment, options = {}) {
   ) {
     fail("Sepolia stable-token or Uniswap v4 parameters are unexpected");
   }
+  const expectedProjectConfigs = {
+    SXSN: [100, 300_000_000n, 100],
+    SXSG: [150, 200_000_000n, 150],
+    SXSR: [200, 150_000_000n, 200]
+  };
+  for (const [symbol, [nodeCount, nodePrice, maxNodesPerAddress]] of Object.entries(
+    expectedProjectConfigs
+  )) {
+    const config = deployment.params?.projectConfigs?.[symbol];
+    if (
+      Number(config?.nodeCount) !== nodeCount ||
+      asBigInt(config?.nodePrice, `params.projectConfigs.${symbol}.nodePrice`) !== nodePrice ||
+      Number(config?.maxNodesPerAddress) !== maxNodesPerAddress ||
+      BigInt(nodeCount) * nodePrice !== 30_000_000_000n
+    ) {
+      fail(`Sepolia ${symbol} node configuration is invalid`);
+    }
+  }
   validateProductionCurve(deployment);
   const nodeSubscriber = normalizedAddress(
     deployment.params?.nodeSubscriber,
@@ -317,6 +337,17 @@ function validateDeploymentRecord(deployment, options = {}) {
     !sameAddress(nodeSubscriber, deployment.accounts.users[0]?.address)
   ) {
     fail("Sepolia node subscriber must be deployment UserA");
+  }
+  if (
+    !sameAddress(
+      normalizedAddress(
+        deployment.params?.revenueNodeSubscriber,
+        "params.revenueNodeSubscriber"
+      ),
+      deployment.accounts.users[3]?.address
+    )
+  ) {
+    fail("Sepolia SXSR node subscriber must be deployment UserD");
   }
   if (asBigInt(deployment.params?.hookFlags, "params.hookFlags") !== EXPECTED_HOOK_FLAGS) {
     fail("params.hookFlags is not the required Uniswap v4 hook mask");
@@ -389,6 +420,22 @@ function validateDeploymentRecord(deployment, options = {}) {
     unlimitedTradeTransaction?.blockNumber,
     "transactions.graduation.contractFixes.unlimitedTrade.blockNumber"
   );
+  const rawGasEstimate = asBigInt(
+    executed?.rawGasEstimate,
+    "contractFixes.unlimitedTrade.executed.rawGasEstimate"
+  );
+  const unlimitedTradeGasLimit = asBigInt(
+    executed?.gasLimit,
+    "contractFixes.unlimitedTrade.executed.gasLimit"
+  );
+  const unlimitedTradeGasUsed = asBigInt(
+    executed?.gasUsed,
+    "contractFixes.unlimitedTrade.executed.gasUsed"
+  );
+  const transactionGasCap = asBigInt(
+    executed?.transactionGasCap,
+    "contractFixes.unlimitedTrade.executed.transactionGasCap"
+  );
   requireHash(
     executed?.approvalTxHash,
     "contractFixes.unlimitedTrade.executed.approvalTxHash"
@@ -424,6 +471,21 @@ function validateDeploymentRecord(deployment, options = {}) {
     tradeBlockNumber <= 0n ||
     approvalBlockNumber > tradeBlockNumber ||
     executedBlockNumber !== tradeBlockNumber ||
+    rawGasEstimate <= 0n ||
+    unlimitedTradeGasLimit !== 12_000_000n ||
+    unlimitedTradeGasUsed <= 0n ||
+    unlimitedTradeGasUsed >= unlimitedTradeGasLimit ||
+    unlimitedTradeGasUsed >= transactionGasCap ||
+    transactionGasCap !== 16_777_216n ||
+    executed?.staticCallSucceeded !== true ||
+    typeof executed?.fallbackReason !== "string" ||
+    executed.fallbackReason.length === 0 ||
+    (rawGasEstimate >= transactionGasCap &&
+      !/estimate exceeded/i.test(executed.fallbackReason)) ||
+    asBigInt(
+      unlimitedTradeTransaction?.gasUsed,
+      "transactions.graduation.contractFixes.unlimitedTrade.gasUsed"
+    ) !== unlimitedTradeGasUsed ||
     executed.approvalTxHash.toLowerCase() !==
       unlimitedTradeApproval.txHash.toLowerCase() ||
     executed.txHash.toLowerCase() !== unlimitedTradeTransaction.txHash.toLowerCase()
@@ -467,6 +529,139 @@ function validateDeploymentRecord(deployment, options = {}) {
       asBigInt(partialClaim?.totalLocked)
   ) {
     fail("Sepolia accelerated node-vesting evidence is invalid");
+  }
+
+  const liveAcceptance = deployment.verification?.liveAcceptance;
+  const negativeProof = liveAcceptance?.nonTargetNodeRaiseProof;
+  const invalidConfigSelector = ethers.id("InvalidConfig()").slice(0, 10);
+  if (
+    negativeProof?.callType !== "eth_call" ||
+    negativeProof?.transactionSent !== false ||
+    !sameAddress(negativeProof?.from, deployment.accounts.owner.address) ||
+    !sameAddress(negativeProof?.to, deployment.contracts.seedXPlatform) ||
+    asBigInt(negativeProof?.blockNumber, "liveAcceptance.nonTargetNodeRaiseProof.blockNumber") <= 0n ||
+    !/^0x[0-9a-fA-F]{64}$/.test(negativeProof?.blockHash || "") ||
+    ethers.keccak256(negativeProof?.calldata || "0x") !== negativeProof?.calldataHash ||
+    String(negativeProof?.expectedSelector).toLowerCase() !== invalidConfigSelector.toLowerCase() ||
+    String(negativeProof?.revertData || "").slice(0, 10).toLowerCase() !==
+      invalidConfigSelector.toLowerCase() ||
+    Number(negativeProof?.nodeCount) !== 100 ||
+    asBigInt(negativeProof?.nodePrice, "negativeProof.nodePrice") !== 200_000_000n ||
+    asBigInt(negativeProof?.attemptedRaise, "negativeProof.attemptedRaise") !== 20_000_000_000n ||
+    asBigInt(negativeProof?.requiredRaise, "negativeProof.requiredRaise") !== 30_000_000_000n
+  ) {
+    fail("Sepolia non-30,000 node-raise eth_call proof is invalid");
+  }
+
+  const liveTransactions = deployment.transactions?.liveAcceptance;
+  const acceptanceTransactionRecords = [
+    [deployment.transactions?.createNodeSaleProject?.creation, "transactions.createNodeSaleProject.creation"],
+    [deployment.transactions?.createGraduationProject?.creation, "transactions.createGraduationProject.creation"],
+    [deployment.transactions?.createRevenueProject?.creation, "transactions.createRevenueProject.creation"],
+    [deployment.transactions?.subscribeNodesInitial, "transactions.subscribeNodesInitial"],
+    [deployment.transactions?.subscribeNodes, "transactions.subscribeNodes"],
+    [deployment.transactions?.revenueNodeSale?.subscribeNodesInitial, "transactions.revenueNodeSale.subscribeNodesInitial"],
+    [deployment.transactions?.revenueNodeSale?.subscribeNodes, "transactions.revenueNodeSale.subscribeNodes"],
+    [deployment.transactions?.preGraduationTrade?.approveTrade, "transactions.preGraduationTrade.approveTrade"],
+    [deployment.transactions?.preGraduationTrade?.buy, "transactions.preGraduationTrade.buy"],
+    [liveTransactions?.approveRevenueTrade, "transactions.liveAcceptance.approveRevenueTrade"],
+    [liveTransactions?.revenueTrade, "transactions.liveAcceptance.revenueTrade"],
+    [liveTransactions?.platformRevenueBatch?.submit, "transactions.liveAcceptance.platformRevenueBatch.submit"],
+    [liveTransactions?.platformRevenueBatch?.approve, "transactions.liveAcceptance.platformRevenueBatch.approve"]
+  ];
+  for (const [record, label] of acceptanceTransactionRecords) {
+    requireConfirmedTransaction(record, label);
+  }
+
+  const sxsgTrade = liveAcceptance?.sxsgTrade;
+  const sxsrTrade = liveAcceptance?.sxsrTrade;
+  const expectedTrades = [
+    [
+      sxsgTrade,
+      deployment.contracts.demoGraduationProjectSXSG,
+      deployment.accounts.users[1].address,
+      deployment.transactions.preGraduationTrade.buy
+    ],
+    [
+      sxsrTrade,
+      deployment.contracts.demoTradingRevenueProjectSXSR,
+      deployment.accounts.users[2].address,
+      liveTransactions?.revenueTrade
+    ]
+  ];
+  for (const [trade, project, buyer, transaction] of expectedTrades) {
+    if (
+      !sameAddress(trade?.project, project) ||
+      !sameAddress(trade?.buyer, buyer) ||
+      asBigInt(trade?.cashIn, "liveAcceptance.trade.cashIn") !== 1_000_000_000n ||
+      asBigInt(trade?.tokenOut, "liveAcceptance.trade.tokenOut") <= 0n ||
+      asBigInt(trade?.fee, "liveAcceptance.trade.fee") <= 0n ||
+      asBigInt(trade?.platformFeeIncrease, "liveAcceptance.trade.platformFeeIncrease") <= 0n ||
+      asBigInt(trade?.supplyAfter) - asBigInt(trade?.supplyBefore) !== asBigInt(trade?.tokenOut) ||
+      asBigInt(trade?.platformClaimableAfter) - asBigInt(trade?.platformClaimableBefore) !==
+        asBigInt(trade?.platformFeeIncrease) ||
+      asBigInt(trade?.gasEstimate, "liveAcceptance.trade.gasEstimate") <= 0n ||
+      asBigInt(trade?.gasUsed, "liveAcceptance.trade.gasUsed") <= 0n ||
+      asBigInt(trade?.gasUsed) >= asBigInt(trade?.gasLimit, "liveAcceptance.trade.gasLimit") ||
+      asBigInt(trade?.gasLimit) >= asBigInt(trade?.blockGasLimit, "liveAcceptance.trade.blockGasLimit") ||
+      asBigInt(trade?.gasLimit) >=
+        asBigInt(trade?.transactionGasCap, "liveAcceptance.trade.transactionGasCap") ||
+      asBigInt(trade?.transactionGasCap) > 16_777_216n ||
+      String(trade?.transaction?.txHash || "").toLowerCase() !==
+        String(transaction?.txHash || "").toLowerCase()
+    ) {
+      fail("Sepolia dynamic-gas 1,000 stable trade evidence is invalid");
+    }
+  }
+
+  const revenue = liveAcceptance?.platformRevenueBatch;
+  const expectedClaimProjects = [
+    getAddress(deployment.contracts.demoGraduationProjectSXSG),
+    getAddress(deployment.contracts.demoTradingRevenueProjectSXSR)
+  ];
+  const feesBefore = (revenue?.feesBefore || []).map((value) => asBigInt(value));
+  const taxesBefore = (revenue?.taxesBefore || []).map((value) => asBigInt(value));
+  const feesAfter = (revenue?.feesAfter || []).map((value) => asBigInt(value));
+  const taxesAfter = (revenue?.taxesAfter || []).map((value) => asBigInt(value));
+  if (
+    !sameAddress(revenue?.proposer, deployment.accounts.owner.address) ||
+    !sameAddress(revenue?.approver, deployment.accounts.users[0].address) ||
+    !Array.isArray(revenue?.claims) ||
+    revenue.claims.length !== 2 ||
+    revenue.claims.some(
+      (claim, index) =>
+        !sameAddress(claim.project, expectedClaimProjects[index]) ||
+        claim.claimFees !== true ||
+        claim.claimTaxes !== false
+    ) ||
+    ethers.keccak256(revenue?.calldata || "0x") !== revenue?.calldataHash ||
+    feesBefore.length !== 2 ||
+    feesBefore.some((amount) => amount <= 0n) ||
+    feesBefore[0] !== asBigInt(sxsgTrade?.platformClaimableAfter) ||
+    feesBefore[1] !== asBigInt(sxsrTrade?.platformClaimableAfter) ||
+    taxesBefore.length !== 2 ||
+    taxesBefore.some((amount) => amount !== 0n) ||
+    feesAfter.length !== 2 ||
+    feesAfter.some((amount) => amount !== 0n) ||
+    taxesAfter.length !== 2 ||
+    taxesAfter.some((amount) => amount !== 0n) ||
+    asBigInt(revenue?.expectedStableDelta) !== feesBefore[0] + feesBefore[1] ||
+    asBigInt(revenue?.actualStableDelta) !== asBigInt(revenue?.expectedStableDelta) ||
+    asBigInt(revenue?.multisigStableAfter) - asBigInt(revenue?.multisigStableBefore) !==
+      asBigInt(revenue?.expectedStableDelta) ||
+    Number(revenue?.requestedClaims) !== 2 ||
+    Number(revenue?.successfulClaims) !== 2 ||
+    Number(revenue?.failedClaims) !== 0 ||
+    asBigInt(revenue?.submitGasEstimate) <= 0n ||
+    asBigInt(revenue?.submitGasLimit) <= asBigInt(revenue?.submitGasEstimate) ||
+    asBigInt(revenue?.approveGasEstimate) <= 0n ||
+    asBigInt(revenue?.approveGasLimit) <= asBigInt(revenue?.approveGasEstimate) ||
+    String(revenue?.submit?.txHash || "").toLowerCase() !==
+      String(liveTransactions?.platformRevenueBatch?.submit?.txHash || "").toLowerCase() ||
+    String(revenue?.approve?.txHash || "").toLowerCase() !==
+      String(liveTransactions?.platformRevenueBatch?.approve?.txHash || "").toLowerCase()
+  ) {
+    fail("Sepolia aggregated platform-revenue acceptance evidence is invalid");
   }
 
   const seenContracts = new Set();

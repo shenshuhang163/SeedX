@@ -55,8 +55,15 @@ const OFFICIAL_UNISWAP_V4 = Object.freeze({
   poolSwapTest: "0x9B6b46e2c869aa39918Db7f52f5557FE577B6eEe",
   poolModifyLiquidityTest: "0x0C478023803a644c94c4CE1C1e7b9A087e411B0A"
 });
-const PROGRESS_VERSION = 5;
+const PROGRESS_VERSION = 6;
 const PLATFORM_STEP_KEY = "deploy-SeedXPlatform";
+const PROJECT_CONFIGS = Object.freeze({
+  SXSN: Object.freeze({ nodeCount: 100, nodePrice: "300", maxNodesPerAddress: 100 }),
+  SXSG: Object.freeze({ nodeCount: 150, nodePrice: "200", maxNodesPerAddress: 150 }),
+  SXSR: Object.freeze({ nodeCount: 200, nodePrice: "150", maxNodesPerAddress: 200 })
+});
+const LIVE_ACCEPTANCE_BUY = "1000";
+const MAX_TRANSACTION_GAS = 16_777_216n;
 let progress;
 
 function tokenUnits(value) {
@@ -141,11 +148,22 @@ function assertPublicDeploymentOutput(output, accounts = null) {
   }
 }
 
-function completedOutputIsPublic() {
+function completedOutputMatches(identity) {
   try {
     const output = JSON.parse(fs.readFileSync(OUTPUT_PATH, "utf8"));
     assertPublicDeploymentOutput(output);
-    return true;
+    const expectedProtocolVersion =
+      `seedx_sepolia_20260818_${identity.sourceBundleHash.slice(2, 10)}`;
+    return (
+      output.build?.sourceBundleHash?.toLowerCase() ===
+        identity.sourceBundleHash.toLowerCase() &&
+      output.protocolVersion === expectedProtocolVersion &&
+      ethers.getAddress(output.accounts?.owner?.address) === identity.owner &&
+      ethers.getAddress(output.deployer?.owner) === identity.owner &&
+      progress.output?.protocolVersion === expectedProtocolVersion &&
+      ethers.getAddress(progress.output?.platformAddress) ===
+        ethers.getAddress(output.contracts?.seedXPlatform)
+    );
   } catch {
     return false;
   }
@@ -198,7 +216,7 @@ function initializeProgress(network, ownerAddress, sourceBundleHash) {
   progress.contractFixes ||= {};
 
   if (progress.status === "completed") {
-    if (!fs.existsSync(OUTPUT_PATH) || !completedOutputIsPublic()) {
+    if (!fs.existsSync(OUTPUT_PATH) || !completedOutputMatches(identity)) {
       progress.status = "in_progress";
       progress.completedAt = null;
     } else {
@@ -560,6 +578,47 @@ function parseEvent(receipt, contract, eventName) {
   throw new Error(`${eventName} event missing from ${receipt.hash}`);
 }
 
+function parseEvents(receipt, contract, eventName) {
+  const events = [];
+  for (const log of receipt.logs) {
+    if (log.address.toLowerCase() !== contract.target.toLowerCase()) continue;
+    try {
+      const event = contract.interface.parseLog(log);
+      if (event?.name === eventName) events.push(event);
+    } catch {
+      // Ignore unrelated logs.
+    }
+  }
+  return events;
+}
+
+function revertData(error) {
+  const candidates = [
+    error?.data,
+    error?.error?.data,
+    error?.info?.error?.data,
+    error?.info?.error?.error?.data
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && /^0x[0-9a-fA-F]+$/.test(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function dynamicGasLimit(estimate, blockGasLimit) {
+  const limit = estimate * 13n / 10n + 50_000n;
+  const transactionGasCap =
+    blockGasLimit < MAX_TRANSACTION_GAS ? blockGasLimit : MAX_TRANSACTION_GAS;
+  if (limit >= transactionGasCap) {
+    throw new Error(
+      `Dynamic gas limit ${limit} leaves no transaction margin (cap ${transactionGasCap})`
+    );
+  }
+  return limit;
+}
+
 async function ensureWallet(account, provider) {
   const privateKey = account.privateKey.startsWith("0x")
     ? account.privateKey
@@ -681,11 +740,21 @@ async function recoverProjectPlan(platform, transactionHash) {
   };
 }
 
-async function createProject(platform, owner, stable, symbol, name, scaleTier, creationFee) {
+async function createProject(
+  platform,
+  owner,
+  stable,
+  symbol,
+  name,
+  scaleTier,
+  creationFee,
+  nodeConfig
+) {
   const latest = await owner.provider.getBlock("latest");
   const planKey = `create-project-${symbol.toLowerCase()}`;
   const createCheckpoint = progress.steps[planKey];
   let params = progress.projectPlans[planKey];
+  const expectedNodePrice = usd6(nodeConfig.nodePrice);
 
   if (!params && createCheckpoint?.txHash) {
     params = await recoverProjectPlan(platform, createCheckpoint.txHash);
@@ -695,6 +764,9 @@ async function createProject(platform, owner, stable, symbol, name, scaleTier, c
     params?.tokenName === name &&
     params?.tokenSymbol === symbol &&
     params?.scaleTier === scaleTier &&
+    Number(params?.nodeCount) === nodeConfig.nodeCount &&
+    BigInt(params?.nodePrice ?? 0) === expectedNodePrice &&
+    Number(params?.maxNodesPerAddress) === nodeConfig.maxNodesPerAddress &&
     BigInt(params?.maxCreationFee ?? 0) === creationFee;
   if (createCheckpoint?.txHash && !matchesRequest) {
     throw new Error(`${symbol} createProject checkpoint parameters do not match this deployment`);
@@ -705,9 +777,9 @@ async function createProject(platform, owner, stable, symbol, name, scaleTier, c
       tokenName: name,
       tokenSymbol: symbol,
       scaleTier,
-      nodeCount: 0,
-      nodePrice: 0,
-      maxNodesPerAddress: 150,
+      nodeCount: nodeConfig.nodeCount,
+      nodePrice: expectedNodePrice,
+      maxNodesPerAddress: nodeConfig.maxNodesPerAddress,
       altToken: ethers.ZeroAddress,
       altTokenPerNode: 0,
       buyFeeRate: 20_000,
@@ -745,6 +817,372 @@ async function createProject(platform, owner, stable, symbol, name, scaleTier, c
   const address = await platform.projectBySymbol(symbolKey);
   if (address === ethers.ZeroAddress) throw new Error(`${symbol} project address missing`);
   return { address, params, approval, creation };
+}
+
+async function proveNonTargetNodeRaiseRejected(platform, owner, scaleTier, creationFee) {
+  progress.liveAcceptance ||= {};
+  if (progress.liveAcceptance.nonTargetNodeRaiseProof) {
+    return progress.liveAcceptance.nonTargetNodeRaiseProof;
+  }
+
+  const params = {
+    tokenName: "SeedX Invalid Raise Proof",
+    tokenSymbol: "SXB30K",
+    scaleTier,
+    nodeCount: 100,
+    nodePrice: usd6("200"),
+    maxNodesPerAddress: 100,
+    altToken: ethers.ZeroAddress,
+    altTokenPerNode: 0,
+    buyFeeRate: 20_000,
+    sellFeeRate: 20_000,
+    profitTaxRate: 100_000,
+    minSingleBuy: usd6("1"),
+    feeFloorBps: 7_000,
+    feeNodeBps: 1_500,
+    feeIssuerBps: 750,
+    feePlatformBps: 750,
+    taxFloorBps: 7_000,
+    taxNodeBps: 1_500,
+    taxIssuerBps: 750,
+    taxPlatformBps: 750,
+    maxCreationFee: creationFee,
+    expectedTierVersion: Number(await platform.scaleTierVersion(scaleTier)),
+    deadline: ethers.MaxUint256
+  };
+  const data = platform.interface.encodeFunctionData("createProject", [params]);
+  const block = await owner.provider.getBlock("latest");
+  let rejection;
+  try {
+    await owner.provider.call({
+      from: owner.address,
+      to: platform.target,
+      data,
+      blockTag: block.number
+    });
+  } catch (error) {
+    rejection = revertData(error);
+  }
+  const expectedSelector = platform.interface.getError("InvalidConfig").selector;
+  if (!rejection || rejection.slice(0, 10).toLowerCase() !== expectedSelector.toLowerCase()) {
+    throw new Error("Non-30,000 node raise was not rejected with InvalidConfig");
+  }
+
+  const proof = {
+    callType: "eth_call",
+    transactionSent: false,
+    from: owner.address,
+    to: platform.target,
+    blockNumber: block.number,
+    blockHash: block.hash,
+    calldata: data,
+    calldataHash: ethers.keccak256(data),
+    revertData: rejection,
+    expectedSelector,
+    nodeCount: params.nodeCount,
+    nodePrice: params.nodePrice.toString(),
+    attemptedRaise: (BigInt(params.nodeCount) * params.nodePrice).toString(),
+    requiredRaise: usd6("30000").toString(),
+    deadline: params.deadline.toString()
+  };
+  progress.liveAcceptance.nonTargetNodeRaiseProof = proof;
+  saveProgress();
+  return proof;
+}
+
+async function buyWithDynamicGas({
+  label,
+  stepKey,
+  evidenceKey,
+  project,
+  stable,
+  buyer,
+  cashIn
+}) {
+  progress.liveAcceptance ||= {};
+  progress.liveAcceptance.dynamicGas ||= {};
+  let gasPlan = progress.liveAcceptance.dynamicGas[evidenceKey];
+  if (
+    gasPlan &&
+    (gasPlan.project?.toLowerCase() !== project.target.toLowerCase() ||
+      gasPlan.buyer?.toLowerCase() !== buyer.address.toLowerCase() ||
+      BigInt(gasPlan.cashIn ?? 0) !== cashIn)
+  ) {
+    throw new Error(`${label} dynamic gas plan does not match project, buyer, or cash amount`);
+  }
+  if (!gasPlan) {
+    if (progress.steps[stepKey]?.txHash) {
+      throw new Error(`${label} checkpoint exists without its dynamic gas plan`);
+    }
+    const block = await buyer.provider.getBlock("latest");
+    const estimate = await project.connect(buyer).buy.estimateGas(cashIn, 0);
+    const gasLimit = dynamicGasLimit(estimate, block.gasLimit);
+    gasPlan = {
+      project: project.target,
+      buyer: buyer.address,
+      cashIn: cashIn.toString(),
+      estimate: estimate.toString(),
+      gasLimit: gasLimit.toString(),
+      blockGasLimit: block.gasLimit.toString(),
+      transactionGasCap: (
+        block.gasLimit < MAX_TRANSACTION_GAS ? block.gasLimit : MAX_TRANSACTION_GAS
+      ).toString(),
+      estimatedAtBlock: block.number
+    };
+    progress.liveAcceptance.dynamicGas[evidenceKey] = gasPlan;
+    saveProgress();
+  }
+
+  const transactionRecord = await waitFor(label, stepKey, () =>
+    project.connect(buyer).buy(cashIn, 0, { gasLimit: BigInt(gasPlan.gasLimit) })
+  );
+  const receipt = await buyer.provider.getTransactionReceipt(transactionRecord.txHash);
+  const transaction = await buyer.provider.getTransaction(transactionRecord.txHash);
+  const beforeBlock = transactionRecord.blockNumber - 1;
+  const buyEvent = parseEvent(receipt, project, "Buy");
+  const platformPayout = await project.platformPayout({ blockTag: beforeBlock });
+  const [
+    supplyBefore,
+    supplyAfter,
+    tokenBefore,
+    tokenAfter,
+    stableBefore,
+    stableAfter,
+    platformFeesBefore,
+    platformFeesAfter,
+    floorBps,
+    nodeBps,
+    issuerBps
+  ] = await Promise.all([
+    project.totalSupply({ blockTag: beforeBlock }),
+    project.totalSupply({ blockTag: transactionRecord.blockNumber }),
+    project.balanceOf(buyer.address, { blockTag: beforeBlock }),
+    project.balanceOf(buyer.address, { blockTag: transactionRecord.blockNumber }),
+    stable.balanceOf(buyer.address, { blockTag: beforeBlock }),
+    stable.balanceOf(buyer.address, { blockTag: transactionRecord.blockNumber }),
+    project.claimableFees(platformPayout, { blockTag: beforeBlock }),
+    project.claimableFees(platformPayout, { blockTag: transactionRecord.blockNumber }),
+    project.feeFloorBps({ blockTag: beforeBlock }),
+    project.feeNodeBps({ blockTag: beforeBlock }),
+    project.feeIssuerBps({ blockTag: beforeBlock })
+  ]);
+  const fee = buyEvent.args.fee;
+  const expectedPlatformFee =
+    fee - fee * floorBps / 10_000n - fee * nodeBps / 10_000n - fee * issuerBps / 10_000n;
+  if (
+    buyEvent.args.cashIn !== cashIn ||
+    stableBefore - stableAfter !== cashIn ||
+    tokenAfter - tokenBefore !== buyEvent.args.tokenOut ||
+    supplyAfter - supplyBefore !== buyEvent.args.tokenOut ||
+    platformFeesAfter - platformFeesBefore !== expectedPlatformFee ||
+    transaction.gasLimit !== BigInt(gasPlan.gasLimit) ||
+    receipt.gasUsed >= transaction.gasLimit
+  ) {
+    throw new Error(`${label} dynamic-gas acceptance evidence is inconsistent`);
+  }
+
+  return {
+    project: project.target,
+    buyer: buyer.address,
+    cashIn: cashIn.toString(),
+    tokenOut: buyEvent.args.tokenOut.toString(),
+    fee: fee.toString(),
+    platformFeeIncrease: expectedPlatformFee.toString(),
+    supplyBefore: supplyBefore.toString(),
+    supplyAfter: supplyAfter.toString(),
+    platformClaimableBefore: platformFeesBefore.toString(),
+    platformClaimableAfter: platformFeesAfter.toString(),
+    gasEstimate: gasPlan.estimate,
+    gasLimit: transaction.gasLimit.toString(),
+    blockGasLimit: gasPlan.blockGasLimit,
+    transactionGasCap: gasPlan.transactionGasCap,
+    gasUsed: receipt.gasUsed.toString(),
+    transaction: transactionRecord
+  };
+}
+
+async function claimPlatformRevenueBatch({ multisig, stable, owner, approver, projects }) {
+  progress.liveAcceptance ||= {};
+  let plan = progress.liveAcceptance.platformRevenuePlan;
+  const claims = projects.map((project) => ({
+    project: project.target,
+    claimFees: true,
+    claimTaxes: false
+  }));
+  const data = multisig.interface.encodeFunctionData("batchClaimPlatformRevenue", [claims]);
+
+  if (!plan) {
+    if (
+      progress.steps["submit-platform-revenue-batch"]?.txHash ||
+      progress.steps["approve-platform-revenue-batch"]?.txHash
+    ) {
+      throw new Error("Platform revenue checkpoint exists without its acceptance plan");
+    }
+    const feesBefore = [];
+    const taxesBefore = [];
+    for (const project of projects) {
+      feesBefore.push(await project.claimableFees(multisig.target));
+      taxesBefore.push(await project.claimableTaxes(multisig.target));
+    }
+    if (feesBefore.some((amount) => amount === 0n) || taxesBefore.some((amount) => amount !== 0n)) {
+      throw new Error("Both live acceptance Projects must have fees and no taxes before aggregation");
+    }
+    const block = await owner.provider.getBlock("latest");
+    const transactionCountBeforeSubmit = await multisig.transactionCount();
+    const submitEstimate = await multisig.connect(owner).submit.estimateGas(multisig.target, 0, data);
+    const submitGasLimit = dynamicGasLimit(submitEstimate, block.gasLimit);
+    plan = {
+      transactionCountBeforeSubmit: transactionCountBeforeSubmit.toString(),
+      claims,
+      calldata: data,
+      calldataHash: ethers.keccak256(data),
+      feesBefore: feesBefore.map(String),
+      taxesBefore: taxesBefore.map(String),
+      multisigStableBefore: (await stable.balanceOf(multisig.target)).toString(),
+      submitGasEstimate: submitEstimate.toString(),
+      submitGasLimit: submitGasLimit.toString(),
+      blockGasLimit: block.gasLimit.toString()
+    };
+    progress.liveAcceptance.platformRevenuePlan = plan;
+    saveProgress();
+  }
+  if (
+    plan.calldata.toLowerCase() !== data.toLowerCase() ||
+    plan.claims.length !== claims.length ||
+    plan.claims.some((claim, index) =>
+      claim.project.toLowerCase() !== claims[index].project.toLowerCase()
+    )
+  ) {
+    throw new Error("Platform revenue checkpoint claims do not match this deployment");
+  }
+
+  const submit = await waitFor(
+    "Submit aggregated platform revenue claim",
+    "submit-platform-revenue-batch",
+    () =>
+      multisig.connect(owner).submit(multisig.target, 0, data, {
+        gasLimit: BigInt(plan.submitGasLimit)
+      })
+  );
+  const submitReceipt = await owner.provider.getTransactionReceipt(submit.txHash);
+  const submitted = parseEvent(submitReceipt, multisig, "TransactionSubmitted");
+  const transactionId = submitted.args.transactionId;
+  if (plan.transactionId && BigInt(plan.transactionId) !== transactionId) {
+    throw new Error("Platform revenue submit event does not match its recovered transaction id");
+  }
+  if (!plan.transactionId) {
+    plan.transactionId = transactionId.toString();
+    progress.liveAcceptance.platformRevenuePlan = plan;
+    saveProgress();
+  }
+  const pending = await multisig.transactions(transactionId);
+  const approvalCheckpointExists = Boolean(
+    progress.steps["approve-platform-revenue-batch"]?.txHash
+  );
+  if (
+    submitted.args.proposer.toLowerCase() !== owner.address.toLowerCase() ||
+    submitted.args.target.toLowerCase() !== multisig.target.toLowerCase() ||
+    submitted.args.value !== 0n ||
+    submitted.args.data.toLowerCase() !== data.toLowerCase() ||
+    pending.target.toLowerCase() !== multisig.target.toLowerCase() ||
+    pending.value !== 0n ||
+    pending.data.toLowerCase() !== data.toLowerCase() ||
+    (!approvalCheckpointExists &&
+      (pending.approvalCount !== 1n || pending.executed)) ||
+    (approvalCheckpointExists &&
+      (pending.approvalCount !== 2n || !pending.executed))
+  ) {
+    throw new Error("Platform revenue multisig submission evidence is invalid");
+  }
+
+  if (!plan.approveGasLimit) {
+    const block = await approver.provider.getBlock("latest");
+    const estimate = await multisig.connect(approver).approve.estimateGas(transactionId);
+    plan.approveGasEstimate = estimate.toString();
+    plan.approveGasLimit = dynamicGasLimit(estimate, block.gasLimit).toString();
+    progress.liveAcceptance.platformRevenuePlan = plan;
+    saveProgress();
+  }
+  const approve = await waitFor(
+    "UserA approve and execute aggregated platform revenue claim",
+    "approve-platform-revenue-batch",
+    () =>
+      multisig.connect(approver).approve(transactionId, {
+        gasLimit: BigInt(plan.approveGasLimit)
+      })
+  );
+  const approveReceipt = await approver.provider.getTransactionReceipt(approve.txHash);
+  const executed = await multisig.transactions(transactionId);
+  const processed = parseEvents(
+    approveReceipt,
+    multisig,
+    "PlatformRevenueClaimProcessed"
+  );
+  const completed = parseEvent(approveReceipt, multisig, "PlatformRevenueBatchCompleted");
+  const executedEvent = parseEvent(approveReceipt, multisig, "TransactionExecuted");
+  const feesClaimed = projects.map((project) =>
+    parseEvent(approveReceipt, project, "FeesClaimed")
+  );
+  const feesAfter = [];
+  const taxesAfter = [];
+  for (const project of projects) {
+    feesAfter.push(await project.claimableFees(multisig.target));
+    taxesAfter.push(await project.claimableTaxes(multisig.target));
+  }
+  const stableAfter = await stable.balanceOf(multisig.target);
+  const expectedDelta = plan.feesBefore.reduce((sum, amount) => sum + BigInt(amount), 0n);
+  if (
+    !executed.executed ||
+    executed.approvalCount !== 2n ||
+    !(await multisig.approvedBy(transactionId, owner.address)) ||
+    !(await multisig.approvedBy(transactionId, approver.address)) ||
+    processed.length !== projects.length ||
+    processed.some((event, index) =>
+      event.args.claimIndex !== BigInt(index) ||
+      event.args.project.toLowerCase() !== projects[index].target.toLowerCase() ||
+      event.args.revenueType !== 0n ||
+      event.args.success !== true
+    ) ||
+    completed.args.requestedClaims !== BigInt(projects.length) ||
+    completed.args.successfulClaims !== BigInt(projects.length) ||
+    completed.args.failedClaims !== 0n ||
+    executedEvent.args.transactionId !== transactionId ||
+    feesClaimed.some((event, index) =>
+      event.args.user.toLowerCase() !== multisig.target.toLowerCase() ||
+      event.args.amount !== BigInt(plan.feesBefore[index])
+    ) ||
+    feesAfter.some((amount) => amount !== 0n) ||
+    taxesAfter.some((amount) => amount !== 0n) ||
+    stableAfter - BigInt(plan.multisigStableBefore) !== expectedDelta
+  ) {
+    throw new Error("Aggregated platform revenue acceptance evidence is invalid");
+  }
+
+  return {
+    transactionId: plan.transactionId,
+    proposer: owner.address,
+    approver: approver.address,
+    claims,
+    calldata: data,
+    calldataHash: plan.calldataHash,
+    feesBefore: plan.feesBefore,
+    taxesBefore: plan.taxesBefore,
+    feesAfter: feesAfter.map(String),
+    taxesAfter: taxesAfter.map(String),
+    multisigStableBefore: plan.multisigStableBefore,
+    multisigStableAfter: stableAfter.toString(),
+    expectedStableDelta: expectedDelta.toString(),
+    actualStableDelta: (stableAfter - BigInt(plan.multisigStableBefore)).toString(),
+    requestedClaims: projects.length,
+    successfulClaims: projects.length,
+    failedClaims: 0,
+    submitGasEstimate: plan.submitGasEstimate,
+    submitGasLimit: plan.submitGasLimit,
+    approveGasEstimate: plan.approveGasEstimate,
+    approveGasLimit: plan.approveGasLimit,
+    submit,
+    approve
+  };
 }
 
 async function main() {
@@ -954,7 +1392,8 @@ async function main() {
     "SXSN",
     "SeedX Sepolia Node",
     scaleTier,
-    creationFee
+    creationFee,
+    PROJECT_CONFIGS.SXSN
   );
   const tradingProject = await createProject(
     platformContract,
@@ -963,9 +1402,27 @@ async function main() {
     "SXSG",
     "SeedX Sepolia Graduate",
     scaleTier,
+    creationFee,
+    PROJECT_CONFIGS.SXSG
+  );
+  const revenueProject = await createProject(
+    platformContract,
+    owner,
+    stable.contract,
+    "SXSR",
+    "SeedX Sepolia Revenue",
+    scaleTier,
+    creationFee,
+    PROJECT_CONFIGS.SXSR
+  );
+  const nonTargetNodeRaiseProof = await proveNonTargetNodeRaiseRejected(
+    platformContract,
+    owner,
+    scaleTier,
     creationFee
   );
   const trading = await ethers.getContractAt("SeedXProject", tradingProject.address, owner);
+  const revenue = await ethers.getContractAt("SeedXProject", revenueProject.address, owner);
   const nodeSubscriber = users[0];
   const approveNodes = await waitFor(
     "Approve USDGTest node subscription",
@@ -981,6 +1438,22 @@ async function main() {
     "Subscribe final 50 nodes and start trading",
     "subscribe-final-50-nodes",
     () => trading.connect(nodeSubscriber).subscribeNode(50)
+  );
+  const revenueNodeSubscriber = users[3];
+  const approveRevenueNodes = await waitFor(
+    "UserD approve SXSR node subscription",
+    "userd-approve-sxsr-node-subscription",
+    () => stable.contract.connect(revenueNodeSubscriber).approve(revenueProject.address, usd6("30000"))
+  );
+  const subscribeRevenueNodesInitial = await waitFor(
+    "UserD subscribe first 100 SXSR nodes",
+    "userd-subscribe-first-100-sxsr-nodes",
+    () => revenue.connect(revenueNodeSubscriber).subscribeNode(100)
+  );
+  const subscribeRevenueNodes = await waitFor(
+    "UserD subscribe final 100 SXSR nodes and start trading",
+    "userd-subscribe-final-100-sxsr-nodes",
+    () => revenue.connect(revenueNodeSubscriber).subscribeNode(100)
   );
   const nodePositionAtSubscription = await trading.nodes(nodeSubscriber.address, {
     blockTag: subscribeNodes.blockNumber
@@ -1159,21 +1632,74 @@ async function main() {
   const approveTrade = await waitFor(
     "UserB approve USDGTest trading",
     "userb-approve-usdgtest-trading",
-    () => stable.contract.connect(userB).approve(tradingProject.address, usd6("10"))
+    () => stable.contract.connect(userB).approve(tradingProject.address, usd6(LIVE_ACCEPTANCE_BUY))
   );
-  const buy = await waitFor(
-    "UserB buy SXSG for post-graduation swap",
-    "userb-buy-sxsg-pre-graduation",
-    () => trading.connect(userB).buy(usd6("10"), 0)
-  );
+  const sxsgTrade = await buyWithDynamicGas({
+    label: "UserB buy 1000 USDGTest of SXSG",
+    stepKey: "userb-buy-sxsg-pre-graduation",
+    evidenceKey: "sxsg",
+    project: trading,
+    stable: stable.contract,
+    buyer: userB,
+    cashIn: usd6(LIVE_ACCEPTANCE_BUY)
+  });
   if ((await stable.contract.allowance(userB.address, tradingProject.address)) !== 0n) {
     throw new Error("UserB pre-graduation trade allowance was not fully consumed");
   }
   const boughtBalance = await trading.balanceOf(userB.address);
 
+  const userC = users[2];
+  const approveRevenueTrade = await waitFor(
+    "UserC approve USDGTest SXSR trading",
+    "userc-approve-usdgtest-sxsr-trading",
+    () => stable.contract.connect(userC).approve(revenueProject.address, usd6(LIVE_ACCEPTANCE_BUY))
+  );
+  const sxsrTrade = await buyWithDynamicGas({
+    label: "UserC buy 1000 USDGTest of SXSR",
+    stepKey: "userc-buy-sxsr-live-acceptance",
+    evidenceKey: "sxsr",
+    project: revenue,
+    stable: stable.contract,
+    buyer: userC,
+    cashIn: usd6(LIVE_ACCEPTANCE_BUY)
+  });
+  if ((await stable.contract.allowance(userC.address, revenueProject.address)) !== 0n) {
+    throw new Error("UserC SXSR trade allowance was not fully consumed");
+  }
+
+  const platformRevenueBatch = await claimPlatformRevenueBatch({
+    multisig: multisig.contract,
+    stable: stable.contract,
+    owner,
+    approver: users[0],
+    projects: [trading, revenue]
+  });
+  progress.liveAcceptance.completed = {
+    nonTargetNodeRaiseProof,
+    sxsgTrade,
+    sxsrTrade,
+    platformRevenueBatch
+  };
+  saveProgress();
+
   const nodeSale = await ethers.getContractAt("SeedXProject", nodeSaleProject.address, owner);
   if (await nodeSale.projectState() !== 0n) throw new Error("SXSN is not in NodeSale");
   if (await trading.projectState() !== 2n) throw new Error("SXSG is not in Trading");
+  if (await revenue.projectState() !== 2n) throw new Error("SXSR is not in Trading");
+  if (
+    (await nodeSale.nodeCount()) !== 100n ||
+    (await nodeSale.nodePrice()) !== usd6("300") ||
+    (await nodeSale.maxNodesPerAddress()) !== 100n ||
+    (await trading.nodeCount()) !== 150n ||
+    (await trading.nodePrice()) !== usd6("200") ||
+    (await trading.maxNodesPerAddress()) !== 150n ||
+    (await revenue.nodeCount()) !== 200n ||
+    (await revenue.nodePrice()) !== usd6("150") ||
+    (await revenue.maxNodesPerAddress()) !== 200n ||
+    (await revenue.nodeSoldBy(revenueNodeSubscriber.address)) !== 200n
+  ) {
+    throw new Error("Sepolia 100x300, 150x200 or 200x150 Project evidence mismatch");
+  }
   if (await platformContract.stableDecimals() !== 6n) throw new Error("Platform stable decimals mismatch");
   if (await platformContract.graduationVenue() !== 1n) throw new Error("Platform graduation venue mismatch");
 
@@ -1225,6 +1751,7 @@ async function main() {
       officialUsdGOnTestnet: false,
       stableTokenMode: "Mock USDG, symbol USDGTest, 6 decimals",
       officialUniswapV4OnTestnet: true,
+      liveAcceptanceVerified: true,
       graduationVerified: false,
       testOnlyShortGraduationTiming: true,
       note: "SeedX contracts use the official Ethereum Sepolia Uniswap v4 PoolManager, PositionManager and Permit2. Run test:sepolia-graduation to complete the live graduation closure."
@@ -1259,7 +1786,8 @@ async function main() {
       uniswapV4GraduationAdapter: adapterAddress,
       seedXUniswapV4Hook: hookAddress,
       demoNodeSaleProjectSXSN: nodeSaleProject.address,
-      demoGraduationProjectSXSG: tradingProject.address
+      demoGraduationProjectSXSG: tradingProject.address,
+      demoTradingRevenueProjectSXSR: revenueProject.address
     },
     officialUniswapV4: OFFICIAL_UNISWAP_V4,
     scaleTiers: [
@@ -1293,6 +1821,24 @@ async function main() {
       nodePrice: usd6("200").toString(),
       maxNodesPerAddress: 150,
       nodeSubscriber: nodeSubscriber.address,
+      revenueNodeSubscriber: revenueNodeSubscriber.address,
+      projectConfigs: {
+        SXSN: {
+          nodeCount: PROJECT_CONFIGS.SXSN.nodeCount,
+          nodePrice: usd6(PROJECT_CONFIGS.SXSN.nodePrice).toString(),
+          maxNodesPerAddress: PROJECT_CONFIGS.SXSN.maxNodesPerAddress
+        },
+        SXSG: {
+          nodeCount: PROJECT_CONFIGS.SXSG.nodeCount,
+          nodePrice: usd6(PROJECT_CONFIGS.SXSG.nodePrice).toString(),
+          maxNodesPerAddress: PROJECT_CONFIGS.SXSG.maxNodesPerAddress
+        },
+        SXSR: {
+          nodeCount: PROJECT_CONFIGS.SXSR.nodeCount,
+          nodePrice: usd6(PROJECT_CONFIGS.SXSR.nodePrice).toString(),
+          maxNodesPerAddress: PROJECT_CONFIGS.SXSR.maxNodesPerAddress
+        }
+      },
       timeConfig,
       graduationVenue: GRADUATION_VENUE_UNISWAP_V4,
       poolFee: POOL_FEE,
@@ -1310,14 +1856,16 @@ async function main() {
     verification: {
       nodeSaleProjectState: Number(await nodeSale.projectState()),
       tradingProjectState: Number(await trading.projectState()),
+      revenueProjectState: Number(await revenue.projectState()),
       contractFixes: {
         config: progress.contractFixes.config,
         vesting: progress.contractFixes.vesting
       },
       preGraduationTrade: {
-        buyCashIn: usd6("10").toString(),
+        buyCashIn: usd6(LIVE_ACCEPTANCE_BUY).toString(),
         userBTokenBalance: boughtBalance.toString()
-      }
+      },
+      liveAcceptance: progress.liveAcceptance.completed
     },
     transactions: {
       faucet: FAUCET_TX_HASH,
@@ -1340,13 +1888,27 @@ async function main() {
       mintUsdGTest: mintReceipts,
       createNodeSaleProject: nodeSaleProject,
       createGraduationProject: tradingProject,
+      createRevenueProject: revenueProject,
       approveNodes,
       subscribeNodesInitial,
       subscribeNodes,
+      revenueNodeSale: {
+        approveNodes: approveRevenueNodes,
+        subscribeNodesInitial: subscribeRevenueNodesInitial,
+        subscribeNodes: subscribeRevenueNodes
+      },
       contractFixes: {
         partialNodeUnlock: partialUnlock
       },
-      preGraduationTrade: { approveTrade, buy }
+      preGraduationTrade: { approveTrade, buy: sxsgTrade.transaction },
+      liveAcceptance: {
+        approveRevenueTrade,
+        revenueTrade: sxsrTrade.transaction,
+        platformRevenueBatch: {
+          submit: platformRevenueBatch.submit,
+          approve: platformRevenueBatch.approve
+        }
+      }
     },
     nativeBalance: {
       ownerBefore: ownerBalanceBefore.toString(),

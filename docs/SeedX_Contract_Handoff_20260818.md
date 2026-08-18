@@ -155,9 +155,9 @@ batchClaimPlatformRevenue(PlatformRevenueClaim[] claims)
 验收至少覆盖：
 
 1. 编译、全量单测、ABI 导出和 source/hash 一致性检查；
-2. 三组 30,000 stable 示例均可创建，非 30,000 stable 组合拒绝；地址节点上限边界和累计认购拒绝；
-3. 大额 buy/sell/pledge 不出现人为单笔上限，曲线反解逐 wei 等价且真实交易 Gas 低于目标链限制；
-4. 两个以上 Project 的 fees/taxes 在一次多签 self-call 中领取，覆盖单项失败隔离；
+2. Sepolia 部署固定提供 SXSN=`100 * 300`（保持 NodeSale）、SXSG=`150 * 200`（UserA `100 + 50` 完成）和 SXSR=`200 * 150`（UserD `100 + 100` 完成）；非 30,000 stable 组合保存 `eth_call` 拒绝证据；
+3. SXSG、SXSR 各完成普通 1,000 stable 动态 Gas 买入并保存 estimate、limit、receipt 与状态增量；大于交易前 Supply 的 SXSG 质押买入用 `12,000,000` Gas 先 static call、再发送，保存原始保守 estimate、显式 limit、低于 EIP-7825 cap 的成功 receipt 和 fallback 原因；本地继续覆盖更大 buy/sell/pledge 和逐 wei 曲线等价；
+4. SXSG、SXSR 的平台 fee 由 Owner submit、UserA approve 的一次多签 self-call 聚合领取，验证事件、执行区块清零和 Multisig 精确稳定币增量；本地覆盖单项失败隔离；
 5. issuer-only trigger 和 permissionless execute；
 6. 曲线 `paramsHash` / `pointsHash` / point count / finalized / production flag 与生成器一致；
 7. 新 manifest 记录新地址、protocol version、source bundle hash、deployment start block 与关键回执，再执行只读链上 verifier。

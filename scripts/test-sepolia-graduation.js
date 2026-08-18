@@ -27,6 +27,9 @@ const CLOSE_CURRENCY = "12";
 const LIQUIDITY_REMOVAL_LOCKED_SELECTOR = ethers
   .id("LiquidityRemovalLocked()")
   .slice(0, 10);
+const EIP_7825_TRANSACTION_GAS_CAP = 16_777_216n;
+const UNLIMITED_TRADE_GAS_LIMIT = 12_000_000n;
+const UNLIMITED_TRADE_BALANCE_FLOOR = ethers.parseEther("0.02");
 
 const PERMIT2_ABI = [
   "function approve(address token,address spender,uint160 amount,uint48 expiration)",
@@ -60,6 +63,23 @@ function json(value) {
     (key, item) => (typeof item === "bigint" ? item.toString() : item),
     2
   );
+}
+
+function conservativeEstimateFromError(error) {
+  const messages = [
+    error?.message,
+    error?.shortMessage,
+    error?.error?.message,
+    error?.info?.error?.message,
+    error?.info?.error?.error?.message
+  ];
+  for (const message of messages) {
+    const match = String(message || "").match(
+      /transaction gas limit \((\d+)\) is greater than (?:the )?cap/i
+    );
+    if (match) return BigInt(match[1]);
+  }
+  return null;
 }
 
 function saveDeployment(deployment) {
@@ -433,23 +453,42 @@ function readWallets(deployment) {
   };
 }
 
-async function ensureActorBalance(deployment, owner, actor, label, key) {
-  const balanceBefore = await ethers.provider.getBalance(actor.address);
+async function ensureActorBalance(
+  deployment,
+  owner,
+  actor,
+  label,
+  key,
+  minimumWei = MIN_ACTOR_BALANCE,
+  fundingPlan = null
+) {
+  const observedBlock = await ethers.provider.getBlock("latest");
+  const balanceBefore = await ethers.provider.getBalance(
+    actor.address,
+    observedBlock.number
+  );
   const progressPath = ["graduationProgress", "actorFunding", key];
-  if (balanceBefore >= MIN_ACTOR_BALANCE) {
-    setNested(deployment, progressPath, {
-      label,
-      address: actor.address,
-      minimumWei: MIN_ACTOR_BALANCE.toString(),
-      balanceBefore: balanceBefore.toString(),
+  const baseEvidence = {
+    label,
+    address: actor.address,
+    minimumWei: minimumWei.toString(),
+    balanceBefore: balanceBefore.toString(),
+    observedAtBlock: observedBlock.number,
+    observedBlockHash: observedBlock.hash,
+    ...(fundingPlan ? { fundingPlan } : {})
+  };
+  if (balanceBefore >= minimumWei) {
+    const evidence = {
+      ...baseEvidence,
       balanceAfter: balanceBefore.toString(),
       skipped: true
-    });
+    };
+    setNested(deployment, progressPath, evidence);
     saveDeployment(deployment);
-    return;
+    return evidence;
   }
 
-  const amount = MIN_ACTOR_BALANCE - balanceBefore;
+  const amount = minimumWei - balanceBefore;
   const ownerBalance = await ethers.provider.getBalance(owner.address);
   if (ownerBalance < amount + OWNER_FUNDING_GAS_BUFFER) {
     throw new Error(
@@ -465,17 +504,18 @@ async function ensureActorBalance(deployment, owner, actor, label, key) {
     `Top up ${label} graduation gas`,
     () => owner.sendTransaction({ to: actor.address, value: amount })
   );
-  const balanceAfter = await ethers.provider.getBalance(actor.address);
-  if (balanceAfter < MIN_ACTOR_BALANCE) {
+  const balanceAfter = await ethers.provider.getBalance(
+    actor.address,
+    funding.blockNumber
+  );
+  if (balanceAfter < minimumWei) {
     throw new Error(`${label} remains below the minimum graduation gas balance`);
   }
-  setNested(deployment, progressPath, {
-    label,
-    address: actor.address,
-    minimumWei: MIN_ACTOR_BALANCE.toString(),
-    balanceBefore: balanceBefore.toString(),
+  const evidence = {
+    ...baseEvidence,
     amount: amount.toString(),
     balanceAfter: balanceAfter.toString(),
+    skipped: false,
     attempts: {
       ...existingAttempts,
       [attemptKey]: {
@@ -484,8 +524,10 @@ async function ensureActorBalance(deployment, owner, actor, label, key) {
         gasUsed: funding.gasUsed
       }
     }
-  });
+  };
+  setNested(deployment, progressPath, evidence);
   saveDeployment(deployment);
+  return evidence;
 }
 
 async function ensureTokenApproval({
@@ -740,24 +782,28 @@ async function ensureThirdPartyPosition({
     "mint"
   ];
   const mintRecord = getNested(deployment, mintPath);
+  const minimumStableBudget = ethers.parseUnits(
+    "10",
+    deployment.params.stableDecimals
+  );
   if (!plan) {
     const protocolLiquidity = await positionManager.getPositionLiquidity(
       adapterPosition.tokenId
     );
     const liquidity = protocolLiquidity / 20_000n;
     if (liquidity === 0n) throw new Error("Protocol liquidity is too small");
-    const stableBudget = ethers.parseUnits(
-      "2",
-      deployment.params.stableDecimals
-    );
     const latest = await ethers.provider.getBlock("latest");
     plan = {
       liquidity: liquidity.toString(),
-      stableBudget: stableBudget.toString(),
+      stableBudget: minimumStableBudget.toString(),
       stableBefore: (await stable.balanceOf(signer.address)).toString(),
       tokenBefore: (await project.balanceOf(signer.address)).toString(),
       startedAtBlock: latest.number
     };
+    setNested(deployment, [...progressPath, "mintPlan"], plan);
+    saveDeployment(deployment);
+  } else if (!mintRecord && BigInt(plan.stableBudget) < minimumStableBudget) {
+    plan.stableBudget = minimumStableBudget.toString();
     setNested(deployment, [...progressPath, "mintPlan"], plan);
     saveDeployment(deployment);
   }
@@ -1044,23 +1090,56 @@ async function verifyContractFixes({
         .connect(userB)
         .approve(project.target, BigInt(limitPlan.userPay))
   );
+  const unlimitedTradePath = [
+    "transactions",
+    "graduation",
+    "contractFixes",
+    "unlimitedTrade"
+  ];
+  const unlimitedTradeArgs = [
+    BigInt(limitPlan.pledgeToken),
+    BigInt(limitPlan.requestedTokenAmount),
+    BigInt(limitPlan.userPay)
+  ];
+  if (!getNested(deployment, unlimitedTradePath)?.txHash) {
+    const buyer = project.connect(userB);
+    await buyer.pledgeBuy.staticCall(...unlimitedTradeArgs, {
+      gasLimit: UNLIMITED_TRADE_GAS_LIMIT
+    });
+    let rawEstimate;
+    let estimateError = null;
+    try {
+      rawEstimate = await buyer.pledgeBuy.estimateGas(...unlimitedTradeArgs);
+    } catch (error) {
+      rawEstimate = conservativeEstimateFromError(error);
+      if (rawEstimate === null) throw error;
+      estimateError = "provider rejected a conservative estimate above the transaction gas cap";
+    }
+    const fallbackReason =
+      rawEstimate >= EIP_7825_TRANSACTION_GAS_CAP
+        ? "provider estimate exceeded the EIP-7825 transaction cap; explicit 12,000,000 gas staticCall succeeded"
+        : rawEstimate > UNLIMITED_TRADE_GAS_LIMIT
+          ? "provider estimate exceeded the explicit limit; explicit 12,000,000 gas staticCall succeeded"
+          : "explicit 12,000,000 gas acceptance limit after successful staticCall";
+    progress.unlimitedTrade.gas = {
+      rawEstimate: rawEstimate.toString(),
+      estimateError,
+      staticCallSucceeded: true,
+      staticCallGasLimit: UNLIMITED_TRADE_GAS_LIMIT.toString(),
+      gasLimit: UNLIMITED_TRADE_GAS_LIMIT.toString(),
+      transactionGasCap: EIP_7825_TRANSACTION_GAS_CAP.toString(),
+      fallbackReason
+    };
+    saveDeployment(deployment);
+  }
   const unlimitedTradeBuy = await checkpointedTransaction(
     deployment,
-    ["transactions", "graduation", "contractFixes", "unlimitedTrade"],
+    unlimitedTradePath,
     "Execute greater-than-100% uncapped pledge-buy",
-    async () => {
-      const buyer = project.connect(userB);
-      const args = [
-        BigInt(limitPlan.pledgeToken),
-        BigInt(limitPlan.requestedTokenAmount),
-        BigInt(limitPlan.userPay)
-      ];
-      await buyer.pledgeBuy.staticCall(...args);
-      const gasEstimate = await buyer.pledgeBuy.estimateGas(...args);
-      return buyer.pledgeBuy(...args, {
-        gasLimit: (gasEstimate * 130n + 99n) / 100n
-      });
-    }
+    () =>
+      project.connect(userB).pledgeBuy(...unlimitedTradeArgs, {
+        gasLimit: UNLIMITED_TRADE_GAS_LIMIT
+      })
   );
   const unlimitedTradePledge = parseEvent(
     unlimitedTradeBuy.receipt,
@@ -1070,12 +1149,21 @@ async function verifyContractFixes({
   const supplyAfterUnlimitedTrade = await project.totalSupply({
     blockTag: unlimitedTradeBuy.blockNumber
   });
+  const unlimitedTradeTransaction = await ethers.provider.getTransaction(
+    unlimitedTradeBuy.txHash
+  );
+  const gasEvidence = progress.unlimitedTrade.gas;
   if (
     unlimitedTradePledge.args.boughtToken !==
       BigInt(limitPlan.requestedTokenAmount) ||
     unlimitedTradePledge.args.boughtToken <= BigInt(limitPlan.supplyBefore) ||
     supplyAfterUnlimitedTrade - BigInt(limitPlan.supplyBefore) !==
-      BigInt(limitPlan.requestedTokenAmount)
+      BigInt(limitPlan.requestedTokenAmount) ||
+    !gasEvidence?.staticCallSucceeded ||
+    BigInt(gasEvidence.staticCallGasLimit) !== UNLIMITED_TRADE_GAS_LIMIT ||
+    unlimitedTradeTransaction.gasLimit !== UNLIMITED_TRADE_GAS_LIMIT ||
+    unlimitedTradeBuy.receipt.gasUsed >= unlimitedTradeTransaction.gasLimit ||
+    unlimitedTradeBuy.receipt.gasUsed >= EIP_7825_TRANSACTION_GAS_CAP
   ) {
     throw new Error("Uncapped trade proof failed");
   }
@@ -1086,7 +1174,13 @@ async function verifyContractFixes({
     userPay: unlimitedTradePledge.args.userPay.toString(),
     approvalTxHash: limitApproval.txHash,
     txHash: unlimitedTradeBuy.txHash,
-    blockNumber: unlimitedTradeBuy.blockNumber
+    blockNumber: unlimitedTradeBuy.blockNumber,
+    rawGasEstimate: gasEvidence.rawEstimate,
+    gasLimit: unlimitedTradeTransaction.gasLimit.toString(),
+    gasUsed: unlimitedTradeBuy.receipt.gasUsed.toString(),
+    transactionGasCap: gasEvidence.transactionGasCap,
+    staticCallSucceeded: gasEvidence.staticCallSucceeded,
+    fallbackReason: gasEvidence.fallbackReason
   };
   saveDeployment(deployment);
 
@@ -1275,9 +1369,50 @@ async function main() {
   ) {
     throw new Error("SXSG node subscriber must be UserA");
   }
-  await ensureActorBalance(deployment, owner, userA, "UserA", "userA");
-  await ensureActorBalance(deployment, owner, userB, "UserB", "userB");
-  await ensureActorBalance(deployment, owner, userC, "UserC", "userC");
+  const feeData = await ethers.provider.getFeeData();
+  const unlimitedTradeFeeCap =
+    feeData.maxFeePerGas || feeData.gasPrice || ethers.parseUnits("2", "gwei");
+  const acceptanceGasTransactionBudget = 3n;
+  const acceptanceGasMaxUpfront =
+    UNLIMITED_TRADE_GAS_LIMIT *
+    unlimitedTradeFeeCap *
+    acceptanceGasTransactionBudget;
+  const acceptanceActorMinimumBalance =
+    acceptanceGasMaxUpfront + MIN_ACTOR_BALANCE;
+  const acceptanceFundingPlan = {
+    transactionGasLimit: UNLIMITED_TRADE_GAS_LIMIT.toString(),
+    transactionCountBudget: acceptanceGasTransactionBudget.toString(),
+    feeCapPerGas: unlimitedTradeFeeCap.toString(),
+    maxUpfront: acceptanceGasMaxUpfront.toString(),
+    postTransactionBuffer: MIN_ACTOR_BALANCE.toString()
+  };
+  await ensureActorBalance(
+    deployment,
+    owner,
+    userA,
+    "UserA",
+    "userA",
+    acceptanceActorMinimumBalance,
+    acceptanceFundingPlan
+  );
+  await ensureActorBalance(
+    deployment,
+    owner,
+    userB,
+    "UserB",
+    "userB",
+    acceptanceActorMinimumBalance,
+    acceptanceFundingPlan
+  );
+  await ensureActorBalance(
+    deployment,
+    owner,
+    userC,
+    "UserC",
+    "userC",
+    acceptanceActorMinimumBalance,
+    acceptanceFundingPlan
+  );
 
   const stable = await ethers.getContractAt(
     "MockSixDecimalToken",

@@ -134,6 +134,49 @@ productionCurveDescribe("SeedXProject production curve integration", function ()
     await stable.mint(buyer.address, stableUnits("10000000"));
     await stable.connect(buyer).approve(projectAddress, ethers.MaxUint256);
 
+    const ordinaryBuyReceipt = await (
+      await project.connect(buyer).buy(stableUnits("1000"), 0)
+    ).wait();
+    expect(ordinaryBuyReceipt.gasUsed).to.be.lt(EIP_7825_TRANSACTION_GAS_CAP);
+    expect(await project.totalSupply()).to.equal(30_977_137_168_401_356_566_483_452n);
+    expect(await project.balanceOf(buyer.address)).to.equal(977_137_168_401_356_566_483_452n);
+
+    const liveSupplyBefore = await project.totalSupply();
+    const liveRequestedToken = liveSupplyBefore * 15_000n / 10_000n;
+    const livePledgeToken = await project.balanceOf(buyer.address) / 2n;
+    expect(liveRequestedToken).to.equal(46_465_705_752_602_034_849_725_178n);
+    expect(livePledgeToken).to.equal(488_568_584_200_678_283_241_726n);
+
+    const liveFloorPrice = await project.floorPrice();
+    const liveCurveCost = await curve.buyCost(
+      liveSupplyBefore,
+      liveRequestedToken,
+      liveFloorPrice
+    );
+    expect(liveCurveCost).to.equal(83_972_831_989n);
+    const liveFee = (liveCurveCost * 20_000n + 999_999n) / 1_000_000n;
+    const liveBorrowed = livePledgeToken * liveFloorPrice / WAD;
+    const liveUserPay = liveCurveCost - liveBorrowed + liveFee;
+    const stableBeforeLivePledge = await stable.balanceOf(buyer.address);
+    const livePledgeReceipt = await (
+      await project.connect(buyer).pledgeBuy(livePledgeToken, liveRequestedToken, liveUserPay)
+    ).wait();
+    expect(livePledgeReceipt.gasUsed).to.be.lt(EIP_7825_TRANSACTION_GAS_CAP);
+    expect(stableBeforeLivePledge - await stable.balanceOf(buyer.address)).to.equal(liveUserPay);
+    expect(await project.totalSupply()).to.equal(liveSupplyBefore + liveRequestedToken);
+    let livePosition = await project.pledgePosition(buyer.address);
+    expect(livePosition.amount).to.equal(livePledgeToken);
+    expect(livePosition.debt).to.equal(liveBorrowed);
+    await assertTradingAccounting(project, stable, curve, "live exact-token pledge-buy");
+
+    const liveSellAmount = await project.balanceOf(buyer.address);
+    const liveSellReceipt = await (
+      await project.connect(buyer).sell(liveSellAmount, 0)
+    ).wait();
+    expect(liveSellReceipt.gasUsed).to.be.lt(EIP_7825_TRANSACTION_GAS_CAP);
+    expect(await project.totalSupply()).to.equal(await project.supplyNode() + await project.supplyPledged());
+    await assertTradingAccounting(project, stable, curve, "live exact-token reverse sell");
+
     const largeBuyReceipt = await (
       await project.connect(buyer).buy(stableUnits("100000"), 0)
     ).wait();

@@ -358,6 +358,23 @@ describe("ChunkedCurveTable", function () {
     expect(inverseGas).to.be.lt(8_000_000n);
   });
 
+  stressIt("prices the post-1000-stable fork pledge span and reverse sell below the transaction gas cap", async function () {
+    const { table } = await loadFixture(deploySixDecimalProductionFixture);
+    const currentSupply = 30_977_137_168_401_356_566_483_452n;
+    const tokenAmount = 46_465_705_752_602_034_849_725_178n;
+    const floor = 1_000n;
+
+    const cost = await table.buyCost(currentSupply, tokenAmount, floor);
+    const sellReturn = await table.sellReturn(currentSupply + tokenAmount, tokenAmount, floor);
+    expect(cost).to.equal(83_972_831_989n);
+    expect(sellReturn).to.equal(83_972_831_494n);
+    expect(sellReturn).to.be.lte(cost);
+    expect(await table.buyCost.estimateGas(currentSupply, tokenAmount, floor))
+      .to.be.lt(EIP_7825_TRANSACTION_GAS_CAP);
+    expect(await table.sellReturn.estimateGas(currentSupply + tokenAmount, tokenAmount, floor))
+      .to.be.lt(EIP_7825_TRANSACTION_GAS_CAP);
+  });
+
   stressIt("reproduces the Sepolia 1000-stable inverse below the transaction gas cap", async function () {
     const { table } = await loadFixture(deploySixDecimalProductionFixture);
     const currentSupply = 30_489_374_838_484_546_360_917_247n;

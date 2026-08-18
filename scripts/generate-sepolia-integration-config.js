@@ -67,15 +67,35 @@ function buildIntegrationConfig(deployment) {
       nodeSale: {
         symbol: "SXSN",
         address: contracts.demoNodeSaleProjectSXSN,
-        issuer: deployment.accounts.owner.address
+        issuer: deployment.accounts.owner.address,
+        nodeCount: deployment.params.projectConfigs.SXSN.nodeCount,
+        nodePrice: deployment.params.projectConfigs.SXSN.nodePrice,
+        maxNodesPerAddress:
+          deployment.params.projectConfigs.SXSN.maxNodesPerAddress
       },
       graduation: {
         symbol: "SXSG",
         address: contracts.demoGraduationProjectSXSG,
         issuer: deployment.accounts.owner.address,
         nodeSubscriber: deployment.params.nodeSubscriber,
+        nodeCount: deployment.params.projectConfigs.SXSG.nodeCount,
+        nodePrice: deployment.params.projectConfigs.SXSG.nodePrice,
+        maxNodesPerAddress:
+          deployment.params.projectConfigs.SXSG.maxNodesPerAddress,
         poolId: deployment.graduationVerification.poolId,
         lpNftTokenId: deployment.graduationVerification.tokenId
+      },
+      revenueAcceptance: {
+        symbol: "SXSR",
+        address: contracts.demoTradingRevenueProjectSXSR,
+        issuer: deployment.accounts.owner.address,
+        nodeSubscriber: deployment.params.revenueNodeSubscriber,
+        nodeCount: deployment.params.projectConfigs.SXSR.nodeCount,
+        nodePrice: deployment.params.projectConfigs.SXSR.nodePrice,
+        maxNodesPerAddress:
+          deployment.params.projectConfigs.SXSR.maxNodesPerAddress,
+        liveBuyCashIn:
+          deployment.verification.liveAcceptance.sxsrTrade.cashIn
       }
     },
     projectReadApi: {
@@ -95,7 +115,19 @@ function buildIntegrationConfig(deployment) {
       batchMethod:
         "PlatformMultisig.batchClaimPlatformRevenue((address project,bool claimFees,bool claimTaxes)[])",
       authorization:
-        "Submit a PlatformMultisig self-call and reach the existing signer threshold; at most 32 projects per batch."
+        "Submit a PlatformMultisig self-call and reach the existing signer threshold; at most 32 projects per batch.",
+      liveAcceptance: {
+        projects:
+          deployment.verification.liveAcceptance.platformRevenueBatch.claims.map(
+            (claim) => claim.project
+          ),
+        submitTxHash:
+          deployment.verification.liveAcceptance.platformRevenueBatch.submit.txHash,
+        approveAndExecuteTxHash:
+          deployment.verification.liveAcceptance.platformRevenueBatch.approve.txHash,
+        stableDelta:
+          deployment.verification.liveAcceptance.platformRevenueBatch.actualStableDelta
+      }
     },
     graduationPermissions: {
       triggerGraduation: "issuer-only",
