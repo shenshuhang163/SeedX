@@ -37,13 +37,13 @@ func TestCanonicalDeploymentUsesFinalProductionCurveAnchors(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if deployment.Params.CurveModel != "seedx-absolute-endpoint-normalized-tanh-v1" ||
+	if deployment.Params.CurveModel != "seedx-derived-endpoint-normalized-tanh-v2" ||
 		deployment.Params.CurvePointCount != 513 || !deployment.Params.CurveProductionTable ||
 		deployment.Params.CurveShoulderIntervals != 510 {
 		t.Fatal("canonical deployment does not use the finalized 513-point production curve")
 	}
 	if deployment.Params.CurveParameters.X1 != "30000000000000000000000000" ||
-		deployment.Params.CurveParameters.X2 != "60000000000000000000000000" ||
+		deployment.Params.CurveParameters.X2 != "45470513165870116091000250" ||
 		deployment.Params.CurveParameters.SRef != "300000000000000000000000000" {
 		t.Fatal("canonical deployment curve anchors do not match the final handoff")
 	}

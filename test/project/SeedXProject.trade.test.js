@@ -197,6 +197,10 @@ describe("SeedXProject trading", function () {
       taxPlatformBps: 0
     }, flatPrices, true);
     const initialFloor = await project.floorPrice();
+    // R2:initialize 应写入默认阈值 2%(200 bps)
+    expect(await project.ratchetThresholdBps()).to.equal(200);
+    // R1:θ 应由曲线几何推导;本用例为全平曲线,地板面积占比 100%
+    expect(await project.floorAllocationBps()).to.equal(10_000);
     let ratchetEvent;
 
     await network.provider.send("evm_increaseTime", [365 * DAY + 1]);
@@ -224,11 +228,18 @@ describe("SeedXProject trading", function () {
     expect(ratchetEvent.args.oldFloorPrice).to.equal(initialFloor);
     expect(ratchetEvent.args.newFloorPrice).to.equal(await project.floorPrice());
     expect(ratchetEvent.args.newFloorPrice).to.equal(await project.currentPrice());
-    expect(ratchetEvent.args.newFloorPrice).to.be.gte(initialFloor * 120n / 100n);
-    const redeemable = await project.totalSupply() - await project.supplyPledged();
+    // 阈值现为可治理参数(R2)，断言跟随合约取值而非硬编码 20%
+    const thresholdBps = BigInt(await project.ratchetThresholdBps());
+    expect(ratchetEvent.args.newFloorPrice).to.be.gte(
+      initialFloor * (10_000n + thresholdBps) / 10_000n
+    );
+    // 地板按全部已铸币计价，分子含质押应收
+    const supply = await project.totalSupply();
     expect(ratchetEvent.args.floorPool).to.equal(await project.floorPool());
-    expect(ratchetEvent.args.redeemableSupply).to.equal(redeemable);
-    expect(ratchetEvent.args.newFloorPrice).to.equal(await project.floorPool() * units("1") / redeemable);
+    expect(ratchetEvent.args.totalSupplyAtRatchet).to.equal(await project.totalSupply());
+    expect(ratchetEvent.args.newFloorPrice).to.equal(
+      (await project.floorPool() + await project.totalPledgeDebt()) * units("1") / supply
+    );
   });
 
   it("allows large buy, pledge-buy, and sell operations without a supply-percentage limit", async function () {

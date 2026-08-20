@@ -15,9 +15,15 @@ import (
 
 type ConfigService struct{}
 
+// The canonical block pins one specific deployment. It is currently aligned to the 2026-08-18
+// manifest for protocol version and source bundle, but to the v2 derived curve (span 5) for the
+// curve commitments — the curve the project has decided to ship but has not deployed yet.
+// The three TestCanonicalDeployment* checks therefore fail on purpose: the only mismatch left is
+// the curve, and it clears once the v2 curve is deployed and this block is regenerated wholesale.
+// Do not patch these values piecemeal; regenerate them together from the new manifest.
 const (
-	canonicalProtocolVersion             = "seedx_sepolia_20260812_9a943e14"
-	canonicalSourceBundleHash            = "0x9a943e1468b40865462601051e3f33517ee675735b7af95b9063403feec7b484"
+	canonicalProtocolVersion             = "seedx_sepolia_20260818_8182b971"
+	canonicalSourceBundleHash            = "0x8182b97160361636824803846fc3cd133b42c11819d556e2c1c561da2b2ca276"
 	canonicalDeploymentStartBlock uint64 = 11493045
 	canonicalDeploymentFile              = "sepolia.json"
 )
@@ -147,13 +153,13 @@ func matchesCanonicalSepoliaDeployment(deployment *models.SeedXDeployment) bool 
 		deployment.Params.TimeConfig.NodeVestingCliffDuration == 120 &&
 		deployment.Params.TimeConfig.NodeVestingTotalDuration == 1_200 &&
 		deployment.Status.OfficialUniswapV4OnTestnet && deployment.Status.GraduationVerified &&
-		deployment.Params.CurveModel == "seedx-absolute-endpoint-normalized-tanh-v1" && deployment.Params.CurvePointCount == 513 &&
+		deployment.Params.CurveModel == "seedx-derived-endpoint-normalized-tanh-v2" && deployment.Params.CurvePointCount == 513 &&
 		deployment.Params.CurveProductionTable && deployment.Params.CurveShoulderIntervals == 510 &&
-		deployment.Params.CurveParameters.X1 == "30000000000000000000000000" && deployment.Params.CurveParameters.X2 == "60000000000000000000000000" &&
-		deployment.Params.CurveParameters.SRef == "300000000000000000000000000" && deployment.Params.CurveParameters.PRef == "10000" &&
+		deployment.Params.CurveParameters.X1 == "30000000000000000000000000" && deployment.Params.CurveParameters.X2 == "45470513165870116091000250" &&
+		deployment.Params.CurveParameters.SRef == "300000000000000000000000000" && deployment.Params.CurveParameters.PRef == "5000" &&
 		sameHash(deployment.Params.ScaleTier, "0xf69b93da33fec6f7651972351fc39d3f24f834aea61884625878a787325a93a6") &&
-		sameHash(deployment.Params.CurveParamsHash, "0xbd23b22ade5f31641d915eb93fc53a8aa8b6f0e8b8d129bcd2c126f27b7b0fa5") &&
-		sameHash(deployment.Params.CurvePointsHash, "0x93ac31994dc4f06bfb771adad1c31638b80e6148666b0e144b2ce754ffd1258b") &&
+		sameHash(deployment.Params.CurveParamsHash, "0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a") &&
+		sameHash(deployment.Params.CurvePointsHash, "0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62") &&
 		sameHash(deployment.DependencyIntegrity.TrustedGraduationAdapterCodeHash, "0x744ccb5ee635e6e481c7df01c420400f28b640690afca1dcc52cba3ac96cb79b") &&
 		sameHash(deployment.DependencyIntegrity.PositionManagerCodeHash, "0xcffd746f78c2b50aafd19076bbe9c48f14446e5248fc5d76b9b4896610e51aab") &&
 		sameHash(deployment.DependencyIntegrity.PoolManagerCodeHash, "0x09930125a49f5b95caf8052991cc14d1240dca8b43f42b899115b86867e4bce1") &&

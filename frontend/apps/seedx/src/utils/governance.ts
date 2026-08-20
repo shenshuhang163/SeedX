@@ -10,7 +10,7 @@ export interface GovernanceParamOption {
   minChangeUnit: number;
   hintZh: string;
   hintEn: string;
-  category: 'fee_rate' | 'fee_split';
+  category: 'fee_rate' | 'fee_split' | 'mechanism';
 }
 
 const PARAM_HARD_CAPS: Record<number, number> = {
@@ -25,6 +25,7 @@ const PARAM_HARD_CAPS: Record<number, number> = {
   9: 2_500,
   10: 10_000,
   11: 10_000,
+  12: 2_000,
 };
 
 export interface GovernanceValidationResult {
@@ -159,6 +160,17 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
     hintEn: 'Percent; creator + platform must be at least 10.00%, min step 0.01%',
     category: 'fee_split',
   },
+  {
+    id: 12,
+    key: 'ratchet_threshold_bps',
+    labelZh: '地板棘轮步长',
+    labelEn: 'Floor Ratchet Step',
+    unit: 'bps',
+    minChangeUnit: 1,
+    hintZh: '地板每次上调所需的最小涨幅，范围 1.00%–20.00%，最小改动 0.01%',
+    hintEn: 'Minimum rise required before the floor ratchets, 1.00%-20.00%, min step 0.01%',
+    category: 'mechanism',
+  },
 ];
 
 const ACTION_PARAM_MAP: Record<string, number> = {
@@ -184,6 +196,8 @@ const ACTION_PARAM_MAP: Record<string, number> = {
   set_tax_platform_bps: 9,
   set_lp_fee_creator_bps: 10,
   set_lp_fee_platform_bps: 11,
+  ratchet_threshold_bps: 12,
+  set_ratchet_threshold_bps: 12,
 };
 
 export function getParamOption(paramId?: number) {
@@ -238,6 +252,10 @@ export function getCurrentParamValue(
       return fees?.lpFeeCreatorBps;
     case 11:
       return fees?.lpFeePlatformBps;
+    case 12:
+      return detail.onChainState?.ratchetThresholdBps
+        ? Number(detail.onChainState.ratchetThresholdBps)
+        : undefined;
     default:
       return undefined;
   }
@@ -322,6 +340,13 @@ export function validateGovernanceParamValue(
     if (newValue > 10_000) {
       return fail('毕业后 LP 分配不能超过 100.00%', 'Graduated LP share max is 100.00%');
     }
+  } else if (paramId === 12) {
+    if (newValue < 100 || newValue > 2_000) {
+      return fail(
+        '地板棘轮步长须在 1.00%–20.00% 之间',
+        'Floor ratchet step must be between 1.00% and 20.00%',
+      );
+    }
   } else {
     return fail('无效参数 ID', 'Invalid parameter id');
   }
@@ -389,7 +414,9 @@ export function parseActionToParamId(action?: string): number | undefined {
   if (paramMatch) return Number(paramMatch[1]);
 
   const numeric = Number(normalized);
-  if (Number.isFinite(numeric) && numeric >= 1 && numeric <= 11) return numeric;
+  // 上界跟随 GOVERNANCE_PARAMS，新增参数时无需再改这里
+  const maxParamId = GOVERNANCE_PARAMS.reduce((max, item) => Math.max(max, item.id), 0);
+  if (Number.isFinite(numeric) && numeric >= 1 && numeric <= maxParamId) return numeric;
 
   return undefined;
 }

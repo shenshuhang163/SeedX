@@ -1,6 +1,7 @@
 package chain
 
 import (
+	"seedx-launchpad/backend/chainabi"
 	"math/big"
 	"testing"
 )
@@ -32,8 +33,20 @@ func TestValueAsBigIntSupportsAbiIntegerTypes(t *testing.T) {
 }
 
 func TestProjectStateViewPlanCachesOnlyImmutableFields(t *testing.T) {
-	if len(immutableProjectViewMethods) != 22 || len(dynamicProjectViewMethods) != 26 {
-		t.Fatalf("view plan immutable=%d dynamic=%d, want 22/26", len(immutableProjectViewMethods), len(dynamicProjectViewMethods))
+	if len(immutableProjectViewMethods) != 21 || len(dynamicProjectViewMethods) != 28 {
+		t.Fatalf("view plan immutable=%d dynamic=%d, want 21/28", len(immutableProjectViewMethods), len(dynamicProjectViewMethods))
+	}
+	// Every method the reader batches must exist on the canonical project ABI. Without this the
+	// reader can keep calling a getter that was renamed or removed, and the failure only shows
+	// up against a freshly deployed contract.
+	projectABI, err := chainabi.Project()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range append(append([]string{}, immutableProjectViewMethods...), dynamicProjectViewMethods...) {
+		if _, ok := projectABI.Methods[method]; !ok {
+			t.Fatalf("view method %s is absent from the canonical project ABI", method)
+		}
 	}
 	seen := map[string]string{}
 	for _, method := range immutableProjectViewMethods {

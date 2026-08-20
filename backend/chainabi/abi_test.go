@@ -54,14 +54,36 @@ func TestSeedX20260815FinalABIShape(t *testing.T) {
 	if !ok {
 		t.Fatal("scaleTiers getter missing")
 	}
-	if len(scaleTiers.Outputs) != 22 {
-		t.Fatalf("scaleTiers outputs=%d want=22", len(scaleTiers.Outputs))
+	if len(scaleTiers.Outputs) != 20 {
+		t.Fatalf("scaleTiers outputs=%d want=20", len(scaleTiers.Outputs))
 	}
-	if scaleTiers.Outputs[10].Name != "maxSingleTradeBps" || scaleTiers.Outputs[11].Name != "nodeSaleDuration" {
-		t.Fatalf("scaleTiers trade fields are out of order")
+	// maxNodePurchaseBps / maxSingleTradeBps were removed from the tier along with the
+	// per-trade cap; nodeSaleDuration now follows the fee fields directly.
+	for _, removed := range []string{"maxNodePurchaseBps", "maxSingleTradeBps"} {
+		for _, out := range scaleTiers.Outputs {
+			if out.Name == removed {
+				t.Fatalf("scale tier still exposes removed field %s", removed)
+			}
+		}
 	}
-	if scaleTiers.Outputs[12].Name != "nodeVestingCliffDuration" || scaleTiers.Outputs[13].Name != "nodeVestingTotalDuration" || scaleTiers.Outputs[20].Name != "curvePointsHash" {
-		t.Fatalf("scaleTiers vesting/integrity fields are out of order")
+	// Assert by name, not by index: the tier tuple has already shifted twice (maxNodePurchaseBps
+	// and maxSingleTradeBps were removed), and index-based checks fail in a cascade that hides
+	// which field actually changed.
+	tierFields := make(map[string]int, len(scaleTiers.Outputs))
+	for i, out := range scaleTiers.Outputs {
+		tierFields[out.Name] = i
+	}
+	for _, required := range []string{
+		"nodeSaleDuration", "nodeVestingCliffDuration", "nodeVestingTotalDuration",
+		"governanceVotingPeriod", "governanceTimelock", "curveTable", "curveParamsHash",
+		"curvePointsHash",
+	} {
+		if _, ok := tierFields[required]; !ok {
+			t.Fatalf("scale tier is missing %s", required)
+		}
+	}
+	if tierFields["nodeVestingCliffDuration"] >= tierFields["nodeVestingTotalDuration"] {
+		t.Fatal("scaleTiers vesting durations are out of order")
 	}
 
 	project, err := Project()
@@ -91,10 +113,12 @@ func TestSeedX20260815FinalABIShape(t *testing.T) {
 	if outputs := project.Methods["pledgePosition"].Outputs; len(outputs) != 3 {
 		t.Fatal("pledgePosition aggregate getter missing")
 	}
-	if outputs := project.Methods["tradeAndVestingConfig"].Outputs; len(outputs) != 3 {
-		t.Fatal("tradeAndVestingConfig getter missing")
+	// The per-trade cap was removed, so tradeAndVestingConfig became vestingConfig and dropped
+	// maxSingleTradeBps; only the two vesting durations remain.
+	if outputs := project.Methods["vestingConfig"].Outputs; len(outputs) != 2 {
+		t.Fatal("vestingConfig getter missing")
 	}
-	for _, removed := range []string{"pledgedAmount", "pledgeDebt", "pledgeCostBasis", "accFeePerNode", "claimableNodeFees"} {
+	for _, removed := range []string{"pledgedAmount", "pledgeDebt", "pledgeCostBasis", "accFeePerNode", "claimableNodeFees", "tradeAndVestingConfig", "maxSingleBuy", "maxNodePurchaseBps"} {
 		if _, ok := project.Methods[removed]; ok {
 			t.Fatalf("removed legacy getter %s is still present", removed)
 		}

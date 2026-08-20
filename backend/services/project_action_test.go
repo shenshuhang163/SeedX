@@ -274,11 +274,11 @@ func TestFeeSplitRequiresValidDerivedGraduationLPSplit(t *testing.T) {
 
 func TestGovernanceParamIDsMatchContractStates(t *testing.T) {
 	trading, tradingRecommended := governanceParamIDsForState("Trading")
-	if len(trading) != 9 || !containsGovernanceParamID(trading, 9) || containsGovernanceParamID(trading, 10) || len(tradingRecommended) != 9 {
+	if len(trading) != 10 || !containsGovernanceParamID(trading, 9) || !containsGovernanceParamID(trading, 12) || containsGovernanceParamID(trading, 10) || len(tradingRecommended) != 10 {
 		t.Fatalf("unexpected Trading governance capabilities: allowed=%v recommended=%v", trading, tradingRecommended)
 	}
 	graduated, graduatedRecommended := governanceParamIDsForState("Graduated")
-	if len(graduated) != 11 || !containsGovernanceParamID(graduated, 10) || !containsGovernanceParamID(graduated, 11) {
+	if len(graduated) != 12 || !containsGovernanceParamID(graduated, 10) || !containsGovernanceParamID(graduated, 11) || !containsGovernanceParamID(graduated, 12) {
 		t.Fatalf("unexpected Graduated governance capabilities: %v", graduated)
 	}
 	if len(graduatedRecommended) != 2 || graduatedRecommended[0] != 10 || graduatedRecommended[1] != 11 {

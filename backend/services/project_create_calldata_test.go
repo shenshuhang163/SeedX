@@ -94,9 +94,11 @@ func TestBuildCreateProjectCalldataAcceptsDisabledAltToken(t *testing.T) {
 			if !ok || minSingleBuy.String() != "1000000" {
 				t.Fatalf("minSingleBuy = %v, want USDGTest 6-decimal units", minSingleBuy)
 			}
-			maxSingleBuy, ok := params.FieldByName("MaxSingleBuy").Interface().(*big.Int)
-			if !ok || maxSingleBuy.String() != "100000000000" {
-				t.Fatalf("maxSingleBuy = %v, want USDGTest 6-decimal units", maxSingleBuy)
+			// maxSingleBuy no longer exists on the contract; the tuple carries the per-address
+			// node cap in its place, defaulting to nodeCount when the request omits it.
+			maxNodes, ok := params.FieldByName("MaxNodesPerAddress").Interface().(*big.Int)
+			if !ok || maxNodes.Sign() <= 0 {
+				t.Fatalf("maxNodesPerAddress = %v, want a positive node count", maxNodes)
 			}
 			maxCreationFee, ok := params.FieldByName("MaxCreationFee").Interface().(*big.Int)
 			if !ok || maxCreationFee.String() != "100000000000000000" {

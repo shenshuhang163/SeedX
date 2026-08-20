@@ -177,11 +177,6 @@
     },
     {
       "inputs": [],
-      "name": "SingleTradeLimit",
-      "type": "error"
-    },
-    {
-      "inputs": [],
       "name": "SlippageExceeded",
       "type": "error"
     },
@@ -474,11 +469,42 @@
         {
           "indexed": false,
           "internalType": "uint256",
-          "name": "redeemableSupply",
+          "name": "totalSupplyAtRatchet",
           "type": "uint256"
         }
       ],
       "name": "FloorRatchet",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "floorPrice",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "candidateFloorPrice",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "floorPool",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "totalSupplyAtRatchet",
+          "type": "uint256"
+        }
+      ],
+      "name": "FloorRatchetSkipped",
       "type": "event"
     },
     {
@@ -874,6 +900,25 @@
         }
       ],
       "name": "ProposalTallied",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "uint16",
+          "name": "oldThresholdBps",
+          "type": "uint16"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint16",
+          "name": "newThresholdBps",
+          "type": "uint16"
+        }
+      ],
+      "name": "RatchetThresholdUpdated",
       "type": "event"
     },
     {
@@ -1579,6 +1624,19 @@
     },
     {
       "inputs": [],
+      "name": "floorAllocationBps",
+      "outputs": [
+        {
+          "internalType": "uint16",
+          "name": "",
+          "type": "uint16"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
       "name": "floorPool",
       "outputs": [
         {
@@ -1776,6 +1834,11 @@
             },
             {
               "internalType": "uint256",
+              "name": "maxNodesPerAddress",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
               "name": "fOpen",
               "type": "uint256"
             },
@@ -1783,16 +1846,6 @@
               "internalType": "uint256",
               "name": "nodeSaleDuration",
               "type": "uint256"
-            },
-            {
-              "internalType": "uint16",
-              "name": "maxNodePurchaseBps",
-              "type": "uint16"
-            },
-            {
-              "internalType": "uint16",
-              "name": "maxSingleTradeBps",
-              "type": "uint16"
             },
             {
               "internalType": "uint256",
@@ -1852,11 +1905,6 @@
             {
               "internalType": "uint256",
               "name": "minSingleBuy",
-              "type": "uint256"
-            },
-            {
-              "internalType": "uint256",
-              "name": "maxSingleBuy",
               "type": "uint256"
             },
             {
@@ -1950,20 +1998,7 @@
     },
     {
       "inputs": [],
-      "name": "maxNodePurchaseBps",
-      "outputs": [
-        {
-          "internalType": "uint16",
-          "name": "",
-          "type": "uint16"
-        }
-      ],
-      "stateMutability": "view",
-      "type": "function"
-    },
-    {
-      "inputs": [],
-      "name": "maxSingleBuy",
+      "name": "maxNodesPerAddress",
       "outputs": [
         {
           "internalType": "uint256",
@@ -2461,6 +2496,19 @@
     },
     {
       "inputs": [],
+      "name": "ratchetThresholdBps",
+      "outputs": [
+        {
+          "internalType": "uint16",
+          "name": "",
+          "type": "uint16"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
       "name": "reserveCash",
       "outputs": [
         {
@@ -2622,29 +2670,6 @@
     },
     {
       "inputs": [],
-      "name": "tradeAndVestingConfig",
-      "outputs": [
-        {
-          "internalType": "uint16",
-          "name": "maxSingleTradeBps",
-          "type": "uint16"
-        },
-        {
-          "internalType": "uint256",
-          "name": "nodeVestingCliffDuration",
-          "type": "uint256"
-        },
-        {
-          "internalType": "uint256",
-          "name": "nodeVestingTotalDuration",
-          "type": "uint256"
-        }
-      ],
-      "stateMutability": "view",
-      "type": "function"
-    },
-    {
-      "inputs": [],
       "name": "tradingStartedAt",
       "outputs": [
         {
@@ -2727,6 +2752,24 @@
       "name": "unpledge",
       "outputs": [],
       "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "vestingConfig",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "nodeVestingCliffDuration",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "nodeVestingTotalDuration",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
       "type": "function"
     },
     {

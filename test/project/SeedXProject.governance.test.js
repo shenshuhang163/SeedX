@@ -111,6 +111,47 @@ describe("SeedXProject governance", function () {
     expect(await project.buyFeeRate()).to.equal(24_000n);
   });
 
+  it("治理可调整棘轮阈值 (paramId 12, R2)", async function () {
+    const { project, node, nodeWallets } = await deployGovernanceFixture();
+
+    // initialize 写入的默认值
+    expect(await project.ratchetThresholdBps()).to.equal(200);
+
+    // 240 = 200 × 1.2，正好落在单次 20% 幅度上限内
+    await project.connect(node).createProposal(12, 240);
+    await project.connect(node).vote(1, true);
+    for (const voter of nodeWallets.slice(1, 26)) {
+      await project.connect(voter).vote(1, true);
+    }
+    await network.provider.send("evm_increaseTime", [7 * DAY + 1]);
+    await network.provider.send("evm_mine");
+    await project.tallyVotes(1);
+    await network.provider.send("evm_increaseTime", [DAY + 1]);
+    await network.provider.send("evm_mine");
+
+    await expect(project.executeProposal(1))
+      .to.emit(project, "RatchetThresholdUpdated")
+      .withArgs(200, 240);
+
+    expect(await project.ratchetThresholdBps()).to.equal(240);
+  });
+
+  it("棘轮阈值受上下界与单次调整幅度双重约束", async function () {
+    const { project, node } = await deployGovernanceFixture();
+
+    // 低于下界 1%（100 bps）
+    await expect(project.connect(node).createProposal(12, 99))
+      .to.be.revertedWithCustomError(project, "InvalidProposal");
+
+    // 高于上界 20%（2000 bps）
+    await expect(project.connect(node).createProposal(12, 2_001))
+      .to.be.revertedWithCustomError(project, "InvalidProposal");
+
+    // 界内但单次调整超过当前值的 20%（200 → 241）
+    await expect(project.connect(node).createProposal(12, 241))
+      .to.be.revertedWithCustomError(project, "AdjustmentTooLarge");
+  });
+
   it("rejects non-node proposal and overlarge parameter adjustment", async function () {
     const { project, outsider, node } = await deployGovernanceFixture();
 

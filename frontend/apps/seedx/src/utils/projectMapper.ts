@@ -778,10 +778,11 @@ export function resolveMaxTokenBySingleTradeBps(
   maxSingleTradeBps?: number | null,
 ): number | null {
   if (!(supply > 0)) return null;
-  const bps =
-    maxSingleTradeBps == null || !Number.isFinite(Number(maxSingleTradeBps))
-      ? 100
-      : Number(maxSingleTradeBps);
+  // 合约已取消单笔比例上限（maxSingleTradeBps 从 Project 与 Scale_Tier 中一并移除）。
+  // 字段缺失时必须视为「无上限」——旧实现回落到 100 bps，会凭空给用户造出一个
+  // 总供应量 1% 的单笔限制，而链上并不存在该约束。
+  if (maxSingleTradeBps == null || !Number.isFinite(Number(maxSingleTradeBps))) return null;
+  const bps = Number(maxSingleTradeBps);
   if (bps >= MAX_SINGLE_TRADE_BPS_DISABLED) return null;
   if (bps <= 0) return null;
   return Math.floor((supply * bps) / 10_000);

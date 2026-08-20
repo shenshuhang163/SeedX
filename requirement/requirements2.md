@@ -183,7 +183,7 @@
 
 #### Acceptance Criteria
 
-1. WHEN 用户访问任一 Project 详情页，THE Platform SHALL 在 2 秒内同时展示以下核心指标：`Token 总数量`（按构成展示 `S_user_total + S_node + S_pledged = S_total`）、`市场价 P`、`地板价 F`、`流通市值`（`P × S_user_total`）、`FDV`（`P × S_total`）、`最低地板承诺`（`F × S_redeemable`）和实际 `Floor_Pool`；自动棘轮前 `Floor_Pool` 可包含尚未达到 20% 阈值的 buffer，因此二者不强制相等。
+1. WHEN 用户访问任一 Project 详情页，THE Platform SHALL 在 2 秒内同时展示以下核心指标：`Token 总数量`（按构成展示 `S_user_total + S_node + S_pledged = S_total`）、`市场价 P`、`地板价 F`、`流通市值`（`P × S_user_total`）、`FDV`（`P × S_total`）、`最低地板承诺`（`F × S_total`，地板承兑全部已铸 Token）和实际地板承兑能力（`Floor_Pool + Pledge_Debt_Total`，含质押应收）；自动棘轮前可包含尚未达到棘轮阈值（默认 2%，可治理）的 buffer，因此二者不强制相等。
 2. WHEN 用户发起 Token 转账且尚未点击最终确认，THE Platform SHALL 以模态弹窗强制展示提示文案："接收地址收到 Token 后，该部分 Token 的成本价将按 0 计算，未来卖出时将按全部收入收取盈利税"，并要求用户勾选确认复选框后方可启用确认按钮。
 3. IF 用户未勾选 Criterion 2 中的确认复选框，THEN THE Platform SHALL 保持确认按钮禁用状态并拒绝提交转账请求。
 4. WHEN 用户发起质押加仓且进入确认步骤，THE Platform SHALL 展示本次新增 `borrowed`、本次新增 `user_pay`，并提示："旧 Token 将被锁定；解除时按用户聚合借款本金和解除数量比例偿还，体现借多少还多少。该成本与质押时或解除时的 F、其他用户活动无关。"。

@@ -118,20 +118,21 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 	minNodePrice, ok7 := values[6].(*big.Int)
 	defaultNodePrice, ok8 := values[7].(*big.Int)
 	maxNodePrice, ok9 := values[8].(*big.Int)
-	maxNodePurchaseBps, ok10 := values[9].(uint16)
-	maxSingleTradeBps, ok11 := values[10].(uint16)
-	nodeSaleDuration, ok12 := values[11].(*big.Int)
-	nodeVestingCliffDuration, ok13 := values[12].(*big.Int)
-	nodeVestingTotalDuration, ok14 := values[13].(*big.Int)
-	governanceVotingPeriod, ok15 := values[14].(*big.Int)
-	governanceTimelock, ok16 := values[15].(*big.Int)
-	graduationMinTradingDuration, ok17 := values[16].(*big.Int)
-	graduationNotice, ok18 := values[17].(*big.Int)
-	graduationVolumeWindow, ok19 := values[18].(*big.Int)
-	curveHash, ok20 := values[19].([32]byte)
-	curvePointsHash, ok21 := values[20].([32]byte)
-	enabled, ok22 := values[21].(bool)
-	if !(okVersion && version > 0 && okCodeHash && curveCodeHash != ([32]byte{}) && ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 && ok8 && ok9 && ok10 && ok11 && ok12 && ok13 && ok14 && ok15 && ok16 && ok17 && ok18 && ok19 && ok20 && ok21 && ok22) || !enabled {
+	// maxNodePurchaseBps and maxSingleTradeBps were removed from the tier tuple; every field
+	// after maxNodePrice shifted down by two. Decoding by stale index silently returns the
+	// wrong value for every remaining parameter.
+	nodeSaleDuration, ok10 := values[9].(*big.Int)
+	nodeVestingCliffDuration, ok11 := values[10].(*big.Int)
+	nodeVestingTotalDuration, ok12 := values[11].(*big.Int)
+	governanceVotingPeriod, ok13 := values[12].(*big.Int)
+	governanceTimelock, ok14 := values[13].(*big.Int)
+	graduationMinTradingDuration, ok15 := values[14].(*big.Int)
+	graduationNotice, ok16 := values[15].(*big.Int)
+	graduationVolumeWindow, ok17 := values[16].(*big.Int)
+	curveHash, ok18 := values[17].([32]byte)
+	curvePointsHash, ok19 := values[18].([32]byte)
+	enabled, ok20 := values[19].(bool)
+	if !(okVersion && version > 0 && okCodeHash && curveCodeHash != ([32]byte{}) && ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 && ok8 && ok9 && ok10 && ok11 && ok12 && ok13 && ok14 && ok15 && ok16 && ok17 && ok18 && ok19 && ok20) || !enabled {
 		return scaleTierConfig{}, false
 	}
 
@@ -260,8 +261,6 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 		MinNodePrice:                 formatDecimalUnits(minNodePrice, protocolStableDecimals()),
 		DefaultNodePrice:             formatDecimalUnits(defaultNodePrice, protocolStableDecimals()),
 		MaxNodePrice:                 formatDecimalUnits(maxNodePrice, protocolStableDecimals()),
-		MaxNodePurchaseBps:           maxNodePurchaseBps,
-		MaxSingleTradeBps:            maxSingleTradeBps,
 		NodeSaleDuration:             nodeSaleDuration.Uint64(),
 		NodeVestingCliffDuration:     nodeVestingCliffDuration.Uint64(),
 		NodeVestingTotalDuration:     nodeVestingTotalDuration.Uint64(),

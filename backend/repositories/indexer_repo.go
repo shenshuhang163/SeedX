@@ -1165,6 +1165,14 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		// ProposalExecuted carries the paramId that disambiguates fee and tax splits.
 		// The shared FeePolicyUpdated event shape cannot be projected safely by itself.
 		return r.insertMessage(event, "fee_policy_updated", "费率参数已更新", "项目费率参数更新已写入后台。")
+	case "RatchetThresholdUpdated":
+		// Same treatment as FeePolicyUpdated: do not project the value here. Snapshots are
+		// point-in-time rows, and writing the new threshold across them would rewrite history
+		// and desynchronise the stored raw_json from the column. The next chain sync picks up
+		// the new value on a fresh snapshot.
+		return r.insertMessage(event, "ratchet_threshold_updated", "地板棘轮步长已更新", "项目地板棘轮触发阈值已通过治理更新。")
+	case "FloorRatchetSkipped":
+		return r.insertMessage(event, "floor_ratchet_skipped", "地板抬升被偿付保护跳过", "本次地板抬升因储备不足以覆盖候选地板而跳过，交易正常完成。")
 	case "GraduationAnnounced":
 		// The contract freezes the LP split when graduation is announced.
 		if err := r.initializeLPFeePolicy(event); err != nil {
@@ -1613,6 +1621,8 @@ func governanceParamActionLabel(paramID uint64) string {
 		return "set_lp_fee_creator_bps"
 	case 11:
 		return "set_lp_fee_platform_bps"
+	case 12:
+		return "set_ratchet_threshold_bps"
 	default:
 		return "update_param"
 	}
@@ -1642,6 +1652,8 @@ func governanceActionLabel(actionID uint64) string {
 		return "set_lp_fee_creator_bps"
 	case 11:
 		return "set_lp_fee_platform_bps"
+	case 12:
+		return "set_ratchet_threshold_bps"
 	default:
 		return "unknown"
 	}
@@ -1671,6 +1683,8 @@ func governanceParamMeta(paramID uint64) (string, string, string) {
 		return "lp_fee_creator_bps", "Post-graduation LP creator split", "bps"
 	case 11:
 		return "lp_fee_platform_bps", "Post-graduation LP platform split", "bps"
+	case 12:
+		return "ratchet_threshold_bps", "Floor ratchet step", "bps"
 	default:
 		return "unknown", "Unknown governance parameter", ""
 	}
@@ -1692,7 +1706,7 @@ func governanceParamDisplay(paramID uint64, raw string) string {
 	switch paramID {
 	case 1, 2, 3:
 		return ppmToPercentDisplay(raw)
-	case 4, 5, 6, 7, 8, 9, 10, 11:
+	case 4, 5, 6, 7, 8, 9, 10, 11, 12:
 		return bpsToPercentDisplay(raw)
 	default:
 		return raw
@@ -1733,6 +1747,31 @@ func bpsToPercentDisplay(raw string) string {
 	return rat.FloatString(2) + "%"
 }
 
+// ratchetThresholdBpsFromSnapshot converts the indexed `ratchet_threshold` percent decimal
+// (e.g. "2.000000") back into the bps integer the governance projection uses (e.g. "200").
+func (r *IndexerRepository) ratchetThresholdBpsFromSnapshot(projectAddress string) string {
+	if projectAddress == "" || !r.IsAvailable() {
+		return ""
+	}
+	var value sql.NullString
+	if err := r.store.DB().QueryRow(
+		`SELECT CAST(ratchet_threshold AS CHAR) FROM project_onchain_snapshots
+		 WHERE project_address = ? ORDER BY synced_at DESC LIMIT 1`, projectAddress,
+	).Scan(&value); err != nil {
+		return ""
+	}
+	raw := strings.TrimSpace(value.String)
+	if raw == "" {
+		return ""
+	}
+	rat, ok := new(big.Rat).SetString(raw)
+	if !ok {
+		return ""
+	}
+	rat.Mul(rat, big.NewRat(100, 1))
+	return rat.FloatString(0)
+}
+
 func (r *IndexerRepository) currentGovernanceParamValue(projectAddress string, paramID uint64) string {
 	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
 	if projectAddress == "" || paramID == 0 || !r.IsAvailable() {
@@ -1762,6 +1801,11 @@ func (r *IndexerRepository) currentGovernanceParamValue(projectAddress string, p
 		column = "lp_fee_creator_bps"
 	case 11:
 		column = "lp_fee_platform_bps"
+	case 12:
+		// The ratchet threshold is projected as a percent decimal on project_onchain_snapshots,
+		// not as a bps column on `projects`. Read it there and convert back to bps so the
+		// proposal's old value renders like every other bps parameter.
+		return r.ratchetThresholdBpsFromSnapshot(projectAddress)
 	default:
 		return ""
 	}

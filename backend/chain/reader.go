@@ -46,9 +46,9 @@ var (
 
 var immutableProjectViewMethods = []string{
 	"issuer", "platformPayout", "stableToken", "curveTable", "altToken", "altTokenPerNode", "curveParamsHash",
-	"minSingleBuy", "maxSingleBuy", "nodeTarget", "nodeSaleDeadline", "nodeCount", "nodePrice", "nodeTokenUnit", "maxNodePurchaseBps",
+	"minSingleBuy", "nodeTarget", "nodeSaleDeadline", "nodeCount", "nodePrice", "nodeTokenUnit", "maxNodesPerAddress",
 	"graduationAdapter", "governanceVotingPeriod", "governanceTimelock", "graduationMinTradingDuration", "graduationNotice", "graduationVolumeWindow",
-	"tradeAndVestingConfig",
+	"vestingConfig",
 }
 
 var dynamicProjectViewMethods = []string{
@@ -56,6 +56,7 @@ var dynamicProjectViewMethods = []string{
 	"totalPledgeDebt", "floorPool", "reserveCash", "buyFeeRate", "sellFeeRate", "profitTaxRate", "tradingStartedAt", "presaleLockStart", "volume30d",
 	"graduationAnnounceTime", "graduatedPoolId", "graduationHookOrLock", "feeFloorBps", "feeNodeBps", "feeIssuerBps",
 	"feePlatformBps", "nextProposalId", "nodeSold", "nodeVotingEpoch",
+	"ratchetThresholdBps", "floorAllocationBps",
 }
 
 const erc20DecimalsABI = `[{"inputs":[],"name":"decimals","outputs":[{"internalType":"uint8","name":"","type":"uint8"}],"stateMutability":"view","type":"function"}]`
@@ -242,13 +243,15 @@ func (r *RPCProjectChainReader) readProjectStateAtBlock(projectAddress string, b
 	stableTokenDecimals := r.readTokenDecimals(ctx, stableToken, new(big.Int).SetUint64(blockNumber))
 	altTokenDecimals := r.readTokenDecimals(ctx, altToken, new(big.Int).SetUint64(blockNumber))
 	altTokenPerNode := bigValue("altTokenPerNode")
+	// The per-trade cap was removed from SeedXProject: tradeAndVestingConfig became
+	// vestingConfig and no longer carries maxSingleTradeBps. Report 0 so clients treat the
+	// ratio cap as disabled rather than falling back to their own default.
 	maxSingleTradeBps := uint16(0)
 	nodeVestingCliffDuration := uint64(0)
 	nodeVestingTotalDuration := uint64(0)
-	if values := views["tradeAndVestingConfig"]; len(values) == 3 {
-		maxSingleTradeBps, _ = values[0].(uint16)
-		nodeVestingCliffDuration = valueAsBigInt(values[1]).Uint64()
-		nodeVestingTotalDuration = valueAsBigInt(values[2]).Uint64()
+	if values := views["vestingConfig"]; len(values) == 2 {
+		nodeVestingCliffDuration = valueAsBigInt(values[0]).Uint64()
+		nodeVestingTotalDuration = valueAsBigInt(values[1]).Uint64()
 	}
 	result := &models.OnChainProjectState{
 		ProjectAddress: projectAddress, ChainID: r.chainID, BlockNumber: blockNumber,
@@ -264,13 +267,15 @@ func (r *RPCProjectChainReader) readProjectStateAtBlock(projectAddress string, b
 		TotalPledgeDebtStable: formatWeiDecimal(bigValue("totalPledgeDebt"), int(stableTokenDecimals), int(stableTokenDecimals)),
 		CurveSupply:           formatWeiDecimal(totalSupply, 18, 18), FloorPool: formatWeiDecimal(floorPool, int(stableTokenDecimals), int(stableTokenDecimals)),
 		MarketPool: formatWeiDecimal(marketPool, int(stableTokenDecimals), int(stableTokenDecimals)), ReserveCash: formatWeiDecimal(reserveCash, int(stableTokenDecimals), int(stableTokenDecimals)),
-		RatchetThreshold: "20.000000", BuyFeeRate: formatRatePPM(bigValue("buyFeeRate")),
+		RatchetThreshold: formatBpsAsPercent(bigValue("ratchetThresholdBps")), BuyFeeRate: formatRatePPM(bigValue("buyFeeRate")),
 		SellFeeRate: formatRatePPM(bigValue("sellFeeRate")), ProfitTaxRate: formatRatePPM(bigValue("profitTaxRate")),
-		MinSingleBuyStable: formatWeiDecimal(bigValue("minSingleBuy"), int(stableTokenDecimals), int(stableTokenDecimals)), MaxSingleBuyStable: formatWeiDecimal(bigValue("maxSingleBuy"), int(stableTokenDecimals), int(stableTokenDecimals)),
+		MinSingleBuyStable: formatWeiDecimal(bigValue("minSingleBuy"), int(stableTokenDecimals), int(stableTokenDecimals)), MaxSingleBuyStable: "",
 		NodeSold: nodeSold.Uint64(), NodeCount: nodeCount.Uint64(), NodePriceStable: formatWeiDecimal(bigValue("nodePrice"), int(stableTokenDecimals), int(stableTokenDecimals)),
 		NodeTargetStable: formatWeiDecimal(bigValue("nodeTarget"), int(stableTokenDecimals), int(stableTokenDecimals)), NodeTokenUnit: formatWeiDecimal(nodeTokenUnit, 18, 18), NodeSaleDeadline: bigValue("nodeSaleDeadline").Uint64(), PresaleLockStart: bigValue("presaleLockStart").Uint64(),
 		NodeProgressPct:  formatPercentRatio(nodeSold, nodeCount, 6),
-		TradingStartedAt: bigValue("tradingStartedAt").Uint64(), GraduationWindowVolume: formatWeiDecimal(bigValue("volume30d"), int(stableTokenDecimals), int(stableTokenDecimals)), MaxNodePurchaseBps: bigValue("maxNodePurchaseBps").Uint64(),
+		TradingStartedAt: bigValue("tradingStartedAt").Uint64(), GraduationWindowVolume: formatWeiDecimal(bigValue("volume30d"), int(stableTokenDecimals), int(stableTokenDecimals)), // The per-address node cap is now a node count (maxNodesPerAddress), not a bps ratio;
+		// the API field keeps its name so the frontend contract is unchanged.
+		MaxNodePurchaseBps: bigValue("maxNodesPerAddress").Uint64(),
 		MaxSingleTradeBps: maxSingleTradeBps, NodeVestingCliffDuration: nodeVestingCliffDuration, NodeVestingTotalDuration: nodeVestingTotalDuration,
 		GraduationAnnounceTime: bigValue("graduationAnnounceTime").Uint64(), GraduatedAt: 0,
 		GraduatedPoolID:           "0x" + common.Bytes2Hex(poolID[:]),
@@ -282,6 +287,7 @@ func (r *RPCProjectChainReader) readProjectStateAtBlock(projectAddress string, b
 		GraduationAnnounceDelay:   bigValue("graduationNotice").Uint64(), GraduationVolumeWindow: bigValue("graduationVolumeWindow").Uint64(),
 		FeeFloorBps: strconv.FormatUint(feeFloorBps, 10), FeeNodeBps: strconv.FormatUint(feeNodeBps, 10),
 		FeeIssuerBps: strconv.FormatUint(feeIssuerBps, 10), FeePlatformBps: strconv.FormatUint(feePlatformBps, 10),
+		RatchetThresholdBps: bigValue("ratchetThresholdBps").String(), FloorAllocationBps: bigValue("floorAllocationBps").String(),
 		LPFeeNodeBps: "", LPFeeCreatorBps: "", LPFeePlatformBps: "", NextProposalID: bigValue("nextProposalId").Uint64(), NodeVotingEpoch: bigValue("nodeVotingEpoch").Uint64(),
 		TotalVotingPower: normalizeVotingPowerWithUnit(bigValue("supplyNode"), nodeTokenUnit), LastSyncedAt: time.Now().Format(time.RFC3339),
 		DataSource: "chain-rpc",
@@ -725,6 +731,16 @@ func valueAsAddress(value interface{}) common.Address {
 	}
 	return common.Address{}
 }
+// formatBpsAsPercent renders a bps value as a percent string with 6 decimals, matching the
+// `ratchet_threshold decimal(18,6)` column. 200 bps -> "2.000000".
+func formatBpsAsPercent(bps *big.Int) string {
+	if bps == nil {
+		return ""
+	}
+	rat := new(big.Rat).SetFrac(bps, big.NewInt(100))
+	return rat.FloatString(6)
+}
+
 func projectStateName(state uint8) string {
 	switch state {
 	case 0:

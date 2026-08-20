@@ -15,14 +15,17 @@ function divideRoundUp(numerator, denominator) {
   return numerator === 0n ? 0n : (numerator - 1n) / denominator + 1n;
 }
 
-function productionTailCost(tokenAmount, stableUnit) {
-  const fOpen = stableUnit / 1_000n;
-  const x2 = 60_000_000n * WAD;
-  const sRef = 300_000_000n * WAD;
-  const startPrice = 10n * fOpen;
-  const endSupply = sRef + tokenAmount;
-  const endPrice = 2n * fOpen
-    + (8n * fOpen) * (endSupply - x2) / (sRef - x2);
+// Cost of buying `tokenAmount` beyond x3, along the main segment extrapolated from the
+// curve's own last two points. Derived rather than hardcoded so it follows the design chain.
+function productionTailCost(tokenAmount, curve) {
+  const supplies = curve.supplies;
+  const prices = curve.prices;
+  const last = supplies.length - 1;
+  const sRef = supplies[last];
+  const startPrice = prices[last];
+  const width = sRef - supplies[last - 1];
+  const rise = prices[last] - prices[last - 1];
+  const endPrice = startPrice + rise * tokenAmount / width;
   return divideRoundUp((startPrice + endPrice) * tokenAmount, 2n * WAD);
 }
 
@@ -292,11 +295,11 @@ describe("ChunkedCurveTable", function () {
     const cases = [
       [
         10n ** 6n,
-        83_351_816_742_282_058_824_198_888_769_440_638_633_142_200_671_599_022_653_739n
+        127_764_367_572_386_550_196_897_818_120_572_356_987_471_517_725_923_562_363_813n
       ],
       [
         10n ** 18n,
-        83_351_816_742_282_058_824_198_888_469_440_938_621_571_110_671_599_023n
+        127_758_965_317_933_160_785_970_728_144_943_206_863_207_923_104_122_967n
       ]
     ];
 
@@ -309,9 +312,9 @@ describe("ChunkedCurveTable", function () {
 
       expect(await table.tokensForCash(sRef, ethers.MaxUint256, fOpen)).to.equal(expectedOut);
       expect(await table.buyCost(sRef, expectedOut, fOpen))
-        .to.equal(productionTailCost(expectedOut, stableUnit));
-      expect(productionTailCost(expectedOut, stableUnit)).to.be.lte(ethers.MaxUint256);
-      expect(productionTailCost(expectedOut + 1n, stableUnit)).to.be.gt(ethers.MaxUint256);
+        .to.equal(productionTailCost(expectedOut, curve));
+      expect(productionTailCost(expectedOut, curve)).to.be.lte(ethers.MaxUint256);
+      expect(productionTailCost(expectedOut + 1n, curve)).to.be.gt(ethers.MaxUint256);
       expect(await table.tokensForCash.estimateGas(sRef, ethers.MaxUint256, fOpen))
         .to.be.lt(EIP_7825_TRANSACTION_GAS_CAP);
     }
@@ -366,8 +369,8 @@ describe("ChunkedCurveTable", function () {
 
     const cost = await table.buyCost(currentSupply, tokenAmount, floor);
     const sellReturn = await table.sellReturn(currentSupply + tokenAmount, tokenAmount, floor);
-    expect(cost).to.equal(83_972_831_989n);
-    expect(sellReturn).to.equal(83_972_831_494n);
+    expect(cost).to.equal(69_151_352_165n);
+    expect(sellReturn).to.equal(69_151_351_686n);
     expect(sellReturn).to.be.lte(cost);
     expect(await table.buyCost.estimateGas(currentSupply, tokenAmount, floor))
       .to.be.lt(EIP_7825_TRANSACTION_GAS_CAP);
@@ -382,7 +385,7 @@ describe("ChunkedCurveTable", function () {
     const floor = 1_000n;
 
     const tokenOut = await expectMaximalInverse(table, currentSupply, netCash, floor);
-    expect(tokenOut).to.equal(974_003_591_877_489_434_570_422n);
+    expect(tokenOut).to.equal(974_823_350_460_869_334_139_640n);
 
     const inverseGas = await table.tokensForCash.estimateGas(currentSupply, netCash, floor);
     expect(inverseGas).to.be.lt(EIP_7825_TRANSACTION_GAS_CAP);

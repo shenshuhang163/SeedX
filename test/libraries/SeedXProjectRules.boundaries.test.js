@@ -128,33 +128,41 @@ describe("SeedXProjectRules boundaries", function () {
     const curveAddress = await curve.getAddress();
     const supply = units("100");
 
-    await expect(rules.checkCoreInvariant(true, supply, supply - 1n, 0, 0, 0, 0, 0, curveAddress))
+    await expect(rules.checkCoreInvariant(
+      true, supply, supply - 1n, 0, 0, 0, 0, 0, 0, curveAddress
+    ))
       .to.be.revertedWithCustomError(rules, "InvariantViolation").withArgs(5);
-    await expect(rules.checkCoreInvariant(true, supply, supply, 0, 0, 0, 0, 0, curveAddress))
+    await expect(rules.checkCoreInvariant(
+      true, supply, supply, 0, 0, 0, 0, 0, 0, curveAddress
+    ))
       .to.not.be.reverted;
 
     await expect(rules.checkCoreInvariant(
-      false, supply, supply, 0, 0, units("99"), WAD, supply, curveAddress
+      false, supply, supply, 0, 0, units("99"), 0, WAD, supply, curveAddress
     )).to.be.revertedWithCustomError(rules, "InvariantViolation").withArgs(2);
 
+    // 不变式 2 的旧盈余上界已删除（形状与量纲皆错），改由不变式 4 `floorPool <= reserveCash` 承担天花板。
     await expect(rules.checkCoreInvariant(
-      false, supply, supply, 0, 0, units("220"), WAD, supply, curveAddress
-    )).to.be.revertedWithCustomError(rules, "InvariantViolation").withArgs(2);
+      false, supply, supply, 0, 0, units("500"), 0, WAD, units("500"), curveAddress
+    )).to.not.be.reverted;
 
+    // 不变式 4：尘埃容差 = 每整枚代币 1 wei，supply=100 枚故容差 100 wei
     await expect(rules.checkCoreInvariant(
-      false, supply, supply, 0, 0, units("100"), WAD, units("99"), curveAddress
+      false, supply, supply, 0, 0, units("100") + 100n, 0, WAD, units("100"), curveAddress
+    )).to.not.be.reverted;
+    await expect(rules.checkCoreInvariant(
+      false, supply, supply, 0, 0, units("100") + 101n, 0, WAD, units("100"), curveAddress
+    )).to.be.revertedWithCustomError(rules, "InvariantViolation").withArgs(4);
+
+    // 隔离不变式 3：F 低于曲线价，使 liability(=100) > F*S(=50)，同时保持不变式 2/4 成立
+    await expect(rules.checkCoreInvariant(
+      false, supply, supply, 0, 0, units("50"), 0, WAD / 2n, units("60"), curveAddress
     )).to.be.revertedWithCustomError(rules, "InvariantViolation").withArgs(3);
 
+    // 隔离不变式 7：71 枚质押币释放的 71 U 记为应收，故记账地板池 = 29 现金 + 71 应收 = 100，
+    // 恰好覆盖全部 100 枚，不变式 2/3/4 均成立，只剩 71% 质押率越过 70% 上限。
     await expect(rules.checkCoreInvariant(
-      false,
-      supply,
-      units("29"),
-      0,
-      units("71"),
-      units("29"),
-      WAD,
-      units("29"),
-      curveAddress
+      false, supply, units("29"), 0, units("71"), units("29"), units("71"), WAD, units("29"), curveAddress
     )).to.be.revertedWithCustomError(rules, "InvariantViolation").withArgs(7);
   });
 
@@ -205,7 +213,8 @@ describe("SeedXProjectRules boundaries", function () {
       750,
       750,
       2_500,
-      2_500
+      2_500,
+      200
     ];
     const validate = (paramId, newValue, overrides = {}) => rules.validateGovernanceParam(
       paramId,
@@ -221,13 +230,15 @@ describe("SeedXProjectRules boundaries", function () {
       overrides.taxIssuerBps ?? current[8],
       overrides.taxPlatformBps ?? current[9],
       overrides.lpFeeCreatorBps ?? current[10],
-      overrides.lpFeePlatformBps ?? current[11]
+      overrides.lpFeePlatformBps ?? current[11],
+      overrides.ratchetThresholdBps ?? current[12]
     );
 
     const valid = [
       [1, 24_000], [2, 16_000], [3, 120_000],
       [4, 8_000], [5, 900], [6, 900],
-      [7, 8_000], [8, 900], [9, 900]
+      [7, 8_000], [8, 900], [9, 900],
+      [12, 240]
     ];
     for (const [paramId, value] of valid) await expect(validate(paramId, value)).to.not.be.reverted;
     await expect(validate(10, 3_000, { graduated: true })).to.not.be.reverted;

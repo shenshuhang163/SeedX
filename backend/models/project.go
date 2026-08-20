@@ -51,6 +51,8 @@ type ProjectPreviewRequest struct {
 	ScaleTier        string `json:"scaleTier"`
 	NodeCount        int64  `json:"nodeCount"`
 	NodePrice        string `json:"nodePrice"`
+	// 合约要求 0 < maxNodesPerAddress <= nodeCount；未提供时按 nodeCount 处理（不限制单地址）
+	MaxNodesPerAddress int64 `json:"maxNodesPerAddress"`
 	BuyFeeRatePPM    uint64 `json:"buyFeeRatePpm"`
 	SellFeeRatePPM   uint64 `json:"sellFeeRatePpm"`
 	ProfitTaxRatePPM uint64 `json:"profitTaxRatePpm"`
@@ -719,6 +721,8 @@ type OnChainProjectState struct {
 	LPFeeNodeBps               string `json:"lpFeeNodeBps"`
 	LPFeeCreatorBps            string `json:"lpFeeCreatorBps"`
 	LPFeePlatformBps           string `json:"lpFeePlatformBps"`
+	RatchetThresholdBps        string `json:"ratchetThresholdBps"`
+	FloorAllocationBps         string `json:"floorAllocationBps"`
 	NextProposalID             uint64 `json:"nextProposalId"`
 	NodeVotingEpoch            uint64 `json:"nodeVotingEpoch"`
 	TotalVotingPower           string `json:"totalVotingPower"`

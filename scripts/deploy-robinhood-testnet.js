@@ -13,11 +13,12 @@ const RPC = process.env.ROBINHOOD_TESTNET_RPC || "https://rpc.testnet.chain.robi
 const EXPLORER = "https://explorer.testnet.chain.robinhood.com";
 const FAUCET = "https://faucet.testnet.chain.robinhood.com";
 const CHAIN_ID = 46630n;
+const { standardProductionCurve, standardProductionParamsHash } = require("./lib/curve");
 const TOKEN_WAD = 10n ** 18n;
 const GRADUATION_VENUE_UNISWAP_V4 = 1;
 const POOL_FEE = 3000;
 const TICK_SPACING = 60;
-const SCALE_TIER_NAME = "robinhood-testnet-debug";
+const SCALE_TIER_NAME = "robinhood-testnet-standard";
 const USER_NATIVE_FUNDING = ethers.parseEther("0.00025");
 const FAUCET_TX_HASH = process.env.ROBINHOOD_FAUCET_TX_HASH || null;
 
@@ -291,27 +292,40 @@ async function main() {
     throw new Error(`Invalid Hook flags for ${hookAddress}`);
   }
 
-  const curveParamsHash = ethers.id("seedx-robinhood-testnet-usdg6-debug-v1");
-  const supplies = [
-    tokenUnits("0"),
-    tokenUnits("30000000"),
-    tokenUnits("40000000"),
-    tokenUnits("100000000"),
-    tokenUnits("300000000")
-  ];
-  const prices = [
-    usd6("0.001"),
-    usd6("0.001"),
-    usd6("0.002"),
-    usd6("0.01"),
-    usd6("0.01")
-  ];
-  const registerCurve = await waitFor(
-    "Register Robinhood testnet curve",
-    registry.contract.register(curveParamsHash, supplies, prices, false)
+  // Deploy the same derived production curve the other networks use (span 5, theta 34.82%),
+  // not a hand-written debug table: a debug shape would put a different curve on the target
+  // chain from the one every measurement and audit is based on.
+  const productionCurve = standardProductionCurve(TOKEN_WAD, 10n ** 6n);
+  const curveParamsHash = standardProductionParamsHash(ethers, productionCurve.params);
+  const createCurve = await waitFor(
+    "Create Robinhood testnet production curve",
+    registry.contract.createProductionCurve(curveParamsHash, owner.address)
   );
-  const curveAddress = await registry.contract.tableByParamsHash(curveParamsHash);
-  const curve = await ethers.getContractAt("CurveTable", curveAddress, owner);
+  // The registry only indexes the table on registerProductionCurve, so the address has to come
+  // from the creation event; reading tableByParamsHash here would return the zero address.
+  const createReceipt = await ethers.provider.getTransactionReceipt(createCurve.txHash);
+  const createdEvent = createReceipt.logs
+    .map((log) => { try { return registry.contract.interface.parseLog(log); } catch { return null; } })
+    .find((parsed) => parsed?.name === "ProductionCurveCreated");
+  if (!createdEvent) throw new Error("ProductionCurveCreated event not found");
+  const curveAddress = createdEvent.args.table;
+  const curve = await ethers.getContractAt("ChunkedCurveTable", curveAddress, owner);
+  const appendCurve = [];
+  for (let start = 0; start < productionCurve.supplies.length; start += 64) {
+    const end = Math.min(start + 64, productionCurve.supplies.length);
+    appendCurve.push(await waitFor(
+      `Append Robinhood production curve points ${start}-${end - 1}`,
+      curve.appendPoints(
+        productionCurve.supplies.slice(start, end),
+        productionCurve.prices.slice(start, end)
+      )
+    ));
+  }
+  const finalizeCurve = await waitFor("Finalize Robinhood production curve", curve.finalize());
+  const registerCurve = await waitFor(
+    "Register Robinhood production curve",
+    registry.contract.registerProductionCurve(curveAddress)
+  );
   const curvePointsHash = await curve.pointsHash();
   const scaleTier = ethers.id(SCALE_TIER_NAME);
   const timeConfig = {
@@ -561,6 +575,9 @@ async function main() {
         platformMultisig: deploymentRecord(multisig),
         seedXPlatform: deploymentRecord(platform)
       },
+      createCurve,
+      appendCurve,
+      finalizeCurve,
       registerCurve,
       configureTier,
       mintUsdGTest: mintReceipts,

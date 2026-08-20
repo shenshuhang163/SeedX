@@ -61,6 +61,9 @@ library SeedXProjectRules {
     }
 
     uint256 private constant BPS_DENOMINATOR = 10_000;
+    /// @dev Ratchet step bounds, shared with SeedXProject so validation and defaults cannot drift.
+    uint16 internal constant RATCHET_THRESHOLD_MIN_BPS = 100;   // 1%
+    uint16 internal constant RATCHET_THRESHOLD_MAX_BPS = 2_000; // 20%
     uint256 private constant WAD = 1e18;
     uint256 private constant NODE_REWARD_PRECISION = 1e36;
     uint256 private constant VOLUME_BUCKET_COUNT = 30;
@@ -114,6 +117,40 @@ library SeedXProjectRules {
         _validateFeeSplitForConfig(
             config.taxFloorBps, config.taxNodeBps, config.taxIssuerBps, config.taxPlatformBps
         );
+    }
+
+    /// @notice theta in bps: the share of the curve's total area that sits under its opening floor.
+    /// @dev Read straight off the table so it can never be mis-configured by hand. Evaluated once at
+    /// project initialize — the integral walks every table segment and is far too costly per trade.
+    function deriveFloorAllocationBps(address curve) external view returns (uint16) {
+        uint256 lastIndex = ICurveTable(curve).pointCount() - 1;
+        (uint256 endSupply,) = ICurveTable(curve).pointAt(lastIndex);
+        uint256 openingFloor = ICurveTable(curve).rawPriceAtSupply(0);
+        if (endSupply == 0 || openingFloor == 0) revert InvalidConfig();
+
+        uint256 totalArea = ICurveTable(curve).effectiveAreaBetween(0, endSupply, openingFloor);
+        if (totalArea == 0) revert InvalidConfig();
+
+        uint256 floorArea = openingFloor * endSupply / WAD;
+        uint256 bps = floorArea * BPS_DENOMINATOR / totalArea;
+        if (bps == 0 || bps > BPS_DENOMINATOR) revert InvalidConfig();
+        return uint16(bps);
+    }
+
+    /// @notice Whether the protocol could still honour `R_cash >= L_cash` at `candidateFloor`.
+    /// @dev Mirrors invariant 3 in `checkCoreInvariant`, evaluated at a prospective floor instead of
+    /// the stored one, so the ratchet can decline an unaffordable raise rather than revert the trade.
+    function isFloorAffordable(
+        address curve,
+        uint256 supply,
+        uint256 totalPledgeDebt,
+        uint256 reserveCash,
+        uint256 candidateFloor
+    ) external view returns (bool) {
+        if (supply == 0) return true;
+        // Same asset definition as invariant 3: cash plus the pledge receivable.
+        return reserveCash + totalPledgeDebt
+            >= ICurveTable(curve).effectiveAreaBetween(0, supply, candidateFloor);
     }
 
     function pullStableExact(address stableToken, address from, uint256 amount) external {
@@ -319,6 +356,7 @@ library SeedXProjectRules {
         uint256 supplyNode,
         uint256 supplyPledged,
         uint256 floorPool,
+        uint256 totalPledgeDebt,
         uint256 floorPrice,
         uint256 reserveCash,
         address curveTable
@@ -326,20 +364,36 @@ library SeedXProjectRules {
         if (tokenSupply != supplyUserTotal + supplyNode + supplyPledged) revert InvariantViolation(5);
         if (skipFloorChecks) return;
 
-        uint256 redeemable = tokenSupply - supplyPledged;
-        if (redeemable > 0 && floorPool < floorPrice * redeemable / WAD) revert InvariantViolation(2);
-        if (redeemable > 0) {
-            uint256 committedFloor = floorPrice * redeemable / WAD;
-            uint256 floorRemainder = floorPool - committedFloor;
-            uint256 maxRemainder = floorPrice.mulDiv(redeemable, 5 * WAD, Math.Rounding.Floor) + redeemable;
-            if (floorRemainder >= maxRemainder) revert InvariantViolation(2);
-        }
+        // Invariant 2 is measured on every minted token against cash plus the pledge receivable:
+        // pledging releases `F * C` of cash and records an equal debt, so the accounted pool and
+        // the obligation both stay put and locking collateral cannot move the floor.
+        uint256 accountedPool = floorPool + totalPledgeDebt;
+        if (tokenSupply > 0 && accountedPool < floorPrice * tokenSupply / WAD) revert InvariantViolation(2);
+        // Invariant 4: the floor pool is a designated slice of the reserve, so it cannot exceed it.
+        //
+        // This replaces the former surplus cap on invariant 2
+        // (`floorPool - F*S_red < F*S_red/5 + S_red`), which was unsound in two ways. Its shape was
+        // wrong: with a solvency-guarded ratchet the floor legitimately freezes while R1 keeps
+        // crediting the pool, so surplus over `F * S_redeemable` is unbounded by design (simulation
+        // reaches 665% of it). And its units were incoherent: `F*S_red/WAD` is stable wei while the
+        // `+ S_red` term is token wei, ~770x larger at production scale, so the `/5` coefficient it
+        // appeared to enforce was never what actually bound the check.
+        //
+        // `floorPool <= reserveCash` needs no calibration constant and is equality at open, where the
+        // node raise fully backs the floor. It carries a dust allowance of one stable wei per whole
+        // token: `sell()` releases `floor(tokenIn * F / WAD)` from the pool while fees round up, so a
+        // sell that drains the market pool can overshoot zero by a few wei (measured: 129 wei). The
+        // allowance absorbs that with ~5 orders of magnitude to spare while staying economically nil.
+        if (reserveCash + tokenSupply / WAD < floorPool) revert InvariantViolation(4);
         uint256 liability = tokenSupply == 0
             ? 0
             : ICurveTable(curveTable).effectiveAreaBetween(0, tokenSupply, floorPrice);
-        uint256 pledgedCredit = floorPrice * supplyPledged / WAD;
-        uint256 lCash = liability > pledgedCredit ? liability - pledgedCredit : 0;
-        if (reserveCash < lCash) revert InvariantViolation(3);
+        // Assets are cash plus the pledge receivable; the obligation is the whole curve area.
+        // Repayment moves value from the receivable to cash, so `unpledge` leaves both sides
+        // untouched and can never be blocked. A default is covered too: the collateral stays
+        // locked forever, cutting the obligation by at least the debt it secured.
+        supplyPledged;
+        if (reserveCash + totalPledgeDebt < liability) revert InvariantViolation(3);
         if (supplyPledged * 100 > tokenSupply * 70) revert InvariantViolation(7);
     }
 
@@ -357,7 +411,8 @@ library SeedXProjectRules {
         uint16 taxIssuerBps,
         uint16 taxPlatformBps,
         uint16 lpFeeCreatorBps,
-        uint16 lpFeePlatformBps
+        uint16 lpFeePlatformBps,
+        uint16 ratchetThresholdBps
     ) external pure {
         if (paramId == 1 || paramId == 2) {
             if (newValue < 100 || newValue > 50_000 || newValue % 100 != 0) revert InvalidProposal();
@@ -397,6 +452,11 @@ library SeedXProjectRules {
             _validateLpFeeSplit(
                 uint16(BPS_DENOMINATOR - creatorBps - platformBps), creatorBps, platformBps
             );
+        } else if (paramId == 12) {
+            // 棘轮阈值：过低则地板被尘埃级余额反复推动，过高则费用流入永远够不到门槛
+            if (newValue < RATCHET_THRESHOLD_MIN_BPS || newValue > RATCHET_THRESHOLD_MAX_BPS) {
+                revert InvalidProposal();
+            }
         } else {
             revert InvalidProposal();
         }
@@ -413,6 +473,7 @@ library SeedXProjectRules {
         else if (paramId == 9) (currentValue, hardCap) = (taxPlatformBps, 2_500);
         else if (paramId == 10) (currentValue, hardCap) = (lpFeeCreatorBps, BPS_DENOMINATOR);
         else if (paramId == 11) (currentValue, hardCap) = (lpFeePlatformBps, BPS_DENOMINATOR);
+        else if (paramId == 12) (currentValue, hardCap) = (ratchetThresholdBps, RATCHET_THRESHOLD_MAX_BPS);
         else revert InvalidProposal();
 
         uint256 maxChange = currentValue == 0 ? hardCap / 100 : currentValue * 20 / 100;

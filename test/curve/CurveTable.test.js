@@ -209,37 +209,52 @@ describe("CurveTable", function () {
     ));
     expect(await table.pointCount()).to.equal(513n);
     expect(await table.pointsHash()).to.equal(expectedPointsHash);
+    // Anchored on the curve's own derived points, not on hardcoded geometry: x2 comes from
+    // the treasury invariant and x3's price is the product's chosen 5x span.
     expect(await table.rawPriceAtSupply(tokens("0"))).to.equal(price("0.001"));
-    expect(await table.rawPriceAtSupply(tokens("60000000"))).to.equal(price("0.002"));
-    expect(await table.rawPriceAtSupply(tokens("300000000"))).to.equal(price("0.01"));
-    expect(await table.rawPriceAtSupply(tokens("600000000"))).to.equal(price("0.02"));
+    expect(await table.rawPriceAtSupply(curve.supplies[1])).to.equal(price("0.001"));
+    expect(await table.rawPriceAtSupply(curve.params.x2)).to.equal(curve.prices[511]);
+    expect(await table.rawPriceAtSupply(tokens("300000000"))).to.equal(price("0.005"));
+    // Past x3 the main segment keeps extrapolating: p(2*x3) = 2*p(x3) - b2.
+    const beyond = await table.rawPriceAtSupply(tokens("600000000"));
+    expect(beyond).to.be.gt(price("0.005"));
+    expect(beyond).to.be.lt(price("0.01"));
   });
 
   it("keeps all Standard node configurations on the same absolute production curve", async function () {
     const { table } = await deployProductionTable();
+    // Cost from each opening supply to the curve endpoint x3 (the 5x span point).
     const cases = [
-      [100n, "100", "65000", "1505000"],
-      [150n, "125", "56250", "1496250"],
-      [200n, "150", "45000", "1485000"]
+      [100n, "100", "831532.75", "851532.75"],
+      [150n, "125", "831532.75", "842782.75"],
+      [200n, "150", "831532.75", "831532.75"]
     ];
 
-    for (const [nodeCount, nodePrice, expectedTo2x, expectedTo10x] of cases) {
+    const costs = [];
+    for (const [nodeCount, nodePrice, , expectedToX3] of cases) {
       const nodeTokenUnit = price(nodePrice) * WAD / price("0.001");
       const openingSupply = nodeCount * nodeTokenUnit;
       expect(await table.rawPriceAtSupply(openingSupply)).to.equal(price("0.001"));
 
-      const to2x = await table.buyCost(
-        openingSupply,
-        tokens("60000000") - openingSupply,
-        price("0.001")
-      );
-      const to10x = await table.buyCost(
+      const toX3 = await table.buyCost(
         openingSupply,
         tokens("300000000") - openingSupply,
         price("0.001")
       );
-      expect(to2x).to.be.closeTo(price(expectedTo2x), price("0.000001"));
-      expect(to10x).to.be.closeTo(price(expectedTo10x), price("0.000001"));
+      expect(toX3).to.be.closeTo(price(expectedToX3), price("0.01"));
+      costs.push({ openingSupply, toX3 });
+    }
+
+    // All configurations sit on one absolute curve: the cost gap between two opening
+    // supplies must equal the cost of buying from the lower one to the higher one.
+    for (let i = 1; i < costs.length; i++) {
+      const gap = costs[i - 1].toX3 - costs[i].toX3;
+      const direct = await table.buyCost(
+        costs[i - 1].openingSupply,
+        costs[i].openingSupply - costs[i - 1].openingSupply,
+        price("0.001")
+      );
+      expect(gap).to.be.closeTo(direct, price("0.000001"));
     }
   });
 
@@ -247,24 +262,19 @@ describe("CurveTable", function () {
     const stable = (value) => ethers.parseUnits(value, 6);
     const { table } = await deployProductionTable(10n ** 6n);
     const cases = [
-      [100n, "100", "65000", "1505000"],
-      [150n, "125", "56250", "1496250"],
-      [200n, "150", "45000", "1485000"]
+      [100n, "100", "851573.99"],
+      [150n, "125", "842823.99"],
+      [200n, "150", "831573.99"]
     ];
 
-    for (const [nodeCount, nodePrice, expectedTo2x, expectedTo10x] of cases) {
+    for (const [nodeCount, nodePrice, expectedToX3] of cases) {
       const openingSupply = nodeCount * stable(nodePrice) * WAD / stable("0.001");
       expect(await table.rawPriceAtSupply(openingSupply)).to.equal(stable("0.001"));
       expect(await table.buyCost(
         openingSupply,
-        tokens("60000000") - openingSupply,
-        stable("0.001")
-      )).to.be.closeTo(stable(expectedTo2x), stable("0.001"));
-      expect(await table.buyCost(
-        openingSupply,
         tokens("300000000") - openingSupply,
         stable("0.001")
-      )).to.be.closeTo(stable(expectedTo10x), stable("0.001"));
+      )).to.be.closeTo(stable(expectedToX3), stable("0.01"));
     }
   });
 

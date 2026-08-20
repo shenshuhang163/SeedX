@@ -323,6 +323,8 @@ export interface OnChainProjectState {
   lpFeeNodeBps?: string;
   lpFeeCreatorBps?: string;
   lpFeePlatformBps?: string;
+  ratchetThresholdBps?: string;
+  floorAllocationBps?: string;
   nextProposalId?: number;
   totalVotingPower?: string;
   lastSyncedAt?: string;

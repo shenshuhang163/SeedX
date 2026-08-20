@@ -12,15 +12,15 @@ export const EXPECTED_PROTOCOL_VERSION = 'seedx_sepolia_20260812_9a943e14';
 export const MAX_SINGLE_TRADE_BPS_DISABLED = 10_000;
 
 /** Standard Production Curve V1：513 点绝对供给坐标，不随 S_open 缩放 */
-export const EXPECTED_CURVE_MODEL = 'seedx-absolute-endpoint-normalized-tanh-v1';
+export const EXPECTED_CURVE_MODEL = 'seedx-derived-endpoint-normalized-tanh-v2';
 export const EXPECTED_CURVE_POINT_COUNT = 513;
 export const EXPECTED_CURVE_PARAMS_HASH =
-  'bd23b22ade5f31641d915eb93fc53a8aa8b6f0e8b8d129bcd2c126f27b7b0fa5';
+  '102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a';
 export const EXPECTED_CURVE_POINTS_HASH =
-  '93ac31994dc4f06bfb771adad1c31638b80e6148666b0e144b2ce754ffd1258b';
-/** flat 结束 / 2x 价格锚点 / 10x 价格锚点（Token 可读数量，不是 2×/10× openingSupply） */
+  '74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62';
+/** flat 结束 / shoulder 结束（由 λ 推导，非 2×x1）/ 参考供应点，均为 Token 可读数量 */
 export const STANDARD_CURVE_X1 = 30_000_000;
-export const STANDARD_CURVE_X2 = 60_000_000;
+export const STANDARD_CURVE_X2 = 45_470_513;
 export const STANDARD_CURVE_S_REF = 300_000_000;
 
 export interface Web3NetworkConfig {

@@ -1325,10 +1325,9 @@ async function main() {
     !(await curve.finalized()) ||
     !(await curve.productionTable()) ||
     (await curve.pointCount()) !== 513n ||
-    (await curve.rawPriceAtSupply(tokenUnits("30000000"))) !== usd6("0.001") ||
-    (await curve.rawPriceAtSupply(tokenUnits("60000000"))) !== usd6("0.002") ||
-    (await curve.rawPriceAtSupply(tokenUnits("300000000"))) !== usd6("0.01") ||
-    (await curve.rawPriceAtSupply(tokenUnits("600000000"))) !== usd6("0.02")
+    (await curve.rawPriceAtSupply(tokenUnits("30000000"))) !== productionCurve.prices[1] ||
+    (await curve.rawPriceAtSupply(productionCurve.params.x2)) !== productionCurve.prices[511] ||
+    (await curve.rawPriceAtSupply(tokenUnits("300000000"))) !== productionCurve.params.pRef
   ) {
     throw new Error("Sepolia production curve commitment or anchors mismatch");
   }

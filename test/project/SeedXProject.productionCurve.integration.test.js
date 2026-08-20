@@ -138,14 +138,14 @@ productionCurveDescribe("SeedXProject production curve integration", function ()
       await project.connect(buyer).buy(stableUnits("1000"), 0)
     ).wait();
     expect(ordinaryBuyReceipt.gasUsed).to.be.lt(EIP_7825_TRANSACTION_GAS_CAP);
-    expect(await project.totalSupply()).to.equal(30_977_137_168_401_356_566_483_452n);
-    expect(await project.balanceOf(buyer.address)).to.equal(977_137_168_401_356_566_483_452n);
+    expect(await project.totalSupply()).to.equal(30_977_644_679_239_845_738_926_090n);
+    expect(await project.balanceOf(buyer.address)).to.equal(977_644_679_239_845_738_926_090n);
 
     const liveSupplyBefore = await project.totalSupply();
     const liveRequestedToken = liveSupplyBefore * 15_000n / 10_000n;
     const livePledgeToken = await project.balanceOf(buyer.address) / 2n;
-    expect(liveRequestedToken).to.equal(46_465_705_752_602_034_849_725_178n);
-    expect(livePledgeToken).to.equal(488_568_584_200_678_283_241_726n);
+    expect(liveRequestedToken).to.equal(46_466_467_018_859_768_608_389_135n);
+    expect(livePledgeToken).to.equal(488_822_339_619_922_869_463_045n);
 
     const liveFloorPrice = await project.floorPrice();
     const liveCurveCost = await curve.buyCost(
@@ -153,7 +153,7 @@ productionCurveDescribe("SeedXProject production curve integration", function ()
       liveRequestedToken,
       liveFloorPrice
     );
-    expect(liveCurveCost).to.equal(83_972_831_989n);
+    expect(liveCurveCost).to.equal(69_152_891_826n);
     const liveFee = (liveCurveCost * 20_000n + 999_999n) / 1_000_000n;
     const liveBorrowed = livePledgeToken * liveFloorPrice / WAD;
     const liveUserPay = liveCurveCost - liveBorrowed + liveFee;

@@ -45,13 +45,13 @@ type createProjectABIParams struct {
 	ScaleTier           [32]byte
 	NodeCount           *big.Int
 	NodePrice           *big.Int
+	MaxNodesPerAddress  *big.Int
 	AltToken            common.Address
 	AltTokenPerNode     *big.Int
 	BuyFeeRate          *big.Int
 	SellFeeRate         *big.Int
 	ProfitTaxRate       *big.Int
 	MinSingleBuy        *big.Int
-	MaxSingleBuy        *big.Int
 	FeeFloorBps         uint16
 	FeeNodeBps          uint16
 	FeeIssuerBps        uint16
@@ -249,7 +249,11 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 	}
 	twoXSupply := mustPositiveInteger(deployment.Params.CurveParameters.X2)
 	tenXSupply := mustPositiveInteger(deployment.Params.CurveParameters.SRef)
-	expectedTwoXPrice := mustPositiveInteger(new(big.Int).Mul(fOpen, big.NewInt(2)).String())
+	// p(x2) is F_open + K, not 2 * F_open: the shoulder end is derived from the curve's own
+	// K, and only the retired v1 shape happened to make it exactly twice the opening price.
+	expectedTwoXPrice := mustPositiveInteger(
+		new(big.Int).Add(fOpen, mustPositiveInteger(deployment.Params.CurveParameters.K)).String(),
+	)
 	expectedTenXPrice := mustPositiveInteger(deployment.Params.CurveParameters.PRef)
 	if twoXSupply.Sign() <= 0 || tenXSupply.Cmp(twoXSupply) <= 0 || expectedTenXPrice.Sign() <= 0 {
 		return nil, errors.New("canonical curve anchors are invalid")
@@ -262,7 +266,7 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 		return nil, errors.New("node sizing is not launch-feasible for the selected CurveTable")
 	}
 	if curveProjection.TwoXMarketPrice.Cmp(expectedTwoXPrice) != 0 || curveProjection.TenXMarketPrice.Cmp(expectedTenXPrice) != 0 {
-		return nil, errors.New("CurveTable fixed 2x/10x anchors do not match the canonical deployment")
+		return nil, errors.New("CurveTable anchors at x2 / S_ref do not match the canonical deployment")
 	}
 
 	tenXDeltaSupply := new(big.Int).Sub(tenXSupply, nodeSupply)
@@ -1096,6 +1100,10 @@ func validateGovernanceProposalValue(state models.OnChainProjectState, paramID u
 	if newValue.Cmp(hardCap) > 0 {
 		return fmt.Errorf("newValue exceeds paramId %d hard cap %s", paramID, hardCap.String())
 	}
+	// 棘轮阈值的合约下界为 100 bps（1%）；上界 2000 由 hardCap 覆盖
+	if paramID == 12 && newValue.Cmp(big.NewInt(100)) < 0 {
+		return errors.New("ratchet threshold must be at least 100 bps")
+	}
 	if (paramID == 1 || paramID == 2) && (newValue.Cmp(big.NewInt(100)) < 0 || new(big.Int).Mod(newValue, big.NewInt(100)).Sign() != 0) {
 		return errors.New("buyFeeRate and sellFeeRate must be 100-50000 in steps of 100")
 	}
@@ -1228,10 +1236,10 @@ func validateFourWaySplitBPS(floor, node, issuer, platform *big.Int, label strin
 func governanceParamIDsForState(state string) ([]uint8, []uint8) {
 	switch strings.ToLower(strings.TrimSpace(state)) {
 	case "trading":
-		allowed := []uint8{1, 2, 3, 4, 5, 6, 7, 8, 9}
+		allowed := []uint8{1, 2, 3, 4, 5, 6, 7, 8, 9, 12}
 		return allowed, append([]uint8{}, allowed...)
 	case "graduated":
-		return []uint8{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}, []uint8{10, 11}
+		return []uint8{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}, []uint8{10, 11}
 	default:
 		return []uint8{}, []uint8{}
 	}
@@ -1275,8 +1283,11 @@ func governanceParamCurrentAndCap(state models.OnChainProjectState, paramID uint
 		raw, capValue = state.LPFeeCreatorBps, 10_000
 	case 11:
 		raw, capValue = state.LPFeePlatformBps, 10_000
+	case 12:
+		// 棘轮阈值：合约范围 100~2000 bps
+		raw, capValue = state.RatchetThresholdBps, 2_000
 	default:
-		return nil, nil, errors.New("paramId must be between 1 and 11")
+		return nil, nil, errors.New("paramId must be between 1 and 12")
 	}
 	current, ok := new(big.Int).SetString(strings.TrimSpace(raw), 10)
 	if !ok || current.Sign() < 0 {
@@ -1948,10 +1959,15 @@ func buildCreateProjectCalldata(req models.CreateTxParamsRequest, maxCreationFee
 	if err != nil {
 		return "", errors.New("invalid minSingleBuy")
 	}
-	maxBuy, err := parseDecimalToStable(req.MaxSingleBuy)
-	if err != nil {
-		return "", errors.New("invalid maxSingleBuy")
+	// 合约不再接受单笔买入上限；改为每地址节点数上限，约束 0 < n <= nodeCount
+	maxNodes := req.MaxNodesPerAddress
+	if maxNodes <= 0 {
+		maxNodes = req.NodeCount
 	}
+	if maxNodes > req.NodeCount {
+		return "", errors.New("maxNodesPerAddress must not exceed nodeCount")
+	}
+	maxNodesPerAddress := big.NewInt(maxNodes)
 	buyFee := new(big.Int).SetUint64(req.BuyFeeRatePPM)
 	sellFee := new(big.Int).SetUint64(req.SellFeeRatePPM)
 	profitTax := new(big.Int).SetUint64(req.ProfitTaxRatePPM)
@@ -1989,13 +2005,13 @@ func buildCreateProjectCalldata(req models.CreateTxParamsRequest, maxCreationFee
 		ScaleTier:           scaleTierBytes,
 		NodeCount:           big.NewInt(req.NodeCount),
 		NodePrice:           nodePrice,
+		MaxNodesPerAddress:  maxNodesPerAddress,
 		AltToken:            altToken,
 		AltTokenPerNode:     altTokenPerNode,
 		BuyFeeRate:          buyFee,
 		SellFeeRate:         sellFee,
 		ProfitTaxRate:       profitTax,
 		MinSingleBuy:        minBuy,
-		MaxSingleBuy:        maxBuy,
 		FeeFloorBps:         req.FeeFloorBps,
 		FeeNodeBps:          req.FeeNodeBps,
 		FeeIssuerBps:        req.FeeIssuerBps,
