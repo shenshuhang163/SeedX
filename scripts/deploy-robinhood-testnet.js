@@ -3,6 +3,17 @@ const path = require("path");
 const hre = require("hardhat");
 const { computeSourceBundleHash } = require("./lib/source-bundle");
 const { mineHookSalt, HOOK_FLAGS, ALL_HOOK_MASK } = require("./lib/uniswap-v4-hook");
+const {
+  standardProductionCurve,
+  standardProductionParamsHash,
+  STANDARD_CURVE_MODEL,
+  STANDARD_SHOULDER_INTERVALS
+} = require("./lib/curve");
+const {
+  ECONOMIC_POLICY,
+  FLOOR_ALLOCATION_BPS,
+  RATCHET_THRESHOLD_BPS
+} = require("./lib/sepolia-v2");
 
 const { ethers } = hre;
 
@@ -17,7 +28,7 @@ const TOKEN_WAD = 10n ** 18n;
 const GRADUATION_VENUE_UNISWAP_V4 = 1;
 const POOL_FEE = 3000;
 const TICK_SPACING = 60;
-const SCALE_TIER_NAME = "robinhood-testnet-debug";
+const SCALE_TIER_NAME = "robinhood-testnet-production-v2";
 const USER_NATIVE_FUNDING = ethers.parseEther("0.00025");
 const FAUCET_TX_HASH = process.env.ROBINHOOD_FAUCET_TX_HASH || null;
 
@@ -69,6 +80,49 @@ async function waitFor(label, transactionPromise) {
     blockNumber: receipt.blockNumber,
     gasUsed: receipt.gasUsed.toString()
   };
+}
+
+function parseEvent(receipt, contract, eventName) {
+  for (const log of receipt.logs) {
+    if (log.address.toLowerCase() !== contract.target.toLowerCase()) continue;
+    try {
+      const parsed = contract.interface.parseLog(log);
+      if (parsed?.name === eventName) return parsed;
+    } catch {
+      // Ignore unrelated logs.
+    }
+  }
+  throw new Error(`${eventName} event missing from ${receipt.hash}`);
+}
+
+async function deployProductionCurve(registry, owner, curve) {
+  const paramsHash = standardProductionParamsHash(ethers, curve.params);
+  const create = await waitFor(
+    "Create Robinhood V2 production curve",
+    registry.createProductionCurve(paramsHash, owner.address)
+  );
+  const createReceipt = await owner.provider.getTransactionReceipt(create.txHash);
+  const created = parseEvent(createReceipt, registry, "ProductionCurveCreated");
+  const address = created.args.table;
+  const table = await ethers.getContractAt("ChunkedCurveTable", address, owner);
+  const appendPoints = [];
+  for (let start = 0; start < curve.supplies.length; start += 64) {
+    const end = Math.min(start + 64, curve.supplies.length);
+    appendPoints.push(await waitFor(
+      `Append Robinhood V2 production curve points ${start}-${end - 1}`,
+      table.appendPoints(
+        curve.supplies.slice(start, end),
+        curve.prices.slice(start, end),
+        { gasLimit: 4_500_000 }
+      )
+    ));
+  }
+  const finalize = await waitFor("Finalize Robinhood V2 production curve", table.finalize());
+  const register = await waitFor(
+    "Register Robinhood V2 production curve",
+    registry.registerProductionCurve(address)
+  );
+  return { address, table, paramsHash, create, appendPoints, finalize, register };
 }
 
 async function deployContract(name, signer, args = []) {
@@ -158,18 +212,11 @@ async function createProject(platform, owner, stable, symbol, name, scaleTier, c
     maxNodesPerAddress: 150,
     altToken: ethers.ZeroAddress,
     altTokenPerNode: 0,
-    buyFeeRate: 20_000,
-    sellFeeRate: 20_000,
-    profitTaxRate: 100_000,
     minSingleBuy: usd6("1"),
-    feeFloorBps: 7_000,
-    feeNodeBps: 1_500,
-    feeIssuerBps: 750,
-    feePlatformBps: 750,
-    taxFloorBps: 7_000,
-    taxNodeBps: 1_500,
-    taxIssuerBps: 750,
-    taxPlatformBps: 750,
+    feeNodeBps: ECONOMIC_POLICY.defaultNodeBps,
+    feeIssuerBps: ECONOMIC_POLICY.defaultIssuerBps,
+    taxNodeBps: ECONOMIC_POLICY.defaultNodeBps,
+    taxIssuerBps: ECONOMIC_POLICY.defaultIssuerBps,
     maxCreationFee: creationFee,
     expectedTierVersion: Number(await platform.scaleTierVersion(scaleTier)),
     deadline: latest.timestamp + 30 * 60
@@ -291,28 +338,30 @@ async function main() {
     throw new Error(`Invalid Hook flags for ${hookAddress}`);
   }
 
-  const curveParamsHash = ethers.id("seedx-robinhood-testnet-usdg6-debug-v1");
-  const supplies = [
-    tokenUnits("0"),
-    tokenUnits("30000000"),
-    tokenUnits("40000000"),
-    tokenUnits("100000000"),
-    tokenUnits("300000000")
-  ];
-  const prices = [
-    usd6("0.001"),
-    usd6("0.001"),
-    usd6("0.002"),
-    usd6("0.01"),
-    usd6("0.01")
-  ];
-  const registerCurve = await waitFor(
-    "Register Robinhood testnet curve",
-    registry.contract.register(curveParamsHash, supplies, prices, false)
+  const productionCurve = standardProductionCurve(TOKEN_WAD, 10n ** 6n);
+  const curveDeployment = await deployProductionCurve(
+    registry.contract,
+    owner,
+    productionCurve
   );
-  const curveAddress = await registry.contract.tableByParamsHash(curveParamsHash);
-  const curve = await ethers.getContractAt("CurveTable", curveAddress, owner);
+  const curveParamsHash = curveDeployment.paramsHash;
+  const curveAddress = curveDeployment.address;
+  const curve = curveDeployment.table;
   const curvePointsHash = await curve.pointsHash();
+  const expectedCurvePointsHash = ethers.keccak256(
+    ethers.AbiCoder.defaultAbiCoder().encode(
+      ["uint256[]", "uint256[]"],
+      [productionCurve.supplies, productionCurve.prices]
+    )
+  );
+  if (
+    curvePointsHash !== expectedCurvePointsHash ||
+    !(await curve.finalized()) ||
+    !(await curve.productionTable()) ||
+    (await curve.pointCount()) !== 513n
+  ) {
+    throw new Error("Robinhood V2 production curve commitment mismatch");
+  }
   const scaleTier = ethers.id(SCALE_TIER_NAME);
   const timeConfig = {
     nodeSaleDuration: 7 * 24 * 60 * 60,
@@ -330,7 +379,7 @@ async function main() {
       scaleTier,
       curveAddress,
       adapterAddress,
-      usd6("0.001"),
+      productionCurve.params.fOpen,
       100,
       150,
       200,
@@ -350,6 +399,18 @@ async function main() {
       true
     )
   );
+  const configureEconomicPolicy = await waitFor(
+    "Configure Robinhood testnet tier economic policy",
+    platformContract.setTierEconomicPolicy(
+      scaleTier,
+      ECONOMIC_POLICY.buyFeeRate,
+      ECONOMIC_POLICY.sellFeeRate,
+      ECONOMIC_POLICY.profitTaxRate
+    )
+  );
+  if (await platformContract.scaleTierVersion(scaleTier) !== 2n) {
+    throw new Error("Robinhood V2 tier version mismatch");
+  }
 
   const mintReceipts = [];
   for (const account of [accounts.owner, ...accounts.users]) {
@@ -382,6 +443,28 @@ async function main() {
     creationFee
   );
   const trading = await ethers.getContractAt("SeedXProject", tradingProject.address, owner);
+  const tierPolicy = await platformContract.tierEconomicPolicy(scaleTier);
+  const tradingTaxPolicy = await trading.taxPolicy();
+  if (
+    tierPolicy.buyFeeRate !== BigInt(ECONOMIC_POLICY.buyFeeRate) ||
+    tierPolicy.sellFeeRate !== BigInt(ECONOMIC_POLICY.sellFeeRate) ||
+    tierPolicy.profitTaxRate !== BigInt(ECONOMIC_POLICY.profitTaxRate) ||
+    await trading.buyFeeRate() !== BigInt(ECONOMIC_POLICY.buyFeeRate) ||
+    await trading.sellFeeRate() !== BigInt(ECONOMIC_POLICY.sellFeeRate) ||
+    await trading.profitTaxRate() !== BigInt(ECONOMIC_POLICY.profitTaxRate) ||
+    await trading.floorAllocationBps() !== BigInt(FLOOR_ALLOCATION_BPS) ||
+    await trading.ratchetThresholdBps() !== BigInt(RATCHET_THRESHOLD_BPS) ||
+    await trading.feeFloorBps() !== BigInt(ECONOMIC_POLICY.floorBps) ||
+    await trading.feePlatformBps() !== BigInt(ECONOMIC_POLICY.platformBps) ||
+    await trading.feeNodeBps() + await trading.feeIssuerBps() !==
+      BigInt(ECONOMIC_POLICY.flexibleBps) ||
+    tradingTaxPolicy.floorBps !== BigInt(ECONOMIC_POLICY.floorBps) ||
+    tradingTaxPolicy.platformBps !== BigInt(ECONOMIC_POLICY.platformBps) ||
+    tradingTaxPolicy.nodeBps + tradingTaxPolicy.issuerBps !==
+      BigInt(ECONOMIC_POLICY.flexibleBps)
+  ) {
+    throw new Error("Robinhood V2 economic policy mismatch");
+  }
   const approveNodes = await waitFor(
     "Approve USDGTest node subscription",
     stable.contract.connect(owner).approve(tradingProject.address, usd6("30000"))
@@ -516,7 +599,28 @@ async function main() {
       scaleTier,
       curveParamsHash,
       curvePointsHash,
-      fOpen: usd6("0.001").toString(),
+      curveModel: STANDARD_CURVE_MODEL,
+      curveProductionTable: true,
+      curvePointCount: productionCurve.supplies.length,
+      curveShoulderIntervals: STANDARD_SHOULDER_INTERVALS,
+      curveTokenUnit: TOKEN_WAD.toString(),
+      curveStableUnit: (10n ** 6n).toString(),
+      curveParameters: Object.fromEntries(
+        Object.entries(productionCurve.params).map(([key, value]) => [key, value.toString()])
+      ),
+      curveAnchors: {
+        x1: productionCurve.params.x1.toString(),
+        priceAtX1: productionCurve.params.fOpen.toString(),
+        x2: productionCurve.params.x2.toString(),
+        priceAtX2: productionCurve.prices[productionCurve.prices.length - 2].toString(),
+        sRef: productionCurve.params.sRef.toString(),
+        priceAtSRef: productionCurve.params.pRef.toString()
+      },
+      floorAllocationBps: FLOOR_ALLOCATION_BPS,
+      ratchetThresholdBps: RATCHET_THRESHOLD_BPS,
+      tierVersion: 2,
+      economicPolicy: { ...ECONOMIC_POLICY },
+      fOpen: productionCurve.params.fOpen.toString(),
       nodeCount: 150,
       nodePrice: usd6("200").toString(),
       maxNodesPerAddress: 150,
@@ -561,8 +665,14 @@ async function main() {
         platformMultisig: deploymentRecord(multisig),
         seedXPlatform: deploymentRecord(platform)
       },
-      registerCurve,
+      productionCurve: {
+        create: curveDeployment.create,
+        appendPoints: curveDeployment.appendPoints,
+        finalize: curveDeployment.finalize,
+        register: curveDeployment.register
+      },
       configureTier,
+      configureEconomicPolicy,
       mintUsdGTest: mintReceipts,
       createNodeSaleProject: nodeSaleProject,
       createTradingProject: tradingProject,

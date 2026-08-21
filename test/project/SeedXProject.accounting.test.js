@@ -127,14 +127,14 @@ async function deployAccountingFixture() {
     sellFeeRate: 20_000,
     profitTaxRate: 100_000,
     minSingleBuy: units("1"),
-    feeFloorBps: 7000,
-    feeNodeBps: 1500,
-    feeIssuerBps: 750,
-    feePlatformBps: 750,
-    taxFloorBps: 7000,
-    taxNodeBps: 1500,
-    taxIssuerBps: 750,
-    taxPlatformBps: 750,
+    feeFloorBps: 6000,
+    feeNodeBps: 2000,
+    feeIssuerBps: 1000,
+    feePlatformBps: 1000,
+    taxFloorBps: 6000,
+    taxNodeBps: 2000,
+    taxIssuerBps: 1000,
+    taxPlatformBps: 1000,
     curveParamsHash
   };
 
@@ -202,6 +202,7 @@ async function assertAccountingInvariants(fixture, step) {
     supplyNode,
     supplyPledged,
     floorPool,
+    totalPledgeDebt,
     floorPrice,
     reserveCash,
     stableBalance
@@ -211,6 +212,7 @@ async function assertAccountingInvariants(fixture, step) {
     project.supplyNode(),
     project.supplyPledged(),
     project.floorPool(),
+    project.totalPledgeDebt(),
     project.floorPrice(),
     project.reserveCash(),
     usdt.balanceOf(projectAddress)
@@ -221,17 +223,18 @@ async function assertAccountingInvariants(fixture, step) {
     `${step}: total supply must equal user + node + pledged supply`
   ).to.equal(supplyUserTotal + supplyNode + supplyPledged);
 
-  const redeemableSupply = totalSupply - supplyPledged;
-  const floorCommitment = floorPrice * redeemableSupply / WAD;
-  expect(floorPool, `${step}: floor pool must cover the floor commitment`).to.be.gte(floorCommitment);
-  // Independent integral and reward-distribution rounding can leave a sub-unit
-  // difference while the enforceable floor and curve liabilities remain covered.
-  expect(reserveCash + 1_000n, `${step}: market pool rounding gap is bounded`).to.be.gte(floorPool);
+  const floorCommitment = floorPrice * totalSupply / WAD;
+  expect(
+    floorPool + totalPledgeDebt,
+    `${step}: floor cash plus pledge receivable must cover the floor commitment`
+  ).to.be.gte(floorCommitment);
+  expect(reserveCash, `${step}: floor pool must remain a strict reserve subset`).to.be.gte(floorPool);
 
   const curveLiability = await curve.effectiveAreaBetween(0, totalSupply, floorPrice);
-  const pledgedCredit = floorPrice * supplyPledged / WAD;
-  const cashLiability = curveLiability > pledgedCredit ? curveLiability - pledgedCredit : 0n;
-  expect(reserveCash, `${step}: reserve cash must cover the curve cash liability`).to.be.gte(cashLiability);
+  expect(
+    reserveCash + totalPledgeDebt,
+    `${step}: reserve cash plus pledge receivable must cover the full curve liability`
+  ).to.be.gte(curveLiability);
 
   const outstandingPayouts = await Promise.all(
     payoutAddresses.map((account) => outstandingPayoutFor(project, account))

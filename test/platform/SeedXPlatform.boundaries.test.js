@@ -28,8 +28,11 @@ function standardCurvePoints() {
   };
 }
 
-async function createRegisteredProductionCurve(fixture, paramsHash) {
-  const curvePoints = standardProductionCurve(units("1"), units("1"));
+async function createRegisteredProductionCurve(
+  fixture,
+  paramsHash,
+  curvePoints = standardProductionCurve(units("1"), units("1"))
+) {
   const receipt = await (
     await fixture.registry.createProductionCurve(paramsHash, fixture.platformAdmin.address)
   ).wait();
@@ -167,10 +170,8 @@ async function deployPlatformCore({ creationFee, fundIssuer }) {
   const { usdt, projectImplementation, registry } = constructorFixture;
 
   const curveParamsHash = ethers.id("boundary-standard-curve");
-  const points = standardCurvePoints();
-  await registry.register(curveParamsHash, points.supplies, points.prices, false);
-  const curveAddress = await registry.tableByParamsHash(curveParamsHash);
-  const curve = await ethers.getContractAt("CurveTable", curveAddress);
+  const curve = await createRegisteredProductionCurve(constructorFixture, curveParamsHash);
+  const curveAddress = await curve.getAddress();
   const curvePointsHash = await curve.pointsHash();
 
   const Platform = await ethers.getContractFactory("SeedXPlatform");
@@ -231,18 +232,11 @@ function projectParams(overrides = {}) {
     maxNodesPerAddress: 100,
     altToken: ethers.ZeroAddress,
     altTokenPerNode: 0,
-    buyFeeRate: 20_000,
-    sellFeeRate: 20_000,
-    profitTaxRate: 100_000,
     minSingleBuy: units("1"),
-    feeFloorBps: 7000,
-    feeNodeBps: 1500,
-    feeIssuerBps: 750,
-    feePlatformBps: 750,
-    taxFloorBps: 7000,
-    taxNodeBps: 1500,
-    taxIssuerBps: 750,
-    taxPlatformBps: 750,
+    feeNodeBps: 2000,
+    feeIssuerBps: 1000,
+    taxNodeBps: 2000,
+    taxIssuerBps: 1000,
     maxCreationFee: units("100"),
     expectedTierVersion: 1,
     deadline: ethers.MaxUint256,
@@ -341,28 +335,29 @@ describe("SeedXPlatform boundary coverage", function () {
       }
     });
 
-    it("rejects stable tokens above the supported 18-decimal bound", async function () {
+    it("rejects stable tokens outside the supported 6-to-18-decimal range", async function () {
       const fixture = await loadFixture(deployConstructorFixture);
-      const Stable = await ethers.getContractFactory("MockNineteenDecimalToken");
-      const stable = await Stable.deploy();
       const Platform = await ethers.getContractFactory("SeedXPlatform");
-
-      await expect(Platform.deploy(
-        await stable.getAddress(),
-        fixture.platformPayout.address,
-        fixture.platformAdmin.address,
-        fixture.creationFeeAdmin.address,
-        await fixture.projectImplementation.getAddress(),
-        0,
-        await fixture.registry.getAddress(),
-        await fixture.positionManager.getAddress(),
-        await fixture.poolManager.getAddress(),
-        await fixture.permit2.getAddress(),
-        3000,
-        60,
-        0,
-        ethers.ZeroHash
-      )).to.be.revertedWithCustomError(Platform, "InvalidConfig");
+      for (const contractName of ["MockFiveDecimalToken", "MockNineteenDecimalToken"]) {
+        const Stable = await ethers.getContractFactory(contractName);
+        const stable = await Stable.deploy();
+        await expect(Platform.deploy(
+          await stable.getAddress(),
+          fixture.platformPayout.address,
+          fixture.platformAdmin.address,
+          fixture.creationFeeAdmin.address,
+          await fixture.projectImplementation.getAddress(),
+          0,
+          await fixture.registry.getAddress(),
+          await fixture.positionManager.getAddress(),
+          await fixture.poolManager.getAddress(),
+          await fixture.permit2.getAddress(),
+          3000,
+          60,
+          0,
+          ethers.ZeroHash
+        ), contractName).to.be.revertedWithCustomError(Platform, "InvalidConfig");
+      }
     });
 
     it("rejects EOA contract dependencies and accepts an eight-decimal stable token", async function () {
@@ -650,6 +645,49 @@ describe("SeedXPlatform boundary coverage", function () {
       }
     });
 
+    it("rejects a registered debug curve and a registered production curve above 513 points", async function () {
+      const fixture = await loadFixture(deployFundedPlatformFixture);
+      const debugParamsHash = ethers.id("registered-debug-curve");
+      const debugPoints = standardCurvePoints();
+      await fixture.registry.register(
+        debugParamsHash,
+        debugPoints.supplies,
+        debugPoints.prices,
+        false
+      );
+      const debugCurve = await ethers.getContractAt(
+        "CurveTable",
+        await fixture.registry.tableByParamsHash(debugParamsHash)
+      );
+      await expectTierFailureWithoutVersionChange(fixture, "registered debug curve", {
+        curveTable: await debugCurve.getAddress(),
+        curveParamsHash: debugParamsHash,
+        curvePointsHash: await debugCurve.pointsHash()
+      });
+
+      const overlongParamsHash = ethers.id("overlong-production-curve");
+      const overlongPoints = standardProductionCurve(units("1"), units("1"));
+      const insertionIndex = overlongPoints.supplies.length - 1;
+      const leftSupply = overlongPoints.supplies[insertionIndex - 1];
+      const rightSupply = overlongPoints.supplies[insertionIndex];
+      const leftPrice = overlongPoints.prices[insertionIndex - 1];
+      const rightPrice = overlongPoints.prices[insertionIndex];
+      overlongPoints.supplies.splice(insertionIndex, 0, (leftSupply + rightSupply) / 2n);
+      overlongPoints.prices.splice(insertionIndex, 0, (leftPrice + rightPrice) / 2n);
+      const overlongCurve = await createRegisteredProductionCurve(
+        fixture,
+        overlongParamsHash,
+        overlongPoints
+      );
+      expect(await overlongCurve.productionTable()).to.equal(true);
+      expect(await overlongCurve.pointCount()).to.equal(514n);
+      await expectTierFailureWithoutVersionChange(fixture, "overlong production point count", {
+        curveTable: await overlongCurve.getAddress(),
+        curveParamsHash: overlongParamsHash,
+        curvePointsHash: await overlongCurve.pointsHash()
+      });
+    });
+
     it("rejects a production curve reporting fewer than 513 committed points", async function () {
       const fixture = await loadFixture(deployFundedPlatformFixture);
       const paramsHash = ethers.id("short-production-curve");
@@ -694,18 +732,13 @@ describe("SeedXPlatform boundary coverage", function () {
     it("does not derive curve reference points from editable node configurations", async function () {
       const fixture = await loadFixture(deployFundedPlatformFixture);
       const paramsHash = ethers.id("reference-point-mismatch");
-      await fixture.registry.register(
-        paramsHash,
-        [units("0"), units("30000000"), units("100000000"), units("300000000")],
-        [units("0.001"), units("0.001"), units("0.009"), units("0.01")],
-        false
-      );
-      const curve = await ethers.getContractAt(
-        "CurveTable",
-        await fixture.registry.tableByParamsHash(paramsHash)
-      );
+      const customPoints = standardProductionCurve(units("1"), units("1"));
+      customPoints.prices[300] = customPoints.prices[299];
+      const curve = await createRegisteredProductionCurve(fixture, paramsHash, customPoints);
       const pointsHash = await curve.pointsHash();
-      expect(await curve.rawPriceAtSupply(units("100000000"))).to.equal(units("0.009"));
+      expect(await curve.productionTable()).to.equal(true);
+      expect(await curve.pointCount()).to.equal(513n);
+      expect(await curve.rawPriceAtSupply(customPoints.supplies[300])).to.equal(customPoints.prices[299]);
 
       const tier = ethers.id("absolute-reference-tier");
       await expect(setScaleTier(fixture, tier, {
@@ -713,6 +746,67 @@ describe("SeedXPlatform boundary coverage", function () {
         curveParamsHash: paramsHash,
         curvePointsHash: pointsHash
       })).to.emit(fixture.platform, "ScaleTierVersionUpdated").withArgs(tier, 1n);
+    });
+  });
+
+  describe("setTierEconomicPolicy", function () {
+    it("keeps setScaleTier unchanged and uses an independent policy setter", async function () {
+      const fixture = await loadFixture(deployFundedPlatformFixture);
+      expect(fixture.platform.interface.getFunction("setScaleTier").inputs).to.have.length(21);
+      expect(fixture.platform.interface.getFunction("setTierEconomicPolicy").inputs).to.have.length(4);
+    });
+
+    it("rejects every invalid policy boundary without changing the tier version", async function () {
+      const fixture = await loadFixture(deployFundedPlatformFixture);
+      const invalidCases = [
+        ["buy below lower bound", 99, 100, 0],
+        ["buy above upper bound", 50_100, 100, 0],
+        ["buy off step", 101, 100, 0],
+        ["sell below lower bound", 100, 99, 0],
+        ["sell above upper bound", 100, 50_100, 0],
+        ["sell off step", 100, 101, 0],
+        ["profit tax above upper bound", 100, 100, 300_100],
+        ["profit tax off step", 100, 100, 1]
+      ];
+
+      for (const [label, buyFeeRate, sellFeeRate, profitTaxRate] of invalidCases) {
+        await expect(fixture.platform.connect(fixture.platformAdmin).setTierEconomicPolicy(
+          STANDARD_TIER,
+          buyFeeRate,
+          sellFeeRate,
+          profitTaxRate
+        ), label).to.be.revertedWithCustomError(fixture.platform, "InvalidConfig");
+        expect(await fixture.platform.scaleTierVersion(STANDARD_TIER), `${label}: version`)
+          .to.equal(1n);
+      }
+    });
+
+    it("accepts exact inclusive policy bounds and increments the shared tier version", async function () {
+      const fixture = await loadFixture(deployFundedPlatformFixture);
+
+      await fixture.platform.connect(fixture.platformAdmin).setTierEconomicPolicy(
+        STANDARD_TIER,
+        100,
+        100,
+        0
+      );
+      let policy = await fixture.platform.tierEconomicPolicy(STANDARD_TIER);
+      expect(policy.buyFeeRate).to.equal(100n);
+      expect(policy.sellFeeRate).to.equal(100n);
+      expect(policy.profitTaxRate).to.equal(0n);
+      expect(await fixture.platform.scaleTierVersion(STANDARD_TIER)).to.equal(2n);
+
+      await fixture.platform.connect(fixture.platformAdmin).setTierEconomicPolicy(
+        STANDARD_TIER,
+        50_000,
+        50_000,
+        300_000
+      );
+      policy = await fixture.platform.tierEconomicPolicy(STANDARD_TIER);
+      expect(policy.buyFeeRate).to.equal(50_000n);
+      expect(policy.sellFeeRate).to.equal(50_000n);
+      expect(policy.profitTaxRate).to.equal(300_000n);
+      expect(await fixture.platform.scaleTierVersion(STANDARD_TIER)).to.equal(3n);
     });
   });
 
@@ -746,50 +840,24 @@ describe("SeedXPlatform boundary coverage", function () {
       }
     });
 
-    it("enforces exact buy, sell, profit-tax, and minimum-buy boundaries", async function () {
+    it("enforces the minimum-buy boundary while taking rates from the tier policy", async function () {
       const fixture = await loadFixture(deployFundedPlatformFixture);
-      const invalidCases = [
-        ["min single buy below 1 token", { minSingleBuy: units("1") - 1n }],
-        ["buy fee below lower bound", { buyFeeRate: 99 }],
-        ["buy fee above upper bound", { buyFeeRate: 50_100 }],
-        ["buy fee off step", { buyFeeRate: 101 }],
-        ["sell fee below lower bound", { sellFeeRate: 99 }],
-        ["sell fee above upper bound", { sellFeeRate: 50_100 }],
-        ["sell fee off step", { sellFeeRate: 101 }],
-        ["profit tax above upper bound", { profitTaxRate: 300_100 }],
-        ["profit tax off step", { profitTaxRate: 1 }]
-      ];
-
-      for (const [label, overrides] of invalidCases) {
-        await expectCreateFailureWithoutSideEffects(fixture, overrides, "InvalidConfig", label);
-      }
+      await expectCreateFailureWithoutSideEffects(
+        fixture,
+        { minSingleBuy: units("1") - 1n },
+        "InvalidConfig",
+        "min single buy below 1 token"
+      );
 
       const zeroFeeFixture = await loadFixture(deployZeroFeePlatformFixture);
-      const acceptedCases = [
-        {
-          tokenSymbol: "RATELOW",
-          buyFeeRate: 100,
-          sellFeeRate: 100,
-          profitTaxRate: 0,
-          minSingleBuy: units("1")
-        },
-        {
-          tokenSymbol: "RATEHIGH",
-          buyFeeRate: 50_000,
-          sellFeeRate: 50_000,
-          profitTaxRate: 300_000
-        }
-      ];
-
-      for (const params of acceptedCases) {
-        const { project } = await createAndLoadProject(zeroFeeFixture, params);
-        expect(await project.buyFeeRate()).to.equal(BigInt(params.buyFeeRate));
-        expect(await project.sellFeeRate()).to.equal(BigInt(params.sellFeeRate));
-        expect(await project.profitTaxRate()).to.equal(BigInt(params.profitTaxRate));
-      }
-      const lowProjectAddress = await zeroFeeFixture.platform.projectBySymbol(symbolKey("RATELOW"));
-      const lowProject = await ethers.getContractAt("SeedXProject", lowProjectAddress);
-      expect(await lowProject.minSingleBuy()).to.equal(units("1"));
+      const { project } = await createAndLoadProject(zeroFeeFixture, {
+        tokenSymbol: "RATEDEF",
+        minSingleBuy: units("1")
+      });
+      expect(await project.buyFeeRate()).to.equal(30_000n);
+      expect(await project.sellFeeRate()).to.equal(50_000n);
+      expect(await project.profitTaxRate()).to.equal(200_000n);
+      expect(await project.minSingleBuy()).to.equal(units("1"));
     });
 
     it("rejects both asymmetric alt-token configurations and the stable token itself", async function () {

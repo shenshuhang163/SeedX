@@ -41,14 +41,16 @@ const SCRIPT_FILES = Object.freeze([
   "scripts/verify-sepolia.js",
   "scripts/lib/curve.js",
   "scripts/lib/sepolia-handoff.js",
+  "scripts/lib/sepolia-v2.js",
   "scripts/lib/source-bundle.js",
   "scripts/lib/uniswap-v4-hook.js"
 ]);
 const DOC_FILES = Object.freeze([
-  "docs/SeedX_Contract_Handoff_20260818.md",
-  "docs/SeedX_Sepolia_Testnet_Integration.md",
+  "docs/SeedX_Curve_V2_Contract_Handoff_20260821.md",
   "docs/SeedX_Sepolia_Contract_Changes_20260812.md",
-  "requirement/requirements1.md"
+  "docs/SeedX_Sepolia_Testnet_Integration.md",
+  "requirement/requirements1.md",
+  "requirement/requirements2.md"
 ]);
 
 function run(command, args, cwd = ROOT) {
@@ -149,11 +151,13 @@ This is a keyless, test-only Hardhat verification package for the SeedX contract
 - Points hash: \`${curve.curvePointsHash}\`
 - Stable precision: \`${curve.stableDecimals}\` decimals
 
-This deployment has one canonical \`production-v1\` curve table. The protocol has no per-transaction cash cap or supply-percentage cap. Normal balance, allowance, state, slippage, reserve and pledge safety checks still apply.
+This deployment has one canonical \`production-v2\` curve table with exactly 513 immutable points. Its params hash, points hash, derived anchors and exact \`floorAllocationBps=3482\` are independently verified. The protocol has no per-transaction cash cap or supply-percentage cap. Normal balance, allowance, state, slippage, reserve and pledge safety checks still apply.
 
 Every Project must raise exactly 30,000 stable-token units in its node sale: \`nodeCount * nodePrice = 30,000\`. The per-wallet node cap is frozen as \`maxNodesPerAddress\` at creation.
 
 Platform fee and tax revenue can be claimed across up to 32 Projects in one existing-multisig proposal by self-calling \`PlatformMultisig.batchClaimPlatformRevenue(...)\`.
+
+The Platform admin freezes the Tier trade policy for each new Project. This release uses buy fee \`3%\`, sell fee \`5%\` and profit tax \`20%\`. Fee and tax distributions fix floor at \`60%\` and platform at \`10%\`; creator-selected node and issuer shares must total \`30%\`. Project governance may adjust only that node/issuer split while preserving the fixed recipients and total.
 
 ## Live acceptance evidence
 
@@ -164,6 +168,11 @@ Platform fee and tax revenue can be claimed across up to 32 Projects in one exis
 - The greater-than-100% uncapped SXSG pledge-buy first passes \`staticCall\` with an explicit \`12,000,000\` gas limit. Its provider raw estimate, explicit limit, successful receipt usage, EIP-7825 cap and fallback reason are all recorded; the successful receipt below the cap is authoritative when Hardhat EDR reports a conservative over-cap estimate.
 - Owner submitted one PlatformMultisig self-call and UserA supplied the threshold approval. The same execution claimed both Projects' platform fees, cleared both fee claimables at that block, and increased the Multisig USDGTest balance by the exact claimed sum.
 - A non-\`30,000\` node raise is recorded as a reproducible historical \`eth_call\` rejection; no reverting transaction was broadcast.
+- A non-admin Tier economic-policy update is recorded as a reproducible historical \`eth_call\` rejection; no reverting transaction was broadcast.
+- The real Projects expose the frozen 2% ratchet configuration and preserve I2/I3/I4 through live trades. Deterministic \`FloorRatchet\` success/skip boundary coverage is provided by the packaged local contract tests, not by live-chain receipts.
+- SXSR records a buy where the derived theta allocation is strictly greater than the new-token floor commitment, proving the \`3482 bps\` curve allocation path is active.
+- SXSR records pledge collateral/debt neutrality and a full unpledge that zeroes the user position, pledged supply and pledge debt without changing \`floorPool + totalPledgeDebt\`.
+- Each Project acceptance trade records post-state I2/I3/I4. If sell rounding requires a non-zero floor-pool reclassification, the exact \`FloorPoolReconciled(excess)\` event is recorded without assuming a fixed excess cap.
 
 ## Graduation authority
 

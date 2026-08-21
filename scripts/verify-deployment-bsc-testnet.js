@@ -9,12 +9,17 @@ const {
   STANDARD_CURVE_MODEL,
   STANDARD_SHOULDER_INTERVALS
 } = require("./lib/curve");
+const {
+  ECONOMIC_POLICY,
+  FLOOR_ALLOCATION_BPS,
+  RATCHET_THRESHOLD_BPS
+} = require("./lib/sepolia-v2");
 
 const { ethers } = hre;
 const root = path.join(__dirname, "..");
 const deploymentPath = path.join(root, "deployments", "bsc-testnet.json");
 const WAD = 10n ** 18n;
-const STANDARD_SCALE_TIER_NAME = "standard-production-v1";
+const STANDARD_SCALE_TIER_NAME = "standard-production-v2";
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -254,10 +259,24 @@ async function main() {
   for (const [name, value] of Object.entries(expectedCurve.params)) {
     assert(curveMetadata?.params?.[name] === value.toString(), `Production curve ${name} metadata mismatch`);
   }
+  for (const [name, value] of Object.entries({
+    x1: expectedCurve.params.x1,
+    priceAtX1: expectedCurve.params.fOpen,
+    x2: expectedCurve.params.x2,
+    priceAtX2: expectedCurve.prices[expectedCurve.prices.length - 2],
+    sRef: expectedCurve.params.sRef,
+    priceAtSRef: expectedCurve.params.pRef
+  })) {
+    assert(curveMetadata?.anchors?.[name] === value.toString(), `Production curve ${name} anchor metadata mismatch`);
+  }
   assert(curveMetadata?.paramsHash === expectedParamsHash, "Production paramsHash is not reproducible");
   assert(curveMetadata?.pointsHash === expectedPointsHash, "Production pointsHash is not reproducible");
   assert(deployment.params.curveParamsHash === expectedParamsHash, "Configured curve paramsHash mismatch");
   assert(deployment.params.curvePointsHash === expectedPointsHash, "Configured curve pointsHash mismatch");
+  assert(deployment.params.tierVersion === 2, "Configured tier version mismatch");
+  for (const [name, value] of Object.entries(ECONOMIC_POLICY)) {
+    assert(deployment.params.economicPolicy?.[name] === value, `Economic policy ${name} mismatch`);
+  }
   assert(await production.finalized(), "Production curve is not finalized");
   assert(await production.productionTable(), "Production curve is not marked as production");
   assert(await production.pointCount() === 513n, "Production curve does not have 513 points");
@@ -267,10 +286,8 @@ async function main() {
   for (const [supply, expectedPrice, label] of [
     [0n, expectedCurve.params.fOpen, "0"],
     [expectedCurve.params.x1, expectedCurve.params.fOpen, "x1"],
-    [expectedCurve.params.c0, 15n * WAD / 10_000n, "c0"],
-    [expectedCurve.params.x2, 2n * expectedCurve.params.fOpen, "x2"],
-    [expectedCurve.params.sRef, expectedCurve.params.pRef, "S_ref"],
-    [600_000_000n * WAD, 20n * expectedCurve.params.fOpen, "linear tail"]
+    [expectedCurve.params.x2, expectedCurve.prices[expectedCurve.prices.length - 2], "x2"],
+    [expectedCurve.params.sRef, expectedCurve.params.pRef, "S_ref"]
   ]) {
     assert(
       await production.rawPriceAtSupply(supply) === expectedPrice,
@@ -328,6 +345,8 @@ async function main() {
   const tier = ethers.id(STANDARD_SCALE_TIER_NAME);
   assert(deployment.params.scaleTier === tier, "Production scale tier id mismatch");
   const config = await platform.scaleTiers(tier);
+  const tierPolicy = await platform.tierEconomicPolicy(tier);
+  const projectTaxPolicy = await project.taxPolicy();
   assert(config.enabled, `${STANDARD_SCALE_TIER_NAME} is not enabled`);
   assert(
     ethers.getAddress(config.curveTable) === ethers.getAddress(c.standardProductionCurveTable),
@@ -343,6 +362,30 @@ async function main() {
   assert(await project.maxNodesPerAddress() === 150n, "Project maxNodesPerAddress mismatch");
   assert(config.curveParamsHash === expectedParamsHash, "Tier curve paramsHash mismatch");
   assert(config.curvePointsHash === expectedPointsHash, "Tier curve pointsHash mismatch");
+  assert(await platform.scaleTierVersion(tier) === 2n, "Production tier version mismatch");
+  assert(
+    tierPolicy.buyFeeRate === BigInt(ECONOMIC_POLICY.buyFeeRate) &&
+      tierPolicy.sellFeeRate === BigInt(ECONOMIC_POLICY.sellFeeRate) &&
+      tierPolicy.profitTaxRate === BigInt(ECONOMIC_POLICY.profitTaxRate),
+    "Production tier economic policy mismatch"
+  );
+  assert(await project.buyFeeRate() === BigInt(ECONOMIC_POLICY.buyFeeRate), "Project buy fee mismatch");
+  assert(await project.sellFeeRate() === BigInt(ECONOMIC_POLICY.sellFeeRate), "Project sell fee mismatch");
+  assert(await project.profitTaxRate() === BigInt(ECONOMIC_POLICY.profitTaxRate), "Project profit tax mismatch");
+  assert(await project.floorAllocationBps() === BigInt(FLOOR_ALLOCATION_BPS), "Project floor allocation mismatch");
+  assert(await project.ratchetThresholdBps() === BigInt(RATCHET_THRESHOLD_BPS), "Project ratchet threshold mismatch");
+  assert(
+    await project.feeFloorBps() === BigInt(ECONOMIC_POLICY.floorBps) &&
+      await project.feePlatformBps() === BigInt(ECONOMIC_POLICY.platformBps) &&
+      await project.feeNodeBps() + await project.feeIssuerBps() === BigInt(ECONOMIC_POLICY.flexibleBps),
+    "Project fee split mismatch"
+  );
+  assert(
+    projectTaxPolicy.floorBps === BigInt(ECONOMIC_POLICY.floorBps) &&
+      projectTaxPolicy.platformBps === BigInt(ECONOMIC_POLICY.platformBps) &&
+      projectTaxPolicy.nodeBps + projectTaxPolicy.issuerBps === BigInt(ECONOMIC_POLICY.flexibleBps),
+    "Project tax split mismatch"
+  );
   assert(
     await platform.curveCodeHashByTier(tier) === productionRegistration.codeHash,
     "Production tier frozen curve codehash mismatch"
@@ -424,10 +467,8 @@ async function main() {
       allPointsMatched: true,
       priceAt0: (await production.rawPriceAtSupply(0)).toString(),
       priceAtX1: (await production.rawPriceAtSupply(expectedCurve.params.x1)).toString(),
-      priceAtC0: (await production.rawPriceAtSupply(expectedCurve.params.c0)).toString(),
       priceAtX2: (await production.rawPriceAtSupply(expectedCurve.params.x2)).toString(),
-      priceAtSRef: (await production.rawPriceAtSupply(expectedCurve.params.sRef)).toString(),
-      priceAt600M: (await production.rawPriceAtSupply(600_000_000n * WAD)).toString()
+      priceAtSRef: (await production.rawPriceAtSupply(expectedCurve.params.sRef)).toString()
     },
     multisig: { signers, threshold: Number(await multisig.threshold()), configVersion: Number(await multisig.configVersion()) },
     demoProject: {

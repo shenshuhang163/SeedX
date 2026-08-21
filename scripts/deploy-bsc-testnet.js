@@ -7,6 +7,7 @@ const {
   STANDARD_CURVE_MODEL,
   STANDARD_SHOULDER_INTERVALS
 } = require("./lib/curve");
+const { ECONOMIC_POLICY } = require("./lib/sepolia-v2");
 const { computeSourceBundleHash } = require("./lib/source-bundle");
 const { writeDeploymentEvidence } = require("./lib/deployment-evidence");
 
@@ -21,7 +22,7 @@ const PANCAKE_INFINITY_CL_POOL_MANAGER = "0x36A12c70c9Cf64f24E89ee132BF93Df2DCD1
 const PANCAKE_INFINITY_PERMIT2 = "0x31c2F6fcFf4F8759b3Bd5Bf0e1084A055615c768";
 const PANCAKE_INFINITY_POOL_FEE = 2500;
 const PANCAKE_INFINITY_TICK_SPACING = 50;
-const STANDARD_SCALE_TIER_NAME = "standard-production-v1";
+const STANDARD_SCALE_TIER_NAME = "standard-production-v2";
 
 function units(value) {
   return ethers.parseUnits(value, 18);
@@ -327,6 +328,20 @@ async function main() {
     productionParamsHash,
     productionPointsHash
   );
+  const economicPolicyReceipt = await sendAndWait(
+    `Configure ${STANDARD_SCALE_TIER_NAME} economic policy`,
+    platformContract.setTierEconomicPolicy(
+      scaleTier,
+      ECONOMIC_POLICY.buyFeeRate,
+      ECONOMIC_POLICY.sellFeeRate,
+      ECONOMIC_POLICY.profitTaxRate,
+      overrides
+    )
+  );
+  scaleTierReceipts.push({
+    label: `${STANDARD_SCALE_TIER_NAME}-economic-policy`,
+    txHash: economicPolicyReceipt.txHash
+  });
 
   const usdtContract = await ethers.getContractAt("MockUSDT", usdt.address, owner);
   const usdtMints = [];
@@ -353,18 +368,11 @@ async function main() {
     maxNodesPerAddress: 150,
     altToken: ethers.ZeroAddress,
     altTokenPerNode: 0,
-    buyFeeRate: 20_000,
-    sellFeeRate: 20_000,
-    profitTaxRate: 100_000,
     minSingleBuy: units("1"),
-    feeFloorBps: 7000,
-    feeNodeBps: 1500,
-    feeIssuerBps: 750,
-    feePlatformBps: 750,
-    taxFloorBps: 7000,
-    taxNodeBps: 1500,
-    taxIssuerBps: 750,
-    taxPlatformBps: 750,
+    feeNodeBps: ECONOMIC_POLICY.defaultNodeBps,
+    feeIssuerBps: ECONOMIC_POLICY.defaultIssuerBps,
+    taxNodeBps: ECONOMIC_POLICY.defaultNodeBps,
+    taxIssuerBps: ECONOMIC_POLICY.defaultIssuerBps,
     maxCreationFee: creationFee,
     expectedTierVersion: Number(await platformContract.scaleTierVersion(scaleTier)),
     deadline: creationBlock.timestamp + 30 * 60
@@ -374,6 +382,28 @@ async function main() {
     platformContract.createProject(demoParams, overrides)
   );
   const demoProjectAddress = await platformContract.projectBySymbol(ethers.keccak256(ethers.toUtf8Bytes("SDXT")));
+  const demoProject = await ethers.getContractAt("SeedXProject", demoProjectAddress, owner);
+  const [tierPolicy, demoTaxPolicy] = await Promise.all([
+    platformContract.tierEconomicPolicy(scaleTier),
+    demoProject.taxPolicy()
+  ]);
+  if (
+    tierPolicy.buyFeeRate !== BigInt(ECONOMIC_POLICY.buyFeeRate) ||
+    tierPolicy.sellFeeRate !== BigInt(ECONOMIC_POLICY.sellFeeRate) ||
+    tierPolicy.profitTaxRate !== BigInt(ECONOMIC_POLICY.profitTaxRate) ||
+    await demoProject.buyFeeRate() !== BigInt(ECONOMIC_POLICY.buyFeeRate) ||
+    await demoProject.sellFeeRate() !== BigInt(ECONOMIC_POLICY.sellFeeRate) ||
+    await demoProject.profitTaxRate() !== BigInt(ECONOMIC_POLICY.profitTaxRate) ||
+    await demoProject.feeFloorBps() !== BigInt(ECONOMIC_POLICY.floorBps) ||
+    await demoProject.feePlatformBps() !== BigInt(ECONOMIC_POLICY.platformBps) ||
+    await demoProject.feeNodeBps() + await demoProject.feeIssuerBps() !==
+      BigInt(ECONOMIC_POLICY.flexibleBps) ||
+    demoTaxPolicy.floorBps !== BigInt(ECONOMIC_POLICY.floorBps) ||
+    demoTaxPolicy.platformBps !== BigInt(ECONOMIC_POLICY.platformBps) ||
+    demoTaxPolicy.nodeBps + demoTaxPolicy.issuerBps !== BigInt(ECONOMIC_POLICY.flexibleBps)
+  ) {
+    throw new Error("BSC V2 economic policy mismatch");
+  }
 
   const externalCodeHashes = {};
   for (const [name, address] of Object.entries({
@@ -492,26 +522,36 @@ async function main() {
         stableUnit: WAD.toString(),
         params: Object.fromEntries(
           Object.entries(productionCurve.params).map(([key, value]) => [key, value.toString()])
-        )
+        ),
+        anchors: {
+          x1: productionCurve.params.x1.toString(),
+          priceAtX1: productionCurve.params.fOpen.toString(),
+          x2: productionCurve.params.x2.toString(),
+          priceAtX2: productionCurve.prices[productionCurve.prices.length - 2].toString(),
+          sRef: productionCurve.params.sRef.toString(),
+          priceAtSRef: productionCurve.params.pRef.toString()
+        }
       },
+      tierVersion: Number(await platformContract.scaleTierVersion(scaleTier)),
+      economicPolicy: { ...ECONOMIC_POLICY },
       demoProject: {
         ...demoParams,
         scaleTier,
         scaleTierName: STANDARD_SCALE_TIER_NAME,
         altToken: demoParams.altToken,
         nodeSaleDuration: timeConfig.nodeSaleDuration,
-        buyFeeRate: demoParams.buyFeeRate,
-        sellFeeRate: demoParams.sellFeeRate,
-        profitTaxRate: demoParams.profitTaxRate,
+        buyFeeRate: ECONOMIC_POLICY.buyFeeRate,
+        sellFeeRate: ECONOMIC_POLICY.sellFeeRate,
+        profitTaxRate: ECONOMIC_POLICY.profitTaxRate,
         minSingleBuy: demoParams.minSingleBuy.toString(),
         maxNodesPerAddress: demoParams.maxNodesPerAddress,
         nodePrice: demoParams.nodePrice.toString(),
         altTokenPerNode: demoParams.altTokenPerNode.toString(),
         maxCreationFee: demoParams.maxCreationFee.toString(),
-        taxFloorBps: demoParams.taxFloorBps,
-        taxNodeBps: demoParams.taxNodeBps,
-        taxIssuerBps: demoParams.taxIssuerBps,
-        taxPlatformBps: demoParams.taxPlatformBps
+        feeFloorBps: ECONOMIC_POLICY.floorBps,
+        feePlatformBps: ECONOMIC_POLICY.platformBps,
+        taxFloorBps: ECONOMIC_POLICY.floorBps,
+        taxPlatformBps: ECONOMIC_POLICY.platformBps
       }
     },
     transactions: {

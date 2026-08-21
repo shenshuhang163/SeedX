@@ -3,11 +3,14 @@ const path = require("path");
 const hre = require("hardhat");
 const { computeSourceBundleHash } = require("./lib/source-bundle");
 const {
-  standardProductionCurve,
-  standardProductionParamsHash,
-  STANDARD_CURVE_MODEL,
-  STANDARD_SHOULDER_INTERVALS
-} = require("./lib/curve");
+  CURVE_MODEL,
+  CURVE_POINT_COUNT,
+  ECONOMIC_POLICY,
+  FLOOR_ALLOCATION_BPS,
+  RATCHET_LOCAL_TEST_EVIDENCE,
+  RATCHET_THRESHOLD_BPS,
+  canonicalCurve
+} = require("./lib/sepolia-v2");
 const { HOOK_FLAGS, ALL_HOOK_MASK } = require("./lib/uniswap-v4-hook");
 const {
   OFFICIAL_UNISWAP_V4,
@@ -111,6 +114,83 @@ function requireEvents(receipt, contract, eventName, count) {
     fail(`${eventName} count ${events.length} does not match ${count} in ${receipt.hash}`);
   }
   return events;
+}
+
+function optionalEvent(receipt, contract, eventName) {
+  for (const log of receipt.logs) {
+    if (!sameAddress(log.address, contract.target)) continue;
+    try {
+      const event = contract.interface.parseLog(log);
+      if (event?.name === eventName) return event;
+    } catch {
+      // Ignore unrelated logs from the same transaction.
+    }
+  }
+  return null;
+}
+
+async function verifyCoreInvariantsAt(
+  project,
+  curve,
+  blockNumber,
+  label,
+  recorded = null
+) {
+  const [totalSupply, floorPool, totalPledgeDebt, floorPrice, reserveCash] =
+    await Promise.all([
+      project.totalSupply({ blockTag: blockNumber }),
+      project.floorPool({ blockTag: blockNumber }),
+      project.totalPledgeDebt({ blockTag: blockNumber }),
+      project.floorPrice({ blockTag: blockNumber }),
+      project.reserveCash({ blockTag: blockNumber })
+    ]);
+  const committedFloor = floorPrice * totalSupply / 10n ** 18n;
+  const curveLiability = totalSupply === 0n
+    ? 0n
+    : await curve.effectiveAreaBetween(0, totalSupply, floorPrice, {
+        blockTag: blockNumber
+      });
+  if (
+    floorPool + totalPledgeDebt < committedFloor ||
+    reserveCash + totalPledgeDebt < curveLiability ||
+    floorPool > reserveCash
+  ) {
+    fail(`${label} violates core invariant I2, I3, or I4`);
+  }
+  const actual = {
+    blockNumber,
+    totalSupply: totalSupply.toString(),
+    floorPool: floorPool.toString(),
+    totalPledgeDebt: totalPledgeDebt.toString(),
+    floorPrice: floorPrice.toString(),
+    reserveCash: reserveCash.toString(),
+    committedFloor: committedFloor.toString(),
+    curveLiability: curveLiability.toString(),
+    i2FloorCommitmentCovered: true,
+    i3CurveLiabilityCovered: true,
+    i4FloorPoolWithinReserve: true
+  };
+  if (recorded) {
+    const integerFields = [
+      "totalSupply",
+      "floorPool",
+      "totalPledgeDebt",
+      "floorPrice",
+      "reserveCash",
+      "committedFloor",
+      "curveLiability"
+    ];
+    if (
+      Number(recorded.blockNumber) !== blockNumber ||
+      integerFields.some((key) => BigInt(recorded[key]) !== BigInt(actual[key])) ||
+      recorded.i2FloorCommitmentCovered !== true ||
+      recorded.i3CurveLiabilityCovered !== true ||
+      recorded.i4FloorPoolWithinReserve !== true
+    ) {
+      fail(`${label} invariant snapshot does not match the manifest`);
+    }
+  }
+  return actual;
 }
 
 function revertData(error) {
@@ -259,6 +339,14 @@ async function main() {
   const revenueNodeSubscriber = deployment.params.revenueNodeSubscriber;
   const revenueNodePosition = await revenueProject.nodes(revenueNodeSubscriber);
   const liveAcceptance = deployment.verification.liveAcceptance;
+  const localRatchetEvidence = deployment.verification.localTestEvidence?.ratchet;
+  if (
+    localRatchetEvidence?.mode !== RATCHET_LOCAL_TEST_EVIDENCE.mode ||
+    localRatchetEvidence?.testFile !== RATCHET_LOCAL_TEST_EVIDENCE.testFile ||
+    deployment.transactions?.liveAcceptance?.ratchet !== undefined
+  ) {
+    fail("Ratchet acceptance must use the pinned local contract tests");
+  }
   const negativeProof = liveAcceptance.nonTargetNodeRaiseProof;
   const negativeProofBlock = await ethers.provider.getBlock(Number(negativeProof.blockNumber));
   if (!negativeProofBlock || !equalHash(negativeProofBlock.hash, negativeProof.blockHash)) {
@@ -280,6 +368,34 @@ async function main() {
     replayedRevertData.toLowerCase() !== negativeProof.revertData.toLowerCase()
   ) {
     fail("Recorded non-30,000 node-raise eth_call proof is not reproducible");
+  }
+  const economicPolicyProof = liveAcceptance.nonAdminEconomicPolicyProof;
+  const economicPolicyProofBlock = await ethers.provider.getBlock(
+    Number(economicPolicyProof.blockNumber)
+  );
+  if (
+    !economicPolicyProofBlock ||
+    !equalHash(economicPolicyProofBlock.hash, economicPolicyProof.blockHash)
+  ) {
+    fail("Recorded non-admin economic-policy eth_call block hash is invalid");
+  }
+  let replayedEconomicPolicyRevert;
+  try {
+    await ethers.provider.call({
+      from: economicPolicyProof.from,
+      to: economicPolicyProof.to,
+      data: economicPolicyProof.calldata,
+      blockTag: Number(economicPolicyProof.blockNumber)
+    });
+  } catch (error) {
+    replayedEconomicPolicyRevert = revertData(error);
+  }
+  if (
+    !replayedEconomicPolicyRevert ||
+    replayedEconomicPolicyRevert.toLowerCase() !==
+      economicPolicyProof.revertData.toLowerCase()
+  ) {
+    fail("Recorded non-admin economic-policy eth_call proof is not reproducible");
   }
 
   const revenueApprovalBlock = Number(
@@ -311,14 +427,42 @@ async function main() {
   ]);
   const thirdPartyTokenId =
     deployment.graduationVerification.thirdPartyLp.mint.tokenId;
-  const expectedCurve = standardProductionCurve(10n ** 18n, 10n ** 6n);
-  const expectedCurveParamsHash = standardProductionParamsHash(ethers, expectedCurve.params);
-  const expectedCurvePointsHash = ethers.keccak256(
-    ethers.AbiCoder.defaultAbiCoder().encode(
-      ["uint256[]", "uint256[]"],
-      [expectedCurve.supplies, expectedCurve.prices]
-    )
-  );
+  const expectedCurve = canonicalCurve(ethers);
+  const expectedCurveParamsHash = expectedCurve.paramsHash;
+  const expectedCurvePointsHash = expectedCurve.pointsHash;
+  const tierPolicy = await platform.tierEconomicPolicy(deployment.params.scaleTier);
+  const [nodeSaleTaxPolicy, graduatedTaxPolicy, revenueTaxPolicy] = await Promise.all([
+    nodeSale.taxPolicy(),
+    graduated.taxPolicy(),
+    revenueProject.taxPolicy()
+  ]);
+  const policyProjects = [
+    ["SXSN", nodeSale, nodeSaleTaxPolicy],
+    ["SXSG", graduated, graduatedTaxPolicy],
+    ["SXSR", revenueProject, revenueTaxPolicy]
+  ];
+  const projectPolicyChecks = {};
+  for (const [symbol, project, taxPolicy] of policyProjects) {
+    projectPolicyChecks[symbol] = {
+      buyFeeRate: Number(await project.buyFeeRate()),
+      sellFeeRate: Number(await project.sellFeeRate()),
+      profitTaxRate: Number(await project.profitTaxRate()),
+      floorAllocationBps: Number(await project.floorAllocationBps()),
+      ratchetThresholdBps: Number(await project.ratchetThresholdBps()),
+      fee: {
+        floorBps: Number(await project.feeFloorBps()),
+        nodeBps: Number(await project.feeNodeBps()),
+        issuerBps: Number(await project.feeIssuerBps()),
+        platformBps: Number(await project.feePlatformBps())
+      },
+      tax: {
+        floorBps: Number(taxPolicy.floorBps),
+        nodeBps: Number(taxPolicy.nodeBps),
+        issuerBps: Number(taxPolicy.issuerBps),
+        platformBps: Number(taxPolicy.platformBps)
+      }
+    };
+  }
   const graduatedTotalSupply = await graduated.totalSupply();
   const classifiedGraduatedSupply =
     (await graduated.supplyUserTotal()) +
@@ -347,6 +491,11 @@ async function main() {
     scaleTierNodeVestingTotalDuration: Number(
       scaleTier.nodeVestingTotalDuration
     ),
+    scaleTierVersion: Number(await platform.scaleTierVersion(deployment.params.scaleTier)),
+    tierBuyFeeRate: Number(tierPolicy.buyFeeRate),
+    tierSellFeeRate: Number(tierPolicy.sellFeeRate),
+    tierProfitTaxRate: Number(tierPolicy.profitTaxRate),
+    projectPolicies: projectPolicyChecks,
     projectNodeCount: Number(await graduated.nodeCount()),
     projectNodePrice: (await graduated.nodePrice()).toString(),
     projectMaxNodesPerAddress: Number(await graduated.maxNodesPerAddress()),
@@ -360,11 +509,15 @@ async function main() {
     nodeSaleNodePrice: (await nodeSale.nodePrice()).toString(),
     nodeSaleMaxNodesPerAddress: Number(await nodeSale.maxNodesPerAddress()),
     nodeSaleNodeSold: (await nodeSale.nodeSold()).toString(),
+    nodeSaleFloorPool: (await nodeSale.floorPool()).toString(),
+    nodeSaleReserveCash: (await nodeSale.reserveCash()).toString(),
     revenueProjectNodeCount: Number(await revenueProject.nodeCount()),
     revenueProjectNodePrice: (await revenueProject.nodePrice()).toString(),
     revenueProjectMaxNodesPerAddress: Number(await revenueProject.maxNodesPerAddress()),
     revenueProjectNodeSold: (await revenueProject.nodeSold()).toString(),
     revenueProjectState: Number(await revenueProject.projectState()),
+    revenueProjectFloorPool: (await revenueProject.floorPool()).toString(),
+    revenueProjectReserveCash: (await revenueProject.reserveCash()).toString(),
     revenueNodeSubscriber,
     revenueNodeSubscriberSold: (
       await revenueProject.nodeSoldBy(revenueNodeSubscriber)
@@ -393,10 +546,15 @@ async function main() {
     curveFinalized: await curve.finalized(),
     curveProductionTable: await curve.productionTable(),
     curvePointCount: Number(await curve.pointCount()),
-    curvePriceAt30M: (await curve.rawPriceAtSupply(ethers.parseUnits("30000000", 18))).toString(),
-    curvePriceAt60M: (await curve.rawPriceAtSupply(ethers.parseUnits("60000000", 18))).toString(),
-    curvePriceAt300M: (await curve.rawPriceAtSupply(ethers.parseUnits("300000000", 18))).toString(),
-    curvePriceAt600M: (await curve.rawPriceAtSupply(ethers.parseUnits("600000000", 18))).toString(),
+    curvePriceAtX1: (
+      await curve.rawPriceAtSupply(expectedCurve.anchors.x1)
+    ).toString(),
+    curvePriceAtX2: (
+      await curve.rawPriceAtSupply(expectedCurve.anchors.x2)
+    ).toString(),
+    curvePriceAtSRef: (
+      await curve.rawPriceAtSupply(expectedCurve.anchors.sRef)
+    ).toString(),
     adapterHook: await adapter.hook(),
     adapterPositionManager: await adapter.positionManager(),
     adapterPoolManager: await adapter.poolManager(),
@@ -470,6 +628,36 @@ async function main() {
     dependencyCodeHashes
   };
 
+  for (const symbol of ["SXSN", "SXSG", "SXSR"]) {
+    const actual = checks.projectPolicies[symbol];
+    const recorded = liveAcceptance.projectPolicies[symbol];
+    if (
+      JSON.stringify(actual) !==
+        JSON.stringify({
+          buyFeeRate: recorded.buyFeeRate,
+          sellFeeRate: recorded.sellFeeRate,
+          profitTaxRate: recorded.profitTaxRate,
+          floorAllocationBps: recorded.floorAllocationBps,
+          ratchetThresholdBps: recorded.ratchetThresholdBps,
+          fee: recorded.fee,
+          tax: recorded.tax
+        }) ||
+      actual.buyFeeRate !== ECONOMIC_POLICY.buyFeeRate ||
+      actual.sellFeeRate !== ECONOMIC_POLICY.sellFeeRate ||
+      actual.profitTaxRate !== ECONOMIC_POLICY.profitTaxRate ||
+      actual.floorAllocationBps !== FLOOR_ALLOCATION_BPS ||
+      actual.ratchetThresholdBps !== RATCHET_THRESHOLD_BPS ||
+      actual.fee.floorBps !== ECONOMIC_POLICY.floorBps ||
+      actual.fee.platformBps !== ECONOMIC_POLICY.platformBps ||
+      actual.fee.nodeBps + actual.fee.issuerBps !== ECONOMIC_POLICY.flexibleBps ||
+      actual.tax.floorBps !== ECONOMIC_POLICY.floorBps ||
+      actual.tax.platformBps !== ECONOMIC_POLICY.platformBps ||
+      actual.tax.nodeBps + actual.tax.issuerBps !== ECONOMIC_POLICY.flexibleBps
+    ) {
+      fail(`Sepolia ${symbol} on-chain V2 economic policy does not match the manifest`);
+    }
+  }
+
   if (
     checks.stableDecimals !== 6 ||
     !sameAddress(checks.platformStable, stable.target) ||
@@ -504,6 +692,10 @@ async function main() {
     checks.scaleTierNodeVestingTotalDuration !== 1200 ||
     checks.scaleTierNodeVestingTotalDuration !==
       Number(deployment.params.timeConfig.nodeVestingTotalDuration) ||
+    checks.scaleTierVersion !== Number(deployment.params.tierVersion) ||
+    checks.tierBuyFeeRate !== ECONOMIC_POLICY.buyFeeRate ||
+    checks.tierSellFeeRate !== ECONOMIC_POLICY.sellFeeRate ||
+    checks.tierProfitTaxRate !== ECONOMIC_POLICY.profitTaxRate ||
     checks.projectNodeCount !== Number(deployment.params.nodeCount) ||
     checks.projectNodePrice !== deployment.params.nodePrice ||
     checks.projectMaxNodesPerAddress !== Number(deployment.params.maxNodesPerAddress) ||
@@ -527,11 +719,14 @@ async function main() {
     checks.nodeSaleNodePrice !== "300000000" ||
     checks.nodeSaleMaxNodesPerAddress !== 100 ||
     checks.nodeSaleNodeSold !== "0" ||
+    BigInt(checks.nodeSaleFloorPool) > BigInt(checks.nodeSaleReserveCash) ||
     checks.revenueProjectNodeCount !== 200 ||
     checks.revenueProjectNodePrice !== "150000000" ||
     checks.revenueProjectMaxNodesPerAddress !== 200 ||
     checks.revenueProjectNodeSold !== "200" ||
     checks.revenueProjectState !== 2 ||
+    BigInt(checks.revenueProjectFloorPool) > BigInt(checks.revenueProjectReserveCash) ||
+    BigInt(checks.graduationFloorPool) > BigInt(checks.graduationReserveCash) ||
     !sameAddress(checks.revenueNodeSubscriber, deployment.accounts.users[3].address) ||
     checks.revenueNodeSubscriberSold !== "200" ||
     BigInt(checks.revenueNodeSubscriberLocked) === 0n ||
@@ -551,13 +746,12 @@ async function main() {
     checks.curveRegistered !== true ||
     checks.curveFinalized !== true ||
     checks.curveProductionTable !== true ||
-    checks.curvePointCount !== 513 ||
-    checks.curvePriceAt30M !== "1000" ||
-    checks.curvePriceAt60M !== "2000" ||
-    checks.curvePriceAt300M !== "10000" ||
-    checks.curvePriceAt600M !== "20000" ||
-    deployment.params.curveModel !== STANDARD_CURVE_MODEL ||
-    Number(deployment.params.curveShoulderIntervals) !== STANDARD_SHOULDER_INTERVALS ||
+    checks.curvePointCount !== CURVE_POINT_COUNT ||
+    checks.curvePriceAtX1 !== expectedCurve.anchors.priceAtX1.toString() ||
+    checks.curvePriceAtX2 !== expectedCurve.anchors.priceAtX2.toString() ||
+    checks.curvePriceAtSRef !== expectedCurve.anchors.priceAtSRef.toString() ||
+    deployment.params.curveModel !== CURVE_MODEL ||
+    Number(deployment.params.curveShoulderIntervals) !== CURVE_POINT_COUNT - 3 ||
     deployment.params.curveTokenUnit !== (10n ** 18n).toString() ||
     deployment.params.curveStableUnit !== (10n ** 6n).toString() ||
     !equalHash(checks.curveParamsHash, expectedCurveParamsHash) ||
@@ -682,6 +876,7 @@ async function main() {
     "transactions.productionCurve.finalize",
     "transactions.productionCurve.register",
     "transactions.configureTier",
+    "transactions.configureEconomicPolicy",
     "transactions.createNodeSaleProject.creation",
     "transactions.createGraduationProject.creation",
     "transactions.createRevenueProject.creation",
@@ -693,6 +888,12 @@ async function main() {
     "transactions.preGraduationTrade.buy",
     "transactions.liveAcceptance.approveRevenueTrade",
     "transactions.liveAcceptance.revenueTrade",
+    "transactions.liveAcceptance.thetaBuy.approval",
+    "transactions.liveAcceptance.thetaBuy.transaction",
+    "transactions.liveAcceptance.pledgeNeutrality.approval",
+    "transactions.liveAcceptance.pledgeNeutrality.transaction",
+    "transactions.liveAcceptance.pledgeNeutrality.fullUnpledgeApproval",
+    "transactions.liveAcceptance.pledgeNeutrality.fullUnpledge",
     "transactions.liveAcceptance.platformRevenueBatch.submit",
     "transactions.liveAcceptance.platformRevenueBatch.approve",
     "transactions.graduation.trigger",
@@ -733,6 +934,158 @@ async function main() {
       fail(`${symbol} ProjectCreated evidence is invalid`);
     }
   }
+
+  const policyReceipt = criticalReceipts["transactions.configureEconomicPolicy"];
+  const policyUpdated = requireEvent(policyReceipt, platform, "TierEconomicPolicyUpdated");
+  const policyVersionUpdated = requireEvent(policyReceipt, platform, "ScaleTierVersionUpdated");
+  if (
+    !equalHash(policyUpdated.args.scaleTier, deployment.params.scaleTier) ||
+    policyUpdated.args.buyFeeRate !== BigInt(ECONOMIC_POLICY.buyFeeRate) ||
+    policyUpdated.args.sellFeeRate !== BigInt(ECONOMIC_POLICY.sellFeeRate) ||
+    policyUpdated.args.profitTaxRate !== BigInt(ECONOMIC_POLICY.profitTaxRate) ||
+    policyUpdated.args.version !== BigInt(deployment.params.tierVersion) ||
+    !equalHash(policyVersionUpdated.args.scaleTier, deployment.params.scaleTier) ||
+    policyVersionUpdated.args.version !== BigInt(deployment.params.tierVersion)
+  ) {
+    fail("Sepolia TierEconomicPolicyUpdated receipt evidence is invalid");
+  }
+
+  await verifyCoreInvariantsAt(
+    graduated,
+    curve,
+    criticalReceipts["transactions.preGraduationTrade.buy"].blockNumber,
+    "Sepolia SXSG live buy",
+    liveAcceptance.sxsgTrade.coreInvariants
+  );
+  await verifyCoreInvariantsAt(
+    revenueProject,
+    curve,
+    criticalReceipts["transactions.liveAcceptance.revenueTrade"].blockNumber,
+    "Sepolia SXSR live buy",
+    liveAcceptance.sxsrTrade.coreInvariants
+  );
+
+  const thetaEvidence = liveAcceptance.thetaBuy;
+  const thetaApprovalReceipt = criticalReceipts["transactions.liveAcceptance.thetaBuy.approval"];
+  const thetaReceipt = criticalReceipts["transactions.liveAcceptance.thetaBuy.transaction"];
+  const thetaApproval = requireEvent(thetaApprovalReceipt, stable, "Approval");
+  const thetaBuyEvent = requireEvent(thetaReceipt, revenueProject, "Buy");
+  const [
+    thetaPoolBefore,
+    thetaPoolAfter,
+    thetaReserveBefore,
+    thetaReserveAfter,
+    thetaBpsAtTrade
+  ] = await Promise.all([
+    revenueProject.floorPool({ blockTag: thetaReceipt.blockNumber - 1 }),
+    revenueProject.floorPool({ blockTag: thetaReceipt.blockNumber }),
+    revenueProject.reserveCash({ blockTag: thetaReceipt.blockNumber - 1 }),
+    revenueProject.reserveCash({ blockTag: thetaReceipt.blockNumber }),
+    revenueProject.floorAllocationBps({ blockTag: thetaReceipt.blockNumber - 1 })
+  ]);
+  if (
+    !sameAddress(thetaApproval.args.owner, deployment.accounts.users[2].address) ||
+    !sameAddress(thetaApproval.args.spender, revenueProject.target) ||
+    thetaApproval.args.value !== BigInt(thetaEvidence.cashIn) ||
+    !sameAddress(thetaBuyEvent.args.buyer, deployment.accounts.users[2].address) ||
+    thetaBuyEvent.args.cashIn !== BigInt(thetaEvidence.cashIn) ||
+    thetaBuyEvent.args.tokenOut !== BigInt(thetaEvidence.tokenOut) ||
+    thetaBuyEvent.args.fee !== BigInt(thetaEvidence.fee) ||
+    thetaBpsAtTrade !== BigInt(FLOOR_ALLOCATION_BPS) ||
+    thetaPoolBefore !== BigInt(thetaEvidence.floorPoolBefore) ||
+    thetaPoolAfter !== BigInt(thetaEvidence.floorPoolAfter) ||
+    thetaReserveBefore !== BigInt(thetaEvidence.reserveCashBefore) ||
+    thetaReserveAfter !== BigInt(thetaEvidence.reserveCashAfter) ||
+    thetaPoolBefore > thetaReserveBefore ||
+    thetaPoolAfter > thetaReserveAfter ||
+    thetaPoolAfter - thetaPoolBefore !== BigInt(thetaEvidence.floorPoolDelta) ||
+    BigInt(thetaEvidence.thetaAllocation) <= BigInt(thetaEvidence.floorCommitment)
+  ) {
+    fail("Sepolia V2 theta-bound buy receipt evidence is invalid");
+  }
+  await verifyCoreInvariantsAt(
+    revenueProject,
+    curve,
+    thetaReceipt.blockNumber,
+    "Sepolia V2 theta-bound buy",
+    thetaEvidence.coreInvariants
+  );
+
+  const pledgeEvidence = liveAcceptance.pledgeNeutrality;
+  const pledgeReceipt = criticalReceipts["transactions.liveAcceptance.pledgeNeutrality.transaction"];
+  const unpledgeReceipt = criticalReceipts["transactions.liveAcceptance.pledgeNeutrality.fullUnpledge"];
+  const pledgeCreated = requireEvent(pledgeReceipt, revenueProject, "PledgeCreated");
+  const unpledged = requireEvent(unpledgeReceipt, revenueProject, "Unpledged");
+  const [
+    pledgeFloorBefore,
+    pledgeFloorAfter,
+    pledgeDebtBefore,
+    pledgeDebtAfter,
+    pledgeReserveBefore,
+    pledgeReserveAfter,
+    unpledgeFloorAfter,
+    unpledgeReserveAfter,
+    unpledgeDebtAfter,
+    unpledgeSupplyPledgedAfter,
+    unpledgePositionAfter
+  ] = await Promise.all([
+    revenueProject.floorPool({ blockTag: pledgeReceipt.blockNumber - 1 }),
+    revenueProject.floorPool({ blockTag: pledgeReceipt.blockNumber }),
+    revenueProject.totalPledgeDebt({ blockTag: pledgeReceipt.blockNumber - 1 }),
+    revenueProject.totalPledgeDebt({ blockTag: pledgeReceipt.blockNumber }),
+    revenueProject.reserveCash({ blockTag: pledgeReceipt.blockNumber - 1 }),
+    revenueProject.reserveCash({ blockTag: pledgeReceipt.blockNumber }),
+    revenueProject.floorPool({ blockTag: unpledgeReceipt.blockNumber }),
+    revenueProject.reserveCash({ blockTag: unpledgeReceipt.blockNumber }),
+    revenueProject.totalPledgeDebt({ blockTag: unpledgeReceipt.blockNumber }),
+    revenueProject.supplyPledged({ blockTag: unpledgeReceipt.blockNumber }),
+    revenueProject.pledgePosition(deployment.accounts.users[2].address, {
+      blockTag: unpledgeReceipt.blockNumber
+    })
+  ]);
+  if (
+    !sameAddress(pledgeCreated.args.user, deployment.accounts.users[2].address) ||
+    pledgeCreated.args.pledgedToken !== BigInt(pledgeEvidence.pledgeToken) ||
+    pledgeCreated.args.boughtToken !== BigInt(pledgeEvidence.buyToken) ||
+    pledgeCreated.args.borrowed !== BigInt(pledgeEvidence.borrowed) ||
+    pledgeCreated.args.userPay !== BigInt(pledgeEvidence.userPay) ||
+    !sameAddress(unpledged.args.user, deployment.accounts.users[2].address) ||
+    unpledged.args.tokenAmount !== BigInt(pledgeEvidence.positionBeforeUnpledge.amount) ||
+    unpledged.args.unlockCost !== BigInt(pledgeEvidence.fullUnpledge.unlockCost) ||
+    pledgeFloorBefore !== BigInt(pledgeEvidence.floorPoolBefore) ||
+    pledgeFloorAfter !== BigInt(pledgeEvidence.floorPoolAfterPledge) ||
+    pledgeDebtBefore !== BigInt(pledgeEvidence.totalPledgeDebtBefore) ||
+    pledgeDebtAfter !== BigInt(pledgeEvidence.totalPledgeDebtAfterPledge) ||
+    pledgeReserveBefore !== BigInt(pledgeEvidence.reserveBefore) ||
+    pledgeReserveAfter !== BigInt(pledgeEvidence.reserveAfterPledge) ||
+    unpledgeFloorAfter !== BigInt(pledgeEvidence.fullUnpledge.floorPoolAfter) ||
+    unpledgeReserveAfter !== BigInt(pledgeEvidence.fullUnpledge.reserveCashAfter) ||
+    unpledgeDebtAfter !== BigInt(pledgeEvidence.fullUnpledge.totalPledgeDebtAfter) ||
+    unpledgeSupplyPledgedAfter !== BigInt(pledgeEvidence.fullUnpledge.supplyPledgedAfter) ||
+    unpledgePositionAfter.amount !== 0n ||
+    unpledgePositionAfter.debt !== 0n ||
+    unpledgePositionAfter.costBasis !== 0n ||
+    pledgeFloorBefore > pledgeReserveBefore ||
+    pledgeFloorAfter > pledgeReserveAfter ||
+    unpledgeFloorAfter > unpledgeReserveAfter ||
+    pledgeFloorAfter + pledgeDebtAfter !== unpledgeFloorAfter + unpledgeDebtAfter
+  ) {
+    fail("Sepolia V2 pledge neutrality/full-unpledge receipt evidence is invalid");
+  }
+  await verifyCoreInvariantsAt(
+    revenueProject,
+    curve,
+    pledgeReceipt.blockNumber,
+    "Sepolia V2 pledge-buy",
+    pledgeEvidence.coreInvariants
+  );
+  await verifyCoreInvariantsAt(
+    revenueProject,
+    curve,
+    unpledgeReceipt.blockNumber,
+    "Sepolia V2 full unpledge",
+    pledgeEvidence.fullUnpledge.coreInvariants
+  );
 
   const nodeSubscriptionEvidence = [
     ["transactions.subscribeNodesInitial", graduated, deployment.accounts.users[0].address, 100n, 20_000_000_000n],
@@ -877,6 +1230,11 @@ async function main() {
     graduated,
     "ProfitTaxCharged"
   );
+  const taxSellEvent = requireEvent(
+    criticalReceipts["transactions.graduation.contractFixes.profitTaxSell"],
+    graduated,
+    "Sell"
+  );
   const taxClaimEvent = requireEvent(
     criticalReceipts["transactions.graduation.contractFixes.nodeClaimTaxes"],
     graduated,
@@ -1015,11 +1373,53 @@ async function main() {
   ) {
     fail("Sepolia uncapped-trade evidence is invalid");
   }
+  await verifyCoreInvariantsAt(
+    graduated,
+    curve,
+    unlimitedTradeReceipt.blockNumber,
+    "Sepolia uncapped pledge-buy",
+    unlimitedTrade.coreInvariants
+  );
   const feeClaimEvidence =
     deployment.graduationVerification.lpFeeDistribution.nodeClaim;
   const feeClaimTransaction = deployment.transactions.graduation.nodeClaimFees;
+  const expectedProfitTax =
+    (taxEvent.args.profit * BigInt(ECONOMIC_POLICY.profitTaxRate) + 999_999n) /
+    1_000_000n;
+  const expectedTaxFloor = expectedProfitTax * BigInt(ECONOMIC_POLICY.floorBps) / 10_000n;
+  const expectedTaxNode =
+    expectedProfitTax * BigInt(ECONOMIC_POLICY.defaultNodeBps) / 10_000n;
+  const expectedTaxIssuer =
+    expectedProfitTax * BigInt(ECONOMIC_POLICY.defaultIssuerBps) / 10_000n;
+  const expectedTaxPlatform =
+    expectedProfitTax - expectedTaxFloor - expectedTaxNode - expectedTaxIssuer;
+  const expectedSellFee =
+    (taxEvent.args.gross * BigInt(ECONOMIC_POLICY.sellFeeRate) + 999_999n) /
+    1_000_000n;
+  const profitTaxReceipt =
+    criticalReceipts["transactions.graduation.contractFixes.profitTaxSell"];
+  const reconciliationEvent = optionalEvent(
+    profitTaxReceipt,
+    graduated,
+    "FloorPoolReconciled"
+  );
+  const recordedReconciliation =
+    fixEvidence.profitTax.result.floorPoolReconciliation;
   if (
+    taxSellEvent.args.fee !== expectedSellFee ||
+    taxSellEvent.args.profitTax !== expectedProfitTax ||
     taxEvent.args.costBasisPortion !== 0n ||
+    taxEvent.args.tax !== expectedProfitTax ||
+    taxEvent.args.floorPart !== expectedTaxFloor ||
+    taxEvent.args.nodePart !== expectedTaxNode ||
+    taxEvent.args.issuerPart !== expectedTaxIssuer ||
+    taxEvent.args.platformPart !== expectedTaxPlatform ||
+    Boolean(reconciliationEvent) !== Boolean(recordedReconciliation) ||
+    (reconciliationEvent &&
+      (recordedReconciliation.event !== "FloorPoolReconciled" ||
+        reconciliationEvent.args.excess !== BigInt(recordedReconciliation.excess) ||
+        reconciliationEvent.args.excess === 0n ||
+        taxSellEvent.args.floorPool !== taxSellEvent.args.reserveCash)) ||
     taxEvent.args.tax !== BigInt(fixEvidence.profitTax.result.tax) ||
     taxEvent.args.nodePart !== BigInt(fixEvidence.profitTax.result.nodePart) ||
     taxClaimEvent.args.amount !==
@@ -1035,6 +1435,13 @@ async function main() {
   ) {
     fail("Sepolia contract-fix transaction events do not match the manifest");
   }
+  await verifyCoreInvariantsAt(
+    graduated,
+    curve,
+    profitTaxReceipt.blockNumber,
+    "Sepolia profit-tax sell",
+    fixEvidence.profitTax.result.coreInvariantsAfterSell
+  );
 
   console.log(
     JSON.stringify(

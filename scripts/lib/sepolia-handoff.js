@@ -1,17 +1,21 @@
 const ethers = require("ethers");
 const { Wallet, ZeroAddress, getAddress } = ethers;
 const {
-  standardProductionCurve,
-  standardProductionParamsHash,
-  STANDARD_CURVE_MODEL,
-  STANDARD_SHOULDER_INTERVALS
-} = require("./curve");
+  CURVE_MODEL,
+  CURVE_POINT_COUNT,
+  ECONOMIC_POLICY,
+  FLOOR_ALLOCATION_BPS,
+  RATCHET_LOCAL_TEST_EVIDENCE,
+  RATCHET_THRESHOLD_BPS,
+  SCALE_TIER_NAME,
+  STABLE_UNIT,
+  TOKEN_UNIT,
+  canonicalCurve,
+  protocolVersionFor
+} = require("./sepolia-v2");
 
 const SEPOLIA_CHAIN_ID = 11155111;
 const EXPECTED_HOOK_FLAGS = 0x2200n;
-const TOKEN_UNIT = 10n ** 18n;
-const STABLE_UNIT = 10n ** 6n;
-const PRODUCTION_SCALE_TIER_NAME = "sepolia-uniswap-v4-production-v1";
 const REQUIRED_CONTRACTS = Object.freeze([
   "usdGTest",
   "curveTableRegistry",
@@ -75,24 +79,51 @@ function requireConfirmedTransaction(record, label) {
   return asBigInt(record.blockNumber, `${label}.blockNumber`);
 }
 
-function validateProductionCurve(deployment) {
-  const expectedCurve = standardProductionCurve(TOKEN_UNIT, STABLE_UNIT);
-  const expectedParamsHash = standardProductionParamsHash(ethers, expectedCurve.params);
-  const expectedPointsHash = ethers.keccak256(
-    ethers.AbiCoder.defaultAbiCoder().encode(
-      ["uint256[]", "uint256[]"],
-      [expectedCurve.supplies, expectedCurve.prices]
-    )
+function validateCoreInvariantSnapshot(snapshot, label) {
+  const blockNumber = asBigInt(snapshot?.blockNumber, `${label}.blockNumber`);
+  const totalSupply = asBigInt(snapshot?.totalSupply, `${label}.totalSupply`);
+  const floorPool = asBigInt(snapshot?.floorPool, `${label}.floorPool`);
+  const totalPledgeDebt = asBigInt(
+    snapshot?.totalPledgeDebt,
+    `${label}.totalPledgeDebt`
   );
+  const floorPrice = asBigInt(snapshot?.floorPrice, `${label}.floorPrice`);
+  const reserveCash = asBigInt(snapshot?.reserveCash, `${label}.reserveCash`);
+  const committedFloor = asBigInt(snapshot?.committedFloor, `${label}.committedFloor`);
+  const curveLiability = asBigInt(snapshot?.curveLiability, `${label}.curveLiability`);
+  if (
+    blockNumber <= 0n ||
+    totalSupply < 0n ||
+    floorPool < 0n ||
+    totalPledgeDebt < 0n ||
+    floorPrice <= 0n ||
+    reserveCash < 0n ||
+    committedFloor !== floorPrice * totalSupply / TOKEN_UNIT ||
+    curveLiability < 0n ||
+    floorPool + totalPledgeDebt < committedFloor ||
+    reserveCash + totalPledgeDebt < curveLiability ||
+    floorPool > reserveCash ||
+    snapshot?.i2FloorCommitmentCovered !== true ||
+    snapshot?.i3CurveLiabilityCovered !== true ||
+    snapshot?.i4FloorPoolWithinReserve !== true
+  ) {
+    fail(`${label} does not prove core invariants I2, I3, and I4`);
+  }
+}
+
+function validateProductionCurve(deployment) {
+  const expectedCurve = canonicalCurve(ethers);
+  const expectedParamsHash = expectedCurve.paramsHash;
+  const expectedPointsHash = expectedCurve.pointsHash;
   const params = deployment.params || {};
   if (
-    params.scaleTierName !== PRODUCTION_SCALE_TIER_NAME ||
+    params.scaleTierName !== SCALE_TIER_NAME ||
     String(params.scaleTier || "").toLowerCase() !==
-      ethers.id(PRODUCTION_SCALE_TIER_NAME).toLowerCase() ||
-    params.curveModel !== STANDARD_CURVE_MODEL ||
-    Number(params.curvePointCount) !== expectedCurve.supplies.length ||
+      ethers.id(SCALE_TIER_NAME).toLowerCase() ||
+    params.curveModel !== CURVE_MODEL ||
+    Number(params.curvePointCount) !== CURVE_POINT_COUNT ||
     params.curveProductionTable !== true ||
-    Number(params.curveShoulderIntervals) !== STANDARD_SHOULDER_INTERVALS ||
+    Number(params.curveShoulderIntervals) !== CURVE_POINT_COUNT - 3 ||
     asBigInt(params.curveTokenUnit, "params.curveTokenUnit") !== TOKEN_UNIT ||
     asBigInt(params.curveStableUnit, "params.curveStableUnit") !== STABLE_UNIT ||
     asBigInt(params.fOpen, "params.fOpen") !== expectedCurve.params.fOpen ||
@@ -108,6 +139,17 @@ function validateProductionCurve(deployment) {
       fail(`params.curveParameters.${key} does not match the canonical curve`);
     }
   }
+  for (const [key, expected] of Object.entries(expectedCurve.anchors)) {
+    if (asBigInt(params.curveAnchors?.[key], `params.curveAnchors.${key}`) !== expected) {
+      fail(`params.curveAnchors.${key} does not match the canonical V2 curve`);
+    }
+  }
+  if (
+    Number(params.floorAllocationBps) !== FLOOR_ALLOCATION_BPS ||
+    Number(params.ratchetThresholdBps) !== RATCHET_THRESHOLD_BPS
+  ) {
+    fail("Sepolia V2 floor allocation or ratchet threshold metadata is invalid");
+  }
 
   const productionCurve = deployment.transactions?.productionCurve;
   if (!Array.isArray(productionCurve?.appendPoints) || productionCurve.appendPoints.length !== 9) {
@@ -121,7 +163,8 @@ function validateProductionCurve(deployment) {
     ]),
     [productionCurve.finalize, "transactions.productionCurve.finalize"],
     [productionCurve.register, "transactions.productionCurve.register"],
-    [deployment.transactions?.configureTier, "transactions.configureTier"]
+    [deployment.transactions?.configureTier, "transactions.configureTier"],
+    [deployment.transactions?.configureEconomicPolicy, "transactions.configureEconomicPolicy"]
   ];
   let previousBlock = 0n;
   for (const [record, label] of transactionRecords) {
@@ -130,6 +173,214 @@ function validateProductionCurve(deployment) {
       fail(`${label} predates the preceding production-curve transaction`);
     }
     previousBlock = blockNumber;
+  }
+}
+
+function resolvedSplit(config, prefix) {
+  const node = Number(config?.[`${prefix}NodeBps`]);
+  const issuer = Number(config?.[`${prefix}IssuerBps`]);
+  if (node === 0 && issuer === 0) {
+    return [ECONOMIC_POLICY.defaultNodeBps, ECONOMIC_POLICY.defaultIssuerBps, true];
+  }
+  if (
+    !Number.isInteger(node) ||
+    !Number.isInteger(issuer) ||
+    node < 0 ||
+    issuer < 0 ||
+    node + issuer !== ECONOMIC_POLICY.flexibleBps
+  ) {
+    fail(`${prefix} node and issuer split must sum to ${ECONOMIC_POLICY.flexibleBps}`);
+  }
+  return [node, issuer, false];
+}
+
+function validateEconomicPolicy(deployment) {
+  const policy = deployment.params?.economicPolicy;
+  for (const [key, expected] of Object.entries(ECONOMIC_POLICY)) {
+    if (Number(policy?.[key]) !== expected) {
+      fail(`params.economicPolicy.${key} must equal ${expected}`);
+    }
+  }
+  if (Number(deployment.params?.tierVersion) !== 2) {
+    fail("Sepolia V2 Tier version must include scale setup plus the admin economic-policy update");
+  }
+
+  const snapshots = deployment.verification?.liveAcceptance?.projectPolicies;
+  for (const symbol of ["SXSN", "SXSG", "SXSR"]) {
+    const config = deployment.params?.projectConfigs?.[symbol];
+    const snapshot = snapshots?.[symbol];
+    const [feeNode, feeIssuer, feeDefaulted] = resolvedSplit(config, "fee");
+    const [taxNode, taxIssuer, taxDefaulted] = resolvedSplit(config, "tax");
+    if (
+      Number(snapshot?.buyFeeRate) !== ECONOMIC_POLICY.buyFeeRate ||
+      Number(snapshot?.sellFeeRate) !== ECONOMIC_POLICY.sellFeeRate ||
+      Number(snapshot?.profitTaxRate) !== ECONOMIC_POLICY.profitTaxRate ||
+      Number(snapshot?.fee?.floorBps) !== ECONOMIC_POLICY.floorBps ||
+      Number(snapshot?.fee?.platformBps) !== ECONOMIC_POLICY.platformBps ||
+      Number(snapshot?.fee?.nodeBps) !== feeNode ||
+      Number(snapshot?.fee?.issuerBps) !== feeIssuer ||
+      Number(snapshot?.tax?.floorBps) !== ECONOMIC_POLICY.floorBps ||
+      Number(snapshot?.tax?.platformBps) !== ECONOMIC_POLICY.platformBps ||
+      Number(snapshot?.tax?.nodeBps) !== taxNode ||
+      Number(snapshot?.tax?.issuerBps) !== taxIssuer ||
+      snapshot?.defaulted?.fee !== feeDefaulted ||
+      snapshot?.defaulted?.tax !== taxDefaulted ||
+      Number(snapshot?.floorAllocationBps) !== FLOOR_ALLOCATION_BPS ||
+      Number(snapshot?.ratchetThresholdBps) !== RATCHET_THRESHOLD_BPS
+    ) {
+      fail(`Sepolia ${symbol} frozen V2 economic policy is invalid`);
+    }
+  }
+
+  const proof = deployment.verification?.liveAcceptance?.nonAdminEconomicPolicyProof;
+  const unauthorizedSelector = ethers.id("Unauthorized()").slice(0, 10);
+  const expectedCalldata = new ethers.Interface([
+    "function setTierEconomicPolicy(bytes32 scaleTier,uint256 buyFeeRate,uint256 sellFeeRate,uint256 profitTaxRate)"
+  ]).encodeFunctionData("setTierEconomicPolicy", [
+    deployment.params?.scaleTier,
+    ECONOMIC_POLICY.buyFeeRate,
+    ECONOMIC_POLICY.sellFeeRate,
+    ECONOMIC_POLICY.profitTaxRate
+  ]);
+  if (
+    proof?.callType !== "eth_call" ||
+    proof?.transactionSent !== false ||
+    !sameAddress(proof?.from, deployment.accounts?.users?.[0]?.address) ||
+    !sameAddress(proof?.to, deployment.contracts?.seedXPlatform) ||
+    asBigInt(proof?.blockNumber, "nonAdminEconomicPolicyProof.blockNumber") <= 0n ||
+    !/^0x[0-9a-fA-F]{64}$/.test(proof?.blockHash || "") ||
+    asBigInt(proof?.blockNumber, "nonAdminEconomicPolicyProof.blockNumber") <
+      asBigInt(
+        deployment.transactions?.configureEconomicPolicy?.blockNumber,
+        "transactions.configureEconomicPolicy.blockNumber"
+      ) ||
+    String(proof?.calldata || "").toLowerCase() !== expectedCalldata.toLowerCase() ||
+    ethers.keccak256(proof?.calldata || "0x") !== proof?.calldataHash ||
+    String(proof?.expectedSelector || "").toLowerCase() !== unauthorizedSelector.toLowerCase() ||
+    String(proof?.revertData || "").slice(0, 10).toLowerCase() !==
+      unauthorizedSelector.toLowerCase() ||
+    String(proof?.scaleTier || "").toLowerCase() !==
+      String(deployment.params?.scaleTier || "").toLowerCase()
+  ) {
+    fail("Sepolia non-admin Tier economic-policy eth_call proof is invalid");
+  }
+  for (const key of ["buyFeeRate", "sellFeeRate", "profitTaxRate"]) {
+    if (Number(proof.attemptedPolicy?.[key]) !== ECONOMIC_POLICY[key]) {
+      fail(`nonAdminEconomicPolicyProof.attemptedPolicy.${key} is invalid`);
+    }
+  }
+}
+
+function validateV2Acceptance(deployment) {
+  const acceptance = deployment.verification?.liveAcceptance;
+  const transactions = deployment.transactions?.liveAcceptance;
+  const ratchet = deployment.verification?.localTestEvidence?.ratchet;
+  if (
+    ratchet?.mode !== RATCHET_LOCAL_TEST_EVIDENCE.mode ||
+    ratchet?.testFile !== RATCHET_LOCAL_TEST_EVIDENCE.testFile ||
+    ratchet?.command !== RATCHET_LOCAL_TEST_EVIDENCE.command ||
+    JSON.stringify(ratchet?.covers) !==
+      JSON.stringify(RATCHET_LOCAL_TEST_EVIDENCE.covers) ||
+    transactions?.ratchet !== undefined
+  ) {
+    fail("Sepolia V2 ratchet evidence must come from the pinned local contract tests");
+  }
+
+  const theta = acceptance?.thetaBuy;
+  const thetaFee = asBigInt(theta?.fee, "liveAcceptance.thetaBuy.fee");
+  const thetaCashIn = asBigInt(theta?.cashIn, "liveAcceptance.thetaBuy.cashIn");
+  const thetaAllocation = asBigInt(
+    theta?.thetaAllocation,
+    "liveAcceptance.thetaBuy.thetaAllocation"
+  );
+  const floorCommitment = asBigInt(
+    theta?.floorCommitment,
+    "liveAcceptance.thetaBuy.floorCommitment"
+  );
+  const thetaFloorPart = asBigInt(theta?.floorFeePart, "liveAcceptance.thetaBuy.floorFeePart");
+  const thetaNodePart = asBigInt(theta?.nodeFeePart, "liveAcceptance.thetaBuy.nodeFeePart");
+  const thetaPoolDelta = asBigInt(theta?.floorPoolDelta, "liveAcceptance.thetaBuy.floorPoolDelta");
+  if (
+    !sameAddress(theta?.project, deployment.contracts?.demoTradingRevenueProjectSXSR) ||
+    !sameAddress(theta?.buyer, deployment.accounts?.users?.[2]?.address) ||
+    asBigInt(theta?.net) !== thetaCashIn - thetaFee ||
+    thetaFee !== (thetaCashIn * BigInt(ECONOMIC_POLICY.buyFeeRate) + 999_999n) / 1_000_000n ||
+    Number(theta?.floorAllocationBps) !== FLOOR_ALLOCATION_BPS ||
+    thetaAllocation <= floorCommitment ||
+    Number(theta?.feeSplit?.floorBps) !== ECONOMIC_POLICY.floorBps ||
+    Number(theta?.feeSplit?.platformBps) !== ECONOMIC_POLICY.platformBps ||
+    Number(theta?.feeSplit?.nodeBps) + Number(theta?.feeSplit?.issuerBps) !==
+      ECONOMIC_POLICY.flexibleBps ||
+    thetaPoolDelta < thetaAllocation + thetaFloorPart ||
+    thetaPoolDelta > thetaAllocation + thetaFloorPart + thetaNodePart ||
+    asBigInt(theta?.floorPoolAfter) - asBigInt(theta?.floorPoolBefore) !== thetaPoolDelta ||
+    asBigInt(theta?.floorPoolBefore) > asBigInt(theta?.reserveCashBefore) ||
+    asBigInt(theta?.floorPoolAfter) > asBigInt(theta?.reserveCashAfter)
+  ) {
+    fail("Sepolia V2 theta-bound buy acceptance evidence is invalid");
+  }
+  validateCoreInvariantSnapshot(theta?.coreInvariants, "liveAcceptance.thetaBuy.coreInvariants");
+  for (const [evidence, manifest, label] of [
+    [theta?.approval, transactions?.thetaBuy?.approval, "thetaBuy.approval"],
+    [theta?.transaction, transactions?.thetaBuy?.transaction, "thetaBuy.transaction"]
+  ]) {
+    requireConfirmedTransaction(manifest, `transactions.liveAcceptance.${label}`);
+    if (String(evidence?.txHash || "").toLowerCase() !== String(manifest?.txHash || "").toLowerCase()) {
+      fail(`${label} evidence does not match its transaction manifest`);
+    }
+  }
+
+  const pledge = acceptance?.pledgeNeutrality;
+  const pledgedToken = asBigInt(pledge?.pledgeToken, "pledgeNeutrality.pledgeToken");
+  const borrowed = asBigInt(pledge?.borrowed, "pledgeNeutrality.borrowed");
+  const floorRelease = asBigInt(pledge?.floorRelease, "pledgeNeutrality.floorRelease");
+  const debtBefore = asBigInt(pledge?.totalPledgeDebtBefore);
+  const debtAfter = asBigInt(pledge?.totalPledgeDebtAfterPledge);
+  const pledgedBefore = asBigInt(pledge?.supplyPledgedBefore);
+  const pledgedAfter = asBigInt(pledge?.supplyPledgedAfterPledge);
+  const unpledge = pledge?.fullUnpledge;
+  if (
+    !sameAddress(pledge?.project, deployment.contracts?.demoTradingRevenueProjectSXSR) ||
+    !sameAddress(pledge?.user, deployment.accounts?.users?.[2]?.address) ||
+    pledgedToken <= 0n ||
+    borrowed !== floorRelease ||
+    asBigInt(pledge?.userPay) !== asBigInt(pledge?.curveCost) - borrowed + asBigInt(pledge?.fee) ||
+    debtAfter - debtBefore !== borrowed ||
+    pledgedAfter - pledgedBefore !== pledgedToken ||
+    asBigInt(pledge?.accountedPoolAfterPledge) - asBigInt(pledge?.accountedPoolBefore) !==
+      asBigInt(pledge?.floorPoolDelta) + borrowed ||
+    asBigInt(unpledge?.unlockCost) !== borrowed ||
+    asBigInt(unpledge?.floorPoolAfter) + asBigInt(unpledge?.totalPledgeDebtAfter) !==
+      asBigInt(pledge?.floorPoolAfterPledge) + debtAfter ||
+    asBigInt(unpledge?.totalPledgeDebtAfter) !== debtBefore ||
+    asBigInt(unpledge?.supplyPledgedAfter) !== pledgedBefore ||
+    asBigInt(unpledge?.positionAfter?.amount) !== 0n ||
+    asBigInt(unpledge?.positionAfter?.debt) !== 0n ||
+    asBigInt(unpledge?.positionAfter?.costBasis) !== 0n ||
+    asBigInt(pledge?.floorPoolBefore) > asBigInt(pledge?.reserveBefore) ||
+    asBigInt(pledge?.floorPoolAfterPledge) > asBigInt(pledge?.reserveAfterPledge) ||
+    asBigInt(unpledge?.floorPoolAfter) > asBigInt(unpledge?.reserveCashAfter)
+  ) {
+    fail("Sepolia V2 pledge neutrality or full-unpledge evidence is invalid");
+  }
+  validateCoreInvariantSnapshot(
+    pledge?.coreInvariants,
+    "liveAcceptance.pledgeNeutrality.coreInvariants"
+  );
+  validateCoreInvariantSnapshot(
+    unpledge?.coreInvariants,
+    "liveAcceptance.pledgeNeutrality.fullUnpledge.coreInvariants"
+  );
+  for (const [evidence, manifest, label] of [
+    [pledge?.approval, transactions?.pledgeNeutrality?.approval, "pledgeNeutrality.approval"],
+    [pledge?.transaction, transactions?.pledgeNeutrality?.transaction, "pledgeNeutrality.transaction"],
+    [unpledge?.approval, transactions?.pledgeNeutrality?.fullUnpledgeApproval, "pledgeNeutrality.fullUnpledgeApproval"],
+    [unpledge?.transaction, transactions?.pledgeNeutrality?.fullUnpledge, "pledgeNeutrality.fullUnpledge"]
+  ]) {
+    requireConfirmedTransaction(manifest, `transactions.liveAcceptance.${label}`);
+    if (String(evidence?.txHash || "").toLowerCase() !== String(manifest?.txHash || "").toLowerCase()) {
+      fail(`${label} evidence does not match its transaction manifest`);
+    }
   }
 }
 
@@ -267,7 +518,7 @@ function validateDeploymentRecord(deployment, options = {}) {
   ) {
     fail("Current source bundle does not match deployments/sepolia.json");
   }
-  const expectedProtocolVersion = `seedx_sepolia_20260818_${deployment.build.sourceBundleHash.slice(2, 10)}`;
+  const expectedProtocolVersion = protocolVersionFor(deployment.build.sourceBundleHash);
   if (
     deployment.protocolVersion !== expectedProtocolVersion ||
     asBigInt(deployment.deploymentStartBlock, "deploymentStartBlock") <= 0n ||
@@ -280,6 +531,8 @@ function validateDeploymentRecord(deployment, options = {}) {
     deployment.status?.platformProjectTestnetReady !== true ||
     deployment.status?.officialUniswapV4OnTestnet !== true ||
     deployment.status?.liveAcceptanceVerified !== true ||
+    deployment.status?.curveV2AcceptanceVerified !== true ||
+    deployment.status?.economicPolicyVerified !== true ||
     deployment.status?.graduationVerified !== true ||
     deployment.status?.graduationTestedAgainstOfficialUniswapV4 !== true
   ) {
@@ -327,6 +580,8 @@ function validateDeploymentRecord(deployment, options = {}) {
     }
   }
   validateProductionCurve(deployment);
+  validateEconomicPolicy(deployment);
+  validateV2Acceptance(deployment);
   const nodeSubscriber = normalizedAddress(
     deployment.params?.nodeSubscriber,
     "params.nodeSubscriber"
@@ -492,6 +747,10 @@ function validateDeploymentRecord(deployment, options = {}) {
   ) {
     fail("Sepolia uncapped-trade evidence is invalid");
   }
+  validateCoreInvariantSnapshot(
+    executed?.coreInvariants,
+    "contractFixes.unlimitedTrade.executed.coreInvariants"
+  );
   const profitTax = fixes?.profitTax;
   const taxResult = profitTax?.result;
   requirePositive(taxResult?.gross, "contractFixes.profitTax.gross");
@@ -507,6 +766,20 @@ function validateDeploymentRecord(deployment, options = {}) {
   ) {
     fail("Sepolia zero-cost transfer profit-tax evidence is invalid");
   }
+  const reconciliation = taxResult?.floorPoolReconciliation;
+  if (
+    reconciliation !== null &&
+    (reconciliation?.event !== "FloorPoolReconciled" ||
+      asBigInt(reconciliation?.excess, "contractFixes.profitTax.floorPoolReconciliation.excess") <= 0n ||
+      asBigInt(taxResult?.coreInvariantsAfterSell?.floorPool) !==
+        asBigInt(taxResult?.coreInvariantsAfterSell?.reserveCash))
+  ) {
+    fail("Sepolia FloorPoolReconciled evidence is invalid");
+  }
+  validateCoreInvariantSnapshot(
+    taxResult?.coreInvariantsAfterSell,
+    "contractFixes.profitTax.coreInvariantsAfterSell"
+  );
   const vesting = fixes?.vesting;
   const beforeCliff = vesting?.beforeCliff;
   const beforePartial = vesting?.beforePartialClaim;
@@ -612,6 +885,10 @@ function validateDeploymentRecord(deployment, options = {}) {
     ) {
       fail("Sepolia dynamic-gas 1,000 stable trade evidence is invalid");
     }
+    validateCoreInvariantSnapshot(
+      trade?.coreInvariants,
+      `liveAcceptance.${trade === sxsgTrade ? "sxsgTrade" : "sxsrTrade"}.coreInvariants`
+    );
   }
 
   const revenue = liveAcceptance?.platformRevenueBatch;
@@ -664,6 +941,9 @@ function validateDeploymentRecord(deployment, options = {}) {
     fail("Sepolia aggregated platform-revenue acceptance evidence is invalid");
   }
 
+  if (Object.keys(deployment.contracts || {}).length !== REQUIRED_CONTRACTS.length) {
+    fail("Sepolia deployment contract manifest does not match the exact V2 release set");
+  }
   const seenContracts = new Set();
   for (const key of REQUIRED_CONTRACTS) {
     const address = normalizedAddress(deployment.contracts?.[key], `contracts.${key}`);

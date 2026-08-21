@@ -33,6 +33,7 @@ async function assertTradingAccounting(project, stable, curve, label) {
     nodeSupply,
     pledgedSupply,
     floorPool,
+    totalPledgeDebt,
     floorPrice,
     reserveCash,
     stableBalance
@@ -42,6 +43,7 @@ async function assertTradingAccounting(project, stable, curve, label) {
     project.supplyNode(),
     project.supplyPledged(),
     project.floorPool(),
+    project.totalPledgeDebt(),
     project.floorPrice(),
     project.reserveCash(),
     stable.balanceOf(projectAddress)
@@ -49,14 +51,17 @@ async function assertTradingAccounting(project, stable, curve, label) {
 
   expect(totalSupply, `${label}: supply composition`).to.equal(userSupply + nodeSupply + pledgedSupply);
 
-  const redeemableSupply = totalSupply - pledgedSupply;
-  expect(floorPool, `${label}: floor commitment`).to.be.gte(floorPrice * redeemableSupply / WAD);
+  expect(
+    floorPool + totalPledgeDebt,
+    `${label}: floor commitment`
+  ).to.be.gte(floorPrice * totalSupply / WAD);
   expect(reserveCash, `${label}: reserve covers floor pool`).to.be.gte(floorPool);
 
   const curveLiability = await curve.effectiveAreaBetween(0, totalSupply, floorPrice);
-  const pledgedCredit = floorPrice * pledgedSupply / WAD;
-  const cashLiability = curveLiability > pledgedCredit ? curveLiability - pledgedCredit : 0n;
-  expect(reserveCash, `${label}: reserve covers curve liability`).to.be.gte(cashLiability);
+  expect(
+    reserveCash + totalPledgeDebt,
+    `${label}: reserve plus pledge receivable covers curve liability`
+  ).to.be.gte(curveLiability);
   expect(stableBalance, `${label}: stable balance covers reserve`).to.be.gte(reserveCash);
 }
 
@@ -110,18 +115,18 @@ productionCurveDescribe("SeedXProject production curve integration", function ()
       graduationNotice: 7 * DAY,
       graduationVolumeWindow: 30 * DAY,
       altTokenPerNode: 0,
-      buyFeeRate: 20_000,
-      sellFeeRate: 20_000,
-      profitTaxRate: 100_000,
+      buyFeeRate: 30_000,
+      sellFeeRate: 50_000,
+      profitTaxRate: 200_000,
       minSingleBuy: stableUnits("1"),
-      feeFloorBps: 7000,
-      feeNodeBps: 1500,
-      feeIssuerBps: 750,
-      feePlatformBps: 750,
-      taxFloorBps: 7000,
-      taxNodeBps: 1500,
-      taxIssuerBps: 750,
-      taxPlatformBps: 750,
+    feeFloorBps: 6000,
+    feeNodeBps: 2000,
+    feeIssuerBps: 1000,
+    feePlatformBps: 1000,
+    taxFloorBps: 6000,
+    taxNodeBps: 2000,
+    taxIssuerBps: 1000,
+    taxPlatformBps: 1000,
       curveParamsHash
     });
 
@@ -138,14 +143,14 @@ productionCurveDescribe("SeedXProject production curve integration", function ()
       await project.connect(buyer).buy(stableUnits("1000"), 0)
     ).wait();
     expect(ordinaryBuyReceipt.gasUsed).to.be.lt(EIP_7825_TRANSACTION_GAS_CAP);
-    expect(await project.totalSupply()).to.equal(30_977_137_168_401_356_566_483_452n);
-    expect(await project.balanceOf(buyer.address)).to.equal(977_137_168_401_356_566_483_452n);
+    expect(await project.totalSupply()).to.equal(30_967_694_431_241_212_499_883_158n);
+    expect(await project.balanceOf(buyer.address)).to.equal(967_694_431_241_212_499_883_158n);
 
     const liveSupplyBefore = await project.totalSupply();
     const liveRequestedToken = liveSupplyBefore * 15_000n / 10_000n;
     const livePledgeToken = await project.balanceOf(buyer.address) / 2n;
-    expect(liveRequestedToken).to.equal(46_465_705_752_602_034_849_725_178n);
-    expect(livePledgeToken).to.equal(488_568_584_200_678_283_241_726n);
+    expect(liveRequestedToken).to.equal(46_451_541_646_861_818_749_824_737n);
+    expect(livePledgeToken).to.equal(483_847_215_620_606_249_941_579n);
 
     const liveFloorPrice = await project.floorPrice();
     const liveCurveCost = await curve.buyCost(
@@ -153,8 +158,8 @@ productionCurveDescribe("SeedXProject production curve integration", function ()
       liveRequestedToken,
       liveFloorPrice
     );
-    expect(liveCurveCost).to.equal(83_972_831_989n);
-    const liveFee = (liveCurveCost * 20_000n + 999_999n) / 1_000_000n;
+    expect(liveCurveCost).to.equal(69_122_705_262n);
+    const liveFee = (liveCurveCost * 30_000n + 999_999n) / 1_000_000n;
     const liveBorrowed = livePledgeToken * liveFloorPrice / WAD;
     const liveUserPay = liveCurveCost - liveBorrowed + liveFee;
     const stableBeforeLivePledge = await stable.balanceOf(buyer.address);
@@ -253,18 +258,18 @@ productionCurveDescribe("SeedXProject production curve integration", function ()
       graduationNotice: 7 * DAY,
       graduationVolumeWindow: 30 * DAY,
       altTokenPerNode: 0,
-      buyFeeRate: 20_000,
-      sellFeeRate: 20_000,
-      profitTaxRate: 100_000,
+      buyFeeRate: 30_000,
+      sellFeeRate: 50_000,
+      profitTaxRate: 200_000,
       minSingleBuy: units("1"),
-      feeFloorBps: 7000,
-      feeNodeBps: 1500,
-      feeIssuerBps: 750,
-      feePlatformBps: 750,
-      taxFloorBps: 7000,
-      taxNodeBps: 1500,
-      taxIssuerBps: 750,
-      taxPlatformBps: 750,
+      feeFloorBps: 6000,
+      feeNodeBps: 2000,
+      feeIssuerBps: 1000,
+      feePlatformBps: 1000,
+      taxFloorBps: 6000,
+      taxNodeBps: 2000,
+      taxIssuerBps: 1000,
+      taxPlatformBps: 1000,
       curveParamsHash
     });
 
@@ -288,7 +293,7 @@ productionCurveDescribe("SeedXProject production curve integration", function ()
 
     const expectedTokenOut = await curve.tokensForCash(
       await project.totalSupply(),
-      units("98"),
+      units("97"),
       await project.floorPrice()
     );
     const buyReceipt = await (await project.connect(buyer).buy(units("100"), 0)).wait();

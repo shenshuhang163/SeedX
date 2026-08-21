@@ -2,13 +2,20 @@ const fs = require("fs");
 const path = require("path");
 const hre = require("hardhat");
 const { computeSourceBundleHash } = require("./lib/source-bundle");
-const {
-  standardProductionCurve,
-  standardProductionParamsHash,
-  STANDARD_CURVE_MODEL,
-  STANDARD_SHOULDER_INTERVALS
-} = require("./lib/curve");
 const { mineHookSalt, HOOK_FLAGS, ALL_HOOK_MASK } = require("./lib/uniswap-v4-hook");
+const {
+  CURVE_MODEL,
+  CURVE_POINT_COUNT,
+  ECONOMIC_POLICY,
+  FLOOR_ALLOCATION_BPS,
+  PROGRESS_VERSION,
+  RATCHET_LOCAL_TEST_EVIDENCE,
+  RATCHET_THRESHOLD_BPS,
+  SCALE_TIER_NAME,
+  canonicalCurve,
+  protocolVersionFor,
+  validateFlexibleSplit
+} = require("./lib/sepolia-v2");
 
 const { ethers } = hre;
 
@@ -18,7 +25,7 @@ const LOCAL_FORK = process.env.SEEDX_LOCAL_FORK === "1";
 const PROGRESS_PATH = path.join(
   ROOT,
   "deployments",
-  LOCAL_FORK ? "sepolia-fork-progress.json" : "sepolia-progress.json"
+  LOCAL_FORK ? "sepolia-v2-fork-progress.json" : "sepolia-v2-progress.json"
 );
 const OUTPUT_PATH = path.join(
   ROOT,
@@ -33,7 +40,6 @@ const TOKEN_WAD = 10n ** 18n;
 const GRADUATION_VENUE_UNISWAP_V4 = 1;
 const POOL_FEE = 3000;
 const TICK_SPACING = 60;
-const SCALE_TIER_NAME = "sepolia-uniswap-v4-production-v1";
 const USER_NATIVE_TARGETS = Object.freeze({
   UserA: ethers.parseEther("0.002"),
   UserB: ethers.parseEther("0.005"),
@@ -55,12 +61,35 @@ const OFFICIAL_UNISWAP_V4 = Object.freeze({
   poolSwapTest: "0x9B6b46e2c869aa39918Db7f52f5557FE577B6eEe",
   poolModifyLiquidityTest: "0x0C478023803a644c94c4CE1C1e7b9A087e411B0A"
 });
-const PROGRESS_VERSION = 6;
 const PLATFORM_STEP_KEY = "deploy-SeedXPlatform";
 const PROJECT_CONFIGS = Object.freeze({
-  SXSN: Object.freeze({ nodeCount: 100, nodePrice: "300", maxNodesPerAddress: 100 }),
-  SXSG: Object.freeze({ nodeCount: 150, nodePrice: "200", maxNodesPerAddress: 150 }),
-  SXSR: Object.freeze({ nodeCount: 200, nodePrice: "150", maxNodesPerAddress: 200 })
+  SXSN: Object.freeze({
+    nodeCount: 100,
+    nodePrice: "300",
+    maxNodesPerAddress: 100,
+    feeNodeBps: 0,
+    feeIssuerBps: 0,
+    taxNodeBps: 0,
+    taxIssuerBps: 0
+  }),
+  SXSG: Object.freeze({
+    nodeCount: 150,
+    nodePrice: "200",
+    maxNodesPerAddress: 150,
+    feeNodeBps: 2_000,
+    feeIssuerBps: 1_000,
+    taxNodeBps: 2_000,
+    taxIssuerBps: 1_000
+  }),
+  SXSR: Object.freeze({
+    nodeCount: 200,
+    nodePrice: "150",
+    maxNodesPerAddress: 200,
+    feeNodeBps: 1_500,
+    feeIssuerBps: 1_500,
+    taxNodeBps: 2_500,
+    taxIssuerBps: 500
+  })
 });
 const LIVE_ACCEPTANCE_BUY = "1000";
 const MAX_TRANSACTION_GAS = 16_777_216n;
@@ -72,6 +101,82 @@ function tokenUnits(value) {
 
 function usd6(value) {
   return ethers.parseUnits(value, 6);
+}
+
+function ceilRate(amount, rate) {
+  return (amount * BigInt(rate) + 999_999n) / 1_000_000n;
+}
+
+function resolveProjectSplit(nodeBps, issuerBps, label) {
+  if (Number(nodeBps) === 0 && Number(issuerBps) === 0) {
+    return {
+      nodeBps: ECONOMIC_POLICY.defaultNodeBps,
+      issuerBps: ECONOMIC_POLICY.defaultIssuerBps,
+      defaulted: true
+    };
+  }
+  return { ...validateFlexibleSplit(nodeBps, issuerBps, label), defaulted: false };
+}
+
+async function projectEconomicPolicy(project, requested, symbol) {
+  const feeSplit = resolveProjectSplit(
+    requested.feeNodeBps,
+    requested.feeIssuerBps,
+    `${symbol} fee split`
+  );
+  const taxSplit = resolveProjectSplit(
+    requested.taxNodeBps,
+    requested.taxIssuerBps,
+    `${symbol} tax split`
+  );
+  const taxPolicy = await project.taxPolicy();
+  const snapshot = {
+    buyFeeRate: Number(await project.buyFeeRate()),
+    sellFeeRate: Number(await project.sellFeeRate()),
+    profitTaxRate: Number(await project.profitTaxRate()),
+    floorAllocationBps: Number(await project.floorAllocationBps()),
+    ratchetThresholdBps: Number(await project.ratchetThresholdBps()),
+    fee: {
+      floorBps: Number(await project.feeFloorBps()),
+      nodeBps: Number(await project.feeNodeBps()),
+      issuerBps: Number(await project.feeIssuerBps()),
+      platformBps: Number(await project.feePlatformBps())
+    },
+    tax: {
+      floorBps: Number(taxPolicy.floorBps),
+      nodeBps: Number(taxPolicy.nodeBps),
+      issuerBps: Number(taxPolicy.issuerBps),
+      platformBps: Number(taxPolicy.platformBps)
+    },
+    requested: {
+      feeNodeBps: requested.feeNodeBps,
+      feeIssuerBps: requested.feeIssuerBps,
+      taxNodeBps: requested.taxNodeBps,
+      taxIssuerBps: requested.taxIssuerBps
+    },
+    defaulted: {
+      fee: feeSplit.defaulted,
+      tax: taxSplit.defaulted
+    }
+  };
+  if (
+    snapshot.buyFeeRate !== ECONOMIC_POLICY.buyFeeRate ||
+    snapshot.sellFeeRate !== ECONOMIC_POLICY.sellFeeRate ||
+    snapshot.profitTaxRate !== ECONOMIC_POLICY.profitTaxRate ||
+    snapshot.floorAllocationBps !== FLOOR_ALLOCATION_BPS ||
+    snapshot.ratchetThresholdBps !== RATCHET_THRESHOLD_BPS ||
+    snapshot.fee.floorBps !== ECONOMIC_POLICY.floorBps ||
+    snapshot.fee.platformBps !== ECONOMIC_POLICY.platformBps ||
+    snapshot.fee.nodeBps !== feeSplit.nodeBps ||
+    snapshot.fee.issuerBps !== feeSplit.issuerBps ||
+    snapshot.tax.floorBps !== ECONOMIC_POLICY.floorBps ||
+    snapshot.tax.platformBps !== ECONOMIC_POLICY.platformBps ||
+    snapshot.tax.nodeBps !== taxSplit.nodeBps ||
+    snapshot.tax.issuerBps !== taxSplit.issuerBps
+  ) {
+    throw new Error(`${symbol} economic policy does not match its frozen V2 configuration`);
+  }
+  return snapshot;
 }
 
 function nativeFundingTarget(account) {
@@ -152,8 +257,7 @@ function completedOutputMatches(identity) {
   try {
     const output = JSON.parse(fs.readFileSync(OUTPUT_PATH, "utf8"));
     assertPublicDeploymentOutput(output);
-    const expectedProtocolVersion =
-      `seedx_sepolia_20260818_${identity.sourceBundleHash.slice(2, 10)}`;
+    const expectedProtocolVersion = protocolVersionFor(identity.sourceBundleHash);
     return (
       output.build?.sourceBundleHash?.toLowerCase() ===
         identity.sourceBundleHash.toLowerCase() &&
@@ -592,6 +696,45 @@ function parseEvents(receipt, contract, eventName) {
   return events;
 }
 
+async function coreInvariantSnapshot(project, curve, blockNumber, label) {
+  const [totalSupply, floorPool, totalPledgeDebt, floorPrice, reserveCash] =
+    await Promise.all([
+      project.totalSupply({ blockTag: blockNumber }),
+      project.floorPool({ blockTag: blockNumber }),
+      project.totalPledgeDebt({ blockTag: blockNumber }),
+      project.floorPrice({ blockTag: blockNumber }),
+      project.reserveCash({ blockTag: blockNumber })
+    ]);
+  const committedFloor = floorPrice * totalSupply / TOKEN_WAD;
+  const curveLiability = totalSupply === 0n
+    ? 0n
+    : await curve.effectiveAreaBetween(0, totalSupply, floorPrice, {
+        blockTag: blockNumber
+      });
+  const accountedFloor = floorPool + totalPledgeDebt;
+  const accountedAssets = reserveCash + totalPledgeDebt;
+  if (
+    accountedFloor < committedFloor ||
+    accountedAssets < curveLiability ||
+    floorPool > reserveCash
+  ) {
+    throw new Error(`${label} violates core invariant I2, I3, or I4`);
+  }
+  return {
+    blockNumber,
+    totalSupply: totalSupply.toString(),
+    floorPool: floorPool.toString(),
+    totalPledgeDebt: totalPledgeDebt.toString(),
+    floorPrice: floorPrice.toString(),
+    reserveCash: reserveCash.toString(),
+    committedFloor: committedFloor.toString(),
+    curveLiability: curveLiability.toString(),
+    i2FloorCommitmentCovered: true,
+    i3CurveLiabilityCovered: true,
+    i4FloorPoolWithinReserve: true
+  };
+}
+
 function revertData(error) {
   const candidates = [
     error?.data,
@@ -722,18 +865,11 @@ async function recoverProjectPlan(platform, transactionHash) {
     maxNodesPerAddress: Number(value.maxNodesPerAddress),
     altToken: value.altToken,
     altTokenPerNode: value.altTokenPerNode,
-    buyFeeRate: Number(value.buyFeeRate),
-    sellFeeRate: Number(value.sellFeeRate),
-    profitTaxRate: Number(value.profitTaxRate),
     minSingleBuy: value.minSingleBuy,
-    feeFloorBps: Number(value.feeFloorBps),
     feeNodeBps: Number(value.feeNodeBps),
     feeIssuerBps: Number(value.feeIssuerBps),
-    feePlatformBps: Number(value.feePlatformBps),
-    taxFloorBps: Number(value.taxFloorBps),
     taxNodeBps: Number(value.taxNodeBps),
     taxIssuerBps: Number(value.taxIssuerBps),
-    taxPlatformBps: Number(value.taxPlatformBps),
     maxCreationFee: value.maxCreationFee,
     expectedTierVersion: Number(value.expectedTierVersion),
     deadline: Number(value.deadline)
@@ -767,6 +903,10 @@ async function createProject(
     Number(params?.nodeCount) === nodeConfig.nodeCount &&
     BigInt(params?.nodePrice ?? 0) === expectedNodePrice &&
     Number(params?.maxNodesPerAddress) === nodeConfig.maxNodesPerAddress &&
+    Number(params?.feeNodeBps) === nodeConfig.feeNodeBps &&
+    Number(params?.feeIssuerBps) === nodeConfig.feeIssuerBps &&
+    Number(params?.taxNodeBps) === nodeConfig.taxNodeBps &&
+    Number(params?.taxIssuerBps) === nodeConfig.taxIssuerBps &&
     BigInt(params?.maxCreationFee ?? 0) === creationFee;
   if (createCheckpoint?.txHash && !matchesRequest) {
     throw new Error(`${symbol} createProject checkpoint parameters do not match this deployment`);
@@ -782,18 +922,11 @@ async function createProject(
       maxNodesPerAddress: nodeConfig.maxNodesPerAddress,
       altToken: ethers.ZeroAddress,
       altTokenPerNode: 0,
-      buyFeeRate: 20_000,
-      sellFeeRate: 20_000,
-      profitTaxRate: 100_000,
       minSingleBuy: usd6("1"),
-      feeFloorBps: 7_000,
-      feeNodeBps: 1_500,
-      feeIssuerBps: 750,
-      feePlatformBps: 750,
-      taxFloorBps: 7_000,
-      taxNodeBps: 1_500,
-      taxIssuerBps: 750,
-      taxPlatformBps: 750,
+      feeNodeBps: nodeConfig.feeNodeBps,
+      feeIssuerBps: nodeConfig.feeIssuerBps,
+      taxNodeBps: nodeConfig.taxNodeBps,
+      taxIssuerBps: nodeConfig.taxIssuerBps,
       maxCreationFee: creationFee,
       expectedTierVersion: Number(await platform.scaleTierVersion(scaleTier)),
       deadline: latest.timestamp + 30 * 60
@@ -834,18 +967,11 @@ async function proveNonTargetNodeRaiseRejected(platform, owner, scaleTier, creat
     maxNodesPerAddress: 100,
     altToken: ethers.ZeroAddress,
     altTokenPerNode: 0,
-    buyFeeRate: 20_000,
-    sellFeeRate: 20_000,
-    profitTaxRate: 100_000,
     minSingleBuy: usd6("1"),
-    feeFloorBps: 7_000,
-    feeNodeBps: 1_500,
-    feeIssuerBps: 750,
-    feePlatformBps: 750,
-    taxFloorBps: 7_000,
-    taxNodeBps: 1_500,
-    taxIssuerBps: 750,
-    taxPlatformBps: 750,
+    feeNodeBps: ECONOMIC_POLICY.defaultNodeBps,
+    feeIssuerBps: ECONOMIC_POLICY.defaultIssuerBps,
+    taxNodeBps: ECONOMIC_POLICY.defaultNodeBps,
+    taxIssuerBps: ECONOMIC_POLICY.defaultIssuerBps,
     maxCreationFee: creationFee,
     expectedTierVersion: Number(await platform.scaleTierVersion(scaleTier)),
     deadline: ethers.MaxUint256
@@ -890,11 +1016,64 @@ async function proveNonTargetNodeRaiseRejected(platform, owner, scaleTier, creat
   return proof;
 }
 
+async function proveNonAdminEconomicPolicyRejected(platform, nonAdmin, scaleTier) {
+  progress.liveAcceptance ||= {};
+  if (progress.liveAcceptance.nonAdminEconomicPolicyProof) {
+    return progress.liveAcceptance.nonAdminEconomicPolicyProof;
+  }
+
+  const data = platform.interface.encodeFunctionData("setTierEconomicPolicy", [
+    scaleTier,
+    ECONOMIC_POLICY.buyFeeRate,
+    ECONOMIC_POLICY.sellFeeRate,
+    ECONOMIC_POLICY.profitTaxRate
+  ]);
+  const block = await nonAdmin.provider.getBlock("latest");
+  let rejection;
+  try {
+    await nonAdmin.provider.call({
+      from: nonAdmin.address,
+      to: platform.target,
+      data,
+      blockTag: block.number
+    });
+  } catch (error) {
+    rejection = revertData(error);
+  }
+  const expectedSelector = platform.interface.getError("Unauthorized").selector;
+  if (!rejection || rejection.slice(0, 10).toLowerCase() !== expectedSelector.toLowerCase()) {
+    throw new Error("Non-platform-admin economic policy update was not rejected");
+  }
+
+  const proof = {
+    callType: "eth_call",
+    transactionSent: false,
+    from: nonAdmin.address,
+    to: platform.target,
+    blockNumber: block.number,
+    blockHash: block.hash,
+    calldata: data,
+    calldataHash: ethers.keccak256(data),
+    revertData: rejection,
+    expectedSelector,
+    scaleTier,
+    attemptedPolicy: {
+      buyFeeRate: ECONOMIC_POLICY.buyFeeRate,
+      sellFeeRate: ECONOMIC_POLICY.sellFeeRate,
+      profitTaxRate: ECONOMIC_POLICY.profitTaxRate
+    }
+  };
+  progress.liveAcceptance.nonAdminEconomicPolicyProof = proof;
+  saveProgress();
+  return proof;
+}
+
 async function buyWithDynamicGas({
   label,
   stepKey,
   evidenceKey,
   project,
+  curve,
   stable,
   buyer,
   cashIn
@@ -980,6 +1159,12 @@ async function buyWithDynamicGas({
   ) {
     throw new Error(`${label} dynamic-gas acceptance evidence is inconsistent`);
   }
+  const coreInvariants = await coreInvariantSnapshot(
+    project,
+    curve,
+    transactionRecord.blockNumber,
+    label
+  );
 
   return {
     project: project.target,
@@ -997,8 +1182,404 @@ async function buyWithDynamicGas({
     blockGasLimit: gasPlan.blockGasLimit,
     transactionGasCap: gasPlan.transactionGasCap,
     gasUsed: receipt.gasUsed.toString(),
+    coreInvariants,
     transaction: transactionRecord
   };
+}
+
+async function runThetaBuyAcceptance({ project, curve, stable, buyer, nodeSubscriber }) {
+  progress.liveAcceptance ||= {};
+  let plan = progress.liveAcceptance.thetaBuyPlan;
+  if (!plan) {
+    if (progress.steps["theta-buy"]?.txHash) {
+      throw new Error("Theta-buy checkpoint exists without its acceptance plan");
+    }
+    const [thetaBps, supply, floorPrice, buyFeeRate, stableBalance] = await Promise.all([
+      project.floorAllocationBps(),
+      project.totalSupply(),
+      project.floorPrice(),
+      project.buyFeeRate(),
+      stable.balanceOf(buyer.address)
+    ]);
+    if (thetaBps !== BigInt(FLOOR_ALLOCATION_BPS)) {
+      throw new Error(`Unexpected V2 floor allocation: ${thetaBps}`);
+    }
+    for (const candidate of ["25000", "50000", "100000", "250000", "500000", "750000"]) {
+      const cashIn = usd6(candidate);
+      if (cashIn >= stableBalance) continue;
+      const fee = ceilRate(cashIn, buyFeeRate);
+      const net = cashIn - fee;
+      const tokenOut = await curve.tokensForCash(supply, net, floorPrice);
+      const byCurve = net * thetaBps / 10_000n;
+      const baseline = tokenOut * floorPrice / TOKEN_WAD;
+      if (tokenOut > 0n && byCurve > baseline) {
+        plan = {
+          project: project.target,
+          buyer: buyer.address,
+          nodeSubscriber,
+          cashIn: cashIn.toString(),
+          supplyBefore: supply.toString(),
+          floorPriceBefore: floorPrice.toString(),
+          buyFeeRate: buyFeeRate.toString(),
+          expectedFee: fee.toString(),
+          expectedNet: net.toString(),
+          expectedTokenOut: tokenOut.toString(),
+          thetaBps: thetaBps.toString(),
+          thetaAllocation: byCurve.toString(),
+          floorCommitment: baseline.toString()
+        };
+        break;
+      }
+    }
+    if (!plan) {
+      throw new Error("Unable to construct a bounded Sepolia buy where theta exceeds the floor commitment");
+    }
+    progress.liveAcceptance.thetaBuyPlan = plan;
+    saveProgress();
+  }
+
+  if (
+    plan.project.toLowerCase() !== project.target.toLowerCase() ||
+    plan.buyer.toLowerCase() !== buyer.address.toLowerCase() ||
+    BigInt(plan.thetaBps) !== BigInt(FLOOR_ALLOCATION_BPS) ||
+    BigInt(plan.thetaAllocation) <= BigInt(plan.floorCommitment)
+  ) {
+    throw new Error("Stored theta-buy plan is not valid for this V2 deployment");
+  }
+
+  const cashIn = BigInt(plan.cashIn);
+  const approval = await waitFor(
+    "Approve V2 theta-buy",
+    "approve-theta-buy",
+    () => stable.connect(buyer).approve(project.target, cashIn)
+  );
+  const trade = await buyWithDynamicGas({
+    label: "Execute V2 theta-buy",
+    stepKey: "theta-buy",
+    evidenceKey: "thetaBuy",
+    project,
+    curve,
+    stable,
+    buyer,
+    cashIn
+  });
+  const blockNumber = trade.transaction.blockNumber;
+  const beforeBlock = blockNumber - 1;
+  const [
+    floorPoolBefore,
+    floorPoolAfter,
+    reserveCashBefore,
+    reserveCashAfter,
+    feeFloorBps,
+    feeNodeBps,
+    feeIssuerBps,
+    feePlatformBps,
+    buyFeeRate,
+    thetaBps,
+    nodeClaimableBefore,
+    nodeClaimableAfter
+  ] = await Promise.all([
+    project.floorPool({ blockTag: beforeBlock }),
+    project.floorPool({ blockTag: blockNumber }),
+    project.reserveCash({ blockTag: beforeBlock }),
+    project.reserveCash({ blockTag: blockNumber }),
+    project.feeFloorBps({ blockTag: beforeBlock }),
+    project.feeNodeBps({ blockTag: beforeBlock }),
+    project.feeIssuerBps({ blockTag: beforeBlock }),
+    project.feePlatformBps({ blockTag: beforeBlock }),
+    project.buyFeeRate({ blockTag: beforeBlock }),
+    project.floorAllocationBps({ blockTag: beforeBlock }),
+    project.claimableFees(nodeSubscriber, { blockTag: beforeBlock }),
+    project.claimableFees(nodeSubscriber, { blockTag: blockNumber })
+  ]);
+  const fee = BigInt(trade.fee);
+  const net = cashIn - fee;
+  const thetaAllocation = net * thetaBps / 10_000n;
+  const floorCommitment = BigInt(trade.tokenOut) * BigInt(plan.floorPriceBefore) / TOKEN_WAD;
+  const floorFeePart = fee * feeFloorBps / 10_000n;
+  const nodeFeePart = fee * feeNodeBps / 10_000n;
+  const floorPoolDelta = floorPoolAfter - floorPoolBefore;
+  if (
+    buyFeeRate !== BigInt(ECONOMIC_POLICY.buyFeeRate) ||
+    fee !== ceilRate(cashIn, ECONOMIC_POLICY.buyFeeRate) ||
+    feeFloorBps !== BigInt(ECONOMIC_POLICY.floorBps) ||
+    feePlatformBps !== BigInt(ECONOMIC_POLICY.platformBps) ||
+    feeNodeBps + feeIssuerBps !== BigInt(ECONOMIC_POLICY.flexibleBps) ||
+    thetaBps !== BigInt(FLOOR_ALLOCATION_BPS) ||
+    thetaAllocation <= floorCommitment ||
+    floorPoolBefore > reserveCashBefore ||
+    floorPoolAfter > reserveCashAfter ||
+    floorPoolDelta < thetaAllocation + floorFeePart ||
+    floorPoolDelta > thetaAllocation + floorFeePart + nodeFeePart
+  ) {
+    throw new Error("V2 theta-buy accounting evidence is inconsistent");
+  }
+
+  const result = {
+    ...plan,
+    tokenOut: trade.tokenOut,
+    fee: trade.fee,
+    net: net.toString(),
+    floorAllocationBps: thetaBps.toString(),
+    thetaAllocation: thetaAllocation.toString(),
+    floorCommitment: floorCommitment.toString(),
+    floorPoolBefore: floorPoolBefore.toString(),
+    floorPoolAfter: floorPoolAfter.toString(),
+    floorPoolDelta: floorPoolDelta.toString(),
+    reserveCashBefore: reserveCashBefore.toString(),
+    reserveCashAfter: reserveCashAfter.toString(),
+    floorFeePart: floorFeePart.toString(),
+    nodeFeePart: nodeFeePart.toString(),
+    nodeClaimableBefore: nodeClaimableBefore.toString(),
+    nodeClaimableAfter: nodeClaimableAfter.toString(),
+    feeSplit: {
+      floorBps: Number(feeFloorBps),
+      nodeBps: Number(feeNodeBps),
+      issuerBps: Number(feeIssuerBps),
+      platformBps: Number(feePlatformBps)
+    },
+    approval,
+    transaction: trade.transaction,
+    gasEstimate: trade.gasEstimate,
+    gasLimit: trade.gasLimit,
+    gasUsed: trade.gasUsed,
+    coreInvariants: trade.coreInvariants
+  };
+  progress.liveAcceptance.thetaBuy = result;
+  saveProgress();
+  return result;
+}
+
+async function runPledgeNeutralityAcceptance({ project, curve, stable, user, nodeSubscriber }) {
+  progress.liveAcceptance ||= {};
+  let plan = progress.liveAcceptance.pledgeNeutralityPlan;
+  if (!plan) {
+    if (progress.steps["v2-pledge-neutrality"]?.txHash) {
+      throw new Error("V2 pledge checkpoint exists without its acceptance plan");
+    }
+    const pledgeToken = tokenUnits("10000");
+    const buyToken = tokenUnits("50000");
+    const [supply, floorPrice, buyFeeRate, thetaBps] = await Promise.all([
+      project.totalSupply(),
+      project.floorPrice(),
+      project.buyFeeRate(),
+      project.floorAllocationBps()
+    ]);
+    const curveCost = await curve.buyCost(supply, buyToken, floorPrice);
+    const fee = ceilRate(curveCost, buyFeeRate);
+    const floorRelease = pledgeToken * floorPrice / TOKEN_WAD;
+    const borrowed = floorRelease < curveCost ? floorRelease : curveCost;
+    const userPay = curveCost - borrowed + fee;
+    const thetaAllocation = curveCost * thetaBps / 10_000n;
+    const baseline = buyToken * floorPrice / TOKEN_WAD;
+    plan = {
+      project: project.target,
+      user: user.address,
+      nodeSubscriber,
+      pledgeToken: pledgeToken.toString(),
+      buyToken: buyToken.toString(),
+      supplyBefore: supply.toString(),
+      floorPrice: floorPrice.toString(),
+      curveCost: curveCost.toString(),
+      fee: fee.toString(),
+      borrowed: borrowed.toString(),
+      userPay: userPay.toString(),
+      floorRelease: floorRelease.toString(),
+      floorAllocationBps: thetaBps.toString(),
+      curveAllocation: (thetaAllocation > baseline ? thetaAllocation : baseline).toString()
+    };
+    progress.liveAcceptance.pledgeNeutralityPlan = plan;
+    saveProgress();
+  }
+
+  const pledgeToken = BigInt(plan.pledgeToken);
+  const buyToken = BigInt(plan.buyToken);
+  const userPay = BigInt(plan.userPay);
+  const pledgeApproval = await waitFor(
+    "Approve V2 pledge-buy",
+    "approve-v2-pledge-neutrality",
+    () => stable.connect(user).approve(project.target, userPay)
+  );
+  const pledgeTransaction = await waitFor(
+    "Execute V2 pledge neutrality acceptance",
+    "v2-pledge-neutrality",
+    () => project.connect(user).pledgeBuy(pledgeToken, buyToken, userPay)
+  );
+  const pledgeReceipt = await user.provider.getTransactionReceipt(pledgeTransaction.txHash);
+  const pledgeEvent = parseEvent(pledgeReceipt, project, "PledgeCreated");
+  const pledgeBlock = pledgeTransaction.blockNumber;
+  const pledgeBeforeBlock = pledgeBlock - 1;
+  const [
+    floorPoolBefore,
+    floorPoolAfter,
+    debtBefore,
+    debtAfter,
+    supplyPledgedBefore,
+    supplyPledgedAfter,
+    reserveBefore,
+    reserveAfter,
+    feeFloorBps,
+    feeNodeBps,
+    feeIssuerBps,
+    feePlatformBps,
+    nodeClaimableBefore,
+    nodeClaimableAfter
+  ] = await Promise.all([
+    project.floorPool({ blockTag: pledgeBeforeBlock }),
+    project.floorPool({ blockTag: pledgeBlock }),
+    project.totalPledgeDebt({ blockTag: pledgeBeforeBlock }),
+    project.totalPledgeDebt({ blockTag: pledgeBlock }),
+    project.supplyPledged({ blockTag: pledgeBeforeBlock }),
+    project.supplyPledged({ blockTag: pledgeBlock }),
+    project.reserveCash({ blockTag: pledgeBeforeBlock }),
+    project.reserveCash({ blockTag: pledgeBlock }),
+    project.feeFloorBps({ blockTag: pledgeBeforeBlock }),
+    project.feeNodeBps({ blockTag: pledgeBeforeBlock }),
+    project.feeIssuerBps({ blockTag: pledgeBeforeBlock }),
+    project.feePlatformBps({ blockTag: pledgeBeforeBlock }),
+    project.claimableFees(nodeSubscriber, { blockTag: pledgeBeforeBlock }),
+    project.claimableFees(nodeSubscriber, { blockTag: pledgeBlock })
+  ]);
+  const fee = BigInt(plan.fee);
+  const floorFeePart = fee * feeFloorBps / 10_000n;
+  const nodeFeePart = fee * feeNodeBps / 10_000n;
+  const curveAllocation = BigInt(plan.curveAllocation);
+  const floorPoolDelta = floorPoolAfter - floorPoolBefore;
+  const debtDelta = debtAfter - debtBefore;
+  const accountedPoolBefore = floorPoolBefore + debtBefore;
+  const accountedPoolAfter = floorPoolAfter + debtAfter;
+  if (
+    pledgeEvent.args.user.toLowerCase() !== user.address.toLowerCase() ||
+    pledgeEvent.args.pledgedToken !== pledgeToken ||
+    pledgeEvent.args.boughtToken !== buyToken ||
+    pledgeEvent.args.borrowed !== BigInt(plan.borrowed) ||
+    pledgeEvent.args.userPay !== userPay ||
+    pledgeEvent.args.floorPrice !== BigInt(plan.floorPrice) ||
+    BigInt(plan.borrowed) !== BigInt(plan.floorRelease) ||
+    debtDelta !== BigInt(plan.borrowed) ||
+    supplyPledgedAfter - supplyPledgedBefore !== pledgeToken ||
+    feeFloorBps !== BigInt(ECONOMIC_POLICY.floorBps) ||
+    feePlatformBps !== BigInt(ECONOMIC_POLICY.platformBps) ||
+    feeNodeBps + feeIssuerBps !== BigInt(ECONOMIC_POLICY.flexibleBps) ||
+    floorPoolDelta < curveAllocation + floorFeePart + nodeFeePart - BigInt(plan.floorRelease) - nodeFeePart ||
+    floorPoolDelta > curveAllocation + floorFeePart + nodeFeePart - BigInt(plan.floorRelease) ||
+    accountedPoolAfter - accountedPoolBefore !== floorPoolDelta + debtDelta ||
+    floorPoolBefore > reserveBefore ||
+    floorPoolAfter > reserveAfter ||
+    reserveAfter <= reserveBefore
+  ) {
+    throw new Error("V2 pledge neutrality accounting evidence is inconsistent");
+  }
+
+  const positionBeforeUnpledge = await project.pledgePosition(user.address);
+  const unlockCost = positionBeforeUnpledge.debt;
+  const unpledgeApproval = await waitFor(
+    "Approve full V2 unpledge repayment",
+    "approve-v2-full-unpledge",
+    () => stable.connect(user).approve(project.target, unlockCost)
+  );
+  const unpledgeTransaction = await waitFor(
+    "Execute full V2 unpledge",
+    "v2-full-unpledge",
+    () => project.connect(user).unpledge(positionBeforeUnpledge.amount)
+  );
+  const unpledgeReceipt = await user.provider.getTransactionReceipt(unpledgeTransaction.txHash);
+  const unpledgeEvent = parseEvent(unpledgeReceipt, project, "Unpledged");
+  const unpledgeBlock = unpledgeTransaction.blockNumber;
+  const [
+    floorPoolAfterUnpledge,
+    reserveAfterUnpledge,
+    debtAfterUnpledge,
+    supplyPledgedAfterUnpledge,
+    finalPosition
+  ] = await Promise.all([
+    project.floorPool({ blockTag: unpledgeBlock }),
+    project.reserveCash({ blockTag: unpledgeBlock }),
+    project.totalPledgeDebt({ blockTag: unpledgeBlock }),
+    project.supplyPledged({ blockTag: unpledgeBlock }),
+    project.pledgePosition(user.address, { blockTag: unpledgeBlock })
+  ]);
+  if (
+    unpledgeEvent.args.user.toLowerCase() !== user.address.toLowerCase() ||
+    unpledgeEvent.args.tokenAmount !== positionBeforeUnpledge.amount ||
+    unpledgeEvent.args.unlockCost !== unlockCost ||
+    floorPoolAfterUnpledge - floorPoolAfter !== unlockCost ||
+    reserveAfterUnpledge - reserveAfter !== unlockCost ||
+    debtAfter - debtAfterUnpledge !== unlockCost ||
+    supplyPledgedAfter - supplyPledgedAfterUnpledge !== positionBeforeUnpledge.amount ||
+    floorPoolAfter + debtAfter !== floorPoolAfterUnpledge + debtAfterUnpledge ||
+    floorPoolAfterUnpledge > reserveAfterUnpledge ||
+    finalPosition.amount !== 0n ||
+    finalPosition.debt !== 0n ||
+    finalPosition.costBasis !== 0n ||
+    debtAfterUnpledge !== debtBefore ||
+    supplyPledgedAfterUnpledge !== supplyPledgedBefore
+  ) {
+    throw new Error("Full V2 unpledge did not restore a neutral, zeroed pledge position");
+  }
+  const pledgeCoreInvariants = await coreInvariantSnapshot(
+    project,
+    curve,
+    pledgeBlock,
+    "V2 pledge-buy"
+  );
+  const unpledgeCoreInvariants = await coreInvariantSnapshot(
+    project,
+    curve,
+    unpledgeBlock,
+    "V2 full unpledge"
+  );
+
+  const result = {
+    ...plan,
+    floorPoolBefore: floorPoolBefore.toString(),
+    floorPoolAfterPledge: floorPoolAfter.toString(),
+    floorPoolDelta: floorPoolDelta.toString(),
+    reserveBefore: reserveBefore.toString(),
+    reserveAfterPledge: reserveAfter.toString(),
+    totalPledgeDebtBefore: debtBefore.toString(),
+    totalPledgeDebtAfterPledge: debtAfter.toString(),
+    supplyPledgedBefore: supplyPledgedBefore.toString(),
+    supplyPledgedAfterPledge: supplyPledgedAfter.toString(),
+    accountedPoolBefore: accountedPoolBefore.toString(),
+    accountedPoolAfterPledge: accountedPoolAfter.toString(),
+    floorFeePart: floorFeePart.toString(),
+    nodeFeePart: nodeFeePart.toString(),
+    nodeClaimableBefore: nodeClaimableBefore.toString(),
+    nodeClaimableAfter: nodeClaimableAfter.toString(),
+    positionBeforeUnpledge: {
+      amount: positionBeforeUnpledge.amount.toString(),
+      debt: positionBeforeUnpledge.debt.toString(),
+      costBasis: positionBeforeUnpledge.costBasis.toString()
+    },
+    fullUnpledge: {
+      unlockCost: unlockCost.toString(),
+      floorPoolAfter: floorPoolAfterUnpledge.toString(),
+      reserveCashAfter: reserveAfterUnpledge.toString(),
+      totalPledgeDebtAfter: debtAfterUnpledge.toString(),
+      supplyPledgedAfter: supplyPledgedAfterUnpledge.toString(),
+      positionAfter: {
+        amount: finalPosition.amount.toString(),
+        debt: finalPosition.debt.toString(),
+        costBasis: finalPosition.costBasis.toString()
+      },
+      coreInvariants: unpledgeCoreInvariants,
+      approval: unpledgeApproval,
+      transaction: unpledgeTransaction
+    },
+    feeSplit: {
+      floorBps: Number(feeFloorBps),
+      nodeBps: Number(feeNodeBps),
+      issuerBps: Number(feeIssuerBps),
+      platformBps: Number(feePlatformBps)
+    },
+    coreInvariants: pledgeCoreInvariants,
+    approval: pledgeApproval,
+    transaction: pledgeTransaction
+  };
+  progress.liveAcceptance.pledgeNeutrality = result;
+  saveProgress();
+  return result;
 }
 
 async function claimPlatformRevenueBatch({ multisig, stable, owner, approver, projects }) {
@@ -1303,8 +1884,8 @@ async function main() {
     throw new Error(`Invalid Hook flags for ${hookAddress}`);
   }
 
-  const productionCurve = standardProductionCurve(TOKEN_WAD, 10n ** 6n);
-  const curveParamsHash = standardProductionParamsHash(ethers, productionCurve.params);
+  const productionCurve = canonicalCurve(ethers);
+  const curveParamsHash = productionCurve.paramsHash;
   const curveDeployment = await deployProductionCurve(
     registry.contract,
     owner,
@@ -1314,23 +1895,21 @@ async function main() {
   const curveAddress = curveDeployment.curveAddress;
   const curve = curveDeployment.table;
   const curvePointsHash = await curve.pointsHash();
-  const expectedCurvePointsHash = ethers.keccak256(
-    ethers.AbiCoder.defaultAbiCoder().encode(
-      ["uint256[]", "uint256[]"],
-      [productionCurve.supplies, productionCurve.prices]
-    )
-  );
+  const expectedCurvePointsHash = productionCurve.pointsHash;
   if (
     curvePointsHash !== expectedCurvePointsHash ||
+    (await curve.paramsHash()) !== curveParamsHash ||
     !(await curve.finalized()) ||
     !(await curve.productionTable()) ||
-    (await curve.pointCount()) !== 513n ||
-    (await curve.rawPriceAtSupply(tokenUnits("30000000"))) !== usd6("0.001") ||
-    (await curve.rawPriceAtSupply(tokenUnits("60000000"))) !== usd6("0.002") ||
-    (await curve.rawPriceAtSupply(tokenUnits("300000000"))) !== usd6("0.01") ||
-    (await curve.rawPriceAtSupply(tokenUnits("600000000"))) !== usd6("0.02")
+    (await curve.pointCount()) !== BigInt(CURVE_POINT_COUNT) ||
+    (await curve.rawPriceAtSupply(productionCurve.anchors.x1)) !==
+      productionCurve.anchors.priceAtX1 ||
+    (await curve.rawPriceAtSupply(productionCurve.anchors.x2)) !==
+      productionCurve.anchors.priceAtX2 ||
+    (await curve.rawPriceAtSupply(productionCurve.anchors.sRef)) !==
+      productionCurve.anchors.priceAtSRef
   ) {
-    throw new Error("Sepolia production curve commitment or anchors mismatch");
+    throw new Error("Sepolia V2 production curve exact commitments or anchors mismatch");
   }
   const scaleTier = ethers.id(SCALE_TIER_NAME);
   const timeConfig = {
@@ -1344,14 +1923,14 @@ async function main() {
     graduationVolumeWindow: 30
   };
   const configureTier = await waitFor(
-    "Configure Sepolia production scale tier",
-    "configure-sepolia-production-scale-tier",
+    "Configure Sepolia V2 production scale tier",
+    "configure-sepolia-v2-production-scale-tier",
     () =>
       platformContract.setScaleTier(
         scaleTier,
         curveAddress,
         adapterAddress,
-        usd6("0.001"),
+        productionCurve.params.fOpen,
         100,
         150,
         200,
@@ -1370,6 +1949,31 @@ async function main() {
         curvePointsHash,
         true
       )
+  );
+  const configureEconomicPolicy = await waitFor(
+    "Configure Sepolia V2 tier economic policy",
+    "configure-sepolia-v2-economic-policy",
+    () => platformContract.setTierEconomicPolicy(
+      scaleTier,
+      ECONOMIC_POLICY.buyFeeRate,
+      ECONOMIC_POLICY.sellFeeRate,
+      ECONOMIC_POLICY.profitTaxRate
+    )
+  );
+  const configuredPolicy = await platformContract.tierEconomicPolicy(scaleTier);
+  const configuredTierVersion = await platformContract.scaleTierVersion(scaleTier);
+  if (
+    configuredPolicy.buyFeeRate !== BigInt(ECONOMIC_POLICY.buyFeeRate) ||
+    configuredPolicy.sellFeeRate !== BigInt(ECONOMIC_POLICY.sellFeeRate) ||
+    configuredPolicy.profitTaxRate !== BigInt(ECONOMIC_POLICY.profitTaxRate) ||
+    configuredTierVersion !== 2n
+  ) {
+    throw new Error("Sepolia V2 tier economic policy or version is invalid");
+  }
+  const nonAdminEconomicPolicyProof = await proveNonAdminEconomicPolicyRejected(
+    platformContract,
+    users[0],
+    scaleTier
   );
 
   const mintReceipts = [];
@@ -1421,8 +2025,14 @@ async function main() {
     scaleTier,
     creationFee
   );
+  const nodeSale = await ethers.getContractAt("SeedXProject", nodeSaleProject.address, owner);
   const trading = await ethers.getContractAt("SeedXProject", tradingProject.address, owner);
   const revenue = await ethers.getContractAt("SeedXProject", revenueProject.address, owner);
+  const projectPolicies = {
+    SXSN: await projectEconomicPolicy(nodeSale, PROJECT_CONFIGS.SXSN, "SXSN"),
+    SXSG: await projectEconomicPolicy(trading, PROJECT_CONFIGS.SXSG, "SXSG"),
+    SXSR: await projectEconomicPolicy(revenue, PROJECT_CONFIGS.SXSR, "SXSR")
+  };
   const nodeSubscriber = users[0];
   const approveNodes = await waitFor(
     "Approve USDGTest node subscription",
@@ -1639,6 +2249,7 @@ async function main() {
     stepKey: "userb-buy-sxsg-pre-graduation",
     evidenceKey: "sxsg",
     project: trading,
+    curve,
     stable: stable.contract,
     buyer: userB,
     cashIn: usd6(LIVE_ACCEPTANCE_BUY)
@@ -1659,6 +2270,7 @@ async function main() {
     stepKey: "userc-buy-sxsr-live-acceptance",
     evidenceKey: "sxsr",
     project: revenue,
+    curve,
     stable: stable.contract,
     buyer: userC,
     cashIn: usd6(LIVE_ACCEPTANCE_BUY)
@@ -1666,6 +2278,21 @@ async function main() {
   if ((await stable.contract.allowance(userC.address, revenueProject.address)) !== 0n) {
     throw new Error("UserC SXSR trade allowance was not fully consumed");
   }
+
+  const thetaBuy = await runThetaBuyAcceptance({
+    project: revenue,
+    curve,
+    stable: stable.contract,
+    buyer: userC,
+    nodeSubscriber: revenueNodeSubscriber.address
+  });
+  const pledgeNeutrality = await runPledgeNeutralityAcceptance({
+    project: revenue,
+    curve,
+    stable: stable.contract,
+    user: userC,
+    nodeSubscriber: revenueNodeSubscriber.address
+  });
 
   const platformRevenueBatch = await claimPlatformRevenueBatch({
     multisig: multisig.contract,
@@ -1676,13 +2303,16 @@ async function main() {
   });
   progress.liveAcceptance.completed = {
     nonTargetNodeRaiseProof,
+    nonAdminEconomicPolicyProof,
+    thetaBuy,
+    pledgeNeutrality,
+    projectPolicies,
     sxsgTrade,
     sxsrTrade,
     platformRevenueBatch
   };
   saveProgress();
 
-  const nodeSale = await ethers.getContractAt("SeedXProject", nodeSaleProject.address, owner);
   if (await nodeSale.projectState() !== 0n) throw new Error("SXSN is not in NodeSale");
   if (await trading.projectState() !== 2n) throw new Error("SXSG is not in Trading");
   if (await revenue.projectState() !== 2n) throw new Error("SXSR is not in Trading");
@@ -1710,7 +2340,7 @@ async function main() {
       await provider.getCode(address)
     );
   }
-  const protocolVersion = `seedx_sepolia_20260818_${sourceBundleHash.slice(2, 10)}`;
+  const protocolVersion = protocolVersionFor(sourceBundleHash);
   const ownerBalanceAfter = await provider.getBalance(owner.address);
   const accountBalances = [];
   for (const account of [accounts.owner, ...accounts.users]) {
@@ -1752,6 +2382,8 @@ async function main() {
       stableTokenMode: "Mock USDG, symbol USDGTest, 6 decimals",
       officialUniswapV4OnTestnet: true,
       liveAcceptanceVerified: true,
+      curveV2AcceptanceVerified: true,
+      economicPolicyVerified: true,
       graduationVerified: false,
       testOnlyShortGraduationTiming: true,
       note: "SeedX contracts use the official Ethereum Sepolia Uniswap v4 PoolManager, PositionManager and Permit2. Run test:sepolia-graduation to complete the live graduation closure."
@@ -1807,16 +2439,25 @@ async function main() {
       scaleTier,
       curveParamsHash,
       curvePointsHash,
-      curveModel: STANDARD_CURVE_MODEL,
-      curvePointCount: 513,
+      curveModel: CURVE_MODEL,
+      curvePointCount: CURVE_POINT_COUNT,
       curveProductionTable: true,
-      curveShoulderIntervals: STANDARD_SHOULDER_INTERVALS,
+      curveShoulderIntervals: CURVE_POINT_COUNT - 3,
       curveTokenUnit: TOKEN_WAD.toString(),
       curveStableUnit: (10n ** 6n).toString(),
       curveParameters: Object.fromEntries(
         Object.entries(productionCurve.params).map(([key, value]) => [key, value.toString()])
       ),
-      fOpen: usd6("0.001").toString(),
+      curveAnchors: Object.fromEntries(
+        Object.entries(productionCurve.anchors).map(([key, value]) => [key, value.toString()])
+      ),
+      floorAllocationBps: FLOOR_ALLOCATION_BPS,
+      ratchetThresholdBps: RATCHET_THRESHOLD_BPS,
+      fOpen: productionCurve.params.fOpen.toString(),
+      tierVersion: Number(configuredTierVersion),
+      economicPolicy: {
+        ...ECONOMIC_POLICY
+      },
       nodeCount: 150,
       nodePrice: usd6("200").toString(),
       maxNodesPerAddress: 150,
@@ -1826,17 +2467,29 @@ async function main() {
         SXSN: {
           nodeCount: PROJECT_CONFIGS.SXSN.nodeCount,
           nodePrice: usd6(PROJECT_CONFIGS.SXSN.nodePrice).toString(),
-          maxNodesPerAddress: PROJECT_CONFIGS.SXSN.maxNodesPerAddress
+          maxNodesPerAddress: PROJECT_CONFIGS.SXSN.maxNodesPerAddress,
+          feeNodeBps: PROJECT_CONFIGS.SXSN.feeNodeBps,
+          feeIssuerBps: PROJECT_CONFIGS.SXSN.feeIssuerBps,
+          taxNodeBps: PROJECT_CONFIGS.SXSN.taxNodeBps,
+          taxIssuerBps: PROJECT_CONFIGS.SXSN.taxIssuerBps
         },
         SXSG: {
           nodeCount: PROJECT_CONFIGS.SXSG.nodeCount,
           nodePrice: usd6(PROJECT_CONFIGS.SXSG.nodePrice).toString(),
-          maxNodesPerAddress: PROJECT_CONFIGS.SXSG.maxNodesPerAddress
+          maxNodesPerAddress: PROJECT_CONFIGS.SXSG.maxNodesPerAddress,
+          feeNodeBps: PROJECT_CONFIGS.SXSG.feeNodeBps,
+          feeIssuerBps: PROJECT_CONFIGS.SXSG.feeIssuerBps,
+          taxNodeBps: PROJECT_CONFIGS.SXSG.taxNodeBps,
+          taxIssuerBps: PROJECT_CONFIGS.SXSG.taxIssuerBps
         },
         SXSR: {
           nodeCount: PROJECT_CONFIGS.SXSR.nodeCount,
           nodePrice: usd6(PROJECT_CONFIGS.SXSR.nodePrice).toString(),
-          maxNodesPerAddress: PROJECT_CONFIGS.SXSR.maxNodesPerAddress
+          maxNodesPerAddress: PROJECT_CONFIGS.SXSR.maxNodesPerAddress,
+          feeNodeBps: PROJECT_CONFIGS.SXSR.feeNodeBps,
+          feeIssuerBps: PROJECT_CONFIGS.SXSR.feeIssuerBps,
+          taxNodeBps: PROJECT_CONFIGS.SXSR.taxNodeBps,
+          taxIssuerBps: PROJECT_CONFIGS.SXSR.taxIssuerBps
         }
       },
       timeConfig,
@@ -1865,6 +2518,9 @@ async function main() {
         buyCashIn: usd6(LIVE_ACCEPTANCE_BUY).toString(),
         userBTokenBalance: boughtBalance.toString()
       },
+      localTestEvidence: {
+        ratchet: RATCHET_LOCAL_TEST_EVIDENCE
+      },
       liveAcceptance: progress.liveAcceptance.completed
     },
     transactions: {
@@ -1885,6 +2541,7 @@ async function main() {
         register: curveDeployment.register
       },
       configureTier,
+      configureEconomicPolicy,
       mintUsdGTest: mintReceipts,
       createNodeSaleProject: nodeSaleProject,
       createGraduationProject: tradingProject,
@@ -1904,6 +2561,16 @@ async function main() {
       liveAcceptance: {
         approveRevenueTrade,
         revenueTrade: sxsrTrade.transaction,
+        thetaBuy: {
+          approval: thetaBuy.approval,
+          transaction: thetaBuy.transaction
+        },
+        pledgeNeutrality: {
+          approval: pledgeNeutrality.approval,
+          transaction: pledgeNeutrality.transaction,
+          fullUnpledgeApproval: pledgeNeutrality.fullUnpledge.approval,
+          fullUnpledge: pledgeNeutrality.fullUnpledge.transaction
+        },
         platformRevenueBatch: {
           submit: platformRevenueBatch.submit,
           approve: platformRevenueBatch.approve

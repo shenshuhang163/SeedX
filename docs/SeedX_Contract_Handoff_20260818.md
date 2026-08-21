@@ -1,5 +1,7 @@
 # SeedX 合约 Sepolia Verified Handoff（2026-08-18）
 
+> **历史版本警告**：本文只证明 2026-08-18 的 Curve V1 Sepolia 发布。其地址、hash、曲线参数、46 笔回执和旧 `verify:sepolia` 结论不得用于 2026-08-21 Curve V2。Curve V2 部署前唯一对接口径见 [`SeedX_Curve_V2_Contract_Handoff_20260821.md`](SeedX_Curve_V2_Contract_Handoff_20260821.md)，当前状态为 PREDEPLOYMENT。
+
 ## 状态与范围
 
 本交接说明对应已于 2026-08-18 部署并完成链上校验的 Ethereum Sepolia 合约版本，仅覆盖 Solidity 合约、合约测试、部署/校验脚本、根 ABI 与交接文档。

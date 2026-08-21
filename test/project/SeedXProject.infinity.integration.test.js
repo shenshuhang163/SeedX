@@ -85,14 +85,14 @@ describe("SeedXProject + PancakeInfinityCLGraduationAdapter integration", functi
       sellFeeRate: 20_000,
       profitTaxRate: 100_000,
       minSingleBuy: units("1"),
-      feeFloorBps: 7_000,
-      feeNodeBps: 1_500,
-      feeIssuerBps: 750,
-      feePlatformBps: 750,
-      taxFloorBps: 7_000,
-      taxNodeBps: 1_500,
-      taxIssuerBps: 750,
-      taxPlatformBps: 750,
+    feeFloorBps: 6_000,
+    feeNodeBps: 2_000,
+    feeIssuerBps: 1_000,
+    feePlatformBps: 1_000,
+    taxFloorBps: 6_000,
+    taxNodeBps: 2_000,
+    taxIssuerBps: 1_000,
+    taxPlatformBps: 1_000,
       curveParamsHash
     });
 
@@ -147,7 +147,9 @@ describe("SeedXProject + PancakeInfinityCLGraduationAdapter integration", functi
       expect(await project.projectState()).to.equal(4n);
       expect(await project.reserveCash()).to.equal(0n);
       expect(await project.floorPool()).to.equal(0n);
-      expect(await stable.balanceOf(await project.getAddress())).to.equal(0n);
+      // A single raw unit may remain in high-precision node-reward carry and is claimable
+      // after a later distribution; reserve and floor cash have both migrated exactly.
+      expect(await stable.balanceOf(await project.getAddress())).to.be.lte(1n);
 
       const poolId = await project.graduatedPoolId();
       const position = await adapter.positions(poolId);
@@ -171,10 +173,11 @@ describe("SeedXProject + PancakeInfinityCLGraduationAdapter integration", functi
       const distributed = stableFee + position.stableDust;
       const supplyBeforeCollect = await project.totalSupply();
       const userSupplyBeforeCollect = await project.supplyUserTotal();
+      const projectStableBeforeCollect = await stable.balanceOf(await project.getAddress());
       await expect(project.connect(caller).collectAndDistribute())
         .to.emit(project, "LPFeeDistributed");
       expect((await adapter.positions(poolId)).stableDust).to.equal(0n);
-      expect(await stable.balanceOf(await project.getAddress())).to.equal(distributed);
+      expect(await stable.balanceOf(await project.getAddress())).to.equal(projectStableBeforeCollect + distributed);
       expect(await project.totalSupply()).to.equal(supplyBeforeCollect - tokenFee);
       expect(await project.supplyUserTotal()).to.equal(userSupplyBeforeCollect - tokenFee);
 
@@ -194,10 +197,12 @@ describe("SeedXProject + PancakeInfinityCLGraduationAdapter integration", functi
       await project.connect(platform).claimFees();
       expect(await stable.balanceOf(platform.address) - platformBefore).to.equal(platformPart);
       const nodeRewardRemainder = creatorPart + nodePart - issuerClaimable;
-      expect(await stable.balanceOf(await project.getAddress())).to.equal(nodeRewardRemainder);
+      expect(await stable.balanceOf(await project.getAddress()))
+        .to.equal(projectStableBeforeCollect + nodeRewardRemainder);
 
       await project.connect(caller).collectAndDistribute();
-      expect(await stable.balanceOf(await project.getAddress())).to.equal(nodeRewardRemainder);
+      expect(await stable.balanceOf(await project.getAddress()))
+        .to.equal(projectStableBeforeCollect + nodeRewardRemainder);
     });
   }
 

@@ -4,6 +4,7 @@ const path = require("path");
 const hre = require("hardhat");
 
 const { computeSourceBundleHash } = require("./lib/source-bundle");
+const { ECONOMIC_POLICY } = require("./lib/sepolia-v2");
 
 const { ethers } = hre;
 
@@ -19,7 +20,7 @@ const ALT_TOKEN_PER_NODE = ethers.parseUnits("10", 18);
 const NODE_SALE_DURATION = 45;
 const NODE_VESTING_CLIFF_DURATION = 30 * 24 * 60 * 60;
 const NODE_VESTING_TOTAL_DURATION = 365 * 24 * 60 * 60;
-const PRODUCTION_SCALE_TIER = ethers.id("standard-production-v1");
+const PRODUCTION_SCALE_TIER = ethers.id("standard-production-v2");
 
 function normalizePrivateKey(value) {
   return value.startsWith("0x") ? value : `0x${value}`;
@@ -149,16 +150,16 @@ async function verifyDeployment(provider, deployment, ownerAddress) {
   assertAddress(await platform.platformAdmin(), ownerAddress, "Platform admin");
 
   const productionTier = await platform.scaleTiers(PRODUCTION_SCALE_TIER);
-  assert(productionTier.enabled, "standard-production-v1 tier is not enabled");
+  assert(productionTier.enabled, "standard-production-v2 tier is not enabled");
   assertAddress(
     productionTier.curveTable,
     codeChecks.standardProductionCurveTable.address,
-    "standard-production-v1 curve"
+    "standard-production-v2 curve"
   );
   assertAddress(
     productionTier.graduationAdapter,
     codeChecks.pancakeInfinityCLGraduationAdapter.address,
-    "standard-production-v1 graduation adapter"
+    "standard-production-v2 graduation adapter"
   );
   const curve = await ethers.getContractAt("ChunkedCurveTable", productionTier.curveTable, provider);
   assertEqual(await curve.paramsHash(), productionTier.curveParamsHash, "Production curve params hash");
@@ -315,6 +316,17 @@ async function main() {
     )
   );
   assertEqual(await platform.scaleTierVersion(scaleTier), 1n, "Configured scale-tier version");
+  const setEconomicPolicy = await sendAndWait(
+    "Configure launch-failure tier economic policy",
+    platform.setTierEconomicPolicy(
+      scaleTier,
+      ECONOMIC_POLICY.buyFeeRate,
+      ECONOMIC_POLICY.sellFeeRate,
+      ECONOMIC_POLICY.profitTaxRate,
+      { ...overrides, gasLimit: 500_000n }
+    )
+  );
+  assertEqual(await platform.scaleTierVersion(scaleTier), 2n, "Economic-policy tier version");
 
   const creationFee = await platform.creationFee();
   const ownerFeeMint = await sendAndWait(
@@ -359,20 +371,13 @@ async function main() {
     maxNodesPerAddress: NODE_COUNT,
     altToken: altTokenAddress,
     altTokenPerNode: ALT_TOKEN_PER_NODE,
-    buyFeeRate: 20_000,
-    sellFeeRate: 20_000,
-    profitTaxRate: 100_000,
     minSingleBuy: ethers.parseUnits("1", 18),
-    feeFloorBps: 7000,
-    feeNodeBps: 1500,
-    feeIssuerBps: 750,
-    feePlatformBps: 750,
-    taxFloorBps: 7000,
-    taxNodeBps: 1500,
-    taxIssuerBps: 750,
-    taxPlatformBps: 750,
+    feeNodeBps: ECONOMIC_POLICY.defaultNodeBps,
+    feeIssuerBps: ECONOMIC_POLICY.defaultIssuerBps,
+    taxNodeBps: ECONOMIC_POLICY.defaultNodeBps,
+    taxIssuerBps: ECONOMIC_POLICY.defaultIssuerBps,
     maxCreationFee: creationFee,
-    expectedTierVersion: 1,
+    expectedTierVersion: 2,
     deadline: BigInt(latestBlock.timestamp + 600)
   };
   const projectCreation = await sendAndWait(
@@ -393,6 +398,24 @@ async function main() {
   assertEqual(await project.nodeCount(), NODE_COUNT, "Project node count");
   assertEqual(await project.nodePrice(), NODE_PRICE, "Project node price");
   assertEqual(await project.maxNodesPerAddress(), NODE_COUNT, "Project max nodes per address");
+  const taxPolicy = await project.taxPolicy();
+  assertEqual(await project.buyFeeRate(), BigInt(ECONOMIC_POLICY.buyFeeRate), "Project buy fee");
+  assertEqual(await project.sellFeeRate(), BigInt(ECONOMIC_POLICY.sellFeeRate), "Project sell fee");
+  assertEqual(await project.profitTaxRate(), BigInt(ECONOMIC_POLICY.profitTaxRate), "Project profit tax");
+  assertEqual(await project.feeFloorBps(), BigInt(ECONOMIC_POLICY.floorBps), "Project fee floor split");
+  assertEqual(await project.feePlatformBps(), BigInt(ECONOMIC_POLICY.platformBps), "Project fee platform split");
+  assertEqual(
+    await project.feeNodeBps() + await project.feeIssuerBps(),
+    BigInt(ECONOMIC_POLICY.flexibleBps),
+    "Project fee flexible split"
+  );
+  assertEqual(taxPolicy.floorBps, BigInt(ECONOMIC_POLICY.floorBps), "Project tax floor split");
+  assertEqual(taxPolicy.platformBps, BigInt(ECONOMIC_POLICY.platformBps), "Project tax platform split");
+  assertEqual(
+    taxPolicy.nodeBps + taxPolicy.issuerBps,
+    BigInt(ECONOMIC_POLICY.flexibleBps),
+    "Project tax flexible split"
+  );
   assertEqual(
     await project.nodeSaleDeadline(),
     BigInt((await provider.getBlock(projectCreation.receipt.blockNumber)).timestamp + NODE_SALE_DURATION),
@@ -439,7 +462,8 @@ async function main() {
     tier: {
       id: scaleTier,
       sourceTier: PRODUCTION_SCALE_TIER,
-      version: 1,
+      version: 2,
+      economicPolicy: { ...ECONOMIC_POLICY },
       curveParamsHash: verified.productionTier.curveParamsHash,
       curvePointsHash: verified.productionTier.curvePointsHash,
       fOpen: verified.productionTier.fOpen,
@@ -461,6 +485,7 @@ async function main() {
     transactions: {
       deployAltToken: altDeployment.record,
       configureTier: setTier.record,
+      configureEconomicPolicy: setEconomicPolicy.record,
       mintOwnerCreationFee: ownerFeeMint.record,
       approveOwnerCreationFee: ownerFeeApproval.record,
       mintUserStable: userStableMint.record,

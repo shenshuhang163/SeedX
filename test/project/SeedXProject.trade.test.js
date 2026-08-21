@@ -71,14 +71,14 @@ async function deployTradingFixture(
     sellFeeRate: 20_000,
     profitTaxRate: 100_000,
     minSingleBuy: units("1"),
-    feeFloorBps: 7000,
-    feeNodeBps: 1500,
-    feeIssuerBps: 750,
-    feePlatformBps: 750,
-    taxFloorBps: 7000,
-    taxNodeBps: 1500,
-    taxIssuerBps: 750,
-    taxPlatformBps: 750,
+    feeFloorBps: 6000,
+    feeNodeBps: 2000,
+    feeIssuerBps: 1000,
+    feePlatformBps: 1000,
+    taxFloorBps: 6000,
+    taxNodeBps: 2000,
+    taxIssuerBps: 1000,
+    taxPlatformBps: 1000,
     curveParamsHash: ethers.keccak256(ethers.toUtf8Bytes("standard")),
     ...configOverrides
   };
@@ -120,15 +120,15 @@ describe("SeedXProject trading", function () {
     expect(await project.costBasis(buyer.address)).to.equal(units("100"));
 
     const fee = units("2");
-    expect(await project.claimableFees(issuer.address)).to.equal(fee * 750n / 10000n);
-    expect(await project.claimableFees(platform.address)).to.equal(fee * 750n / 10000n);
+    expect(await project.claimableFees(issuer.address)).to.equal(fee * 1000n / 10000n);
+    expect(await project.claimableFees(platform.address)).to.equal(fee * 1000n / 10000n);
 
     const nodeBalanceBefore = await usdt.balanceOf(node.address);
     await project.connect(node).claimFees();
     expect(await usdt.balanceOf(node.address)).to.be.gt(nodeBalanceBefore);
 
     expect(await project.floorPool()).to.be.gt(units("30000"));
-    expect(await project.reserveCash()).to.equal(units("30000") + units("100") - (fee * 1500n / 10000n) - (fee * 750n / 10000n) - (fee * 750n / 10000n));
+    expect(await project.reserveCash()).to.equal(units("30000") + units("100") - (fee * 2000n / 10000n) - (fee * 1000n / 10000n) - (fee * 1000n / 10000n));
   });
 
   it("sells tokens, charges profit tax, and keeps floor monotonic", async function () {
@@ -186,17 +186,13 @@ describe("SeedXProject trading", function () {
     const { project, buyer, node } = await deployTradingFixture({
       maxNodesPerAddress: 150,
       sellFeeRate: 50_000,
-      profitTaxRate: 300_000,
-      feeFloorBps: 9_999,
-      feeNodeBps: 0,
-      feeIssuerBps: 1,
-      feePlatformBps: 0,
-      taxFloorBps: 10_000,
-      taxNodeBps: 0,
-      taxIssuerBps: 0,
-      taxPlatformBps: 0
+      profitTaxRate: 300_000
     }, flatPrices, true);
     const initialFloor = await project.floorPrice();
+    // R2:initialize 应写入默认阈值 2%(200 bps)
+    expect(await project.ratchetThresholdBps()).to.equal(200);
+    // R1:θ 应由曲线几何推导;本用例为全平曲线,地板面积占比 100%
+    expect(await project.floorAllocationBps()).to.equal(10_000);
     let ratchetEvent;
 
     await network.provider.send("evm_increaseTime", [365 * DAY + 1]);
@@ -224,11 +220,18 @@ describe("SeedXProject trading", function () {
     expect(ratchetEvent.args.oldFloorPrice).to.equal(initialFloor);
     expect(ratchetEvent.args.newFloorPrice).to.equal(await project.floorPrice());
     expect(ratchetEvent.args.newFloorPrice).to.equal(await project.currentPrice());
-    expect(ratchetEvent.args.newFloorPrice).to.be.gte(initialFloor * 120n / 100n);
-    const redeemable = await project.totalSupply() - await project.supplyPledged();
+    // 阈值现为可治理参数(R2)，断言跟随合约取值而非硬编码 20%
+    const thresholdBps = BigInt(await project.ratchetThresholdBps());
+    expect(ratchetEvent.args.newFloorPrice).to.be.gte(
+      initialFloor * (10_000n + thresholdBps) / 10_000n
+    );
+    // 地板按全部已铸币计价，分子含质押应收
+    const supply = await project.totalSupply();
     expect(ratchetEvent.args.floorPool).to.equal(await project.floorPool());
-    expect(ratchetEvent.args.redeemableSupply).to.equal(redeemable);
-    expect(ratchetEvent.args.newFloorPrice).to.equal(await project.floorPool() * units("1") / redeemable);
+    expect(ratchetEvent.args.totalSupplyAtRatchet).to.equal(await project.totalSupply());
+    expect(ratchetEvent.args.newFloorPrice).to.equal(
+      (await project.floorPool() + await project.totalPledgeDebt()) * units("1") / supply
+    );
   });
 
   it("allows large buy, pledge-buy, and sell operations without a supply-percentage limit", async function () {
@@ -329,6 +332,27 @@ describe("SeedXProject trading", function () {
     expect(await project.volume30d()).to.equal(units("200"));
   });
 
+  it("keeps strict floor accounting through a deterministic long buy/sell sequence", async function () {
+    this.timeout(120_000);
+    const { project, buyer } = await deployTradingFixture();
+
+    for (let i = 0; i < 96; i++) {
+      await project.connect(buyer).buy(units("1") + BigInt(i * 137 + 1), 0);
+      if (i % 2 === 1) {
+        const tokenIn = await project.balanceOf(buyer.address) / 11n;
+        await project.connect(buyer).sell(tokenIn, 0);
+      }
+
+      const [pool, reserve, debt, floor, supply] = await Promise.all([
+        project.floorPool(), project.reserveCash(), project.totalPledgeDebt(),
+        project.floorPrice(), project.totalSupply()
+      ]);
+      expect(pool, `strict invariant 4 after step ${i}`).to.be.lte(reserve);
+      expect(pool + debt, `floor commitment after step ${i}`)
+        .to.be.gte(floor * supply / units("1"));
+    }
+  });
+
   it("retains node distribution rounding dust in node claimable fees", async function () {
     const { project, usdt, buyer, node } = await deployTradingFixture();
     const cashIn = units("1") + 301n;
@@ -339,8 +363,8 @@ describe("SeedXProject trading", function () {
     const floorBefore = await project.floorPool();
     const claimableBefore = await project.claimableFees(node.address);
     const fee = (cashIn * 20_000n + 999_999n) / 1_000_000n;
-    const floorPart = fee * 7_000n / 10_000n;
-    const nodePart = fee * 1_500n / 10_000n;
+    const floorPart = fee * 6_000n / 10_000n;
+    const nodePart = fee * 2_000n / 10_000n;
 
     const tx = await project.connect(buyer).buy(cashIn, 0);
     const receipt = await tx.wait();
@@ -364,8 +388,9 @@ describe("SeedXProject trading", function () {
       .withArgs(node.address, claimable);
     expect(await usdt.balanceOf(node.address)).to.equal(nodeBalanceBefore + claimable);
     expect(await project.claimableFees(node.address)).to.equal(0n);
-    expect(await project.floorPool()).to.equal(
-      floorBefore + buyEvent.args.tokenOut * floorPrice / units("1") + floorPart
-    );
+    const supplyAfter = buyEvent.args.totalSupply;
+    const baseline = floorPrice * supplyAfter / units("1")
+      - floorPrice * (supplyAfter - buyEvent.args.tokenOut) / units("1");
+    expect(await project.floorPool()).to.equal(floorBefore + baseline + floorPart);
   });
 });

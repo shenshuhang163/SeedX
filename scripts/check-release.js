@@ -79,12 +79,42 @@ function main() {
   const proposalSnapshotNodeEpochAbi = project.abi.find(
     (item) => item.type === "function" && item.name === "proposalSnapshotNodeEpoch"
   );
+  const floorAllocationBpsAbi = project.abi.find(
+    (item) => item.type === "function" && item.name === "floorAllocationBps"
+  );
+  const ratchetThresholdBpsAbi = project.abi.find(
+    (item) => item.type === "function" && item.name === "ratchetThresholdBps"
+  );
+  const taxPolicyAbi = project.abi.find(
+    (item) => item.type === "function" && item.name === "taxPolicy"
+  );
   const tierAbi = platform.abi.find((item) => item.type === "function" && item.name === "setScaleTier");
   const tierGetterAbi = platform.abi.find(
     (item) => item.type === "function" && item.name === "scaleTiers"
   );
   const tierVersionAbi = platform.abi.find(
     (item) => item.type === "function" && item.name === "scaleTierVersion"
+  );
+  const tierEconomicPolicyAbi = platform.abi.find(
+    (item) => item.type === "function" && item.name === "tierEconomicPolicy"
+  );
+  const setTierEconomicPolicyAbi = platform.abi.find(
+    (item) => item.type === "function" && item.name === "setTierEconomicPolicy"
+  );
+  const tierEconomicPolicyUpdatedAbi = platform.abi.find(
+    (item) => item.type === "event" && item.name === "TierEconomicPolicyUpdated"
+  );
+  const floorRatchetAbi = project.abi.find(
+    (item) => item.type === "event" && item.name === "FloorRatchet"
+  );
+  const floorRatchetSkippedAbi = project.abi.find(
+    (item) => item.type === "event" && item.name === "FloorRatchetSkipped"
+  );
+  const floorPoolReconciledAbi = project.abi.find(
+    (item) => item.type === "event" && item.name === "FloorPoolReconciled"
+  );
+  const ratchetThresholdUpdatedAbi = project.abi.find(
+    (item) => item.type === "event" && item.name === "RatchetThresholdUpdated"
   );
   const graduationVenueAbi = platform.abi.find(
     (item) => item.type === "function" && item.name === "graduationVenue"
@@ -144,6 +174,28 @@ function main() {
       "nodeVestingCliffDuration:uint256,nodeVestingTotalDuration:uint256"
   ) {
     fail("SeedXProject ABI is missing vestingConfig()");
+  }
+  for (const [name, abi] of [
+    ["floorAllocationBps", floorAllocationBpsAbi],
+    ["ratchetThresholdBps", ratchetThresholdBpsAbi]
+  ]) {
+    if (
+      !abi ||
+      abi.inputs.length !== 0 ||
+      abi.outputs.length !== 1 ||
+      abi.outputs[0].type !== "uint16" ||
+      abi.stateMutability !== "view"
+    ) {
+      fail(`SeedXProject ABI is missing ${name}()`);
+    }
+  }
+  if (
+    !taxPolicyAbi ||
+    taxPolicyAbi.inputs.length !== 0 ||
+    taxPolicyAbi.outputs.map((output) => `${output.name}:${output.type}`).join(",") !==
+      "floorBps:uint16,nodeBps:uint16,issuerBps:uint16,platformBps:uint16"
+  ) {
+    fail("SeedXProject ABI is missing taxPolicy()");
   }
   for (const [name, abi] of [
     ["claimableFees", claimableFeesAbi],
@@ -246,12 +298,39 @@ function main() {
     }
   }
   const createComponents = createProjectAbi?.inputs[0]?.components ?? [];
-  for (const field of ["maxNodesPerAddress", "maxCreationFee", "expectedTierVersion", "deadline"]) {
-    if (!createComponents.some((component) => component.name === field)) {
-      fail(`SeedXPlatform createProject ABI is missing ${field}`);
-    }
+  const expectedCreateComponents = [
+    ["tokenName", "string"],
+    ["tokenSymbol", "string"],
+    ["scaleTier", "bytes32"],
+    ["nodeCount", "uint256"],
+    ["nodePrice", "uint256"],
+    ["maxNodesPerAddress", "uint256"],
+    ["altToken", "address"],
+    ["altTokenPerNode", "uint256"],
+    ["minSingleBuy", "uint256"],
+    ["feeNodeBps", "uint16"],
+    ["feeIssuerBps", "uint16"],
+    ["taxNodeBps", "uint16"],
+    ["taxIssuerBps", "uint16"],
+    ["maxCreationFee", "uint256"],
+    ["expectedTierVersion", "uint64"],
+    ["deadline", "uint256"]
+  ];
+  if (
+    createComponents.length !== expectedCreateComponents.length ||
+    createComponents.some(
+      (component, index) =>
+        component.name !== expectedCreateComponents[index][0] ||
+        component.type !== expectedCreateComponents[index][1]
+    )
+  ) {
+    fail("SeedXPlatform createProject ABI does not match the V2 release schema");
   }
-  for (const removed of ["maxSingleBuy", "maxSingleTradeBps", "maxNodePurchaseBps"]) {
+  for (const removed of [
+    "maxSingleBuy",
+    "maxSingleTradeBps",
+    "maxNodePurchaseBps"
+  ]) {
     if (
       initializeComponents.some((component) => component.name === removed) ||
       createComponents.some((component) => component.name === removed)
@@ -259,8 +338,65 @@ function main() {
       fail(`Release tuple still exposes removed field ${removed}`);
     }
   }
+  for (const removed of [
+    "buyFeeRate",
+    "sellFeeRate",
+    "profitTaxRate",
+    "feeFloorBps",
+    "feePlatformBps",
+    "taxFloorBps",
+    "taxPlatformBps"
+  ]) {
+    if (createComponents.some((component) => component.name === removed)) {
+      fail(`SeedXPlatform createProject tuple still exposes admin-owned field ${removed}`);
+    }
+  }
   if (!tierVersionAbi || tierVersionAbi.outputs[0]?.type !== "uint64") {
     fail("SeedXPlatform ABI is missing scaleTierVersion(bytes32)");
+  }
+  if (
+    !setTierEconomicPolicyAbi ||
+    setTierEconomicPolicyAbi.inputs.map((input) => `${input.name}:${input.type}`).join(",") !==
+      "scaleTier:bytes32,buyFeeRate:uint256,sellFeeRate:uint256,profitTaxRate:uint256" ||
+    setTierEconomicPolicyAbi.stateMutability !== "nonpayable"
+  ) {
+    fail("SeedXPlatform ABI is missing setTierEconomicPolicy(bytes32,uint256,uint256,uint256)");
+  }
+  const tierPolicyOutputs = tierEconomicPolicyAbi?.outputs?.[0]?.components ?? [];
+  if (
+    !tierEconomicPolicyAbi ||
+    tierEconomicPolicyAbi.inputs.length !== 1 ||
+    tierEconomicPolicyAbi.inputs[0].type !== "bytes32" ||
+    tierPolicyOutputs.map((output) => `${output.name}:${output.type}`).join(",") !==
+      "buyFeeRate:uint256,sellFeeRate:uint256,profitTaxRate:uint256"
+  ) {
+    fail("SeedXPlatform ABI is missing tierEconomicPolicy(bytes32)");
+  }
+  if (
+    tierEconomicPolicyUpdatedAbi?.inputs
+      ?.map((input) => `${input.name}:${input.type}`)
+      .join(",") !==
+      "scaleTier:bytes32,buyFeeRate:uint256,sellFeeRate:uint256,profitTaxRate:uint256,version:uint64"
+  ) {
+    fail("SeedXPlatform ABI is missing TierEconomicPolicyUpdated");
+  }
+  if (
+    floorRatchetAbi?.inputs
+      ?.map((input) => `${input.name}:${input.type}`)
+      .join(",") !==
+      "oldFloorPrice:uint256,newFloorPrice:uint256,floorPool:uint256,totalSupplyAtRatchet:uint256" ||
+    floorRatchetSkippedAbi?.inputs
+      ?.map((input) => `${input.name}:${input.type}`)
+      .join(",") !==
+      "floorPrice:uint256,candidateFloorPrice:uint256,floorPool:uint256,totalSupplyAtRatchet:uint256" ||
+    floorPoolReconciledAbi?.inputs
+      ?.map((input) => `${input.name}:${input.type}`)
+      .join(",") !== "excess:uint256" ||
+    ratchetThresholdUpdatedAbi?.inputs
+      ?.map((input) => `${input.name}:${input.type}`)
+      .join(",") !== "oldThresholdBps:uint16,newThresholdBps:uint16"
+  ) {
+    fail("SeedXProject ABI is missing V2 ratchet events");
   }
   if (!graduationVenueAbi || graduationVenueAbi.outputs[0]?.type !== "uint8") {
     fail("SeedXPlatform ABI is missing graduationVenue()");

@@ -1,5 +1,7 @@
 # Requirements Document
 
+> Curve V2 normative revision: **2026-08-21 PREDEPLOYMENT**. 前后端必须等待同一最终 source bundle 导出的 ABI 与 Sepolia manifest；不得沿用 2026-08-18 地址、hash、起始区块或 verifier 结论。
+
 ## Introduction
 
 本需求定义**基于 BSC 的 Token 发射平台（Launchpad Platform）**，作为调用样板 Token 模板（参见 `bsc-ana-token-template`）生成单个 Token 项目实例的运营层。
@@ -48,7 +50,7 @@
 
 #### Acceptance Criteria
 
-1. WHEN 用户在项目创建页面填写所有必需参数（参见 token-template 的 Requirement 1），THE Platform SHALL 在提交前显示参数预览页面，包括 Scale_Tier 测算结果（参见 token-template 的 Requirement 14）。其中创建表单 SHALL 显式提供「附带锁仓」可选项：`alt_token_address`（其他 Token 合约地址，留空 = 不启用）与 `alt_token_per_node`（每节点附带托管的其他 Token 数量）；参数预览 SHALL 展示是否启用附带锁仓、其他 Token 地址/符号、每节点附带数量，并提示该其他 Token 不参与节点定价、随节点释放节奏返还。
+1. WHEN 用户填写项目创建页面，THE Platform SHALL 展示 Scale_Tier 测算、只读 `tierEconomicPolicy`（默认 3%/5%/20%，实际以链上为准）、固定 fee/tax `floor=6000` 与 `platform=1000`，并只允许用户编辑 fee/tax 各自的 `nodeBps/issuerBps`。`0/0` SHALL 明确显示为默认 `2000/1000`；其他组合提交前必须以整数 bps 校验合计 3000。附带锁仓 `alt_token_address/alt_token_per_node`、节点参数与风险预览继续保留。
 2. WHEN 用户提交创建请求，THE Platform SHALL 校验：(a) 用户钱包余额 ≥ 100 USDC + Gas 费用；(b) Token 符号在全平台未被任何已创建且未废弃的项目占用；(c) `msg.sender` 必须为 EOA（普通钱包地址，code.length == 0）。
 3. IF 创建请求任一校验失败，THEN THE Platform SHALL 拒绝提交并返回指示具体失败原因的错误，且不部署任何合约、不扣除任何 USDC。
 4. WHEN 创建请求通过校验，THE Platform SHALL 发起一笔原子交易：(a) 从用户钱包转 100 USDC 到 Platform_Multisig；(b) 调用 Token 模板的 `createProject()` 接口（该接口内部部署 Token 项目合约实例并将 issuer 地址永久固化为 `msg.sender`，参见 token-template Requirement 1）；(c) 触发 Token 项目合约进入 `node_sale` 状态。
@@ -56,7 +58,8 @@
 6. THE Platform SHALL 在项目创建成功后向 `Project_Status_Feed` 推送一条 `ProjectCreated` 消息，事件负载包含项目合约地址、Token 名称、Token 符号、Scale_Tier、Issuer 地址。
 7. THE Project_Creation_Fee 初始值为 100 USDC，由 Platform_Multisig 通过多签流程调整（发起 → 收集签名 → 阈值满足后生效）；调整后的新费用对后续所有项目创建立即生效，已创建的项目不受影响。
 8. THE Platform SHALL 不限制单一地址的项目创建数量，同一地址可创建多个项目。
-9. WHEN 用户签名 `createProject()` 交易，THE Platform SHALL 在 calldata 中包含用户接受的 `maxCreationFee`、签名时读取的 `expectedTierVersion` 和交易 `deadline`；IF 实际创建费高于上限、档位版本已变化或交易已过期，THEN THE Platform SHALL 回滚整笔创建交易。每次 `setScaleTier()` 成功执行均 SHALL 递增该档位版本，包括相同参数重写或停用档位。
+9. WHEN 用户签名 `createProject()` 交易，THE Platform SHALL 在 calldata 中包含用户接受的 `maxCreationFee`、签名时读取的 `expectedTierVersion` 和 `deadline`；IF 实际创建费高于上限、Tier version 已变化或交易已过期，THEN SHALL 回滚。`setScaleTier()` 与 `setTierEconomicPolicy()` 每次成功均递增该 Tier version，因此管理员费率更新可使尚未提交的创建请求失效，但不会改变已创建 Project。
+10. 前后端 SHALL 严格按最终 ABI 编码 `CreateProjectParams`：`tokenName, tokenSymbol, scaleTier, nodeCount, nodePrice, maxNodesPerAddress, altToken, altTokenPerNode, minSingleBuy, feeNodeBps, feeIssuerBps, taxNodeBps, taxIssuerBps, maxCreationFee, expectedTierVersion, deadline`。tuple 不再包含买/卖/盈利税率或 floor/platform 比例；不得沿用旧 DTO、旧 selector 或旧字段顺序。
 
 ### Requirement 3：项目目录与详情
 
@@ -69,7 +72,7 @@
 3. THE Platform SHALL 支持按 Token 符号或名称的关键字搜索项目。
 4. WHEN 用户点击项目进入详情页，THE Platform SHALL 展示本 spec Requirement 12 中定义的全部核心指标（Token 总数量、市场价、地板价、流通市值、FDV、地板市值），以及 Requirement 12 中的转账风险提示与质押加仓 unlock_cost 估算入口。
 5. THE Platform SHALL 在项目详情页提供操作入口：`subscribeNode`（节点认购，仅 `node_sale` 状态可用）、买入、卖出、质押加仓、解除质押、`claim_unlocked`、`claim_fees`、`claim_taxes`、`lock_node`（参见 token-template）。WHEN 该项目启用附带锁仓（`alt_token_address != 零地址`）且用户发起 `subscribeNode`，THE Platform SHALL 在认购流程中先引导用户对其他 Token 合约执行 `approve`（额度 ≥ `认购份数 × alt_token_per_node`），再在同一认购交易内连同 USDC 一并存入应附带的其他 Token；并在确认页展示本次需支付的 USDC 金额与需附带存入的其他 Token 数量。
-6. THE Platform SHALL 在项目详情页展示治理入口：当前活跃提案列表、投票 UI（按 token-template Requirement 12）、Timelock 倒计时。
+6. THE Platform SHALL 在项目详情页展示治理入口、投票 UI 与 Timelock 倒计时；创建提案表单只开放 `paramId=5/8/10/11/12`，其中 10/11 仅 Graduated，1-4/6/7/9 不得展示或提交。5/8 输入的是 issuer bps，页面实时派生 node=`3000-issuer`。
 7. THE Platform SHALL 在项目详情页展示历史记录索引：节点购买记录、节点释放记录、买卖交易记录、质押/解锁记录、治理提案记录、毕业相关事件，每条记录附带交易哈希。
 
 ### Requirement 4：积分系统
@@ -137,10 +140,10 @@
 
 1. THE Platform SHALL 维护以下平台级可调参数，分为两类管理方式：
    - **多签管理（涉及资金流向）**：`项目创建费`（初始 100 USDC），由 Platform_Multisig 通过多签流程调整。
-   - **platformAdmin 链上管理（不直接转移资金）**：`Scale_Tier` 的曲线、节点数量/价格范围和时间参数，由 `platformAdmin` 调用 `setScaleTier()` 配置。平台可新增档位；用户只能选择已启用档位。单地址节点认购上限不属于 Tier 参数，由 issuer 在创建请求中提交 `maxNodesPerAddress`。
-2. WHEN 项目创建时，THE Platform SHALL 从链上 Scale_Tier 读取当前曲线与时间参数并复制到新 Project 固化；同时校验 issuer 提交的 `1 ≤ maxNodesPerAddress ≤ nodeCount`，并把该绝对节点数上限永久固化。后续档位修改不得追溯影响已创建项目。
+   - **platformAdmin 链上管理（不直接转移资金）**：`Scale_Tier` 的曲线、节点数量/价格范围和时间参数由 `setScaleTier()` 配置；该 Tier 的买入费率、卖出费率、盈利税率由 `setTierEconomicPolicy()` 配置。费率 fallback 默认 3%/5%/20%，仅影响之后创建的 Project。单地址节点认购上限仍由 issuer 提交 `maxNodesPerAddress`。
+2. WHEN 项目创建时，THE Platform SHALL 从链上 Tier 读取当前曲线、时间和 economic policy 并复制到新 Project 固化；校验 `1≤maxNodesPerAddress≤nodeCount` 与 `nodeCount×nodePrice=30,000×stableUnit`。后续 Tier/费率修改不得追溯影响存量 Project。
 3. WHEN Platform_Multisig 调整项目创建费，THE Platform SHALL 发出 `CreationFeeUpdated(oldFee,newFee)`；实际生效时间由事件区块时间确定。
-4. WHEN platformAdmin 变更档位时，THE Platform SHALL 发出完整的 `ScaleTierUpdated` 事件，后端以链上事件作为审计变更日志。
+4. WHEN platformAdmin 变更档位时 SHALL 发出 `ScaleTierUpdated`；变更 economic policy 时 SHALL 发出 `TierEconomicPolicyUpdated`；两者都 SHALL 发出/对应新的 `ScaleTierVersionUpdated`，后端以事件作为审计日志并刷新创建缓存。
 
 ### Requirement 9：发行人地址（Issuer）
 
@@ -171,7 +174,7 @@
 
 #### Acceptance Criteria
 
-1. WHEN 用户在前端发起任一合约写操作（subscribeNode、其他 Token approve、买入、卖出、质押加仓、解锁、lock_node、claim_*、propose、vote、execute、createProject、graduate），THE Platform SHALL 调用用户连接的钱包发起链上交易，由用户钱包支付 BSC Gas 费用。
+1. WHEN 用户在前端发起任一合约写操作（subscribeNode、其他 Token approve、买入、卖出、质押加仓、解锁、lockNode、claim_*、createProposal、vote、tallyVotes、executeProposal、createProject、毕业相关调用），THE Platform SHALL 调用用户连接的钱包发起链上交易，由用户钱包支付 Gas。
 2. THE Platform SHALL 不提供任何 gasless / meta-transaction / 代付 gas 机制；MVP 阶段所有合约调用 gas 由用户自行承担。
 3. THE Platform SHALL 在每次发起合约调用前，于前端展示交易摘要（操作类型、关键参数、预估 gas 费用），用户必须显式确认后再调用钱包签名。
 4. WHEN 链上交易被提交，THE Platform SHALL 跟踪该交易的链上状态（pending / confirmed / failed），并在前端实时显示进度。
@@ -183,8 +186,9 @@
 
 #### Acceptance Criteria
 
-1. WHEN 用户访问任一 Project 详情页，THE Platform SHALL 在 2 秒内同时展示以下核心指标：`Token 总数量`（按构成展示 `S_user_total + S_node + S_pledged = S_total`）、`市场价 P`、`地板价 F`、`流通市值`（`P × S_user_total`）、`FDV`（`P × S_total`）、`最低地板承诺`（`F × S_redeemable`）和实际 `Floor_Pool`；自动棘轮前 `Floor_Pool` 可包含尚未达到 20% 阈值的 buffer，因此二者不强制相等。
+1. WHEN 用户访问任一 Project 详情页，THE Platform SHALL 展示 `S_user_total+S_node+S_pledged=S_total`、P、F、流通市值、FDV、`Floor_Pool`、`totalPledgeDebt`、`Floor_Pool+totalPledgeDebt` 对 `F×S_total` 的覆盖，以及 `R_cash+totalPledgeDebt` 对完整有效曲线面积的覆盖；不得继续把 `F×S_redeemable` 当成 Curve V2 核心承诺。页面还 SHALL 读取 `floorAllocationBps`（canonical V2 为 3482）和 `ratchetThresholdBps`（默认 200），并明确 3482 是曲线侧资金比例、fee/tax 地板 6000 是另一规则。
 2. WHEN 用户发起 Token 转账且尚未点击最终确认，THE Platform SHALL 以模态弹窗强制展示提示文案："接收地址收到 Token 后，该部分 Token 的成本价将按 0 计算，未来卖出时将按全部收入收取盈利税"，并要求用户勾选确认复选框后方可启用确认按钮。
 3. IF 用户未勾选 Criterion 2 中的确认复选框，THEN THE Platform SHALL 保持确认按钮禁用状态并拒绝提交转账请求。
 4. WHEN 用户发起质押加仓且进入确认步骤，THE Platform SHALL 展示本次新增 `borrowed`、本次新增 `user_pay`，并提示："旧 Token 将被锁定；解除时按用户聚合借款本金和解除数量比例偿还，体现借多少还多少。该成本与质押时或解除时的 F、其他用户活动无关。"。
-5. WHEN 用户发起解除质押，THE Platform SHALL 实时读取 `pledge_debt[user]` 与 `S_pledged[user]`，按 `unlock_cost = ceil(pledge_debt[user] × C / S_pledged[user])` 展示本次应还本金（保留 2 位小数）。IF 估算无法在 2 秒内获取，THEN THE Platform SHALL 禁用确认按钮并展示错误提示，且不提交解除质押请求。
+5. WHEN 用户发起解除质押，THE Platform SHALL 通过 `pledgePosition(user)` 读取 amount/debt/costBasis，并按 `unlock_cost=ceil(debt×C/amount)` 展示本次应还本金。Curve V2 还款把债权一比一转换回现金，不应再展示“等待 Market_Pool buffer 后解锁”的旧提示。IF 估算无法获取，THEN 禁用确认按钮且不提交。
+6. WHEN 后端索引到 `FloorPoolReconciled(excess)`，THE Platform SHALL 将其记录为 sell 内部的偿付证明后记账重分类，而不是失败交易或可接受的 dust 偏差；监控 SHALL 复核该笔提交态 `Floor_Pool<=R_cash`。前后端不得按点数、交易次数或固定数值实现 reconciliation tolerance。

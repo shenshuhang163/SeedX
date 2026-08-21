@@ -2,6 +2,7 @@ const { expect } = require("chai");
 const { ethers } = require("hardhat");
 const { deploySeedXProject } = require("../helpers/deploySeedXProject");
 const { mineHookSalt } = require("../../scripts/lib/uniswap-v4-hook");
+const { standardProductionCurve } = require("../../scripts/lib/curve");
 
 const DAY = 24 * 60 * 60;
 
@@ -11,6 +12,30 @@ function units(value) {
 
 function usd6(value) {
   return ethers.parseUnits(value, 6);
+}
+
+function interpolateCurvePoints(supplies, prices) {
+  const pointCount = 513;
+  const expandedSupplies = [];
+  const expandedPrices = [];
+  const maxSupply = supplies[supplies.length - 1];
+  let segment = 0;
+
+  for (let index = 0; index < pointCount; index++) {
+    const supply = index === pointCount - 1
+      ? maxSupply
+      : maxSupply * BigInt(index) / BigInt(pointCount - 1);
+    while (segment + 1 < supplies.length - 1 && supply > supplies[segment + 1]) segment++;
+    const leftSupply = supplies[segment];
+    const rightSupply = supplies[segment + 1];
+    const leftPrice = prices[segment];
+    const rightPrice = prices[segment + 1];
+    expandedSupplies.push(supply);
+    expandedPrices.push(
+      leftPrice + (rightPrice - leftPrice) * (supply - leftSupply) / (rightSupply - leftSupply)
+    );
+  }
+  return { supplies: expandedSupplies, prices: expandedPrices };
 }
 
 async function deployPlatformInfrastructure() {
@@ -44,8 +69,27 @@ async function deployUniswapInfrastructure() {
 }
 
 async function registerCurve(registry, paramsHash, supplies, prices) {
-  await registry.register(paramsHash, supplies, prices, false);
-  return ethers.getContractAt("CurveTable", await registry.tableByParamsHash(paramsHash));
+  const builder = registry.runner;
+  const builderAddress = await builder.getAddress();
+  const receipt = await (
+    await registry.createProductionCurve(paramsHash, builderAddress)
+  ).wait();
+  const event = receipt.logs
+    .map((log) => registry.interface.parseLog(log))
+    .find((parsed) => parsed.name === "ProductionCurveCreated");
+  const curve = await ethers.getContractAt("ChunkedCurveTable", event.args.table);
+  const points = supplies.length === 513
+    ? { supplies, prices }
+    : interpolateCurvePoints(supplies, prices);
+  for (let start = 0; start < points.supplies.length; start += 64) {
+    await curve.connect(builder).appendPoints(
+      points.supplies.slice(start, start + 64),
+      points.prices.slice(start, start + 64)
+    );
+  }
+  await curve.connect(builder).finalize();
+  await registry.registerProductionCurve(await curve.getAddress());
+  return curve;
 }
 
 async function deployPlatformFixture(overrides = {}) {
@@ -56,11 +100,12 @@ async function deployPlatformFixture(overrides = {}) {
 
   const infrastructure = await deployPlatformInfrastructure();
   const curveParamsHash = ethers.id("standard");
+  const curvePoints = standardProductionCurve(units("1"), units("1"));
   const curve = await registerCurve(
     infrastructure.registry,
     curveParamsHash,
-    [units("0"), units("30000000"), units("40000000"), units("100000000"), units("300000000")],
-    [units("0.001"), units("0.001"), units("0.002"), units("0.01"), units("0.01")]
+    curvePoints.supplies,
+    curvePoints.prices
   );
   const curvePointsHash = await curve.pointsHash();
 
@@ -144,23 +189,23 @@ function projectParams(overrides = {}) {
     maxNodesPerAddress: 100,
     altToken: ethers.ZeroAddress,
     altTokenPerNode: 0,
-    buyFeeRate: 20_000,
-    sellFeeRate: 20_000,
-    profitTaxRate: 100_000,
     minSingleBuy: units("1"),
-    feeFloorBps: 7000,
-    feeNodeBps: 1500,
-    feeIssuerBps: 750,
-    feePlatformBps: 750,
-    taxFloorBps: 7000,
-    taxNodeBps: 1500,
-    taxIssuerBps: 750,
-    taxPlatformBps: 750,
+    feeNodeBps: 2000,
+    feeIssuerBps: 1000,
+    taxNodeBps: 2000,
+    taxIssuerBps: 1000,
     maxCreationFee: units("100"),
     expectedTierVersion: 1,
     deadline: ethers.MaxUint256,
     ...overrides
   };
+}
+
+function platformCreateFields(fixture) {
+  return fixture.platform.interface
+    .getFunction("createProject")
+    .inputs[0]
+    .components.map((component) => component.name);
 }
 
 describe("SeedXPlatform", function () {
@@ -255,6 +300,14 @@ describe("SeedXPlatform", function () {
     expect(await project.graduationNotice()).to.equal(7 * DAY);
     expect(await project.graduationVolumeWindow()).to.equal(30 * DAY);
     expect(await project.curveParamsHash()).to.equal(curveParamsHash);
+    expect(await project.buyFeeRate()).to.equal(30_000n);
+    expect(await project.sellFeeRate()).to.equal(50_000n);
+    expect(await project.profitTaxRate()).to.equal(200_000n);
+    expect(await project.feeFloorBps()).to.equal(6000n);
+    expect(await project.feeNodeBps()).to.equal(2000n);
+    expect(await project.feeIssuerBps()).to.equal(1000n);
+    expect(await project.feePlatformBps()).to.equal(1000n);
+    expect(await project.taxPolicy()).to.deep.equal([6000n, 2000n, 1000n, 1000n]);
     const creationBlock = await ethers.provider.getBlock(receipt.blockNumber);
     expect(await project.nodeSaleDeadline()).to.equal(BigInt(creationBlock.timestamp + 7 * DAY));
   });
@@ -265,11 +318,12 @@ describe("SeedXPlatform", function () {
     const stable = await SixDecimal.deploy();
     const infrastructure = await deployPlatformInfrastructure();
     const curveParamsHash = ethers.id("usd6-standard");
+    const curvePoints = standardProductionCurve(units("1"), usd6("1"));
     const curve = await registerCurve(
       infrastructure.registry,
       curveParamsHash,
-      [units("0"), units("30000000"), units("40000000"), units("100000000"), units("300000000")],
-      [usd6("0.001"), usd6("0.001"), usd6("0.002"), usd6("0.01"), usd6("0.01")]
+      curvePoints.supplies,
+      curvePoints.prices
     );
     const { project: implementation } = await deploySeedXProject();
     const Platform = await ethers.getContractFactory("SeedXPlatform");
@@ -410,17 +464,123 @@ describe("SeedXPlatform", function () {
     }))).to.be.revertedWithCustomError(platform, "ScaleTierChanged");
   });
 
-  it("rejects fee splits that cannot derive a valid graduation LP split", async function () {
+  it("lets only the platform admin update a tier policy and invalidates stale creation signatures", async function () {
+    const { platform, platformAdmin, issuer, other, scaleTier } = await deployPlatformFixture();
+
+    const defaults = await platform.tierEconomicPolicy(scaleTier);
+    expect(defaults.buyFeeRate).to.equal(30_000n);
+    expect(defaults.sellFeeRate).to.equal(50_000n);
+    expect(defaults.profitTaxRate).to.equal(200_000n);
+
+    await expect(platform.connect(other).setTierEconomicPolicy(scaleTier, 10_000, 20_000, 30_000))
+      .to.be.revertedWithCustomError(platform, "Unauthorized");
+    await expect(platform.connect(platformAdmin).setTierEconomicPolicy(
+      ethers.id("missing-tier"),
+      10_000,
+      20_000,
+      30_000
+    )).to.be.revertedWithCustomError(platform, "ScaleTierNotEnabled");
+
+    await expect(platform.connect(platformAdmin).setTierEconomicPolicy(
+      scaleTier,
+      10_000,
+      20_000,
+      30_000
+    ))
+      .to.emit(platform, "TierEconomicPolicyUpdated")
+      .withArgs(scaleTier, 10_000, 20_000, 30_000, 2)
+      .and.to.emit(platform, "ScaleTierVersionUpdated")
+      .withArgs(scaleTier, 2);
+    expect(await platform.scaleTierVersion(scaleTier)).to.equal(2n);
+
+    await expect(platform.connect(issuer).createProject(projectParams({ scaleTier })))
+      .to.be.revertedWithCustomError(platform, "ScaleTierChanged");
+  });
+
+  it("snapshots updated tier economics into new projects without changing existing projects", async function () {
+    const { platform, platformAdmin, issuer, scaleTier } = await deployPlatformFixture();
+    await platform.connect(issuer).createProject(projectParams({ scaleTier, tokenSymbol: "OLD" }));
+    const oldProject = await ethers.getContractAt(
+      "SeedXProject",
+      await platform.projectBySymbol(ethers.id("OLD"))
+    );
+
+    await platform.connect(platformAdmin).setTierEconomicPolicy(scaleTier, 10_000, 20_000, 30_000);
+    await platform.connect(issuer).createProject(projectParams({
+      scaleTier,
+      tokenSymbol: "NEW",
+      expectedTierVersion: 2
+    }));
+    const newProject = await ethers.getContractAt(
+      "SeedXProject",
+      await platform.projectBySymbol(ethers.id("NEW"))
+    );
+
+    expect(await oldProject.buyFeeRate()).to.equal(30_000n);
+    expect(await oldProject.sellFeeRate()).to.equal(50_000n);
+    expect(await oldProject.profitTaxRate()).to.equal(200_000n);
+    expect(await newProject.buyFeeRate()).to.equal(10_000n);
+    expect(await newProject.sellFeeRate()).to.equal(20_000n);
+    expect(await newProject.profitTaxRate()).to.equal(30_000n);
+  });
+
+  it("rejects flexible fee and tax shares unless each pair totals exactly 30%", async function () {
     const { platform, issuer, scaleTier } = await deployPlatformFixture();
-    const invalidFeeSplits = [
-      { feeFloorBps: 10_000, feeNodeBps: 0, feeIssuerBps: 0, feePlatformBps: 0 },
-      { feeFloorBps: 5_000, feeNodeBps: 4_550, feeIssuerBps: 200, feePlatformBps: 250 }
+    const invalidSplits = [
+      { feeNodeBps: 2000, feeIssuerBps: 999 },
+      { feeNodeBps: 0, feeIssuerBps: 1000 },
+      { taxNodeBps: 2001, taxIssuerBps: 1000 },
+      { taxNodeBps: 1000, taxIssuerBps: 1999 }
     ];
 
-    for (const feeSplit of invalidFeeSplits) {
-      await expect(platform.connect(issuer).createProject(projectParams({ scaleTier, ...feeSplit })))
+    for (const split of invalidSplits) {
+      await expect(platform.connect(issuer).createProject(projectParams({ scaleTier, ...split })))
         .to.be.revertedWithCustomError(platform, "InvalidConfig");
     }
+  });
+
+  it("defaults 0/0 flexible shares and accepts the inclusive user-adjustable boundaries", async function () {
+    const { platform, issuer, scaleTier } = await deployPlatformFixture({ creationFee: 0 });
+    const accepted = [
+      ["DEFAULT", { feeNodeBps: 0, feeIssuerBps: 0, taxNodeBps: 0, taxIssuerBps: 0 }, 2000n, 1000n, 2000n, 1000n],
+      ["NODEMAX", { feeNodeBps: 3000, feeIssuerBps: 0, taxNodeBps: 3000, taxIssuerBps: 0 }, 3000n, 0n, 3000n, 0n],
+      ["ISSUERMAX", { feeNodeBps: 0, feeIssuerBps: 3000, taxNodeBps: 0, taxIssuerBps: 3000 }, 0n, 3000n, 0n, 3000n]
+    ];
+
+    for (const [tokenSymbol, split, feeNode, feeIssuer, taxNode, taxIssuer] of accepted) {
+      await platform.connect(issuer).createProject(projectParams({ tokenSymbol, scaleTier, ...split }));
+      const project = await ethers.getContractAt(
+        "SeedXProject",
+        await platform.projectBySymbol(ethers.id(tokenSymbol))
+      );
+      expect(await project.feeFloorBps()).to.equal(6000n);
+      expect(await project.feeNodeBps()).to.equal(feeNode);
+      expect(await project.feeIssuerBps()).to.equal(feeIssuer);
+      expect(await project.feePlatformBps()).to.equal(1000n);
+      expect(await project.taxPolicy()).to.deep.equal([6000n, taxNode, taxIssuer, 1000n]);
+    }
+  });
+
+  it("does not expose fixed shares or platform-controlled rates in CreateProjectParams", async function () {
+    const fields = platformCreateFields(await deployPlatformFixture());
+    expect(fields).to.deep.equal([
+      "tokenName",
+      "tokenSymbol",
+      "scaleTier",
+      "nodeCount",
+      "nodePrice",
+      "maxNodesPerAddress",
+      "altToken",
+      "altTokenPerNode",
+      "minSingleBuy",
+      "feeNodeBps",
+      "feeIssuerBps",
+      "taxNodeBps",
+      "taxIssuerBps",
+      "maxCreationFee",
+      "expectedTierVersion",
+      "deadline"
+    ]);
   });
 
   it("rejects contract callers and non-contract alt tokens during project creation", async function () {
@@ -705,14 +865,11 @@ describe("SeedXPlatform", function () {
     expect(await eightDecimalPlatform.nodeRaiseTarget()).to.equal(30_000n * 10n ** 8n);
   });
 
-  it("enforces project name, minimum buy, and fee granularity at the factory", async function () {
+  it("enforces project name and minimum buy at the factory", async function () {
     const { platform, issuer, scaleTier } = await deployPlatformFixture();
     const invalidParams = [
       { tokenName: "X".repeat(33) },
-      { minSingleBuy: units("0.5") },
-      { buyFeeRate: 0 },
-      { sellFeeRate: 101 },
-      { profitTaxRate: 100_001 }
+      { minSingleBuy: units("0.5") }
     ];
 
     for (const overrides of invalidParams) {

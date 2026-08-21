@@ -18,6 +18,15 @@ contract SeedXPlatform {
     uint8 public constant GRADUATION_VENUE_PANCAKE_INFINITY = 0;
     uint8 public constant GRADUATION_VENUE_UNISWAP_V4 = 1;
     uint256 public constant NODE_RAISE_TARGET_UNITS = 30_000;
+    uint256 public constant PRODUCTION_CURVE_POINT_COUNT = 513;
+    uint256 public constant DEFAULT_BUY_FEE_RATE = 30_000;
+    uint256 public constant DEFAULT_SELL_FEE_RATE = 50_000;
+    uint256 public constant DEFAULT_PROFIT_TAX_RATE = 200_000;
+    uint16 public constant FIXED_FLOOR_BPS = 6_000;
+    uint16 public constant FIXED_PLATFORM_BPS = 1_000;
+    uint16 public constant FLEXIBLE_SPLIT_BPS = 3_000;
+    uint16 public constant DEFAULT_NODE_BPS = 2_000;
+    uint16 public constant DEFAULT_ISSUER_BPS = 1_000;
 
     struct ScaleTierConfig {
         address curveTable;
@@ -42,6 +51,12 @@ contract SeedXPlatform {
         bool enabled;
     }
 
+    struct TierEconomicPolicy {
+        uint256 buyFeeRate;
+        uint256 sellFeeRate;
+        uint256 profitTaxRate;
+    }
+
     struct CreateProjectParams {
         string tokenName;
         string tokenSymbol;
@@ -51,18 +66,11 @@ contract SeedXPlatform {
         uint256 maxNodesPerAddress;
         address altToken;
         uint256 altTokenPerNode;
-        uint256 buyFeeRate;
-        uint256 sellFeeRate;
-        uint256 profitTaxRate;
         uint256 minSingleBuy;
-        uint16 feeFloorBps;
         uint16 feeNodeBps;
         uint16 feeIssuerBps;
-        uint16 feePlatformBps;
-        uint16 taxFloorBps;
         uint16 taxNodeBps;
         uint16 taxIssuerBps;
-        uint16 taxPlatformBps;
         uint256 maxCreationFee;
         uint64 expectedTierVersion;
         uint256 deadline;
@@ -84,6 +92,7 @@ contract SeedXPlatform {
 
     mapping(bytes32 => ScaleTierConfig) public scaleTiers;
     mapping(bytes32 => uint64) public scaleTierVersion;
+    mapping(bytes32 => TierEconomicPolicy) private _tierEconomicPolicies;
     mapping(bytes32 => bytes32) public curveCodeHashByTier;
     mapping(bytes32 => address) public projectBySymbol;
     address[] public allProjects;
@@ -112,6 +121,13 @@ contract SeedXPlatform {
         bool enabled
     );
     event ScaleTierVersionUpdated(bytes32 indexed scaleTier, uint64 version);
+    event TierEconomicPolicyUpdated(
+        bytes32 indexed scaleTier,
+        uint256 buyFeeRate,
+        uint256 sellFeeRate,
+        uint256 profitTaxRate,
+        uint64 version
+    );
     event CreationFeeUpdated(uint256 oldFee, uint256 newFee);
     event ProjectCreated(
         address indexed project,
@@ -185,7 +201,7 @@ contract SeedXPlatform {
                 || curveRegistry_.code.length == 0
         ) revert InvalidConfig();
         uint8 stableDecimals_ = IERC20Metadata(stableToken_).decimals();
-        if (stableDecimals_ > 18) revert InvalidConfig();
+        if (stableDecimals_ < 6 || stableDecimals_ > 18) revert InvalidConfig();
 
         address adapter;
         if (graduationVenue_ == GRADUATION_VENUE_PANCAKE_INFINITY) {
@@ -272,8 +288,8 @@ contract SeedXPlatform {
                 ICurveTable(curveTable).paramsHash() != curveParamsHash ||
                 ICurveTable(curveTable).pointsHash() != curvePointsHash ||
                 ICurveTable(curveTable).rawPriceAtSupply(0) != fOpen ||
-                (ICurveTable(curveTable).productionTable()
-                    && ICurveTable(curveTable).pointCount() < 513)
+                !ICurveTable(curveTable).productionTable() ||
+                ICurveTable(curveTable).pointCount() != PRODUCTION_CURVE_POINT_COUNT
             ) revert InvalidConfig();
             _validateLaunchFeasibility(curveTable, fOpen, defaultNodeCount, defaultNodePrice);
             curveCodeHashByTier[scaleTier] = curveTable.codehash;
@@ -332,6 +348,38 @@ contract SeedXPlatform {
         emit ScaleTierVersionUpdated(scaleTier, version);
     }
 
+    function setTierEconomicPolicy(
+        bytes32 scaleTier,
+        uint256 buyFeeRate,
+        uint256 sellFeeRate,
+        uint256 profitTaxRate
+    ) external onlyPlatformAdmin {
+        if (!scaleTiers[scaleTier].enabled) revert ScaleTierNotEnabled();
+        _validateTierEconomicPolicy(buyFeeRate, sellFeeRate, profitTaxRate);
+
+        _tierEconomicPolicies[scaleTier] = TierEconomicPolicy({
+            buyFeeRate: buyFeeRate,
+            sellFeeRate: sellFeeRate,
+            profitTaxRate: profitTaxRate
+        });
+        uint64 version = scaleTierVersion[scaleTier] + 1;
+        scaleTierVersion[scaleTier] = version;
+
+        emit TierEconomicPolicyUpdated(scaleTier, buyFeeRate, sellFeeRate, profitTaxRate, version);
+        emit ScaleTierVersionUpdated(scaleTier, version);
+    }
+
+    function tierEconomicPolicy(bytes32 scaleTier) public view returns (TierEconomicPolicy memory policy) {
+        policy = _tierEconomicPolicies[scaleTier];
+        if (policy.buyFeeRate == 0) {
+            policy = TierEconomicPolicy({
+                buyFeeRate: DEFAULT_BUY_FEE_RATE,
+                sellFeeRate: DEFAULT_SELL_FEE_RATE,
+                profitTaxRate: DEFAULT_PROFIT_TAX_RATE
+            });
+        }
+    }
+
     function updateCreationFee(uint256 newFee) external onlyCreationFeeAdmin {
         uint256 oldFee = creationFee;
         creationFee = newFee;
@@ -347,9 +395,6 @@ contract SeedXPlatform {
         if (
             bytes(params.tokenName).length == 0 || bytes(params.tokenName).length > 32
                 || params.minSingleBuy < stableUnit
-                || params.buyFeeRate < 100 || params.buyFeeRate > 50_000 || params.buyFeeRate % 100 != 0
-                || params.sellFeeRate < 100 || params.sellFeeRate > 50_000 || params.sellFeeRate % 100 != 0
-                || params.profitTaxRate > 300_000 || params.profitTaxRate % 100 != 0
         ) revert InvalidConfig();
 
         ScaleTierConfig memory tier = scaleTiers[params.scaleTier];
@@ -374,6 +419,12 @@ contract SeedXPlatform {
         if (params.maxNodesPerAddress == 0 || params.maxNodesPerAddress > nodeCount) revert InvalidConfig();
         _validateLaunchFeasibility(tier.curveTable, tier.fOpen, nodeCount, nodePrice);
 
+        TierEconomicPolicy memory policy = tierEconomicPolicy(params.scaleTier);
+        (uint16 feeNodeBps, uint16 feeIssuerBps) =
+            _resolveFlexibleSplit(params.feeNodeBps, params.feeIssuerBps);
+        (uint16 taxNodeBps, uint16 taxIssuerBps) =
+            _resolveFlexibleSplit(params.taxNodeBps, params.taxIssuerBps);
+
         SeedXProjectRules.ProjectConfig memory config = SeedXProjectRules.ProjectConfig({
             issuer: msg.sender,
             platformPayout: platformPayout,
@@ -396,18 +447,18 @@ contract SeedXPlatform {
             graduationNotice: tier.graduationNotice,
             graduationVolumeWindow: tier.graduationVolumeWindow,
             altTokenPerNode: params.altTokenPerNode,
-            buyFeeRate: params.buyFeeRate,
-            sellFeeRate: params.sellFeeRate,
-            profitTaxRate: params.profitTaxRate,
+            buyFeeRate: policy.buyFeeRate,
+            sellFeeRate: policy.sellFeeRate,
+            profitTaxRate: policy.profitTaxRate,
             minSingleBuy: params.minSingleBuy,
-            feeFloorBps: params.feeFloorBps,
-            feeNodeBps: params.feeNodeBps,
-            feeIssuerBps: params.feeIssuerBps,
-            feePlatformBps: params.feePlatformBps,
-            taxFloorBps: params.taxFloorBps,
-            taxNodeBps: params.taxNodeBps,
-            taxIssuerBps: params.taxIssuerBps,
-            taxPlatformBps: params.taxPlatformBps,
+            feeFloorBps: FIXED_FLOOR_BPS,
+            feeNodeBps: feeNodeBps,
+            feeIssuerBps: feeIssuerBps,
+            feePlatformBps: FIXED_PLATFORM_BPS,
+            taxFloorBps: FIXED_FLOOR_BPS,
+            taxNodeBps: taxNodeBps,
+            taxIssuerBps: taxIssuerBps,
+            taxPlatformBps: FIXED_PLATFORM_BPS,
             curveParamsHash: tier.curveParamsHash
         });
 
@@ -463,6 +514,28 @@ contract SeedXPlatform {
         }
 
         return keccak256(raw);
+    }
+
+    function _validateTierEconomicPolicy(
+        uint256 buyFeeRate,
+        uint256 sellFeeRate,
+        uint256 profitTaxRate
+    ) internal pure {
+        if (
+            buyFeeRate < 100 || buyFeeRate > 50_000 || buyFeeRate % 100 != 0
+                || sellFeeRate < 100 || sellFeeRate > 50_000 || sellFeeRate % 100 != 0
+                || profitTaxRate > 300_000 || profitTaxRate % 100 != 0
+        ) revert InvalidConfig();
+    }
+
+    function _resolveFlexibleSplit(uint16 nodeBps, uint16 issuerBps)
+        internal
+        pure
+        returns (uint16 resolvedNodeBps, uint16 resolvedIssuerBps)
+    {
+        if (nodeBps == 0 && issuerBps == 0) return (DEFAULT_NODE_BPS, DEFAULT_ISSUER_BPS);
+        if (uint256(nodeBps) + issuerBps != FLEXIBLE_SPLIT_BPS) revert InvalidConfig();
+        return (nodeBps, issuerBps);
     }
 
     function _validateLaunchFeasibility(

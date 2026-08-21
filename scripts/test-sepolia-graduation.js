@@ -226,6 +226,58 @@ function parseEvent(receipt, contract, eventName) {
   throw new Error(`${eventName} event missing from ${receipt.hash}`);
 }
 
+function findEvent(receipt, contract, eventName) {
+  for (const log of receipt.logs) {
+    if (log.address.toLowerCase() !== contract.target.toLowerCase()) continue;
+    try {
+      const parsed = contract.interface.parseLog(log);
+      if (parsed?.name === eventName) return parsed;
+    } catch {
+      // Ignore unrelated logs.
+    }
+  }
+  return null;
+}
+
+async function coreInvariantSnapshot(project, curve, blockNumber, label) {
+  const [totalSupply, floorPool, totalPledgeDebt, floorPrice, reserveCash] =
+    await Promise.all([
+      project.totalSupply({ blockTag: blockNumber }),
+      project.floorPool({ blockTag: blockNumber }),
+      project.totalPledgeDebt({ blockTag: blockNumber }),
+      project.floorPrice({ blockTag: blockNumber }),
+      project.reserveCash({ blockTag: blockNumber })
+    ]);
+  const committedFloor = floorPrice * totalSupply / 10n ** 18n;
+  const curveLiability = totalSupply === 0n
+    ? 0n
+    : await curve.effectiveAreaBetween(0, totalSupply, floorPrice, {
+        blockTag: blockNumber
+      });
+  const accountedFloor = floorPool + totalPledgeDebt;
+  const accountedAssets = reserveCash + totalPledgeDebt;
+  if (
+    accountedFloor < committedFloor ||
+    accountedAssets < curveLiability ||
+    floorPool > reserveCash
+  ) {
+    throw new Error(`${label} violates core invariant I2, I3, or I4`);
+  }
+  return {
+    blockNumber,
+    totalSupply: totalSupply.toString(),
+    floorPool: floorPool.toString(),
+    totalPledgeDebt: totalPledgeDebt.toString(),
+    floorPrice: floorPrice.toString(),
+    reserveCash: reserveCash.toString(),
+    committedFloor: committedFloor.toString(),
+    curveLiability: curveLiability.toString(),
+    i2FloorCommitmentCovered: true,
+    i3CurveLiabilityCovered: true,
+    i4FloorPoolWithinReserve: true
+  };
+}
+
 async function latestEvent(contract, filter, fromBlock, label) {
   const events = await contract.queryFilter(filter, fromBlock, "latest");
   if (events.length === 0) throw new Error(`${label} event not found on chain`);
@@ -1167,6 +1219,12 @@ async function verifyContractFixes({
   ) {
     throw new Error("Uncapped trade proof failed");
   }
+  const unlimitedTradeInvariants = await coreInvariantSnapshot(
+    project,
+    curve,
+    unlimitedTradeBuy.blockNumber,
+    "Uncapped pledge-buy"
+  );
   progress.unlimitedTrade.executed = {
     supplyAfter: supplyAfterUnlimitedTrade.toString(),
     boughtToken: unlimitedTradePledge.args.boughtToken.toString(),
@@ -1180,7 +1238,8 @@ async function verifyContractFixes({
     gasUsed: unlimitedTradeBuy.receipt.gasUsed.toString(),
     transactionGasCap: gasEvidence.transactionGasCap,
     staticCallSucceeded: gasEvidence.staticCallSucceeded,
-    fallbackReason: gasEvidence.fallbackReason
+    fallbackReason: gasEvidence.fallbackReason,
+    coreInvariants: unlimitedTradeInvariants
   };
   saveDeployment(deployment);
 
@@ -1249,12 +1308,26 @@ async function verifyContractFixes({
     project,
     "ProfitTaxCharged"
   );
+  const floorPoolReconciled = findEvent(
+    taxedSell.receipt,
+    project,
+    "FloorPoolReconciled"
+  );
+  const sellInvariants = await coreInvariantSnapshot(
+    project,
+    curve,
+    taxedSell.blockNumber,
+    "Profit-tax sell"
+  );
   if (
     ethers.getAddress(profitTax.args.seller) !== ethers.getAddress(userC.address) ||
     profitTax.args.costBasisPortion !== 0n ||
     profitTax.args.profit !== profitTax.args.gross ||
     profitTax.args.tax === 0n ||
-    profitTax.args.nodePart === 0n
+    profitTax.args.nodePart === 0n ||
+    (floorPoolReconciled &&
+      (floorPoolReconciled.args.excess === 0n ||
+        BigInt(sellInvariants.floorPool) !== BigInt(sellInvariants.reserveCash)))
   ) {
     throw new Error("ProfitTaxCharged zero-cost proof failed");
   }
@@ -1310,7 +1383,14 @@ async function verifyContractFixes({
     nodeClaimed: taxesClaimed.args.amount.toString(),
     nodeClaimableAfter: taxClaimableAfter.toString(),
     nodeStableAfter: taxStableAfter.toString(),
-    projectStableAfterClaim: projectStableAfterTaxClaim.toString()
+    projectStableAfterClaim: projectStableAfterTaxClaim.toString(),
+    floorPoolReconciliation: floorPoolReconciled
+      ? {
+          event: "FloorPoolReconciled",
+          excess: floorPoolReconciled.args.excess.toString()
+        }
+      : null,
+    coreInvariantsAfterSell: sellInvariants
   };
   saveDeployment(deployment);
 

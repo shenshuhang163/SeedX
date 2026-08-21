@@ -124,6 +124,11 @@
       },
       {
         "internalType": "uint256",
+        "name": "totalPledgeDebt",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
         "name": "floorPrice",
         "type": "uint256"
       },
@@ -140,6 +145,25 @@
     ],
     "name": "checkCoreInvariant",
     "outputs": [],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "curve",
+        "type": "address"
+      }
+    ],
+    "name": "deriveFloorAllocationBps",
+    "outputs": [
+      {
+        "internalType": "uint16",
+        "name": "",
+        "type": "uint16"
+      }
+    ],
     "stateMutability": "view",
     "type": "function"
   },
@@ -224,6 +248,45 @@
   {
     "inputs": [
       {
+        "internalType": "address",
+        "name": "curve",
+        "type": "address"
+      },
+      {
+        "internalType": "uint256",
+        "name": "supply",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "totalPledgeDebt",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "reserveCash",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "candidateFloor",
+        "type": "uint256"
+      }
+    ],
+    "name": "isFloorAffordable",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
         "internalType": "uint8",
         "name": "paramId",
         "type": "uint8"
@@ -239,48 +302,13 @@
         "type": "bool"
       },
       {
-        "internalType": "uint256",
-        "name": "buyFeeRate",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "sellFeeRate",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "profitTaxRate",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint16",
-        "name": "feeFloorBps",
-        "type": "uint16"
-      },
-      {
         "internalType": "uint16",
         "name": "feeIssuerBps",
         "type": "uint16"
       },
       {
         "internalType": "uint16",
-        "name": "feePlatformBps",
-        "type": "uint16"
-      },
-      {
-        "internalType": "uint16",
-        "name": "taxFloorBps",
-        "type": "uint16"
-      },
-      {
-        "internalType": "uint16",
         "name": "taxIssuerBps",
-        "type": "uint16"
-      },
-      {
-        "internalType": "uint16",
-        "name": "taxPlatformBps",
         "type": "uint16"
       },
       {
@@ -291,6 +319,11 @@
       {
         "internalType": "uint16",
         "name": "lpFeePlatformBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "ratchetThresholdBps",
         "type": "uint16"
       }
     ],

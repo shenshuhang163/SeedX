@@ -16,8 +16,10 @@ contract SeedXProject is SeedXERC20 {
     uint256 private constant WAD = 1e18;
     uint256 private constant RATE_DENOMINATOR = 1e6;
     uint256 private constant BPS_DENOMINATOR = 10_000;
-    uint256 private constant RATCHET_NUMERATOR = 120;
-    uint256 private constant RATCHET_DENOMINATOR = 100;
+    uint16 private constant FLEXIBLE_SPLIT_BPS = 3_000;
+    /// @dev Ratchet step is now governance-tunable (R2). Bounds keep it meaningful yet safe:
+    /// too low and the floor churns on dust, too high and fee inflow can never clear the bar.
+    uint16 private constant RATCHET_THRESHOLD_DEFAULT_BPS = 200; // 2%
     uint256 private constant VOLUME_BUCKET_COUNT = 30;
     uint256 private constant VOLUME_BUCKET_SLOTS = VOLUME_BUCKET_COUNT + 1;
 
@@ -85,6 +87,13 @@ contract SeedXProject is SeedXERC20 {
     uint256 public presaleLockStart;
     uint256 public floorPrice;
     uint256 public currentPrice;
+    /// @notice Ratchet step in bps: the floor only moves once the pool is this far above it.
+    uint16 public ratchetThresholdBps;
+    /// @notice Share of net buy proceeds routed to the floor pool, in bps (R1).
+    /// @dev Derived once at initialize from the curve's own geometry:
+    /// `floorAllocationBps = pf * x_last / area(0, x_last, pf)` — the fraction of the curve's
+    /// total area that lies under the opening floor. Constant per curve, never set by hand.
+    uint16 public floorAllocationBps;
     uint256 public floorPool;
     uint256 public reserveCash;
     uint256 public supplyNode;
@@ -149,7 +158,12 @@ contract SeedXProject is SeedXERC20 {
     event Buy(address indexed buyer, uint256 cashIn, uint256 tokenOut, uint256 fee, uint256 floorPrice, uint256 currentPrice, uint256 totalSupply, uint256 floorPool, uint256 reserveCash);
     event Sell(address indexed seller, uint256 tokenIn, uint256 cashOut, uint256 fee, uint256 profitTax, uint256 floorPrice, uint256 currentPrice, uint256 totalSupply, uint256 floorPool, uint256 reserveCash);
     event ProfitTaxCharged(address indexed seller, uint256 gross, uint256 costBasisPortion, uint256 profit, uint256 tax, uint256 floorPart, uint256 nodePart, uint256 issuerPart, uint256 platformPart);
-    event FloorRatchet(uint256 oldFloorPrice, uint256 newFloorPrice, uint256 floorPool, uint256 redeemableSupply);
+    event FloorRatchet(uint256 oldFloorPrice, uint256 newFloorPrice, uint256 floorPool, uint256 totalSupplyAtRatchet);
+    event FloorRatchetSkipped(uint256 floorPrice, uint256 candidateFloorPrice, uint256 floorPool, uint256 totalSupplyAtRatchet);
+    /// @notice Emitted when a sell reclassifies a temporary floor-pool accounting excess as reserve.
+    /// @param excess Amount removed from floorPool, in the stable token's smallest unit, for this sell.
+    event FloorPoolReconciled(uint256 excess);
+    event RatchetThresholdUpdated(uint16 oldThresholdBps, uint16 newThresholdBps);
     event PledgeCreated(address indexed user, uint256 pledgedToken, uint256 boughtToken, uint256 borrowed, uint256 userPay, uint256 floorPrice);
     event Unpledged(address indexed user, uint256 tokenAmount, uint256 unlockCost, uint256 floorPrice);
     event FeesClaimed(address indexed user, uint256 amount);
@@ -219,6 +233,8 @@ contract SeedXProject is SeedXERC20 {
         nodePrice = config.nodePrice;
         nodeTarget = config.nodeCount * config.nodePrice;
         nodeTokenUnit = config.nodePrice.mulDiv(WAD, config.fOpen);
+        ratchetThresholdBps = RATCHET_THRESHOLD_DEFAULT_BPS;
+        floorAllocationBps = SeedXProjectRules.deriveFloorAllocationBps(config.curveTable);
         nodeSaleDeadline = block.timestamp + config.nodeSaleDuration;
         maxNodesPerAddress = config.maxNodesPerAddress;
         _nodeVestingCliffDuration = config.nodeVestingCliffDuration;
@@ -330,7 +346,8 @@ contract SeedXProject is SeedXERC20 {
 
         (uint256 floorPart, uint256 nodePart, uint256 issuerPart, uint256 platformPart) = _splitFeeAmount(fee);
         uint256 nodeDistributed = _distributeNodeFees(nodePart);
-        floorPool += tokenOut * fTx / WAD + floorPart + nodePart - nodeDistributed;
+        floorPool +=
+            _floorAllocation(net, supplyBefore, tokenOut, fTx) + floorPart + nodePart - nodeDistributed;
         _claimableFees[issuer] += issuerPart;
         _claimableFees[platformPayout] += platformPart;
         reserveCash += cashIn - nodeDistributed - issuerPart - platformPart;
@@ -368,7 +385,8 @@ contract SeedXProject is SeedXERC20 {
         (uint256 feeFloorPart, uint256 feeNodePart, uint256 feeIssuerPart, uint256 feePlatformPart) = _splitFeeAmount(fee);
         (uint256 taxFloorPart, uint256 taxNodePart, uint256 taxIssuerPart, uint256 taxPlatformPart) = _splitTaxAmount(tax);
 
-        uint256 floorRelease = tokenIn * fTx / WAD;
+        uint256 floorRelease = _floorCommitment(supplyBefore, fTx)
+            - _floorCommitment(supplyBefore - tokenIn, fTx);
         floorPool = floorPool > floorRelease ? floorPool - floorRelease : 0;
         floorPool += feeFloorPart + taxFloorPart;
         uint256 feeNodeDistributed = _distributeNodeFees(feeNodePart);
@@ -383,6 +401,7 @@ contract SeedXProject is SeedXERC20 {
             + taxIssuerPart + taxPlatformPart;
         if (reserveCash < cashOut + nonReserveParts) revert InsufficientReserve();
         reserveCash -= cashOut + nonReserveParts;
+        _reconcileFloorPool(fTx);
         _pushStable(msg.sender, cashOut);
 
         _syncPrice();
@@ -392,6 +411,32 @@ contract SeedXProject is SeedXERC20 {
         emit ProfitTaxCharged(msg.sender, gross, consumedCostBasis, profit, tax, taxFloorPart, taxNodePart, taxIssuerPart, taxPlatformPart);
         _updateVolume(gross);
         _checkCoreInvariant();
+    }
+
+    /// @dev CurveTable integrates each call from floor-quantised endpoint prices. The resulting
+    /// trapezoids are not additive when buys and sells partition the same interval at different
+    /// boundaries. Separately, a ratchet quantises `floorPool * WAD / supply` to an integer price.
+    /// Either mechanism can leave floorPool temporarily above cash after a sell, and neither is
+    /// bounded by point count or transaction count while supply is uncapped. This is therefore an
+    /// explicit asset reclassification, not a rounding tolerance: first prove I2 and I3 against
+    /// cash plus pledge receivables, then restore strict I4 and emit the exact per-sell amount.
+    function _reconcileFloorPool(uint256 fTx) internal {
+        if (floorPool > reserveCash) {
+            uint256 excess = floorPool - reserveCash;
+            uint256 supplyAfter = totalSupply();
+            uint256 committedFloor = _floorCommitment(supplyAfter, fTx);
+            if (reserveCash < committedFloor && totalPledgeDebt < committedFloor - reserveCash) {
+                revert InvariantViolation(2);
+            }
+            uint256 liability = supplyAfter == 0
+                ? 0
+                : ICurveTable(curveTable).effectiveAreaBetween(0, supplyAfter, fTx);
+            if (reserveCash < liability && totalPledgeDebt < liability - reserveCash) {
+                revert InvariantViolation(3);
+            }
+            floorPool = reserveCash;
+            emit FloorPoolReconciled(excess);
+        }
     }
 
     function pledgeBuy(uint256 pledgeToken, uint256 buyToken, uint256 maxUserPay) external onlyEOA {
@@ -405,7 +450,7 @@ contract SeedXProject is SeedXERC20 {
         _assertCodeHash(curveTable, _curveCodeHash);
         uint256 curveCost = ICurveTable(curveTable).buyCost(supplyBefore, buyToken, fTx);
         uint256 fee = _ceilMul(curveCost, buyFeeRate);
-        uint256 borrowLimit = pledgeToken * fTx / WAD;
+        uint256 borrowLimit = pledgeToken.mulDiv(fTx, WAD);
         uint256 borrowed = borrowLimit < curveCost ? borrowLimit : curveCost;
         uint256 userPay = curveCost - borrowed + fee;
         if (userPay < curveCost * 20 / 100) revert SelfPayTooLow();
@@ -427,9 +472,13 @@ contract SeedXProject is SeedXERC20 {
 
         (uint256 floorPart, uint256 nodePart, uint256 issuerPart, uint256 platformPart) = _splitFeeAmount(fee);
 
-        floorPool = floorPool > (pledgeToken * fTx / WAD) ? floorPool - (pledgeToken * fTx / WAD) : 0;
+        if (borrowed > floorPool) revert InsufficientReserve();
+        floorPool -= borrowed;
         uint256 nodeDistributed = _distributeNodeFees(nodePart);
-        floorPool += buyToken * fTx / WAD + floorPart + nodePart - nodeDistributed;
+        // R1 applies to every mint path. `curveCost` is pledge-buy's analogue of `net` in buy():
+        // both are the curve-side cost of the tokens being minted.
+        floorPool += _floorAllocation(curveCost, supplyBefore, buyToken, fTx)
+            + floorPart + nodePart - nodeDistributed;
         _claimableFees[issuer] += issuerPart;
         _claimableFees[platformPayout] += platformPart;
         reserveCash += userPay - nodeDistributed - issuerPart - platformPart;
@@ -473,7 +522,8 @@ contract SeedXProject is SeedXERC20 {
         totalPledgeDebt -= unlockCost;
         supplyPledged -= tokenAmount;
         supplyUserTotal += tokenAmount;
-        floorPool += tokenAmount * fTx / WAD;
+        // Repayment converts the receivable back into cash; the accounted floor pool is unchanged.
+        floorPool += unlockCost;
         reserveCash += unlockCost;
 
         _protocolTransferWithoutCostBasis(address(this), msg.sender, tokenAmount);
@@ -498,6 +548,14 @@ contract SeedXProject is SeedXERC20 {
         returns (uint256 nodeVestingCliffDuration, uint256 nodeVestingTotalDuration)
     {
         return (_nodeVestingCliffDuration, _nodeVestingTotalDuration);
+    }
+
+    function taxPolicy()
+        external
+        view
+        returns (uint16 floorBps, uint16 nodeBps, uint16 issuerBps, uint16 platformBps)
+    {
+        return (taxFloorBps, taxNodeBps, taxIssuerBps, taxPlatformBps);
     }
 
     function claimFees() external {
@@ -915,73 +973,45 @@ contract SeedXProject is SeedXERC20 {
             paramId,
             newValue,
             projectState == ProjectState.Graduated,
-            buyFeeRate,
-            sellFeeRate,
-            profitTaxRate,
-            feeFloorBps,
             feeIssuerBps,
-            feePlatformBps,
-            taxFloorBps,
             taxIssuerBps,
-            taxPlatformBps,
             lpFeeCreatorBps,
-            lpFeePlatformBps
+            lpFeePlatformBps,
+            ratchetThresholdBps
         );
     }
 
-    function _previewTaxSplit(uint8 paramId, uint256 newValue)
-        internal
-        view
-        returns (uint16 floorBps, uint16 issuerBps, uint16 platformBps)
-    {
-        if (paramId == 7) {
-            if (newValue < 5_000 || newValue > BPS_DENOMINATOR) revert InvalidProposal();
-            return (uint16(newValue), taxIssuerBps, taxPlatformBps);
-        }
-        if (newValue > 2_500) revert InvalidProposal();
-        if (paramId == 8) return (taxFloorBps, uint16(newValue), taxPlatformBps);
-        return (taxFloorBps, taxIssuerBps, uint16(newValue));
-    }
-
     function _applyGovernanceParam(uint8 paramId, uint256 newValue) internal {
-        if (paramId == 1) {
-            buyFeeRate = newValue;
-        } else if (paramId == 2) {
-            sellFeeRate = newValue;
-        } else if (paramId == 3) {
-            profitTaxRate = newValue;
-        } else if (paramId == 4) {
-            feeFloorBps = uint16(newValue);
-            feeNodeBps = uint16(BPS_DENOMINATOR - newValue - feeIssuerBps - feePlatformBps);
-        } else if (paramId == 5) {
+        if (paramId == 5) {
             feeIssuerBps = uint16(newValue);
-            feeNodeBps = uint16(BPS_DENOMINATOR - feeFloorBps - newValue - feePlatformBps);
-        } else if (paramId == 6) {
-            feePlatformBps = uint16(newValue);
-            feeNodeBps = uint16(BPS_DENOMINATOR - feeFloorBps - feeIssuerBps - newValue);
-        } else if (paramId >= 7 && paramId <= 9) {
-            (taxFloorBps, taxIssuerBps, taxPlatformBps) = _previewTaxSplit(paramId, newValue);
-            taxNodeBps = uint16(BPS_DENOMINATOR - taxFloorBps - taxIssuerBps - taxPlatformBps);
+            feeNodeBps = uint16(FLEXIBLE_SPLIT_BPS - newValue);
+        } else if (paramId == 8) {
+            taxIssuerBps = uint16(newValue);
+            taxNodeBps = uint16(FLEXIBLE_SPLIT_BPS - newValue);
         } else if (paramId == 10) {
             lpFeeCreatorBps = uint16(newValue);
             lpFeeNodeBps = uint16(BPS_DENOMINATOR - newValue - lpFeePlatformBps);
         } else if (paramId == 11) {
             lpFeePlatformBps = uint16(newValue);
             lpFeeNodeBps = uint16(BPS_DENOMINATOR - lpFeeCreatorBps - newValue);
+        } else if (paramId == 12) {
+            uint16 oldThreshold = ratchetThresholdBps;
+            ratchetThresholdBps = uint16(newValue);
+            emit RatchetThresholdUpdated(oldThreshold, uint16(newValue));
         } else {
             revert InvalidProposal();
         }
 
-        if (paramId <= 9) {
-            bool taxPolicy = paramId >= 7;
+        if (paramId == 5 || paramId == 8) {
+            bool isTaxPolicy = paramId == 8;
             SeedXProjectRules.emitFeePolicyUpdated(
                 buyFeeRate,
                 sellFeeRate,
                 profitTaxRate,
-                taxPolicy ? taxFloorBps : feeFloorBps,
-                taxPolicy ? taxNodeBps : feeNodeBps,
-                taxPolicy ? taxIssuerBps : feeIssuerBps,
-                taxPolicy ? taxPlatformBps : feePlatformBps
+                isTaxPolicy ? taxFloorBps : feeFloorBps,
+                isTaxPolicy ? taxNodeBps : feeNodeBps,
+                isTaxPolicy ? taxIssuerBps : feeIssuerBps,
+                isTaxPolicy ? taxPlatformBps : feePlatformBps
             );
         }
     }
@@ -991,19 +1021,56 @@ contract SeedXProject is SeedXERC20 {
         currentPrice = ICurveTable(curveTable).effectivePriceAtSupply(totalSupply(), floorPrice);
     }
 
-    function _ratchet() internal {
-        uint256 redeemable = totalSupply() - supplyPledged;
-        if (redeemable == 0) return;
+    /// @notice Floor-pool credit for a buy: the curve's own floor:total area split (R1), but never
+    /// less than the incremental floor obligation the freshly minted tokens carry.
+    /// @dev Using the difference between total-supply commitments makes repeated buy/sell rounding
+    /// telescope instead of accumulating one stable wei of dust per transaction.
+    function _floorAllocation(
+        uint256 net,
+        uint256 supplyBefore,
+        uint256 tokenOut,
+        uint256 fTx
+    ) internal view returns (uint256) {
+        uint256 baseline = _floorCommitment(supplyBefore + tokenOut, fTx)
+            - _floorCommitment(supplyBefore, fTx);
+        uint256 byCurve = net.mulDiv(floorAllocationBps, BPS_DENOMINATOR);
+        return byCurve > baseline ? byCurve : baseline;
+    }
 
-        uint256 candidate = floorPool * WAD / redeemable;
-        if (candidate >= floorPrice * RATCHET_NUMERATOR / RATCHET_DENOMINATOR) {
-            uint256 old = floorPrice;
-            floorPrice = candidate;
-            if (currentPrice < candidate) {
-                currentPrice = candidate;
-            }
-            emit FloorRatchet(old, candidate, floorPool, redeemable);
+    function _floorCommitment(uint256 supply, uint256 price) internal pure returns (uint256) {
+        return supply.mulDiv(price, WAD);
+    }
+
+    /// @notice Raise the floor when the pool has outgrown it, but only if the protocol can still
+    /// honour the resulting liability. A candidate that would push `L_cash` above `R_cash` is
+    /// skipped rather than reverted: the floor pool keeps accruing and a later transaction retries.
+    /// Reverting here would brick the project, because once the pool crosses the ratchet threshold
+    /// every subsequent trade would attempt the same unaffordable raise.
+    function _ratchet() internal {
+        // The floor pool holds cash plus the pledge debt owed to it: releasing `F * C` to fund a
+        // loan records an equal receivable, so pledging moves neither this numerator nor the
+        // supply denominator. Both outcomes stay covered -- if the borrower repays, cash returns
+        // and every token is redeemable; if not, the collateral stays locked forever and the cash
+        // alone still covers what remains redeemable.
+        uint256 supply = totalSupply();
+        if (supply == 0) return;
+
+        uint256 candidate = (floorPool + totalPledgeDebt).mulDiv(WAD, supply);
+        uint256 threshold = floorPrice.mulDiv(BPS_DENOMINATOR + ratchetThresholdBps, BPS_DENOMINATOR);
+        if (candidate < threshold) return;
+        if (candidate <= floorPrice) return;
+
+        if (!SeedXProjectRules.isFloorAffordable(curveTable, supply, totalPledgeDebt, reserveCash, candidate)) {
+            emit FloorRatchetSkipped(floorPrice, candidate, floorPool, supply);
+            return;
         }
+
+        uint256 old = floorPrice;
+        floorPrice = candidate;
+        if (currentPrice < candidate) {
+            currentPrice = candidate;
+        }
+        emit FloorRatchet(old, candidate, floorPool, supply);
     }
 
     function _checkCoreInvariant() internal view {
@@ -1015,6 +1082,7 @@ contract SeedXProject is SeedXERC20 {
             supplyNode,
             supplyPledged,
             floorPool,
+            totalPledgeDebt,
             floorPrice,
             reserveCash,
             curveTable

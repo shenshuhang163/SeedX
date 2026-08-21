@@ -18,5 +18,7 @@ deployments/sepolia-progress.json
 deployments/sepolia-graduation-progress.json
 deployments/sepolia-fork.json
 deployments/sepolia-fork-progress.json
+deployments/sepolia-v2-progress.json
+deployments/sepolia-v2-fork-progress.json
 handoff/builds/
 handoff/packages/

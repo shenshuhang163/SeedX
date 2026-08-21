@@ -23,15 +23,7 @@ describe("SeedXProjectRules", function () {
     const rules = await deployRules();
 
     await expect(rules.checkCoreInvariant(
-      true,
-      1,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      ethers.ZeroAddress
+      true, 1, 0, 0, 0, 0, 0, 0, 0, ethers.ZeroAddress
     )).to.be.revertedWithCustomError(rules, "InvariantViolation").withArgs(5);
   });
 });

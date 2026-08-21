@@ -187,14 +187,14 @@ describe("UniswapV4GraduationAdapter", function () {
       sellFeeRate: 20_000,
       profitTaxRate: 100_000,
       minSingleBuy: usd6("1"),
-      feeFloorBps: 7_000,
-      feeNodeBps: 1_500,
-      feeIssuerBps: 750,
-      feePlatformBps: 750,
-      taxFloorBps: 7_000,
-      taxNodeBps: 1_500,
-      taxIssuerBps: 750,
-      taxPlatformBps: 750,
+    feeFloorBps: 6_000,
+    feeNodeBps: 2_000,
+    feeIssuerBps: 1_000,
+    feePlatformBps: 1_000,
+    taxFloorBps: 6_000,
+    taxNodeBps: 2_000,
+    taxIssuerBps: 1_000,
+    taxPlatformBps: 1_000,
       curveParamsHash
     });
 
@@ -222,7 +222,8 @@ describe("UniswapV4GraduationAdapter", function () {
     const position = await adapter.positions(poolId);
     expect(await project.projectState()).to.equal(4n);
     expect(await project.graduationHookOrLock()).to.equal(await adapter.hook());
-    expect(await stable.balanceOf(await project.getAddress())).to.equal(0n);
+    // A single raw unit may remain in high-precision node-reward carry after the new 20% node split.
+    expect(await stable.balanceOf(await project.getAddress())).to.be.lte(1n);
     expect(await positionManager.ownerOf(position.tokenId)).to.equal(await adapter.getAddress());
     expect(migratedCash - position.stableDust).to.be.gt(0n);
   });

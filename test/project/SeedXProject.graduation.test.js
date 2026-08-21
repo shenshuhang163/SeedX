@@ -54,14 +54,14 @@ async function deployGraduationFixture(
     sellFeeRate: 20_000,
     profitTaxRate: 100_000,
     minSingleBuy: units("1"),
-    feeFloorBps: 7000,
-    feeNodeBps: 1500,
-    feeIssuerBps: 750,
-    feePlatformBps: 750,
-    taxFloorBps: 7000,
-    taxNodeBps: 1500,
-    taxIssuerBps: 750,
-    taxPlatformBps: 750,
+    feeFloorBps: 6000,
+    feeNodeBps: 2000,
+    feeIssuerBps: 1000,
+    feePlatformBps: 1000,
+    taxFloorBps: 6000,
+    taxNodeBps: 2000,
+    taxIssuerBps: 1000,
+    taxPlatformBps: 1000,
     curveParamsHash: ethers.keccak256(ethers.toUtf8Bytes("standard")),
     ...configOverrides
   };
@@ -299,12 +299,7 @@ describe("SeedXProject graduation", function () {
   });
 
   it("collects and distributes post-graduation stable fees", async function () {
-    const { project, usdt, adapter, issuer, platform, feePayer } = await deployGraduationFixture({
-      feeFloorBps: 5_000,
-      feeNodeBps: 4_500,
-      feeIssuerBps: 250,
-      feePlatformBps: 250
-    });
+    const { project, usdt, adapter, issuer, platform, feePayer } = await deployGraduationFixture();
 
     await network.provider.send("evm_increaseTime", [180 * DAY + 1]);
     await network.provider.send("evm_mine");
@@ -318,18 +313,13 @@ describe("SeedXProject graduation", function () {
 
     await expect(project.collectAndDistribute()).to.emit(project, "LPFeeDistributed");
 
-    expect(await project.claimableFees(issuer.address)).to.equal(units("5"));
-    expect(await project.claimableFees(platform.address)).to.equal(units("5"));
+    expect(await project.claimableFees(issuer.address)).to.equal(units("25"));
+    expect(await project.claimableFees(platform.address)).to.equal(units("25"));
     expect(await usdt.balanceOf(await project.getAddress())).to.equal(units("100"));
   });
 
   it("lets a post-graduation active node earn and claim the next LP stable fee share", async function () {
-    const { project, usdt, adapter, issuer, feePayer } = await deployGraduationFixture({
-      feeFloorBps: 5_000,
-      feeNodeBps: 4_500,
-      feeIssuerBps: 250,
-      feePlatformBps: 250
-    });
+    const { project, usdt, adapter, issuer, feePayer } = await deployGraduationFixture();
 
     await project.connect(feePayer).buy(units("100"), 0);
     await project.connect(feePayer).buy(units("200"), 0);
@@ -363,9 +353,9 @@ describe("SeedXProject graduation", function () {
     expect(await project.claimableFees(feePayer.address)).to.equal(0n);
 
     const stableFees = units("100");
-    const nodePart = units("90");
-    const creatorPart = units("5");
-    const platformPart = units("5");
+    const nodePart = units("50");
+    const creatorPart = units("25");
+    const platformPart = units("25");
     const poolId = await project.graduatedPoolId();
     await adapter.connect(feePayer).setMockFees(poolId, stableFees, 0);
 

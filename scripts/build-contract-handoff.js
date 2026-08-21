@@ -7,7 +7,7 @@ const { computeSourceBundleHash } = require("./lib/source-bundle");
 
 const ROOT = path.join(__dirname, "..");
 const HANDOFF_ROOT = path.join(ROOT, "handoff");
-const DATE = "20260818";
+const DATE = "20260821";
 
 const ROOT_FILES = Object.freeze([
   ".npmrc",
@@ -33,8 +33,14 @@ const SCRIPT_FILES = Object.freeze([
   "scripts/verify-sepolia.js",
   "scripts/lib/curve.js",
   "scripts/lib/sepolia-handoff.js",
+  "scripts/lib/sepolia-v2.js",
   "scripts/lib/source-bundle.js",
   "scripts/lib/uniswap-v4-hook.js"
+]);
+const DOC_FILES = Object.freeze([
+  "docs/SeedX_Curve_V2_Contract_Handoff_20260821.md",
+  "docs/SeedX_Sepolia_Contract_Changes_20260812.md",
+  "docs/SeedX_Sepolia_Testnet_Integration.md"
 ]);
 
 function run(command, args, cwd = ROOT) {
@@ -107,6 +113,10 @@ This is a source and ABI handoff for the next SeedX deployment. It is **not** a 
 3. Every Project node sale must satisfy \`nodeCount * nodePrice = 30,000\` stable-token units.
 4. \`maxNodesPerAddress\` is supplied at Project creation, must be in \`[1, nodeCount]\`, and is frozen in the Project.
 5. Platform revenue can be collected from up to 32 Projects in one existing-multisig proposal by self-calling \`batchClaimPlatformRevenue(...)\`.
+6. The canonical V2 curve is the exact 513-point derived-endpoint model; Projects derive \`floorAllocationBps=3482\` and default \`ratchetThresholdBps=200\` from the frozen release rules.
+7. The Platform admin owns each Tier's \`3% / 5% / 20%\` buy-fee, sell-fee and profit-tax policy. Each Project fixes floor at \`60%\` and platform at \`10%\`; node plus issuer must total \`30%\`.
+8. The floor ratchet skips an unaffordable candidate without reverting the trade. Pledge debt is included in the accounted floor pool and full unpledge converts debt back to cash neutrally.
+9. Every acceptance trade proves post-state I2/I3/I4. A non-zero sell-side floor-pool reclassification is observable through \`FloorPoolReconciled(excess)\`; no fixed numerical excess cap is assumed.
 
 ## Deployment boundary
 
@@ -157,9 +167,21 @@ function main() {
     sourceBundleHash,
     sourceCommit,
     liveDeploymentIncluded: false,
-    stableDecimals: "deployment-specific; regenerate curve pointsHash for the production stable token",
+    stableDecimals: "deployment-specific in [6,18]; regenerate curve pointsHash for the production stable token",
     nodeRaiseTargetStableUnits: 30_000,
     maxProjectsPerRevenueBatch: 32,
+    curveModel: "seedx-derived-endpoint-normalized-tanh-v2",
+    curvePointCount: 513,
+    floorAllocationBps: 3_482,
+    ratchetThresholdBps: 200,
+    tierEconomicPolicy: {
+      buyFeeRate: 30_000,
+      sellFeeRate: 50_000,
+      profitTaxRate: 200_000,
+      floorBps: 6_000,
+      platformBps: 1_000,
+      flexibleNodeIssuerBps: 3_000
+    },
     removedLimits: ["maxSingleTradeBps", "maxSingleBuy"],
     requiredFreshDeployments: [
       "CurveTableRegistry",
@@ -178,7 +200,7 @@ function main() {
     copy(output, "contracts");
     copy(output, "test");
     copy(output, "requirement");
-    copy(output, "docs");
+    for (const file of DOC_FILES) copy(output, file);
     for (const file of ROOT_FILES) copy(output, file);
     for (const file of SCRIPT_FILES) copy(output, file);
     exportSepoliaAbis(path.join(output, "abi"));

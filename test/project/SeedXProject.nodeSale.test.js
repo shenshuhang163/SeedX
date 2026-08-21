@@ -55,14 +55,14 @@ describe("SeedXProject node sale", function () {
       sellFeeRate: 20_000,
       profitTaxRate: 100_000,
       minSingleBuy: units("1"),
-      feeFloorBps: 7000,
-      feeNodeBps: 1500,
-      feeIssuerBps: 750,
-      feePlatformBps: 750,
-      taxFloorBps: 7000,
-      taxNodeBps: 1500,
-      taxIssuerBps: 750,
-      taxPlatformBps: 750,
+    feeFloorBps: 6000,
+    feeNodeBps: 2000,
+    feeIssuerBps: 1000,
+    feePlatformBps: 1000,
+    taxFloorBps: 6000,
+    taxNodeBps: 2000,
+    taxIssuerBps: 1000,
+    taxPlatformBps: 1000,
       curveParamsHash: ethers.keccak256(ethers.toUtf8Bytes("standard"))
     };
 

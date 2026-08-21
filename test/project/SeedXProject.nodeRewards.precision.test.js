@@ -173,14 +173,14 @@ async function deployRewardFixture(options = {}) {
     sellFeeRate: 20_000,
     profitTaxRate: 100_000,
     minSingleBuy: unit,
-    feeFloorBps: 7_000,
-    feeNodeBps: 1_500,
-    feeIssuerBps: 750,
-    feePlatformBps: 750,
-    taxFloorBps: 7_000,
-    taxNodeBps: 1_500,
-    taxIssuerBps: 750,
-    taxPlatformBps: 750,
+    feeFloorBps: 6_000,
+    feeNodeBps: 2_000,
+    feeIssuerBps: 1_000,
+    feePlatformBps: 1_000,
+    taxFloorBps: 6_000,
+    taxNodeBps: 2_000,
+    taxIssuerBps: 1_000,
+    taxPlatformBps: 1_000,
     curveParamsHash,
     ...configOverrides
   };
@@ -284,10 +284,10 @@ describe("SeedXProject high-precision node rewards", function () {
       curvePrices: [1_000n, 1_000n, 1_000n, 1_000n],
       configOverrides: {
         buyFeeRate: 100,
-        feeFloorBps: 7_400,
+        feeFloorBps: 6_000,
         feeNodeBps: 100,
-        feeIssuerBps: 1_250,
-        feePlatformBps: 1_250
+        feeIssuerBps: 2_900,
+        feePlatformBps: 1_000
       }
     });
     const { project, stable, node, issuer, platform, unit } = fixture;

@@ -50,7 +50,12 @@ function buildIntegrationConfig(deployment) {
       nodeVestingCliffDuration:
         deployment.params.timeConfig.nodeVestingCliffDuration,
       nodeVestingTotalDuration:
-        deployment.params.timeConfig.nodeVestingTotalDuration
+        deployment.params.timeConfig.nodeVestingTotalDuration,
+      version: deployment.params.tierVersion,
+      economicPolicy: deployment.params.economicPolicy,
+      economicPolicyAdmin: deployment.roles.platformAdmin,
+      economicPolicySetter:
+        "setTierEconomicPolicy(bytes32,uint256,uint256,uint256)"
     },
     curve: {
       model: deployment.params.curveModel,
@@ -61,7 +66,10 @@ function buildIntegrationConfig(deployment) {
       stableUnit: deployment.params.curveStableUnit,
       paramsHash: deployment.params.curveParamsHash,
       pointsHash: deployment.params.curvePointsHash,
-      parameters: deployment.params.curveParameters
+      parameters: deployment.params.curveParameters,
+      anchors: deployment.params.curveAnchors,
+      floorAllocationBps: deployment.params.floorAllocationBps,
+      ratchetThresholdBps: deployment.params.ratchetThresholdBps
     },
     projects: {
       nodeSale: {
@@ -71,7 +79,9 @@ function buildIntegrationConfig(deployment) {
         nodeCount: deployment.params.projectConfigs.SXSN.nodeCount,
         nodePrice: deployment.params.projectConfigs.SXSN.nodePrice,
         maxNodesPerAddress:
-          deployment.params.projectConfigs.SXSN.maxNodesPerAddress
+          deployment.params.projectConfigs.SXSN.maxNodesPerAddress,
+        economicPolicy:
+          deployment.verification.liveAcceptance.projectPolicies.SXSN
       },
       graduation: {
         symbol: "SXSG",
@@ -82,6 +92,8 @@ function buildIntegrationConfig(deployment) {
         nodePrice: deployment.params.projectConfigs.SXSG.nodePrice,
         maxNodesPerAddress:
           deployment.params.projectConfigs.SXSG.maxNodesPerAddress,
+        economicPolicy:
+          deployment.verification.liveAcceptance.projectPolicies.SXSG,
         poolId: deployment.graduationVerification.poolId,
         lpNftTokenId: deployment.graduationVerification.tokenId
       },
@@ -94,6 +106,8 @@ function buildIntegrationConfig(deployment) {
         nodePrice: deployment.params.projectConfigs.SXSR.nodePrice,
         maxNodesPerAddress:
           deployment.params.projectConfigs.SXSR.maxNodesPerAddress,
+        economicPolicy:
+          deployment.verification.liveAcceptance.projectPolicies.SXSR,
         liveBuyCashIn:
           deployment.verification.liveAcceptance.sxsrTrade.cashIn
       }
@@ -103,6 +117,13 @@ function buildIntegrationConfig(deployment) {
       vestingConfig: "vestingConfig():(uint256,uint256)",
       maxNodesPerAddress: "maxNodesPerAddress():uint256",
       currentPrice: "currentPrice():uint256",
+      floorAllocationBps: "floorAllocationBps():uint16",
+      ratchetThresholdBps: "ratchetThresholdBps():uint16",
+      feeFloorBps: "feeFloorBps():uint16",
+      feeNodeBps: "feeNodeBps():uint16",
+      feeIssuerBps: "feeIssuerBps():uint16",
+      feePlatformBps: "feePlatformBps():uint16",
+      taxPolicy: "taxPolicy():(uint16,uint16,uint16,uint16)",
       issuer: "issuer():address",
       curveTable: "curveTable():address",
       nodeSaleDeadline: "nodeSaleDeadline():uint256",
@@ -128,6 +149,42 @@ function buildIntegrationConfig(deployment) {
         stableDelta:
           deployment.verification.liveAcceptance.platformRevenueBatch.actualStableDelta
       }
+    },
+    curveV2Acceptance: {
+      ratchetLocalTests: deployment.verification.localTestEvidence.ratchet,
+      thetaBuy: {
+        project: deployment.verification.liveAcceptance.thetaBuy.project,
+        txHash: deployment.verification.liveAcceptance.thetaBuy.transaction.txHash,
+        floorAllocationBps:
+          deployment.verification.liveAcceptance.thetaBuy.floorAllocationBps,
+        coreInvariants:
+          deployment.verification.liveAcceptance.thetaBuy.coreInvariants
+      },
+      pledgeNeutrality: {
+        project: deployment.verification.liveAcceptance.pledgeNeutrality.project,
+        pledgeTxHash:
+          deployment.verification.liveAcceptance.pledgeNeutrality.transaction.txHash,
+        fullUnpledgeTxHash:
+          deployment.verification.liveAcceptance.pledgeNeutrality.fullUnpledge.transaction.txHash,
+        coreInvariants:
+          deployment.verification.liveAcceptance.pledgeNeutrality.coreInvariants,
+        fullUnpledgeCoreInvariants:
+          deployment.verification.liveAcceptance.pledgeNeutrality.fullUnpledge.coreInvariants
+      },
+      sellReconciliation: deployment.verification.contractFixes?.profitTax?.result
+        ? {
+            txHash:
+              deployment.transactions.graduation.contractFixes.profitTaxSell.txHash,
+            event:
+              deployment.verification.contractFixes.profitTax.result
+                .floorPoolReconciliation,
+            coreInvariants:
+              deployment.verification.contractFixes.profitTax.result
+                .coreInvariantsAfterSell
+          }
+        : null,
+      nonAdminEconomicPolicyProof:
+        deployment.verification.liveAcceptance.nonAdminEconomicPolicyProof
     },
     graduationPermissions: {
       triggerGraduation: "issuer-only",
