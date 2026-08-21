@@ -970,6 +970,7 @@ async function main() {
   const thetaReceipt = criticalReceipts["transactions.liveAcceptance.thetaBuy.transaction"];
   const thetaApproval = requireEvent(thetaApprovalReceipt, stable, "Approval");
   const thetaBuyEvent = requireEvent(thetaReceipt, revenueProject, "Buy");
+  const thetaTransaction = await ethers.provider.getTransaction(thetaReceipt.hash);
   const [
     thetaPoolBefore,
     thetaPoolAfter,
@@ -999,7 +1000,19 @@ async function main() {
     thetaPoolBefore > thetaReserveBefore ||
     thetaPoolAfter > thetaReserveAfter ||
     thetaPoolAfter - thetaPoolBefore !== BigInt(thetaEvidence.floorPoolDelta) ||
-    BigInt(thetaEvidence.thetaAllocation) <= BigInt(thetaEvidence.floorCommitment)
+    BigInt(thetaEvidence.thetaAllocation) <= BigInt(thetaEvidence.floorCommitment) ||
+    BigInt(thetaEvidence.gasEstimate) <= 0n ||
+    !thetaTransaction ||
+    thetaTransaction.gasLimit !== BigInt(thetaEvidence.gasLimit) ||
+    thetaReceipt.gasUsed.toString() !== thetaEvidence.gasUsed ||
+    thetaReceipt.gasUsed >= thetaTransaction.gasLimit ||
+    thetaTransaction.gasLimit >= 16_777_216n ||
+    (thetaEvidence.staticCallSucceeded === true &&
+      (BigInt(thetaEvidence.staticCallGasLimit) !== thetaTransaction.gasLimit ||
+        typeof thetaEvidence.fallbackReason !== "string" ||
+        thetaEvidence.fallbackReason.length === 0)) ||
+    (thetaEvidence.staticCallSucceeded !== true &&
+      (thetaEvidence.staticCallGasLimit !== null || thetaEvidence.fallbackReason !== null))
   ) {
     fail("Sepolia V2 theta-bound buy receipt evidence is invalid");
   }

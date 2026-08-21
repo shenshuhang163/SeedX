@@ -93,6 +93,7 @@ const PROJECT_CONFIGS = Object.freeze({
 });
 const LIVE_ACCEPTANCE_BUY = "1000";
 const MAX_TRANSACTION_GAS = 16_777_216n;
+const EXPLICIT_LARGE_BUY_GAS_LIMIT = 12_000_000n;
 let progress;
 
 function tokenUnits(value) {
@@ -762,6 +763,23 @@ function dynamicGasLimit(estimate, blockGasLimit) {
   return limit;
 }
 
+function conservativeEstimateFromError(error) {
+  const messages = [
+    error?.message,
+    error?.shortMessage,
+    error?.error?.message,
+    error?.info?.error?.message,
+    error?.info?.error?.error?.message
+  ];
+  for (const message of messages) {
+    const match = String(message || "").match(
+      /transaction gas limit \((\d+)\) is greater than (?:the )?cap/i
+    );
+    if (match) return BigInt(match[1]);
+  }
+  return null;
+}
+
 async function ensureWallet(account, provider) {
   const privateKey = account.privateKey.startsWith("0x")
     ? account.privateKey
@@ -1094,18 +1112,54 @@ async function buyWithDynamicGas({
       throw new Error(`${label} checkpoint exists without its dynamic gas plan`);
     }
     const block = await buyer.provider.getBlock("latest");
-    const estimate = await project.connect(buyer).buy.estimateGas(cashIn, 0);
-    const gasLimit = dynamicGasLimit(estimate, block.gasLimit);
+    const connectedProject = project.connect(buyer);
+    const transactionGasCap =
+      block.gasLimit < MAX_TRANSACTION_GAS ? block.gasLimit : MAX_TRANSACTION_GAS;
+    let estimate;
+    let estimateError = null;
+    try {
+      estimate = await connectedProject.buy.estimateGas(cashIn, 0);
+    } catch (error) {
+      estimate = conservativeEstimateFromError(error);
+      if (estimate === null) throw error;
+      estimateError = "provider rejected a conservative estimate above the transaction gas cap";
+    }
+
+    let gasLimit;
+    let staticCallSucceeded = false;
+    let staticCallGasLimit = null;
+    let fallbackReason = null;
+    const bufferedLimit = estimate * 13n / 10n + 50_000n;
+    if (bufferedLimit < transactionGasCap) {
+      gasLimit = dynamicGasLimit(estimate, block.gasLimit);
+    } else {
+      if (EXPLICIT_LARGE_BUY_GAS_LIMIT >= transactionGasCap) {
+        throw new Error(
+          `${label} explicit gas limit ${EXPLICIT_LARGE_BUY_GAS_LIMIT} is not below cap ${transactionGasCap}`
+        );
+      }
+      await connectedProject.buy.staticCall(cashIn, 0, {
+        gasLimit: EXPLICIT_LARGE_BUY_GAS_LIMIT
+      });
+      gasLimit = EXPLICIT_LARGE_BUY_GAS_LIMIT;
+      staticCallSucceeded = true;
+      staticCallGasLimit = EXPLICIT_LARGE_BUY_GAS_LIMIT.toString();
+      fallbackReason = estimate >= transactionGasCap
+        ? "provider estimate exceeded the EIP-7825 transaction cap; explicit 12,000,000 gas staticCall succeeded"
+        : "buffered provider estimate exceeded the transaction cap; explicit 12,000,000 gas staticCall succeeded";
+    }
     gasPlan = {
       project: project.target,
       buyer: buyer.address,
       cashIn: cashIn.toString(),
       estimate: estimate.toString(),
+      estimateError,
       gasLimit: gasLimit.toString(),
       blockGasLimit: block.gasLimit.toString(),
-      transactionGasCap: (
-        block.gasLimit < MAX_TRANSACTION_GAS ? block.gasLimit : MAX_TRANSACTION_GAS
-      ).toString(),
+      transactionGasCap: transactionGasCap.toString(),
+      staticCallSucceeded,
+      staticCallGasLimit,
+      fallbackReason,
       estimatedAtBlock: block.number
     };
     progress.liveAcceptance.dynamicGas[evidenceKey] = gasPlan;
@@ -1178,10 +1232,14 @@ async function buyWithDynamicGas({
     platformClaimableBefore: platformFeesBefore.toString(),
     platformClaimableAfter: platformFeesAfter.toString(),
     gasEstimate: gasPlan.estimate,
+    gasEstimateError: gasPlan.estimateError,
     gasLimit: transaction.gasLimit.toString(),
     blockGasLimit: gasPlan.blockGasLimit,
     transactionGasCap: gasPlan.transactionGasCap,
     gasUsed: receipt.gasUsed.toString(),
+    staticCallSucceeded: gasPlan.staticCallSucceeded,
+    staticCallGasLimit: gasPlan.staticCallGasLimit,
+    fallbackReason: gasPlan.fallbackReason,
     coreInvariants,
     transaction: transactionRecord
   };
@@ -1341,8 +1399,12 @@ async function runThetaBuyAcceptance({ project, curve, stable, buyer, nodeSubscr
     approval,
     transaction: trade.transaction,
     gasEstimate: trade.gasEstimate,
+    gasEstimateError: trade.gasEstimateError,
     gasLimit: trade.gasLimit,
     gasUsed: trade.gasUsed,
+    staticCallSucceeded: trade.staticCallSucceeded,
+    staticCallGasLimit: trade.staticCallGasLimit,
+    fallbackReason: trade.fallbackReason,
     coreInvariants: trade.coreInvariants
   };
   progress.liveAcceptance.thetaBuy = result;

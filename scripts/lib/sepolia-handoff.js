@@ -315,7 +315,18 @@ function validateV2Acceptance(deployment) {
     thetaPoolDelta > thetaAllocation + thetaFloorPart + thetaNodePart ||
     asBigInt(theta?.floorPoolAfter) - asBigInt(theta?.floorPoolBefore) !== thetaPoolDelta ||
     asBigInt(theta?.floorPoolBefore) > asBigInt(theta?.reserveCashBefore) ||
-    asBigInt(theta?.floorPoolAfter) > asBigInt(theta?.reserveCashAfter)
+    asBigInt(theta?.floorPoolAfter) > asBigInt(theta?.reserveCashAfter) ||
+    asBigInt(theta?.gasEstimate, "liveAcceptance.thetaBuy.gasEstimate") <= 0n ||
+    asBigInt(theta?.gasUsed, "liveAcceptance.thetaBuy.gasUsed") <= 0n ||
+    asBigInt(theta?.gasUsed) >= asBigInt(theta?.gasLimit, "liveAcceptance.thetaBuy.gasLimit") ||
+    asBigInt(theta?.gasLimit) >= 16_777_216n ||
+    (theta?.staticCallSucceeded === true &&
+      (asBigInt(theta?.staticCallGasLimit, "liveAcceptance.thetaBuy.staticCallGasLimit") !==
+        asBigInt(theta?.gasLimit) ||
+        typeof theta?.fallbackReason !== "string" ||
+        theta.fallbackReason.length === 0)) ||
+    (theta?.staticCallSucceeded !== true &&
+      (theta?.staticCallGasLimit !== null || theta?.fallbackReason !== null))
   ) {
     fail("Sepolia V2 theta-bound buy acceptance evidence is invalid");
   }
