@@ -43,7 +43,9 @@ const TICK_SPACING = 60;
 const USER_NATIVE_TARGETS = Object.freeze({
   UserA: ethers.parseEther("0.002"),
   UserB: ethers.parseEther("0.005"),
-  UserC: ethers.parseEther("0.005"),
+  // UserC executes the explicit 12M-gas theta acceptance transaction. Fund its maximum
+  // upfront gas reservation, not only the much smaller expected receipt consumption.
+  UserC: ethers.parseEther("0.03"),
   UserD: ethers.parseEther("0.002")
 });
 const DEPLOYMENT_GAS_UNITS = 60_000_000n;
