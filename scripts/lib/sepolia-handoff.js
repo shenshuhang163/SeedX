@@ -350,6 +350,7 @@ function validateV2Acceptance(deployment) {
   const pledgedBefore = asBigInt(pledge?.supplyPledgedBefore);
   const pledgedAfter = asBigInt(pledge?.supplyPledgedAfterPledge);
   const unpledge = pledge?.fullUnpledge;
+  const pledgeGas = pledge?.gas;
   if (
     !sameAddress(pledge?.project, deployment.contracts?.demoTradingRevenueProjectSXSR) ||
     !sameAddress(pledge?.user, deployment.accounts?.users?.[2]?.address) ||
@@ -370,7 +371,16 @@ function validateV2Acceptance(deployment) {
     asBigInt(unpledge?.positionAfter?.costBasis) !== 0n ||
     asBigInt(pledge?.floorPoolBefore) > asBigInt(pledge?.reserveBefore) ||
     asBigInt(pledge?.floorPoolAfterPledge) > asBigInt(pledge?.reserveAfterPledge) ||
-    asBigInt(unpledge?.floorPoolAfter) > asBigInt(unpledge?.reserveCashAfter)
+    asBigInt(unpledge?.floorPoolAfter) > asBigInt(unpledge?.reserveCashAfter) ||
+    pledgeGas?.staticCallSucceeded !== true ||
+    asBigInt(pledgeGas?.rawEstimate, "pledgeNeutrality.gas.rawEstimate") <= 0n ||
+    asBigInt(pledgeGas?.staticCallGasLimit, "pledgeNeutrality.gas.staticCallGasLimit") !==
+      asBigInt(pledgeGas?.gasLimit, "pledgeNeutrality.gas.gasLimit") ||
+    asBigInt(pledgeGas?.gasUsed, "pledgeNeutrality.gas.gasUsed") <= 0n ||
+    asBigInt(pledgeGas?.gasUsed) >= asBigInt(pledgeGas?.gasLimit) ||
+    asBigInt(pledgeGas?.gasLimit) >= 16_777_216n ||
+    typeof pledgeGas?.fallbackReason !== "string" ||
+    pledgeGas.fallbackReason.length === 0
   ) {
     fail("Sepolia V2 pledge neutrality or full-unpledge evidence is invalid");
   }

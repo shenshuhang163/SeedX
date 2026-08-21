@@ -95,7 +95,7 @@ const PROJECT_CONFIGS = Object.freeze({
 });
 const LIVE_ACCEPTANCE_BUY = "1000";
 const MAX_TRANSACTION_GAS = 16_777_216n;
-const EXPLICIT_LARGE_BUY_GAS_LIMIT = 12_000_000n;
+const EXPLICIT_ACCEPTANCE_GAS_LIMIT = 12_000_000n;
 let progress;
 
 function tokenUnits(value) {
@@ -1135,17 +1135,17 @@ async function buyWithDynamicGas({
     if (bufferedLimit < transactionGasCap) {
       gasLimit = dynamicGasLimit(estimate, block.gasLimit);
     } else {
-      if (EXPLICIT_LARGE_BUY_GAS_LIMIT >= transactionGasCap) {
+      if (EXPLICIT_ACCEPTANCE_GAS_LIMIT >= transactionGasCap) {
         throw new Error(
-          `${label} explicit gas limit ${EXPLICIT_LARGE_BUY_GAS_LIMIT} is not below cap ${transactionGasCap}`
+          `${label} explicit gas limit ${EXPLICIT_ACCEPTANCE_GAS_LIMIT} is not below cap ${transactionGasCap}`
         );
       }
       await connectedProject.buy.staticCall(cashIn, 0, {
-        gasLimit: EXPLICIT_LARGE_BUY_GAS_LIMIT
+        gasLimit: EXPLICIT_ACCEPTANCE_GAS_LIMIT
       });
-      gasLimit = EXPLICIT_LARGE_BUY_GAS_LIMIT;
+      gasLimit = EXPLICIT_ACCEPTANCE_GAS_LIMIT;
       staticCallSucceeded = true;
-      staticCallGasLimit = EXPLICIT_LARGE_BUY_GAS_LIMIT.toString();
+      staticCallGasLimit = EXPLICIT_ACCEPTANCE_GAS_LIMIT.toString();
       fallbackReason = estimate >= transactionGasCap
         ? "provider estimate exceeded the EIP-7825 transaction cap; explicit 12,000,000 gas staticCall succeeded"
         : "buffered provider estimate exceeded the transaction cap; explicit 12,000,000 gas staticCall succeeded";
@@ -1464,12 +1464,53 @@ async function runPledgeNeutralityAcceptance({ project, curve, stable, user, nod
     "approve-v2-pledge-neutrality",
     () => stable.connect(user).approve(project.target, userPay)
   );
+  let pledgeGas = progress.liveAcceptance.pledgeNeutralityGas;
+  if (!pledgeGas) {
+    if (progress.steps["v2-pledge-neutrality"]?.txHash) {
+      throw new Error("V2 pledge checkpoint exists without its gas proof");
+    }
+    const connectedProject = project.connect(user);
+    await connectedProject.pledgeBuy.staticCall(pledgeToken, buyToken, userPay, {
+      gasLimit: EXPLICIT_ACCEPTANCE_GAS_LIMIT
+    });
+    let rawEstimate;
+    let estimateError = null;
+    try {
+      rawEstimate = await connectedProject.pledgeBuy.estimateGas(
+        pledgeToken,
+        buyToken,
+        userPay
+      );
+    } catch (error) {
+      rawEstimate = conservativeEstimateFromError(error);
+      if (rawEstimate === null) throw error;
+      estimateError = "provider rejected a conservative estimate above the transaction gas cap";
+    }
+    pledgeGas = {
+      rawEstimate: rawEstimate.toString(),
+      estimateError,
+      staticCallSucceeded: true,
+      staticCallGasLimit: EXPLICIT_ACCEPTANCE_GAS_LIMIT.toString(),
+      gasLimit: EXPLICIT_ACCEPTANCE_GAS_LIMIT.toString(),
+      transactionGasCap: MAX_TRANSACTION_GAS.toString(),
+      fallbackReason: rawEstimate >= MAX_TRANSACTION_GAS
+        ? "provider estimate exceeded the EIP-7825 transaction cap; explicit 12,000,000 gas staticCall succeeded"
+        : rawEstimate > EXPLICIT_ACCEPTANCE_GAS_LIMIT
+          ? "provider estimate exceeded the explicit limit; explicit 12,000,000 gas staticCall succeeded"
+          : "explicit 12,000,000 gas acceptance limit after successful staticCall"
+    };
+    progress.liveAcceptance.pledgeNeutralityGas = pledgeGas;
+    saveProgress();
+  }
   const pledgeTransaction = await waitFor(
     "Execute V2 pledge neutrality acceptance",
     "v2-pledge-neutrality",
-    () => project.connect(user).pledgeBuy(pledgeToken, buyToken, userPay)
+    () => project.connect(user).pledgeBuy(pledgeToken, buyToken, userPay, {
+      gasLimit: BigInt(pledgeGas.gasLimit)
+    })
   );
   const pledgeReceipt = await user.provider.getTransactionReceipt(pledgeTransaction.txHash);
+  const pledgeChainTransaction = await user.provider.getTransaction(pledgeTransaction.txHash);
   const pledgeEvent = parseEvent(pledgeReceipt, project, "PledgeCreated");
   const pledgeBlock = pledgeTransaction.blockNumber;
   const pledgeBeforeBlock = pledgeBlock - 1;
@@ -1530,7 +1571,11 @@ async function runPledgeNeutralityAcceptance({ project, curve, stable, user, nod
     accountedPoolAfter - accountedPoolBefore !== floorPoolDelta + debtDelta ||
     floorPoolBefore > reserveBefore ||
     floorPoolAfter > reserveAfter ||
-    reserveAfter <= reserveBefore
+    reserveAfter <= reserveBefore ||
+    !pledgeChainTransaction ||
+    pledgeChainTransaction.gasLimit !== BigInt(pledgeGas.gasLimit) ||
+    pledgeReceipt.gasUsed >= pledgeChainTransaction.gasLimit ||
+    pledgeChainTransaction.gasLimit >= MAX_TRANSACTION_GAS
   ) {
     throw new Error("V2 pledge neutrality accounting evidence is inconsistent");
   }
@@ -1615,6 +1660,10 @@ async function runPledgeNeutralityAcceptance({ project, curve, stable, user, nod
       amount: positionBeforeUnpledge.amount.toString(),
       debt: positionBeforeUnpledge.debt.toString(),
       costBasis: positionBeforeUnpledge.costBasis.toString()
+    },
+    gas: {
+      ...pledgeGas,
+      gasUsed: pledgeReceipt.gasUsed.toString()
     },
     fullUnpledge: {
       unlockCost: unlockCost.toString(),

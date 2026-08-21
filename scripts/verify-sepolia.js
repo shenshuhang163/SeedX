@@ -1029,6 +1029,8 @@ async function main() {
   const unpledgeReceipt = criticalReceipts["transactions.liveAcceptance.pledgeNeutrality.fullUnpledge"];
   const pledgeCreated = requireEvent(pledgeReceipt, revenueProject, "PledgeCreated");
   const unpledged = requireEvent(unpledgeReceipt, revenueProject, "Unpledged");
+  const pledgeChainTransaction = await ethers.provider.getTransaction(pledgeReceipt.hash);
+  const pledgeGasEvidence = pledgeEvidence.gas;
   const [
     pledgeFloorBefore,
     pledgeFloorAfter,
@@ -1081,7 +1083,17 @@ async function main() {
     pledgeFloorBefore > pledgeReserveBefore ||
     pledgeFloorAfter > pledgeReserveAfter ||
     unpledgeFloorAfter > unpledgeReserveAfter ||
-    pledgeFloorAfter + pledgeDebtAfter !== unpledgeFloorAfter + unpledgeDebtAfter
+    pledgeFloorAfter + pledgeDebtAfter !== unpledgeFloorAfter + unpledgeDebtAfter ||
+    !pledgeChainTransaction ||
+    pledgeGasEvidence?.staticCallSucceeded !== true ||
+    BigInt(pledgeGasEvidence?.rawEstimate ?? 0) <= 0n ||
+    BigInt(pledgeGasEvidence?.staticCallGasLimit ?? 0) !== pledgeChainTransaction.gasLimit ||
+    BigInt(pledgeGasEvidence?.gasLimit ?? 0) !== pledgeChainTransaction.gasLimit ||
+    pledgeReceipt.gasUsed.toString() !== pledgeGasEvidence?.gasUsed ||
+    pledgeReceipt.gasUsed >= pledgeChainTransaction.gasLimit ||
+    pledgeChainTransaction.gasLimit >= 16_777_216n ||
+    typeof pledgeGasEvidence?.fallbackReason !== "string" ||
+    pledgeGasEvidence.fallbackReason.length === 0
   ) {
     fail("Sepolia V2 pledge neutrality/full-unpledge receipt evidence is invalid");
   }

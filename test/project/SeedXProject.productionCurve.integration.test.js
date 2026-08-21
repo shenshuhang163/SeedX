@@ -146,6 +146,43 @@ productionCurveDescribe("SeedXProject production curve integration", function ()
     expect(await project.totalSupply()).to.equal(30_967_694_431_241_212_499_883_158n);
     expect(await project.balanceOf(buyer.address)).to.equal(967_694_431_241_212_499_883_158n);
 
+    // Reproduce the live acceptance ordering: a full-range theta buy first, followed by a
+    // small pledge-buy at the ratcheted floor. Keep it behind a snapshot so the established
+    // large-trade vectors below remain unchanged.
+    const beforeThetaSequence = await network.provider.send("evm_snapshot");
+    const thetaReceipt = await (
+      await project.connect(buyer).buy(stableUnits("750000"), 0, { gasLimit: 12_000_000n })
+    ).wait();
+    expect(thetaReceipt.gasUsed).to.be.lt(EIP_7825_TRANSACTION_GAS_CAP);
+    const thetaPledgeToken = units("10000");
+    const thetaBuyToken = units("50000");
+    const thetaFloor = await project.floorPrice();
+    const thetaCurveCost = await curve.buyCost(
+      await project.totalSupply(),
+      thetaBuyToken,
+      thetaFloor
+    );
+    const thetaFee = (thetaCurveCost * 30_000n + 999_999n) / 1_000_000n;
+    const thetaBorrowed = thetaPledgeToken * thetaFloor / WAD;
+    const thetaUserPay = thetaCurveCost - thetaBorrowed + thetaFee;
+    await project.connect(buyer).pledgeBuy.staticCall(
+      thetaPledgeToken,
+      thetaBuyToken,
+      thetaUserPay,
+      { gasLimit: 12_000_000n }
+    );
+    const thetaPledgeReceipt = await (
+      await project.connect(buyer).pledgeBuy(
+        thetaPledgeToken,
+        thetaBuyToken,
+        thetaUserPay,
+        { gasLimit: 12_000_000n }
+      )
+    ).wait();
+    expect(thetaPledgeReceipt.gasUsed).to.be.lt(EIP_7825_TRANSACTION_GAS_CAP);
+    await assertTradingAccounting(project, stable, curve, "post-theta pledge-buy");
+    expect(await network.provider.send("evm_revert", [beforeThetaSequence])).to.equal(true);
+
     const liveSupplyBefore = await project.totalSupply();
     const liveRequestedToken = liveSupplyBefore * 15_000n / 10_000n;
     const livePledgeToken = await project.balanceOf(buyer.address) / 2n;
