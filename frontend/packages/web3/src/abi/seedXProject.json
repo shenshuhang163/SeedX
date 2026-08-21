@@ -1,7 +1,7 @@
 {
   "_format": "hh-sol-artifact-1",
   "contractName": "SeedXProject",
-  "sourceName": "contracts/project/SeedXProject.sol",
+  "sourceName": "contracts/SeedXProject.sol",
   "abi": [
     {
       "inputs": [],
@@ -173,11 +173,6 @@
     {
       "inputs": [],
       "name": "SelfPayTooLow",
-      "type": "error"
-    },
-    {
-      "inputs": [],
-      "name": "SingleTradeLimit",
       "type": "error"
     },
     {
@@ -1776,6 +1771,11 @@
             },
             {
               "internalType": "uint256",
+              "name": "maxNodesPerAddress",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
               "name": "fOpen",
               "type": "uint256"
             },
@@ -1783,16 +1783,6 @@
               "internalType": "uint256",
               "name": "nodeSaleDuration",
               "type": "uint256"
-            },
-            {
-              "internalType": "uint16",
-              "name": "maxNodePurchaseBps",
-              "type": "uint16"
-            },
-            {
-              "internalType": "uint16",
-              "name": "maxSingleTradeBps",
-              "type": "uint16"
             },
             {
               "internalType": "uint256",
@@ -1852,11 +1842,6 @@
             {
               "internalType": "uint256",
               "name": "minSingleBuy",
-              "type": "uint256"
-            },
-            {
-              "internalType": "uint256",
-              "name": "maxSingleBuy",
               "type": "uint256"
             },
             {
@@ -1950,20 +1935,7 @@
     },
     {
       "inputs": [],
-      "name": "maxNodePurchaseBps",
-      "outputs": [
-        {
-          "internalType": "uint16",
-          "name": "",
-          "type": "uint16"
-        }
-      ],
-      "stateMutability": "view",
-      "type": "function"
-    },
-    {
-      "inputs": [],
-      "name": "maxSingleBuy",
+      "name": "maxNodesPerAddress",
       "outputs": [
         {
           "internalType": "uint256",
@@ -2622,29 +2594,6 @@
     },
     {
       "inputs": [],
-      "name": "tradeAndVestingConfig",
-      "outputs": [
-        {
-          "internalType": "uint16",
-          "name": "maxSingleTradeBps",
-          "type": "uint16"
-        },
-        {
-          "internalType": "uint256",
-          "name": "nodeVestingCliffDuration",
-          "type": "uint256"
-        },
-        {
-          "internalType": "uint256",
-          "name": "nodeVestingTotalDuration",
-          "type": "uint256"
-        }
-      ],
-      "stateMutability": "view",
-      "type": "function"
-    },
-    {
-      "inputs": [],
       "name": "tradingStartedAt",
       "outputs": [
         {
@@ -2731,6 +2680,24 @@
     },
     {
       "inputs": [],
+      "name": "vestingConfig",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "nodeVestingCliffDuration",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "nodeVestingTotalDuration",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
       "name": "volume30d",
       "outputs": [
         {
@@ -2780,8 +2747,8 @@
       "type": "function"
     }
   ],
-  "bytecode": "0x",
-  "deployedBytecode": "0x",
+  "bytecode": "",
+  "deployedBytecode": "",
   "linkReferences": {},
   "deployedLinkReferences": {}
 }

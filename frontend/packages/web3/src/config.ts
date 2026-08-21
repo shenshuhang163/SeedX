@@ -6,21 +6,21 @@ export const SEPOLIA_CHAIN_ID = 11155111;
 export const TOKEN_DECIMALS = 18;
 
 /** 前端对齐的 SeedX 协议基线，须与 /api/config/public.protocolVersion 一致 */
-export const EXPECTED_PROTOCOL_VERSION = 'seedx_sepolia_20260812_9a943e14';
+export const EXPECTED_PROTOCOL_VERSION = 'seedx_sepolia_20260821_22d71686';
 
-/** maxSingleTradeBps=10000 为关闭供应量比例上限的 sentinel（不是 100%） */
-export const MAX_SINGLE_TRADE_BPS_DISABLED = 10_000;
+/** 固定节点募集目标（人类可读稳定币数量）；建项须 nodeCount * nodePrice 严格等于该值 */
+export const FIXED_NODE_RAISE_TARGET = 30_000;
 
-/** Standard Production Curve V1：513 点绝对供给坐标，不随 S_open 缩放 */
-export const EXPECTED_CURVE_MODEL = 'seedx-absolute-endpoint-normalized-tanh-v1';
+/** Standard Production Curve V2：513 点派生端点归一化 tanh 曲线 */
+export const EXPECTED_CURVE_MODEL = 'seedx-derived-endpoint-normalized-tanh-v2';
 export const EXPECTED_CURVE_POINT_COUNT = 513;
 export const EXPECTED_CURVE_PARAMS_HASH =
-  'bd23b22ade5f31641d915eb93fc53a8aa8b6f0e8b8d129bcd2c126f27b7b0fa5';
+  '102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a';
 export const EXPECTED_CURVE_POINTS_HASH =
-  '93ac31994dc4f06bfb771adad1c31638b80e6148666b0e144b2ce754ffd1258b';
+  '74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62';
 /** flat 结束 / 2x 价格锚点 / 10x 价格锚点（Token 可读数量，不是 2×/10× openingSupply） */
 export const STANDARD_CURVE_X1 = 30_000_000;
-export const STANDARD_CURVE_X2 = 60_000_000;
+export const STANDARD_CURVE_X2 = 45_470_513.165870115;
 export const STANDARD_CURVE_S_REF = 300_000_000;
 
 export interface Web3NetworkConfig {
@@ -62,10 +62,10 @@ const configs: Record<string, Web3NetworkConfig> = {
     explorerUrl: 'https://sepolia.etherscan.io',
     UsdtAbi,
     // 本地兜底地址；运行时以 /api/config/public 覆盖（见 applyPublicWeb3Config）
-    UsdtAddress: '0x864Fa400d0a076B57D4A5789eba33316c06D166f',
+    UsdtAddress: '0xF3132573De630EB84F4f7C3939AC8Bd08Fd97a89',
     UsdtDecimals: 6,
     SeedXPlatformAbi,
-    SeedXPlatformAddress: '0x0fc13300EEF1657E4BC504a983E28EAFeC3Ce820',
+    SeedXPlatformAddress: '0x633a8B7668370dC2444162435C58C1534E488943',
   },
   production: {
     chainId: SEPOLIA_CHAIN_ID,
@@ -75,16 +75,16 @@ const configs: Record<string, Web3NetworkConfig> = {
     rpcUrl: 'https://ethereum-sepolia-rpc.publicnode.com',
     explorerUrl: 'https://sepolia.etherscan.io',
     UsdtAbi,
-    UsdtAddress: '0x864Fa400d0a076B57D4A5789eba33316c06D166f',
+    UsdtAddress: '0xF3132573De630EB84F4f7C3939AC8Bd08Fd97a89',
     UsdtDecimals: 6,
     SeedXPlatformAbi,
-    SeedXPlatformAddress: '0x0fc13300EEF1657E4BC504a983E28EAFeC3Ce820',
+    SeedXPlatformAddress: '0x633a8B7668370dC2444162435C58C1534E488943',
   },
 };
 
-/** Sepolia 20260815 final 交接包 source bundle SHA-256（无 0x 前缀） */
+/** Sepolia 20260821 Curve V2 handoff source bundle SHA-256（无 0x 前缀） */
 export const EXPECTED_SOURCE_BUNDLE_HASH =
-  '9a943e1468b40865462601051e3f33517ee675735b7af95b9063403feec7b484';
+  '22d7168618d2674546aeae149eaec03055cb3fdfa13830ddafacd3a03f8c2a92';
 
 export const TESTNET_FAUCET_URL =
   'https://cloud.google.com/application/web3/faucet/ethereum/sepolia';

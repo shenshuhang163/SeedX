@@ -24,9 +24,6 @@ export interface PublicConfigScaleTier {
   minNodePrice?: string;
   defaultNodePrice: string;
   maxNodePrice?: string;
-  maxNodePurchaseBps?: number;
-  /** 单笔买卖/质押占交易前 totalSupply 上限（bps）；10000=关闭该比例上限 */
-  maxSingleTradeBps?: number;
   nodeSaleDuration?: number;
   /** 节点释放 cliff 秒数；创建时从 Tier 固化 */
   nodeVestingCliffDuration?: number;
@@ -103,6 +100,8 @@ export interface PublicConfig {
   uniswapV4PoolManager?: string;
   uniswapV4Permit2?: string;
   creationFee: string;
+  /** 平台固定节点募集目标（人类可读稳定币数量）；建项须 nodeCount * nodePrice 严格等于该值 */
+  nodeRaiseTarget?: string;
   sourceBundleHash?: string;
   deploymentStartBlock: number;
   scaleTiers: PublicConfigScaleTier[];
@@ -128,8 +127,6 @@ export interface ScaleTierSnapshot {
   minNodePrice?: string;
   defaultNodePrice?: string;
   maxNodePrice?: string;
-  maxNodePurchaseBps?: number;
-  maxSingleTradeBps?: number;
   nodeSaleDuration?: number;
   nodeVestingCliffDuration?: number;
   nodeVestingTotalDuration?: number;
@@ -280,7 +277,6 @@ export interface OnChainProjectState {
   sellFeeRate?: string;
   profitTaxRate?: string;
   minSingleBuyStable?: string;
-  maxSingleBuyStable?: string;
   nodeSold?: number;
   nodeCount?: number;
   nodePriceStable?: string;
@@ -291,10 +287,9 @@ export interface OnChainProjectState {
   tradingStartedAt?: number;
   volume30d?: string;
   graduationWindowVolume?: string;
-  maxNodePurchaseBps?: number;
-  /** 项目创建时固化的单笔供应量比例上限（bps）；10000=关闭 */
-  maxSingleTradeBps?: number;
-  /** 项目创建时固化的节点 cliff 秒数 */
+  /** 建项时固化的单地址节点认购数量上限 */
+  maxNodesPerAddress?: number;
+  /** 项目创建时固化的节点 cliff 秒数（亦可通过 vestingConfig 读取） */
   nodeVestingCliffDuration?: number;
   /** 项目创建时固化的节点总释放秒数 */
   nodeVestingTotalDuration?: number;
@@ -344,11 +339,12 @@ export interface ProjectDetail {
   nodeCount: number;
   nodeSold: number;
   nodePriceStable: string;
+  /** 建项时固化的单地址节点认购数量上限 */
+  maxNodesPerAddress?: number;
   buyFeeRate: string;
   sellFeeRate: string;
   profitTaxRate: string;
   minSingleBuyStable: string;
-  maxSingleBuyStable: string;
   createdAt?: string;
   logoUrl?: string;
   website?: string;
@@ -536,21 +532,11 @@ export interface ProjectPreviewPayload {
   scaleTier: string;
   nodeCount: number;
   nodePrice: string;
-  buyFeeRatePpm: number;
-  sellFeeRatePpm: number;
-  profitTaxRatePpm: number;
+  /** 建项时固化的单地址节点认购数量上限；须在 1..nodeCount */
+  maxNodesPerAddress: number;
   minSingleBuy: string;
-  maxSingleBuy: string;
   altTokenAddress?: string;
   altTokenPerNode?: string;
-  feeFloorBps?: number;
-  feeNodeBps?: number;
-  feeIssuerBps?: number;
-  feePlatformBps?: number;
-  taxFloorBps?: number;
-  taxNodeBps?: number;
-  taxIssuerBps?: number;
-  taxPlatformBps?: number;
   logoUrl?: string;
   website?: string;
   twitter?: string;
@@ -573,11 +559,11 @@ export interface NormalizedProjectConfig {
   scaleTier: string;
   nodeCount: number;
   nodePrice: string;
+  maxNodesPerAddress: number;
   buyFeeRatePpm: number;
   sellFeeRatePpm: number;
   profitTaxRatePpm: number;
   minSingleBuy: string;
-  maxSingleBuy: string;
   feeFloorBps: number;
   feeNodeBps: number;
   feeIssuerBps: number;
@@ -611,11 +597,10 @@ export interface ProjectionSummary {
   nodeSupply?: string;
   floorPrice?: string;
   minSingleBuy?: string;
-  maxSingleBuy?: string;
   nodeSaleDuration?: number;
-  maxSingleTradeBps?: number;
   nodeVestingCliffDuration?: number;
   nodeVestingTotalDuration?: number;
+  maxNodesPerAddress?: string | number;
   curveSnapshotBlock?: number;
   curveTableVerified?: boolean;
   /** absolute_supply_fixed_anchors_v1：从实际开盘供给积分到固定 x2 / S_ref */
@@ -806,10 +791,8 @@ export type PledgeReasonCode =
   | 'PLEDGE_NOT_GREATER_THAN_BUY'
   | 'PLEDGE_EXCEEDS_BUY'
   | 'MIN_SINGLE_BUY'
-  | 'MAX_SINGLE_BUY'
   | 'SELF_PAY_MIN_20_PCT'
   | 'POST_PLEDGE_RATIO_LIMIT'
-  | 'SINGLE_TRADE_LIMIT'
   | 'STABLE_BALANCE'
   | 'INVALID_PLEDGE_TOKEN'
   | 'INVALID_BUY_TOKEN'
@@ -1224,7 +1207,7 @@ export interface FetchPledgeHistoryParams {
   limit?: number;
 }
 
-export type KlineInterval = '1m' | '5m' | '15m' | '1h' | '4h' | '1d';
+export type KlineInterval = '1m' | '5m' | '15m' | '1h' | '4h' | '1d' | '1w' | '1mo';
 export type KlineFillPolicy = 'carry' | 'none';
 export type KlinePriceBasis = 'curve_spot';
 
@@ -1235,6 +1218,8 @@ export interface KlineBar {
   high: string;
   low: string;
   close: string;
+  /** 该 bar 收盘时刻的链上地板价 */
+  floorPrice?: string;
   volumeStable: string;
   volumeToken: string;
   tradeCount: number;
@@ -1245,6 +1230,44 @@ export interface KlineBar {
   projectAddress?: string;
   intervalType?: KlineInterval;
   openTime?: string | number;
+}
+
+export type KlineFloorSource =
+  | 'floor_ratchet_event'
+  | 'floor_ratchet_carry'
+  | 'floor_ratchet_initial_backfill'
+  | 'project_onchain_snapshot'
+  | 'snapshot_carry'
+  | 'earliest_snapshot_backfill'
+  | 'current_snapshot_fallback';
+
+/** 地板价阶梯序列点，必须以 step-after 渲染 */
+export interface KlineFloorPoint {
+  time: number;
+  at?: string;
+  floorPrice: string;
+  blockNumber?: number;
+  synthetic?: boolean;
+  source?: KlineFloorSource;
+}
+
+export interface KlineSummary {
+  tokenName?: string;
+  tokenSymbol?: string;
+  logoUrl?: string;
+  currentPrice?: string;
+  floorPrice?: string;
+  open24h?: string;
+  high24h?: string;
+  low24h?: string;
+  close24h?: string;
+  change24h?: string;
+  change24hPct?: string;
+  volume24hStable?: string;
+  volume24hToken?: string;
+  trades24h?: number;
+  lastTradeAt?: string;
+  snapshotBlock?: number;
 }
 
 /** @deprecated 使用 KlineBar */
@@ -1263,6 +1286,9 @@ export interface KlineQueryResponse {
   bars: KlineBar[];
   /** 与 bars 相同，兼容旧代码 */
   candles?: KlineBar[];
+  floorSeries?: KlineFloorPoint[];
+  summary?: KlineSummary;
+  calendarAligned?: boolean;
   intervalMs?: number;
   timeUnit?: string;
   timezone?: string;

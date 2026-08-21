@@ -24,9 +24,8 @@ export interface Project {
   pledgeApy: number;
   buyFeeRate?: number;
   minSingleBuyStable?: number;
-  maxSingleBuyStable?: number;
-  /** 项目固化单笔供应量比例上限（bps）；10000=关闭该检查 */
-  maxSingleTradeBps?: number;
+  /** 建项时固化的单地址节点认购数量上限 */
+  maxNodesPerAddress?: number;
   /** 项目固化节点 cliff 秒数 */
   nodeVestingCliffDuration?: number;
   /** 项目固化节点总释放秒数 */

@@ -87,15 +87,14 @@ const GAS_BUFFER_DENOMINATOR = 100n;
 const MAX_TRANSACTION_GAS = 10_000_000n;
 
 const REVERT_MESSAGES: Record<string, string> = {
-  PerAddressNodeLimit: '已超过每地址节点认购上限',
+  PerAddressNodeLimit: '已超过该地址节点认购上限（maxNodesPerAddress）',
   NodeSoldOut: '节点已售罄或剩余不足',
   InvalidState: '当前项目状态不允许此操作，请刷新页面',
   NodeSaleEnded: '节点预售已结束',
-  InvalidNodeAmount: '单笔节点数量必须为 1–100 的整数',
+  InvalidNodeAmount: '节点认购数量须为正整数，且不超过单地址剩余额度',
   SelfPayTooLow: '自付比例低于 20%，请提高买入量对应的自付金额或减少质押信用',
   InvalidPledgeAmount: '质押数量、余额或全局质押比例不合法',
-  InvalidTradeAmount: '交易金额、余额或单笔范围不合法',
-  SingleTradeLimit: '单笔超过项目供应量比例上限（maxSingleTradeBps），请拆分交易',
+  InvalidTradeAmount: '交易金额、余额或最小买入不合法',
   SlippageExceeded: '报价已变化并超过滑点，请重新报价',
   InsufficientReserve: '项目储备不足，当前交易无法执行',
   SymbolAlreadyUsed: '该 Token 符号已被占用',

@@ -127,6 +127,28 @@ const nodeTokenUnitAmount = computed(() =>
 const hasActiveNodeIdentity = computed(
   () => unreleasedNodeToken.value > 0 || projectPosition.value?.isFullNode === true,
 );
+const maxNodesPerAddress = computed(() => {
+  const fromProject = Number(project.value?.maxNodesPerAddress);
+  if (Number.isFinite(fromProject) && fromProject > 0) return Math.floor(fromProject);
+  // 旧索引缺字段时，回退为项目总节点数（不得再硬编码 100）
+  const total = Number(project.value?.totalNodes);
+  return Number.isFinite(total) && total > 0 ? Math.floor(total) : 1;
+});
+const ownedNodesByAddress = computed(() => {
+  const owned = Number(projectPosition.value?.nodeCount);
+  return Number.isFinite(owned) && owned > 0 ? Math.floor(owned) : 0;
+});
+const remainingNodesGlobal = computed(() => {
+  const p = project.value;
+  if (!p) return 0;
+  return Math.max(0, p.totalNodes - p.soldNodes);
+});
+const remainingNodesPerAddress = computed(() =>
+  Math.max(0, maxNodesPerAddress.value - ownedNodesByAddress.value),
+);
+const maxNodePurchaseAmount = computed(() =>
+  Math.max(0, Math.min(remainingNodesGlobal.value, remainingNodesPerAddress.value)),
+);
 const needsClaimAltBeforeLock = computed(
   () =>
     !hasActiveNodeIdentity.value &&
@@ -1195,14 +1217,29 @@ async function handleNodePurchase() {
     return;
   }
 
-  if (nodeInput.value <= 0 || !Number.isInteger(nodeInput.value) || nodeInput.value > 100) {
+  if (
+    nodeInput.value <= 0 ||
+    !Number.isInteger(nodeInput.value) ||
+    nodeInput.value > maxNodePurchaseAmount.value
+  ) {
     message.warning(t('launchpad.detail.node.messages.invalidNodeAmount'));
     return;
   }
 
-  const avail = p.totalNodes - p.soldNodes;
+  const avail = remainingNodesGlobal.value;
   if (nodeInput.value > avail) {
     message.warning(t('launchpad.detail.node.messages.nodesRemain', { avail }));
+    return;
+  }
+
+  if (nodeInput.value > remainingNodesPerAddress.value) {
+    message.warning(
+      t('launchpad.detail.node.messages.perAddressRemain', {
+        remain: remainingNodesPerAddress.value,
+        cap: maxNodesPerAddress.value,
+        owned: ownedNodesByAddress.value,
+      }),
+    );
     return;
   }
 
@@ -1745,6 +1782,42 @@ function eventTypeBadge(type: string) {
           >
             {{ project.details }}
           </p>
+
+          <div
+            v-if="project.twitter || project.telegram"
+            class="flex flex-wrap items-center gap-3"
+          >
+            <a
+              v-if="project.twitter"
+              :href="project.twitter"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1.5 font-mono text-xs transition-colors"
+              :class="
+                theme.isLight
+                  ? 'text-slate-600 hover:text-sky-600'
+                  : 'text-slate-400 hover:text-sky-300'
+              "
+            >
+              <ArrowUpRight class="h-3.5 w-3.5" />
+              {{ t('launchpad.detail.overview.twitter') }}
+            </a>
+            <a
+              v-if="project.telegram"
+              :href="project.telegram"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1.5 font-mono text-xs transition-colors"
+              :class="
+                theme.isLight
+                  ? 'text-slate-600 hover:text-sky-600'
+                  : 'text-slate-400 hover:text-sky-300'
+              "
+            >
+              <ArrowUpRight class="h-3.5 w-3.5" />
+              {{ t('launchpad.detail.overview.telegram') }}
+            </a>
+          </div>
         </div>
 
         <div
@@ -2344,6 +2417,7 @@ function eventTypeBadge(type: string) {
                     v-model.number="nodeInput"
                     type="number"
                     min="1"
+                    :max="Math.max(1, maxNodePurchaseAmount)"
                     class="w-24 bg-transparent font-mono text-lg font-bold focus:outline-none"
                     :class="theme.isLight ? 'text-slate-950' : 'text-white'"
                   />
@@ -2356,6 +2430,18 @@ function eventTypeBadge(type: string) {
                     }}
                     {{ store.stableTokenSymbol }}
                   </span>
+                </div>
+                <div
+                  class="font-mono text-[11px]"
+                  :class="theme.isLight ? 'text-slate-500' : 'text-slate-500'"
+                >
+                  {{
+                    t('launchpad.detail.node.messages.perAddressRemain', {
+                      remain: remainingNodesPerAddress,
+                      cap: maxNodesPerAddress,
+                      owned: ownedNodesByAddress,
+                    })
+                  }}
                 </div>
                 <div
                   v-if="hasAltToken"

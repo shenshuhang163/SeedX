@@ -1,7 +1,7 @@
 {
   "_format": "hh-sol-artifact-1",
   "contractName": "SeedXPlatform",
-  "sourceName": "contracts/platform/SeedXPlatform.sol",
+  "sourceName": "contracts/SeedXPlatform.sol",
   "abi": [
     {
       "inputs": [
@@ -335,18 +335,6 @@
         },
         {
           "indexed": false,
-          "internalType": "uint16",
-          "name": "maxNodePurchaseBps",
-          "type": "uint16"
-        },
-        {
-          "indexed": false,
-          "internalType": "uint16",
-          "name": "maxSingleTradeBps",
-          "type": "uint16"
-        },
-        {
-          "indexed": false,
           "internalType": "uint256",
           "name": "nodeSaleDuration",
           "type": "uint256"
@@ -461,6 +449,19 @@
       "type": "function"
     },
     {
+      "inputs": [],
+      "name": "NODE_RAISE_TARGET_UNITS",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
       "inputs": [
         {
           "internalType": "uint256",
@@ -509,6 +510,11 @@
               "type": "uint256"
             },
             {
+              "internalType": "uint256",
+              "name": "maxNodesPerAddress",
+              "type": "uint256"
+            },
+            {
               "internalType": "address",
               "name": "altToken",
               "type": "address"
@@ -520,33 +526,8 @@
             },
             {
               "internalType": "uint256",
-              "name": "buyFeeRate",
-              "type": "uint256"
-            },
-            {
-              "internalType": "uint256",
-              "name": "sellFeeRate",
-              "type": "uint256"
-            },
-            {
-              "internalType": "uint256",
-              "name": "profitTaxRate",
-              "type": "uint256"
-            },
-            {
-              "internalType": "uint256",
               "name": "minSingleBuy",
               "type": "uint256"
-            },
-            {
-              "internalType": "uint256",
-              "name": "maxSingleBuy",
-              "type": "uint256"
-            },
-            {
-              "internalType": "uint16",
-              "name": "feeFloorBps",
-              "type": "uint16"
             },
             {
               "internalType": "uint16",
@@ -560,27 +541,12 @@
             },
             {
               "internalType": "uint16",
-              "name": "feePlatformBps",
-              "type": "uint16"
-            },
-            {
-              "internalType": "uint16",
-              "name": "taxFloorBps",
-              "type": "uint16"
-            },
-            {
-              "internalType": "uint16",
               "name": "taxNodeBps",
               "type": "uint16"
             },
             {
               "internalType": "uint16",
               "name": "taxIssuerBps",
-              "type": "uint16"
-            },
-            {
-              "internalType": "uint16",
-              "name": "taxPlatformBps",
               "type": "uint16"
             },
             {
@@ -681,6 +647,19 @@
           "internalType": "uint8",
           "name": "",
           "type": "uint8"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "nodeRaiseTarget",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
         }
       ],
       "stateMutability": "view",
@@ -832,16 +811,6 @@
           "type": "uint256"
         },
         {
-          "internalType": "uint16",
-          "name": "maxNodePurchaseBps",
-          "type": "uint16"
-        },
-        {
-          "internalType": "uint16",
-          "name": "maxSingleTradeBps",
-          "type": "uint16"
-        },
-        {
           "internalType": "uint256",
           "name": "nodeSaleDuration",
           "type": "uint256"
@@ -951,16 +920,6 @@
           "internalType": "uint256",
           "name": "maxNodePrice",
           "type": "uint256"
-        },
-        {
-          "internalType": "uint16",
-          "name": "maxNodePurchaseBps",
-          "type": "uint16"
-        },
-        {
-          "internalType": "uint16",
-          "name": "maxSingleTradeBps",
-          "type": "uint16"
         },
         {
           "internalType": "uint256",
@@ -1102,8 +1061,8 @@
       "type": "function"
     }
   ],
-  "bytecode": "0x",
-  "deployedBytecode": "0x",
+  "bytecode": "",
+  "deployedBytecode": "",
   "linkReferences": {},
   "deployedLinkReferences": {}
 }

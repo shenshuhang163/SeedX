@@ -61,6 +61,20 @@ export async function fetchMultisigTxParams(payload: MultisigTxParamsPayload) {
   return res.data;
 }
 
+export async function fetchPlatformRevenueClaimables(params?: { limit?: number; offset?: number }) {
+  const res = await request<{
+    items: import('../types/admin').PlatformRevenueProjectItem[];
+    total: number;
+    limit: number;
+    offset: number;
+  }>({
+    url: '/api/admin/multisig/platform-revenue',
+    method: 'get',
+    params,
+  });
+  return res.data;
+}
+
 export async function publishPlatformAnnouncement(payload: PublishAnnouncementPayload) {
   const res = await request<{ published: boolean; message: Record<string, unknown> }>({
     url: '/api/admin/platform-announcements',

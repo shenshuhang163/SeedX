@@ -1,5 +1,5 @@
 import { formatAddress } from '@packages/utils';
-import { MAX_SINGLE_TRADE_BPS_DISABLED, STANDARD_CURVE_X2 } from '@packages/web3';
+import { FIXED_NODE_RAISE_TARGET, STANDARD_CURVE_X2 } from '@packages/web3';
 
 import type {
   CurvePoint,
@@ -23,7 +23,7 @@ import {
   parseGovernanceAmount,
 } from '@/utils/governance';
 
-export { MAX_SINGLE_TRADE_BPS_DISABLED };
+export { FIXED_NODE_RAISE_TARGET };
 
 const THEME_PALETTES = [
   {
@@ -564,12 +564,11 @@ export function mapProjectDetail(
     pledgeApy: 0,
     buyFeeRate,
     minSingleBuyStable: toNumber(detail.minSingleBuyStable),
-    maxSingleBuyStable: toNumber(detail.maxSingleBuyStable),
-    maxSingleTradeBps:
-      onChainState?.maxSingleTradeBps != null
-        ? Number(onChainState.maxSingleTradeBps)
-        : detail.scaleTierSnapshot?.maxSingleTradeBps != null
-          ? Number(detail.scaleTierSnapshot.maxSingleTradeBps)
+    maxNodesPerAddress:
+      onChainState?.maxNodesPerAddress != null
+        ? Number(onChainState.maxNodesPerAddress)
+        : detail.maxNodesPerAddress != null
+          ? Number(detail.maxNodesPerAddress)
           : undefined,
     nodeVestingCliffDuration:
       onChainState?.nodeVestingCliffDuration != null
@@ -770,60 +769,17 @@ export function resolvePledgeTokenMax(freeBalance: number, buyToken: number): nu
 }
 
 /**
- * 按项目固化的 maxSingleTradeBps 计算单笔 Token 上限。
- * 返回 null 表示该比例上限已关闭。
- */
-export function resolveMaxTokenBySingleTradeBps(
-  supply: number,
-  maxSingleTradeBps?: number | null,
-): number | null {
-  if (!(supply > 0)) return null;
-  const bps =
-    maxSingleTradeBps == null || !Number.isFinite(Number(maxSingleTradeBps))
-      ? 100
-      : Number(maxSingleTradeBps);
-  if (bps >= MAX_SINGLE_TRADE_BPS_DISABLED) return null;
-  if (bps <= 0) return null;
-  return Math.floor((supply * bps) / 10_000);
-}
-
-/**
- * 目标买入量有效范围：
- * - 下限：满足 C≤N、自付≥20%、单笔最小买入的推荐值
- * - 上限：项目固化 maxSingleTradeBps（10000 时跳过），以及按地板价估算的单笔最大买入
+ * 目标买入量下限：满足 C≤N、自付≥20%、单笔最小买入的推荐值。
+ * 0818 协议已删除单笔最大买入与供应量比例上限；上限由后端 range/quote 约束返回。
  */
 export function resolveBuyTokenRange(
   pledgeToken: number,
-  project?: Pick<
-    Project,
-    | 'floorPrice'
-    | 'buyFeeRate'
-    | 'minSingleBuyStable'
-    | 'maxSingleBuyStable'
-    | 'supply'
-    | 'maxSingleTradeBps'
-  >,
+  project?: Pick<Project, 'floorPrice' | 'buyFeeRate' | 'minSingleBuyStable' | 'supply'>,
 ): { min: number; max: number | null } {
   const min =
     suggestPledgeBuyToken(pledgeToken, project) ||
     (pledgeToken > 0 ? Math.max(1, Math.ceil(pledgeToken)) : 1);
-
-  const supply = project?.supply ?? 0;
-  const maxBySupply = resolveMaxTokenBySingleTradeBps(supply, project?.maxSingleTradeBps);
-
-  const floorPrice = project?.floorPrice ?? 0;
-  const buyFeeRate = project?.buyFeeRate ?? 0.02;
-  const maxSingleBuy = project?.maxSingleBuyStable ?? 0;
-  let maxBySingle: number | null = null;
-  if (floorPrice > 0 && maxSingleBuy > 0) {
-    maxBySingle = Math.max(1, Math.floor(maxSingleBuy / (floorPrice * (1 + buyFeeRate)) + 1e-9));
-  }
-
-  const caps = [maxBySupply, maxBySingle].filter((v): v is number => v != null && Number.isFinite(v));
-  if (!caps.length) return { min, max: null };
-
-  const max = Math.max(min, Math.min(...caps));
-  return { min, max };
+  return { min, max: null };
 }
 
 const PLEDGE_REASON_MESSAGES: Record<
@@ -854,10 +810,6 @@ const PLEDGE_REASON_MESSAGES: Record<
     zh: '买入金额低于项目单笔最小限额，请增大本次新增买入数量。',
     en: 'Below project min single-buy; increase the buy amount.',
   },
-  MAX_SINGLE_BUY: {
-    zh: '买入金额超过项目单笔最大限额，请减小本次新增买入数量。',
-    en: 'Above project max single-buy; decrease the buy amount.',
-  },
   SELF_PAY_MIN_20_PCT: {
     zh: '自付至少须为曲线成本的 20%，请增大买入数量或减少质押信用。',
     en: 'Self-pay must be at least 20% of curve cost; increase buy or reduce pledge.',
@@ -865,10 +817,6 @@ const PLEDGE_REASON_MESSAGES: Record<
   POST_PLEDGE_RATIO_LIMIT: {
     zh: '交易后全局质押率将超过 70%，请增大买入数量或减少质押数量。',
     en: 'Post-trade pledge ratio would exceed 70%; increase buy or reduce pledge.',
-  },
-  SINGLE_TRADE_LIMIT: {
-    zh: '买入超过项目单笔供应量比例上限（maxSingleTradeBps），请减小本次新增买入数量。',
-    en: 'Buy amount exceeds the project maxSingleTradeBps supply cap; decrease the buy amount.',
   },
   STABLE_BALANCE: {
     zh: 'Stable 余额不足，请减少买入数量或补充稳定币。',

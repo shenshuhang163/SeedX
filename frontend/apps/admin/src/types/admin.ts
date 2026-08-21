@@ -67,6 +67,27 @@ export interface MultisigTxParamsPayload {
   value?: string;
   calldata?: string;
   transactionId?: number;
+  signer?: string;
+  oldSigner?: string;
+  newSigner?: string;
+  newThreshold?: number;
+  revenueClaims?: PlatformRevenueClaimRequest[];
+}
+
+export interface PlatformRevenueClaimRequest {
+  project: string;
+  claimFees: boolean;
+  claimTaxes: boolean;
+}
+
+export interface PlatformRevenueProjectItem {
+  projectAddress: string;
+  tokenName: string;
+  tokenSymbol: string;
+  projectState: string;
+  claimableFeeStable: string;
+  claimableTaxStable: string;
+  claimableTotalStable: string;
 }
 
 export interface PublishAnnouncementPayload {

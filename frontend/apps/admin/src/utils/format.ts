@@ -47,7 +47,6 @@ export const MONEY_DATA_INDEXES = new Set([
   'redeemableValue',
   'maxSafeFloor',
   'minSingleBuyStable',
-  'maxSingleBuyStable',
   'totalFeePaid',
   'totalTaxPaid',
   'totalClaimedFees',

@@ -360,7 +360,7 @@ const addressProposalEligibleProjects = computed(() => {
 
 const form = reactive({
   projectId: props.projectId || addressProposalEligibleProjects.value[0]?.id || '',
-  paramId: 1,
+  paramId: 5,
   newValuePct: null as number | null,
 });
 
@@ -442,10 +442,9 @@ const canSelectedProjectPropose = computed(() => {
 const availableParamOptions = computed(() => {
   const state = selectedProject.value?.lifecycleState;
   if (state === 'graduated') {
-    // 毕业后 UI 优先展示 LP 参数；合约也允许 1-9，但曲线交易已结束
-    return paramOptions.filter((item) => item.id === 10 || item.id === 11);
+    return paramOptions;
   }
-  return paramOptions.filter((item) => item.id >= 1 && item.id <= 9);
+  return paramOptions.filter((item) => item.id === 5 || item.id === 8 || item.id === 12);
 });
 
 const selectedParam = computed(() =>
@@ -482,7 +481,7 @@ const currentGovernance = computed(() =>
 );
 watch(availableParamOptions, (options) => {
   if (!options.some((item) => item.id === form.paramId)) {
-    form.paramId = options[0]?.id || 1;
+    form.paramId = options[0]?.id || 5;
   }
 });
 

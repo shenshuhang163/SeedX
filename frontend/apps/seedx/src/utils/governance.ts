@@ -10,21 +10,15 @@ export interface GovernanceParamOption {
   minChangeUnit: number;
   hintZh: string;
   hintEn: string;
-  category: 'fee_rate' | 'fee_split';
+  category: 'fee_split' | 'parameter';
 }
 
 const PARAM_HARD_CAPS: Record<number, number> = {
-  1: 50_000,
-  2: 50_000,
-  3: 300_000,
-  4: 10_000,
-  5: 2_500,
-  6: 2_500,
-  7: 10_000,
-  8: 2_500,
-  9: 2_500,
+  5: 3_000,
+  8: 3_000,
   10: 10_000,
   11: 10_000,
+  12: 2_000,
 };
 
 export interface GovernanceValidationResult {
@@ -39,80 +33,14 @@ function fail(messageZh: string, messageEn: string): GovernanceValidationResult 
 
 export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
   {
-    id: 1,
-    key: 'buy_fee_rate',
-    labelZh: '买入手续费率',
-    labelEn: 'Buy Fee Rate',
-    unit: 'ppm',
-    minChangeUnit: 100,
-    hintZh: '百分比，上限 5.00%，最小改动 0.01%',
-    hintEn: 'Percent, max 5.00%, min step 0.01%',
-    category: 'fee_rate',
-  },
-  {
-    id: 2,
-    key: 'sell_fee_rate',
-    labelZh: '卖出手续费率',
-    labelEn: 'Sell Fee Rate',
-    unit: 'ppm',
-    minChangeUnit: 100,
-    hintZh: '百分比，上限 5.00%，最小改动 0.01%',
-    hintEn: 'Percent, max 5.00%, min step 0.01%',
-    category: 'fee_rate',
-  },
-  {
-    id: 3,
-    key: 'profit_tax_rate',
-    labelZh: '利润税率',
-    labelEn: 'Profit Tax Rate',
-    unit: 'ppm',
-    minChangeUnit: 100,
-    hintZh: '百分比，上限 30.00%，最小改动 0.01%',
-    hintEn: 'Percent, max 30.00%, min step 0.01%',
-    category: 'fee_rate',
-  },
-  {
-    id: 4,
-    key: 'fee_floor_bps',
-    labelZh: '手续费地板分配',
-    labelEn: 'Fee Floor Share',
-    unit: 'bps',
-    minChangeUnit: 1,
-    hintZh: '百分比，50.00%–100.00%，最小改动 0.01%',
-    hintEn: 'Percent, 50.00%–100.00%, min step 0.01%',
-    category: 'fee_split',
-  },
-  {
     id: 5,
     key: 'fee_issuer_bps',
     labelZh: '发起人手续费分配',
     labelEn: 'Fee Issuer Share',
     unit: 'bps',
     minChangeUnit: 1,
-    hintZh: '百分比，上限 25.00%，最小改动 0.01%',
-    hintEn: 'Percent, max 25.00%, min step 0.01%',
-    category: 'fee_split',
-  },
-  {
-    id: 6,
-    key: 'fee_platform_bps',
-    labelZh: '平台手续费分配',
-    labelEn: 'Fee Platform Share',
-    unit: 'bps',
-    minChangeUnit: 1,
-    hintZh: '百分比，上限 25.00%，最小改动 0.01%',
-    hintEn: 'Percent, max 25.00%, min step 0.01%',
-    category: 'fee_split',
-  },
-  {
-    id: 7,
-    key: 'tax_floor_bps',
-    labelZh: '盈利税地板分配',
-    labelEn: 'Tax Floor Share',
-    unit: 'bps',
-    minChangeUnit: 1,
-    hintZh: '百分比，50.00%–100.00%，最小改动 0.01%',
-    hintEn: 'Percent, 50.00%–100.00%, min step 0.01%',
+    hintZh: '发起人与节点共享固定 30.00%，发起人上限 30.00%',
+    hintEn: 'Issuer and node share a fixed 30.00%; issuer max is 30.00%',
     category: 'fee_split',
   },
   {
@@ -122,19 +50,8 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
     labelEn: 'Tax Issuer Share',
     unit: 'bps',
     minChangeUnit: 1,
-    hintZh: '百分比，上限 25.00%，最小改动 0.01%',
-    hintEn: 'Percent, max 25.00%, min step 0.01%',
-    category: 'fee_split',
-  },
-  {
-    id: 9,
-    key: 'tax_platform_bps',
-    labelZh: '平台盈利税分配',
-    labelEn: 'Tax Platform Share',
-    unit: 'bps',
-    minChangeUnit: 1,
-    hintZh: '百分比，上限 25.00%，最小改动 0.01%',
-    hintEn: 'Percent, max 25.00%, min step 0.01%',
+    hintZh: '发起人与节点共享固定 30.00%，发起人上限 30.00%',
+    hintEn: 'Issuer and node share a fixed 30.00%; issuer max is 30.00%',
     category: 'fee_split',
   },
   {
@@ -159,43 +76,35 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
     hintEn: 'Percent; creator + platform must be at least 10.00%, min step 0.01%',
     category: 'fee_split',
   },
+  {
+    id: 12,
+    key: 'ratchet_threshold_bps',
+    labelZh: '地板棘轮阈值',
+    labelEn: 'Floor Ratchet Threshold',
+    unit: 'bps',
+    minChangeUnit: 1,
+    hintZh: '百分比，范围 1.00%–20.00%，最小改动 0.01%',
+    hintEn: 'Percent, range 1.00%–20.00%, min step 0.01%',
+    category: 'parameter',
+  },
 ];
 
 const ACTION_PARAM_MAP: Record<string, number> = {
-  buy_fee_rate: 1,
-  sell_fee_rate: 2,
-  profit_tax_rate: 3,
-  fee_floor_bps: 4,
   fee_issuer_bps: 5,
-  fee_platform_bps: 6,
-  tax_floor_bps: 7,
   tax_issuer_bps: 8,
-  tax_platform_bps: 9,
   lp_fee_creator_bps: 10,
   lp_fee_platform_bps: 11,
-  set_buy_fee_rate: 1,
-  set_sell_fee_rate: 2,
-  set_profit_tax_rate: 3,
-  set_fee_floor_bps: 4,
+  ratchet_threshold_bps: 12,
   set_fee_issuer_bps: 5,
-  set_fee_platform_bps: 6,
-  set_tax_floor_bps: 7,
   set_tax_issuer_bps: 8,
-  set_tax_platform_bps: 9,
   set_lp_fee_creator_bps: 10,
   set_lp_fee_platform_bps: 11,
+  set_ratchet_threshold_bps: 12,
 };
 
 export function getParamOption(paramId?: number) {
   if (!paramId) return undefined;
   return GOVERNANCE_PARAMS.find((item) => item.id === paramId);
-}
-
-/** API detail 返回小数比例（0.02 = 2%），链上/治理使用 ppm（20000 = 2%）。 */
-function detailFeeRateToPpm(value?: string): number {
-  const num = Number(value);
-  if (!Number.isFinite(num) || num < 0) return 0;
-  return Math.round(num * 1_000_000);
 }
 
 export function getCurrentParamValue(
@@ -206,38 +115,21 @@ export function getCurrentParamValue(
   if (!paramId) return undefined;
 
   switch (paramId) {
-    case 1:
-      if (fees?.buyFeeRatePpm !== undefined) return Number(fees.buyFeeRatePpm);
-      return detailFeeRateToPpm(detail.buyFeeRate);
-    case 2:
-      if (fees?.sellFeeRatePpm !== undefined) return Number(fees.sellFeeRatePpm);
-      return detailFeeRateToPpm(detail.sellFeeRate);
-    case 3:
-      if (fees?.profitTaxRatePpm !== undefined) return Number(fees.profitTaxRatePpm);
-      return detailFeeRateToPpm(detail.profitTaxRate);
-    case 4:
-      return fees?.feeFloorBps;
     case 5:
       return fees?.feeIssuerBps;
-    case 6:
-      return fees?.feePlatformBps;
-    case 7:
-      if (fees?.taxFloorBps !== undefined) return Number(fees.taxFloorBps);
-      return detail.onChainState?.taxFloorBps ? Number(detail.onChainState.taxFloorBps) : undefined;
     case 8:
       if (fees?.taxIssuerBps !== undefined) return Number(fees.taxIssuerBps);
       return detail.onChainState?.taxIssuerBps
         ? Number(detail.onChainState.taxIssuerBps)
         : undefined;
-    case 9:
-      if (fees?.taxPlatformBps !== undefined) return Number(fees.taxPlatformBps);
-      return detail.onChainState?.taxPlatformBps
-        ? Number(detail.onChainState.taxPlatformBps)
-        : undefined;
     case 10:
       return fees?.lpFeeCreatorBps;
     case 11:
       return fees?.lpFeePlatformBps;
+    case 12:
+      return detail.onChainState?.ratchetThreshold
+        ? Number(detail.onChainState.ratchetThreshold)
+        : undefined;
     default:
       return undefined;
   }
@@ -282,45 +174,20 @@ export function validateGovernanceParamValue(
     return fail('新参数值无效', 'Invalid new value');
   }
 
-  if (paramId === 1 || paramId === 2) {
-    if (newValue > 50_000) {
-      return fail('买入/卖出手续费率上限为 5.00%', 'Buy/sell fee rate max is 5.00%');
-    }
-  } else if (paramId === 3) {
-    if (newValue > 300_000) {
-      return fail('利润税率上限为 30.00%', 'Profit tax rate max is 30.00%');
-    }
-  } else if (paramId === 4) {
-    if (newValue < 5_000 || newValue > 10_000) {
+  if (paramId === 5 || paramId === 8) {
+    if (newValue > 3_000) {
       return fail(
-        '手续费地板分配须在 50.00%–100.00% 之间',
-        'Fee floor share must be between 50.00% and 100.00%',
-      );
-    }
-  } else if (paramId === 5 || paramId === 6) {
-    if (newValue > 2_500) {
-      return fail(
-        '发起人/平台手续费分配上限为 25.00%',
-        'Issuer/platform fee share max is 25.00%',
-      );
-    }
-  } else if (paramId === 7) {
-    if (newValue < 5_000 || newValue > 10_000) {
-      return fail(
-        '盈利税地板分配须在 50.00%–100.00% 之间',
-        'Tax floor share must be between 50.00% and 100.00%',
-      );
-    }
-  } else if (paramId === 8 || paramId === 9) {
-    if (newValue > 2_500) {
-      return fail(
-        '发起人/平台盈利税分配上限为 25.00%',
-        'Issuer/platform tax share max is 25.00%',
+        '发起人分配上限为 30.00%，节点自动获得剩余份额',
+        'Issuer share max is 30.00%; node receives the remainder',
       );
     }
   } else if (paramId === 10 || paramId === 11) {
     if (newValue > 10_000) {
       return fail('毕业后 LP 分配不能超过 100.00%', 'Graduated LP share max is 100.00%');
+    }
+  } else if (paramId === 12) {
+    if (newValue < 100 || newValue > 2_000) {
+      return fail('地板棘轮阈值须在 1.00%–20.00% 之间', 'Ratchet threshold must be 1.00%–20.00%');
     }
   } else {
     return fail('无效参数 ID', 'Invalid parameter id');
@@ -389,7 +256,7 @@ export function parseActionToParamId(action?: string): number | undefined {
   if (paramMatch) return Number(paramMatch[1]);
 
   const numeric = Number(normalized);
-  if (Number.isFinite(numeric) && numeric >= 1 && numeric <= 11) return numeric;
+  if ([5, 8, 10, 11, 12].includes(numeric)) return numeric;
 
   return undefined;
 }

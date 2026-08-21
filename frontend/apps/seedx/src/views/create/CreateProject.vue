@@ -85,6 +85,25 @@
               class="launchpad-input resize-none"
             />
           </a-form-item>
+
+          <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <a-form-item class="mb-0" :label="t('launchpad.create.form.twitter')">
+              <a-input
+                v-model:value="form.twitter"
+                :maxlength="500"
+                :placeholder="t('launchpad.create.form.twitterPlaceholder')"
+                class="launchpad-input"
+              />
+            </a-form-item>
+            <a-form-item class="mb-0" :label="t('launchpad.create.form.telegram')">
+              <a-input
+                v-model:value="form.telegram"
+                :maxlength="500"
+                :placeholder="t('launchpad.create.form.telegramPlaceholder')"
+                class="launchpad-input"
+              />
+            </a-form-item>
+          </div>
         </div>
 
         <div class="space-y-4 border-b border-white/5 pb-6 font-sans">
@@ -206,7 +225,6 @@
               {{
                 t('launchpad.create.tierFrozenParams', {
                   saleHours: tierNodeSaleDurationHours,
-                  tradeCap: tierMaxSingleTradeLabel,
                   cliff: formatDurationSeconds(tierNodeVestingCliffSeconds),
                   total: formatDurationSeconds(tierNodeVestingTotalSeconds),
                 })
@@ -260,11 +278,50 @@
                 }}
               </div>
             </a-form-item>
-            <!-- <div
-                class="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2 font-sans text-[12px] text-slate-400 md:col-span-2"
+          </div>
+
+          <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <a-form-item class="mb-0" :label="t('launchpad.create.maxNodesPerAddress')">
+              <a-input-number
+                v-model:value="form.maxNodesPerAddress"
+                :min="1"
+                :max="Math.max(1, tierNodeCount)"
+                :step="1"
+                class="launchpad-input w-full"
+              />
+              <div class="mt-1 font-mono text-[12px] text-slate-500">
+                {{
+                  t('launchpad.create.maxNodesPerAddressRange', {
+                    max: Math.max(1, tierNodeCount),
+                  })
+                }}
+              </div>
+            </a-form-item>
+            <div
+              class="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2 font-sans text-[12px] text-slate-400"
+            >
+              <div class="font-medium text-slate-200">
+                {{ t('launchpad.create.derivedRaise') }}
+              </div>
+              <div class="mt-1 font-mono text-amber-300">
+                {{ nodeRaiseTargetLabel }} {{ store.stableTokenSymbol }}
+              </div>
+              <div class="mt-1 text-slate-500">
+                {{ t('launchpad.create.nodeRaiseExactHint') }}
+              </div>
+              <div
+                v-if="!nodeRaiseExact"
+                class="mt-1 text-red-300"
               >
-                {{ t('launchpad.create.pledgeNote') }}
-              </div> -->
+                {{
+                  t('launchpad.create.messages.nodeRaiseMismatch', {
+                    product: tierNodeFund,
+                    target: nodeRaiseTargetLabel,
+                    symbol: store.stableTokenSymbol,
+                  })
+                }}
+              </div>
+            </div>
           </div>
 
           <div
@@ -300,45 +357,31 @@
           <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
             <a-form-item class="mb-0" :label="t('launchpad.create.buyFee')">
               <a-input-number
-                v-model:value="form.buyFeeRatePct"
-                :min="0.01"
-                :max="5"
-                :step="0.01"
+                :value="FIXED_BUY_FEE_PCT"
                 :precision="2"
+                disabled
                 class="launchpad-input w-full"
               />
             </a-form-item>
             <a-form-item class="mb-0" :label="t('launchpad.create.sellFee')">
               <a-input-number
-                v-model:value="form.sellFeeRatePct"
-                :min="0.01"
-                :max="5"
-                :step="0.01"
+                :value="FIXED_SELL_FEE_PCT"
                 :precision="2"
+                disabled
                 class="launchpad-input w-full"
               />
             </a-form-item>
             <a-form-item class="mb-0" :label="t('launchpad.create.profitTax')">
               <a-input-number
-                v-model:value="form.profitTaxRatePct"
-                :min="0"
-                :max="30"
-                :step="0.01"
+                :value="FIXED_PROFIT_TAX_PCT"
                 :precision="2"
+                disabled
                 class="launchpad-input w-full"
               />
             </a-form-item>
             <a-form-item class="mb-0" :label="t('launchpad.create.minBuy')">
               <a-input-number
                 v-model:value="form.minSingleBuy"
-                :min="1"
-                :step="1"
-                class="launchpad-input w-full"
-              />
-            </a-form-item>
-            <a-form-item class="mb-0" :label="t('launchpad.create.maxBuy')">
-              <a-input-number
-                v-model:value="form.maxSingleBuy"
                 :min="1"
                 :step="1"
                 class="launchpad-input w-full"
@@ -353,50 +396,39 @@
             <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
               <a-form-item class="mb-0" :label="t('launchpad.create.floorPct')">
                 <a-input-number
-                  v-model:value="form.feeFloorPct"
-                  :min="50"
-                  :max="100"
-                  :step="0.01"
+                  :value="FIXED_FLOOR_PCT"
                   :precision="2"
+                  disabled
                   class="launchpad-input w-full"
                 />
               </a-form-item>
               <a-form-item class="mb-0" :label="t('launchpad.create.nodePct')">
                 <a-input-number
-                  v-model:value="form.feeNodePct"
-                  :min="0"
-                  :max="50"
-                  :step="0.01"
+                  :value="FIXED_NODE_PCT"
                   :precision="2"
+                  disabled
                   class="launchpad-input w-full"
                 />
               </a-form-item>
               <a-form-item class="mb-0" :label="t('launchpad.create.issuerPct')">
                 <a-input-number
-                  v-model:value="form.feeIssuerPct"
-                  :min="0"
-                  :max="25"
-                  :step="0.01"
+                  :value="FIXED_ISSUER_PCT"
                   :precision="2"
+                  disabled
                   class="launchpad-input w-full"
                 />
               </a-form-item>
               <a-form-item class="mb-0" :label="t('launchpad.create.platformPct')">
                 <a-input-number
-                  v-model:value="form.feePlatformPct"
-                  :min="0"
-                  :max="25"
-                  :step="0.01"
+                  :value="FIXED_PLATFORM_PCT"
                   :precision="2"
+                  disabled
                   class="launchpad-input w-full"
                 />
               </a-form-item>
             </div>
-            <div
-              class="font-mono text-[12px]"
-              :class="feeSplitValid ? 'text-emerald-400' : 'text-rose-400'"
-            >
-              {{ t('launchpad.create.feeTotal') }}: {{ feeSplitTotalPct.toFixed(2) }}% / 100.00%
+            <div class="font-mono text-[12px] text-emerald-400">
+              {{ t('launchpad.create.feeTotal') }}: 100.00% / 100.00%
             </div>
           </div>
 
@@ -407,50 +439,39 @@
             <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
               <a-form-item class="mb-0" :label="t('launchpad.create.floorPct')">
                 <a-input-number
-                  v-model:value="form.taxFloorPct"
-                  :min="50"
-                  :max="100"
-                  :step="0.01"
+                  :value="FIXED_FLOOR_PCT"
                   :precision="2"
+                  disabled
                   class="launchpad-input w-full"
                 />
               </a-form-item>
               <a-form-item class="mb-0" :label="t('launchpad.create.nodePct')">
                 <a-input-number
-                  v-model:value="form.taxNodePct"
-                  :min="0"
-                  :max="50"
-                  :step="0.01"
+                  :value="FIXED_NODE_PCT"
                   :precision="2"
+                  disabled
                   class="launchpad-input w-full"
                 />
               </a-form-item>
               <a-form-item class="mb-0" :label="t('launchpad.create.issuerPct')">
                 <a-input-number
-                  v-model:value="form.taxIssuerPct"
-                  :min="0"
-                  :max="25"
-                  :step="0.01"
+                  :value="FIXED_ISSUER_PCT"
                   :precision="2"
+                  disabled
                   class="launchpad-input w-full"
                 />
               </a-form-item>
               <a-form-item class="mb-0" :label="t('launchpad.create.platformPct')">
                 <a-input-number
-                  v-model:value="form.taxPlatformPct"
-                  :min="0"
-                  :max="25"
-                  :step="0.01"
+                  :value="FIXED_PLATFORM_PCT"
                   :precision="2"
+                  disabled
                   class="launchpad-input w-full"
                 />
               </a-form-item>
             </div>
-            <div
-              class="font-mono text-[12px]"
-              :class="taxSplitValid ? 'text-emerald-400' : 'text-rose-400'"
-            >
-              {{ t('launchpad.create.taxTotal') }}: {{ taxSplitTotalPct.toFixed(2) }}% / 100.00%
+            <div class="font-mono text-[12px] text-emerald-400">
+              {{ t('launchpad.create.taxTotal') }}: 100.00% / 100.00%
             </div>
             <p class="font-mono text-[12px] text-slate-500">
               {{ t('launchpad.create.splitRulesHint') }}
@@ -599,6 +620,7 @@
 
 <script setup lang="ts">
 import { message, Modal } from 'ant-design-vue';
+import { FIXED_NODE_RAISE_TARGET } from '@packages/web3';
 import { AlertOctagon, Cpu, Loader2, Lock, Sparkles, Trash2, Upload } from 'lucide-vue-next';
 import { storeToRefs } from 'pinia';
 import { computed, h, reactive, ref, watch } from 'vue';
@@ -611,6 +633,17 @@ import type { CreateProjectTxParams, ProjectionSummary } from '@/types/api';
 import { isProductionCurveReady } from '@/utils/curve';
 import { getLogoFileRejectReason } from '@/utils/logoFile';
 import { captureReferralFromLocation } from '@/utils/referral';
+
+/** 将人类可读稳定币数量转为最小单位 BigInt，避免浮点比较 */
+function toStableMinUnits(value: string | number, decimals: number): bigint {
+  const raw = String(value).trim();
+  if (!/^\d+(\.\d+)?$/.test(raw)) {
+    throw new Error(`invalid stable amount: ${value}`);
+  }
+  const [whole, frac = ''] = raw.split('.');
+  const fracPadded = `${frac}${'0'.repeat(decimals)}`.slice(0, decimals);
+  return BigInt(whole || '0') * 10n ** BigInt(decimals) + BigInt(fracPadded || '0');
+}
 
 const { t } = useI18n();
 const router = useRouter();
@@ -656,34 +689,17 @@ function formatTierLabel(tier: { scaleTier?: string; tierName?: string; version?
   return tier.version != null ? `${name} (v${tier.version})` : name;
 }
 
-function pctToPpm(pct: number) {
-  return Math.round(Math.max(0, pct) * 10_000);
-}
-
-/** 百分比 → bps（1% = 100 bps，保留 2 位小数即 1 bps 精度） */
-function pctToBps(pct: number) {
-  return Math.round(Math.max(0, pct) * 100);
-}
-
 function bpsToPct(bps: number) {
   return Number((bps / 100).toFixed(2));
 }
 
-function isValidPpmStep(ppm: number, min: number, max: number) {
-  return Number.isInteger(ppm) && ppm >= min && ppm <= max && ppm % 100 === 0;
-}
-
-function validateSplitBps(floor: number, node: number, issuer: number, platform: number) {
-  const total = floor + node + issuer + platform;
-  if (total !== 10000) return 'sum';
-  if (floor < 5000) return 'floor';
-  if (issuer + platform > 2500) return 'issuer_platform';
-  return null;
-}
-
-function validateSplitPct(floor: number, node: number, issuer: number, platform: number) {
-  return validateSplitBps(pctToBps(floor), pctToBps(node), pctToBps(issuer), pctToBps(platform));
-}
+const FIXED_BUY_FEE_PCT = 3;
+const FIXED_SELL_FEE_PCT = 5;
+const FIXED_PROFIT_TAX_PCT = 20;
+const FIXED_FLOOR_PCT = 60;
+const FIXED_NODE_PCT = 20;
+const FIXED_ISSUER_PCT = 10;
+const FIXED_PLATFORM_PCT = 10;
 
 const enabledTiers = computed(() => {
   const tiers = store.publicConfig?.scaleTiers || [];
@@ -746,15 +762,34 @@ const tierNodeSaleDurationHours = computed(() => {
   const seconds = Number(selectedTier.value?.nodeSaleDuration || 604800);
   return Math.max(1, Math.round(seconds / 3600));
 });
-const tierMaxSingleTradeBps = computed(() => {
-  const bps = Number(selectedTier.value?.maxSingleTradeBps);
-  return Number.isFinite(bps) ? bps : undefined;
+const nodeRaiseTargetHuman = computed(() => {
+  const raw = store.publicConfig?.nodeRaiseTarget;
+  if (raw != null && String(raw).trim() !== '') {
+    const asNumber = Number(raw);
+    // 后端可能返回人类可读 30000，或最小单位（如 6 位小数的 30000000000）
+    if (Number.isFinite(asNumber) && asNumber > 0) {
+      const decimals = store.publicConfig?.stableTokenDecimals ?? 6;
+      const threshold = 10 ** decimals;
+      if (asNumber >= threshold * 1000) {
+        return asNumber / threshold;
+      }
+      return asNumber;
+    }
+  }
+  return FIXED_NODE_RAISE_TARGET;
 });
-const tierMaxSingleTradeLabel = computed(() => {
-  const bps = tierMaxSingleTradeBps.value;
-  if (bps == null) return '-';
-  if (bps >= 10_000) return t('launchpad.create.tierTradeCapDisabled');
-  return t('launchpad.create.tierTradeCapBps', { pct: (bps / 100).toFixed(bps % 100 === 0 ? 0 : 2) });
+const nodeRaiseTargetLabel = computed(() => String(nodeRaiseTargetHuman.value));
+const nodeRaiseExact = computed(() => {
+  try {
+    const decimals = store.publicConfig?.stableTokenDecimals ?? 6;
+    const product =
+      BigInt(Math.trunc(tierNodeCount.value)) *
+      toStableMinUnits(tierNodePrice.value, decimals);
+    const target = toStableMinUnits(nodeRaiseTargetHuman.value, decimals);
+    return product === target;
+  } catch {
+    return false;
+  }
 });
 const tierNodeVestingCliffSeconds = computed(() =>
   Number(selectedTier.value?.nodeVestingCliffDuration || 0),
@@ -778,25 +813,16 @@ const form = reactive({
   symbol: '',
   description: '',
   details: '',
+  twitter: '',
+  telegram: '',
   nodeCount: 0,
   nodePrice: 0,
+  maxNodesPerAddress: 0,
   maxSupply: 5000000,
-  buyFeeRatePct: 2,
-  sellFeeRatePct: 2,
-  profitTaxRatePct: 10,
   minSingleBuy: 1,
-  maxSingleBuy: 100000,
   altTokenEnabled: false,
   altTokenAddress: '',
   altTokenPerNode: 0,
-  feeFloorPct: 70,
-  feeNodePct: 15,
-  feeIssuerPct: 7.5,
-  feePlatformPct: 7.5,
-  taxFloorPct: 70,
-  taxNodePct: 15,
-  taxIssuerPct: 7.5,
-  taxPlatformPct: 7.5,
 });
 
 watch(
@@ -808,8 +834,20 @@ watch(
     if (defaultNodePrice > 0) {
       form.nodePrice = defaultNodePrice;
     }
+    const cap = Math.max(1, defaultNodeCount || 1);
+    form.maxNodesPerAddress = cap;
   },
   { immediate: true },
+);
+
+watch(
+  () => form.nodeCount,
+  (count) => {
+    const cap = Math.max(1, count || 1);
+    if (!(form.maxNodesPerAddress >= 1) || form.maxNodesPerAddress > cap) {
+      form.maxNodesPerAddress = cap;
+    }
+  },
 );
 
 const loading = ref(false);
@@ -828,23 +866,6 @@ const symbolValidationHelp = computed(() => {
 });
 const symbolValidationStatus = computed(() => (symbolValidationHelp.value ? 'error' : undefined));
 
-const feeSplitTotalPct = computed(
-  () => form.feeFloorPct + form.feeNodePct + form.feeIssuerPct + form.feePlatformPct,
-);
-const taxSplitTotalPct = computed(
-  () => form.taxFloorPct + form.taxNodePct + form.taxIssuerPct + form.taxPlatformPct,
-);
-const feeSplitValid = computed(
-  () =>
-    validateSplitPct(form.feeFloorPct, form.feeNodePct, form.feeIssuerPct, form.feePlatformPct) ==
-    null,
-);
-const taxSplitValid = computed(
-  () =>
-    validateSplitPct(form.taxFloorPct, form.taxNodePct, form.taxIssuerPct, form.taxPlatformPct) ==
-    null,
-);
-
 const canSubmitCreate = computed(
   () => walletConnected.value && enabledTiers.value.length > 0 && isProductionCurveReady(selectedTier.value),
 );
@@ -854,6 +875,22 @@ function buildProjectDescription() {
   const details = form.details.trim();
   if (pitch && details) return `${pitch}\n\n${details}`;
   return details || pitch;
+}
+
+/** 可选社区链接：空则不提交；非空须为 http/https 且 ≤500 字符（与后端校验一致） */
+function normalizeOptionalHttpUrl(value: string): string | undefined {
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
+function isValidHttpUrl(value: string): boolean {
+  if (value.length > 500) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 function validateLogoFile(file: File) {
@@ -942,6 +979,17 @@ function triggerLaunchSimulation() {
     return;
   }
 
+  const twitterUrl = normalizeOptionalHttpUrl(form.twitter);
+  const telegramUrl = normalizeOptionalHttpUrl(form.telegram);
+  if (twitterUrl && !isValidHttpUrl(twitterUrl)) {
+    message.warning(t('launchpad.create.messages.twitterInvalid'));
+    return;
+  }
+  if (telegramUrl && !isValidHttpUrl(telegramUrl)) {
+    message.warning(t('launchpad.create.messages.telegramInvalid'));
+    return;
+  }
+
   if (!walletConnected.value) {
     message.warning(t('launchpad.create.connectWallet'));
     return;
@@ -978,47 +1026,34 @@ function triggerLaunchSimulation() {
     return;
   }
 
-  if (form.minSingleBuy < 1 || form.maxSingleBuy < form.minSingleBuy) {
+  if (!nodeRaiseExact.value) {
+    message.warning(
+      t('launchpad.create.messages.nodeRaiseMismatch', {
+        product: tierNodeFund.value,
+        target: nodeRaiseTargetLabel.value,
+        symbol: store.stableTokenSymbol,
+      }),
+    );
+    return;
+  }
+
+  const nodeCap = Math.max(1, tierNodeCount.value);
+  if (
+    !Number.isInteger(form.maxNodesPerAddress) ||
+    form.maxNodesPerAddress < 1 ||
+    form.maxNodesPerAddress > nodeCap
+  ) {
+    message.warning(
+      t('launchpad.create.messages.maxNodesPerAddressInvalid', {
+        max: nodeCap,
+      }),
+    );
+    return;
+  }
+
+  if (form.minSingleBuy < 1) {
     message.warning(t('launchpad.create.messages.buyRangeInvalid'));
     return;
-  }
-
-  const buyPpm = pctToPpm(form.buyFeeRatePct);
-  const sellPpm = pctToPpm(form.sellFeeRatePct);
-  const taxPpm = pctToPpm(form.profitTaxRatePct);
-  if (!isValidPpmStep(buyPpm, 100, 50000) || !isValidPpmStep(sellPpm, 100, 50000)) {
-    message.warning(t('launchpad.create.messages.feeRangeInvalid'));
-    return;
-  }
-  if (taxPpm < 0 || taxPpm > 300000 || taxPpm % 100 !== 0) {
-    message.warning(t('launchpad.create.messages.taxRangeInvalid'));
-    return;
-  }
-
-  const feeFloorBps = pctToBps(form.feeFloorPct);
-  const feeNodeBps = pctToBps(form.feeNodePct);
-  const feeIssuerBps = pctToBps(form.feeIssuerPct);
-  const feePlatformBps = pctToBps(form.feePlatformPct);
-  const taxFloorBps = pctToBps(form.taxFloorPct);
-  const taxNodeBps = pctToBps(form.taxNodePct);
-  const taxIssuerBps = pctToBps(form.taxIssuerPct);
-  const taxPlatformBps = pctToBps(form.taxPlatformPct);
-
-  const feeSplitError = validateSplitBps(feeFloorBps, feeNodeBps, feeIssuerBps, feePlatformBps);
-  const taxSplitError = validateSplitBps(taxFloorBps, taxNodeBps, taxIssuerBps, taxPlatformBps);
-  if (feeSplitError || taxSplitError) {
-    message.warning(t('launchpad.create.messages.splitInvalid'));
-    return;
-  }
-
-  // 手续费非地板三项归一化后的 LP creator+platform ≥ 1000 bps
-  const nonFloor = feeNodeBps + feeIssuerBps + feePlatformBps;
-  if (nonFloor > 0) {
-    const lpCreatorPlusPlatform = Math.floor(((feeIssuerBps + feePlatformBps) * 10000) / nonFloor);
-    if (lpCreatorPlusPlatform < 1000) {
-      message.warning(t('launchpad.create.messages.lpSplitInvalid'));
-      return;
-    }
   }
 
   if (form.altTokenEnabled) {
@@ -1052,28 +1087,21 @@ async function submitCreateProject() {
     }
 
     const zeroAddress = '0x0000000000000000000000000000000000000000';
+    const twitter = normalizeOptionalHttpUrl(form.twitter);
+    const telegram = normalizeOptionalHttpUrl(form.telegram);
     const payload = {
       tokenName: form.name,
       tokenSymbol: normalizedTokenSymbol.value,
       scaleTier: tier.scaleTier,
       nodeCount: form.nodeCount > 0 ? form.nodeCount : 0,
       nodePrice: form.nodePrice > 0 ? String(form.nodePrice) : '0',
-      buyFeeRatePpm: pctToPpm(form.buyFeeRatePct),
-      sellFeeRatePpm: pctToPpm(form.sellFeeRatePct),
-      profitTaxRatePpm: pctToPpm(form.profitTaxRatePct),
+      maxNodesPerAddress: form.maxNodesPerAddress,
       minSingleBuy: String(form.minSingleBuy),
-      maxSingleBuy: String(form.maxSingleBuy),
       altTokenAddress: form.altTokenEnabled ? form.altTokenAddress.trim() : zeroAddress,
       altTokenPerNode: form.altTokenEnabled ? String(form.altTokenPerNode) : '0',
-      feeFloorBps: pctToBps(form.feeFloorPct),
-      feeNodeBps: pctToBps(form.feeNodePct),
-      feeIssuerBps: pctToBps(form.feeIssuerPct),
-      feePlatformBps: pctToBps(form.feePlatformPct),
-      taxFloorBps: pctToBps(form.taxFloorPct),
-      taxNodeBps: pctToBps(form.taxNodePct),
-      taxIssuerBps: pctToBps(form.taxIssuerPct),
-      taxPlatformBps: pctToBps(form.taxPlatformPct),
       ...(logoUrl.value ? { logoUrl: logoUrl.value } : {}),
+      ...(twitter ? { twitter } : {}),
+      ...(telegram ? { telegram } : {}),
       description: buildProjectDescription(),
     };
 
@@ -1133,23 +1161,10 @@ function confirmCreateGuards(
 
   const tierSnap = txParams.scaleTierSnapshot as
     | {
-        maxSingleTradeBps?: number;
         nodeVestingCliffDuration?: number;
         nodeVestingTotalDuration?: number;
       }
     | undefined;
-  const tradeBps =
-    tierSnap?.maxSingleTradeBps != null
-      ? Number(tierSnap.maxSingleTradeBps)
-      : tierMaxSingleTradeBps.value;
-  const tradeCapLabel =
-    tradeBps == null
-      ? '-'
-      : tradeBps >= 10_000
-        ? t('launchpad.create.tierTradeCapDisabled')
-        : t('launchpad.create.tierTradeCapBps', {
-            pct: (tradeBps / 100).toFixed(tradeBps % 100 === 0 ? 0 : 2),
-          });
   const cliffSec =
     tierSnap?.nodeVestingCliffDuration != null
       ? Number(tierSnap.nodeVestingCliffDuration)
@@ -1163,10 +1178,10 @@ function confirmCreateGuards(
     ? [
         `${t('launchpad.create.confirm.token')}: ${cfg.tokenName} (${cfg.tokenSymbol})`,
         `${t('launchpad.create.confirm.nodes')}: ${cfg.nodeCount} × ${cfg.nodePrice} ${stable}`,
+        `${t('launchpad.create.confirm.maxNodesPerAddress')}: ${cfg.maxNodesPerAddress}`,
         `${t('launchpad.create.confirm.buySellFee')}: ${ppmToPct(cfg.buyFeeRatePpm)}% / ${ppmToPct(cfg.sellFeeRatePpm)}%`,
         `${t('launchpad.create.confirm.profitTax')}: ${ppmToPct(cfg.profitTaxRatePpm)}%`,
-        `${t('launchpad.create.confirm.singleBuy')}: ${cfg.minSingleBuy} – ${cfg.maxSingleBuy} ${stable}`,
-        `${t('launchpad.create.confirm.maxSingleTrade')}: ${tradeCapLabel}`,
+        `${t('launchpad.create.confirm.singleBuy')}: ≥ ${cfg.minSingleBuy} ${stable}`,
         `${t('launchpad.create.confirm.nodeVesting')}: cliff ${formatDurationSeconds(cliffSec)} / total ${formatDurationSeconds(totalSec)}`,
         `${t('launchpad.create.confirm.feeSplit')}: F${bpsToPct(cfg.feeFloorBps)}%/N${bpsToPct(cfg.feeNodeBps)}%/I${bpsToPct(cfg.feeIssuerBps)}%/P${bpsToPct(cfg.feePlatformBps)}%`,
         `${t('launchpad.create.confirm.taxSplit')}: F${bpsToPct(cfg.taxFloorBps)}%/N${bpsToPct(cfg.taxNodeBps)}%/I${bpsToPct(cfg.taxIssuerBps)}%/P${bpsToPct(cfg.taxPlatformBps)}%`,

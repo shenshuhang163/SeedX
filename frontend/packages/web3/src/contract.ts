@@ -107,23 +107,41 @@ export async function mintTestUsdt(amount = '10000', expectedAddress?: string) {
   return usdtContract.methods.mint(walletAddress!, rawAmount).send({ from: walletAddress });
 }
 
-/** 读取项目固化的单笔上限与节点释放周期（勿用 Platform.scaleTiers 推断旧项目） */
+/** 读取项目固化的节点释放周期（0818：vestingConfig；勿用 Platform.scaleTiers 推断旧项目） */
+export async function getVestingConfig(projectAddress: string): Promise<{
+  nodeVestingCliffDuration: number;
+  nodeVestingTotalDuration: number;
+}> {
+  const projectContract = getProjectContract(projectAddress);
+  const result = (await projectContract.methods.vestingConfig().call()) as {
+    nodeVestingCliffDuration?: string | number | bigint;
+    nodeVestingTotalDuration?: string | number | bigint;
+    0?: string | number | bigint;
+    1?: string | number | bigint;
+  };
+  return {
+    nodeVestingCliffDuration: Number(result.nodeVestingCliffDuration ?? result[0] ?? 0),
+    nodeVestingTotalDuration: Number(result.nodeVestingTotalDuration ?? result[1] ?? 0),
+  };
+}
+
+/** @deprecated 使用 getVestingConfig；0818 已删除交易供应量比例上限 */
 export async function getTradeAndVestingConfig(projectAddress: string): Promise<{
   maxSingleTradeBps: number;
   nodeVestingCliffDuration: number;
   nodeVestingTotalDuration: number;
 }> {
-  const projectContract = getProjectContract(projectAddress);
-  const result = (await projectContract.methods.tradeAndVestingConfig().call()) as {
-    maxSingleTradeBps: string | number | bigint;
-    nodeVestingCliffDuration: string | number | bigint;
-    nodeVestingTotalDuration: string | number | bigint;
-  };
+  const vesting = await getVestingConfig(projectAddress);
   return {
-    maxSingleTradeBps: Number(result.maxSingleTradeBps),
-    nodeVestingCliffDuration: Number(result.nodeVestingCliffDuration),
-    nodeVestingTotalDuration: Number(result.nodeVestingTotalDuration),
+    maxSingleTradeBps: 0,
+    ...vesting,
   };
+}
+
+/** 项目创建时固化的单地址节点认购上限 */
+export async function getMaxNodesPerAddress(projectAddress: string): Promise<number> {
+  const projectContract = getProjectContract(projectAddress);
+  return Number(await projectContract.methods.maxNodesPerAddress().call());
 }
 
 /** 原子读取用户质押聚合仓位：(amount, debt, costBasis) */
