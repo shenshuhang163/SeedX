@@ -220,6 +220,33 @@ function revertData(error) {
   return null;
 }
 
+async function replayExpectedRevert({ label, transaction, blockNumber, expectedData }) {
+  const maxAttempts = 5;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    let callSucceeded = false;
+    try {
+      await ethers.provider.call({
+        ...transaction,
+        blockTag: blockNumber
+      });
+      callSucceeded = true;
+    } catch (error) {
+      const actualData = revertData(error);
+      if (actualData) {
+        if (!equalHash(actualData, expectedData)) {
+          fail(`${label} reverted with unexpected data ${actualData}`);
+        }
+        return;
+      }
+      if (attempt === maxAttempts) {
+        fail(`${label} could not be replayed by the configured historical-state RPC`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    if (callSucceeded) fail(`${label} unexpectedly succeeded`);
+  }
+}
+
 async function main() {
   if (!fs.existsSync(DEPLOYMENT_PATH)) {
     fail(`Missing live Sepolia deployment record: ${DEPLOYMENT_PATH}`);
@@ -366,23 +393,16 @@ async function main() {
   if (!negativeProofBlock || !equalHash(negativeProofBlock.hash, negativeProof.blockHash)) {
     fail("Recorded non-30,000 node-raise eth_call block hash is invalid");
   }
-  let replayedRevertData;
-  try {
-    await ethers.provider.call({
+  await replayExpectedRevert({
+    label: "Recorded non-30,000 node-raise eth_call proof",
+    transaction: {
       from: negativeProof.from,
       to: negativeProof.to,
-      data: negativeProof.calldata,
-      blockTag: Number(negativeProof.blockNumber)
-    });
-  } catch (error) {
-    replayedRevertData = revertData(error);
-  }
-  if (
-    !replayedRevertData ||
-    replayedRevertData.toLowerCase() !== negativeProof.revertData.toLowerCase()
-  ) {
-    fail("Recorded non-30,000 node-raise eth_call proof is not reproducible");
-  }
+      data: negativeProof.calldata
+    },
+    blockNumber: Number(negativeProof.blockNumber),
+    expectedData: negativeProof.revertData
+  });
   const economicPolicyProof = liveAcceptance.nonAdminEconomicPolicyProof;
   const economicPolicyProofBlock = await ethers.provider.getBlock(
     Number(economicPolicyProof.blockNumber)
@@ -393,24 +413,16 @@ async function main() {
   ) {
     fail("Recorded non-admin economic-policy eth_call block hash is invalid");
   }
-  let replayedEconomicPolicyRevert;
-  try {
-    await ethers.provider.call({
+  await replayExpectedRevert({
+    label: "Recorded non-admin economic-policy eth_call proof",
+    transaction: {
       from: economicPolicyProof.from,
       to: economicPolicyProof.to,
-      data: economicPolicyProof.calldata,
-      blockTag: Number(economicPolicyProof.blockNumber)
-    });
-  } catch (error) {
-    replayedEconomicPolicyRevert = revertData(error);
-  }
-  if (
-    !replayedEconomicPolicyRevert ||
-    replayedEconomicPolicyRevert.toLowerCase() !==
-      economicPolicyProof.revertData.toLowerCase()
-  ) {
-    fail("Recorded non-admin economic-policy eth_call proof is not reproducible");
-  }
+      data: economicPolicyProof.calldata
+    },
+    blockNumber: Number(economicPolicyProof.blockNumber),
+    expectedData: economicPolicyProof.revertData
+  });
 
   const revenueApprovalBlock = Number(
     deployment.transactions.liveAcceptance.platformRevenueBatch.approve.blockNumber
