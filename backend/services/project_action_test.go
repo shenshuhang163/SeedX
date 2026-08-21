@@ -213,15 +213,15 @@ func TestProjectActionStableSlippageAmountsAreNormalizedSafely(t *testing.T) {
 
 func TestGovernanceProposalValueMatchesContractLimits(t *testing.T) {
 	state := models.OnChainProjectState{
-		BuyFeeRate: "0.020000", SellFeeRate: "0.020000", ProfitTaxRate: "0.100000",
-		FeeFloorBps: "7000", FeeNodeBps: "1500", FeeIssuerBps: "750", FeePlatformBps: "750",
-		TaxFloorBps: "7000", TaxNodeBps: "1500", TaxIssuerBps: "750", TaxPlatformBps: "750",
+		FeeFloorBps: "6000", FeeNodeBps: "2000", FeeIssuerBps: "1000", FeePlatformBps: "1000",
+		TaxFloorBps: "6000", TaxNodeBps: "2000", TaxIssuerBps: "1000", TaxPlatformBps: "1000",
 		LPFeeNodeBps: "5000", LPFeeCreatorBps: "2500", LPFeePlatformBps: "2500",
+		RatchetThresholdBps: "200",
 	}
 	valid := []struct {
 		paramID uint8
 		value   string
-	}{{1, "24000"}, {3, "120000"}, {4, "8400"}, {5, "900"}, {7, "8400"}, {10, "3000"}, {11, "3000"}}
+	}{{5, "1200"}, {8, "1200"}, {10, "3000"}, {11, "3000"}, {12, "240"}}
 	for _, tc := range valid {
 		if err := validateGovernanceProposalValue(state, tc.paramID, tc.value); err != nil {
 			t.Fatalf("paramId=%d value=%s rejected: %v", tc.paramID, tc.value, err)
@@ -231,7 +231,7 @@ func TestGovernanceProposalValueMatchesContractLimits(t *testing.T) {
 	invalid := []struct {
 		paramID uint8
 		value   string
-	}{{1, "99"}, {1, "201"}, {1, "50001"}, {3, "101"}, {3, "300001"}, {4, "4999"}, {5, "2501"}, {7, "4999"}, {10, "8000"}, {11, "8000"}, {1, "25000"}}
+	}{{1, "30000"}, {4, "6000"}, {5, "3001"}, {5, "1300"}, {8, "1300"}, {10, "8000"}, {11, "8000"}, {12, "99"}, {12, "2001"}, {12, "241"}}
 	for _, tc := range invalid {
 		if err := validateGovernanceProposalValue(state, tc.paramID, tc.value); err == nil {
 			t.Fatalf("paramId=%d value=%s unexpectedly accepted", tc.paramID, tc.value)
@@ -239,46 +239,13 @@ func TestGovernanceProposalValueMatchesContractLimits(t *testing.T) {
 	}
 }
 
-func TestFeeSplitRequiresValidDerivedGraduationLPSplit(t *testing.T) {
-	toBig := func(value int64) *big.Int { return big.NewInt(value) }
-	if err := validateFourWaySplitBPS(toBig(7_000), toBig(1_500), toBig(750), toBig(750), "fee", true); err != nil {
-		t.Fatalf("valid fee split rejected: %v", err)
-	}
-	invalidBaseSplits := []struct {
-		name                          string
-		floor, node, issuer, platform int64
-	}{
-		{name: "total", floor: 7_000, node: 1_499, issuer: 750, platform: 750},
-		{name: "floor", floor: 4_999, node: 3_001, issuer: 1_000, platform: 1_000},
-		{name: "issuer and platform", floor: 5_000, node: 2_499, issuer: 1_251, platform: 1_250},
-	}
-	for _, test := range invalidBaseSplits {
-		if err := validateFourWaySplitBPS(toBig(test.floor), toBig(test.node), toBig(test.issuer), toBig(test.platform), "fee", false); err == nil {
-			t.Fatalf("split with invalid %s constraint unexpectedly accepted", test.name)
-		}
-	}
-	if err := validateFourWaySplitBPS(toBig(5_000), toBig(4_900), toBig(50), toBig(50), "fee", false); err != nil {
-		t.Fatalf("base four-way split should be valid without LP derivation: %v", err)
-	}
-	if err := validateFourWaySplitBPS(toBig(5_000), toBig(4_900), toBig(50), toBig(50), "fee", true); err == nil {
-		t.Fatal("fee split with less than 10% derived creator/platform LP share unexpectedly accepted")
-	}
-
-	state := models.OnChainProjectState{
-		FeeFloorBps: "5000", FeeNodeBps: "4900", FeeIssuerBps: "50", FeePlatformBps: "50",
-	}
-	if err := validateGovernanceProposalValue(state, 4, "5000"); err == nil {
-		t.Fatal("governance fee proposal with invalid derived LP split unexpectedly accepted")
-	}
-}
-
 func TestGovernanceParamIDsMatchContractStates(t *testing.T) {
 	trading, tradingRecommended := governanceParamIDsForState("Trading")
-	if len(trading) != 9 || !containsGovernanceParamID(trading, 9) || containsGovernanceParamID(trading, 10) || len(tradingRecommended) != 9 {
+	if len(trading) != 3 || !containsGovernanceParamID(trading, 5) || !containsGovernanceParamID(trading, 8) || !containsGovernanceParamID(trading, 12) || containsGovernanceParamID(trading, 10) || len(tradingRecommended) != 3 {
 		t.Fatalf("unexpected Trading governance capabilities: allowed=%v recommended=%v", trading, tradingRecommended)
 	}
 	graduated, graduatedRecommended := governanceParamIDsForState("Graduated")
-	if len(graduated) != 11 || !containsGovernanceParamID(graduated, 10) || !containsGovernanceParamID(graduated, 11) {
+	if len(graduated) != 5 || !containsGovernanceParamID(graduated, 5) || !containsGovernanceParamID(graduated, 8) || !containsGovernanceParamID(graduated, 10) || !containsGovernanceParamID(graduated, 11) || !containsGovernanceParamID(graduated, 12) {
 		t.Fatalf("unexpected Graduated governance capabilities: %v", graduated)
 	}
 	if len(graduatedRecommended) != 2 || graduatedRecommended[0] != 10 || graduatedRecommended[1] != 11 {

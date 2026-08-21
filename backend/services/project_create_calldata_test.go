@@ -29,26 +29,15 @@ func TestBuildCreateProjectCalldataAcceptsDisabledAltToken(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			req := models.CreateTxParamsRequest{ProjectPreviewRequest: models.ProjectPreviewRequest{
-				TokenName:        "Rise AI Network",
-				TokenSymbol:      "RISEAI",
-				ScaleTier:        "0x8ba13e97c182dded16b38dca767cb7eec95abf53928bb8e0159c1d24ea7b18e4",
-				NodeCount:        100,
-				NodePrice:        "100",
-				BuyFeeRatePPM:    20_000,
-				SellFeeRatePPM:   20_000,
-				ProfitTaxRatePPM: 100_000,
-				MinSingleBuy:     "1",
-				MaxSingleBuy:     "100000",
-				AltTokenAddress:  tc.address,
-				AltTokenPerNode:  tc.amount,
-				FeeFloorBps:      7_000,
-				FeeNodeBps:       1_500,
-				FeeIssuerBps:     750,
-				FeePlatformBps:   750,
-				TaxFloorBps:      7_000,
-				TaxNodeBps:       1_500,
-				TaxIssuerBps:     750,
-				TaxPlatformBps:   750,
+				TokenName:          "Rise AI Network",
+				TokenSymbol:        "RISEAI",
+				ScaleTier:          "0x8ba13e97c182dded16b38dca767cb7eec95abf53928bb8e0159c1d24ea7b18e4",
+				NodeCount:          100,
+				NodePrice:          "300",
+				MaxNodesPerAddress: 25,
+				MinSingleBuy:       "1",
+				AltTokenAddress:    tc.address,
+				AltTokenPerNode:    tc.amount,
 			}}
 
 			calldata, err := buildCreateProjectCalldata(req, big.NewInt(100_000_000_000_000_000), 7, 1_800_000_000)
@@ -87,16 +76,21 @@ func TestBuildCreateProjectCalldataAcceptsDisabledAltToken(t *testing.T) {
 				t.Fatalf("altTokenPerNode = %v, want 0", altTokenPerNode)
 			}
 			nodePrice, ok := params.FieldByName("NodePrice").Interface().(*big.Int)
-			if !ok || nodePrice.String() != "100000000" {
+			if !ok || nodePrice.String() != "300000000" {
 				t.Fatalf("nodePrice = %v, want USDGTest 6-decimal units", nodePrice)
 			}
 			minSingleBuy, ok := params.FieldByName("MinSingleBuy").Interface().(*big.Int)
 			if !ok || minSingleBuy.String() != "1000000" {
 				t.Fatalf("minSingleBuy = %v, want USDGTest 6-decimal units", minSingleBuy)
 			}
-			maxSingleBuy, ok := params.FieldByName("MaxSingleBuy").Interface().(*big.Int)
-			if !ok || maxSingleBuy.String() != "100000000000" {
-				t.Fatalf("maxSingleBuy = %v, want USDGTest 6-decimal units", maxSingleBuy)
+			maxNodesPerAddress, ok := params.FieldByName("MaxNodesPerAddress").Interface().(*big.Int)
+			if !ok || maxNodesPerAddress.String() != "25" {
+				t.Fatalf("maxNodesPerAddress = %v, want 25", maxNodesPerAddress)
+			}
+			for _, field := range []string{"FeeNodeBps", "FeeIssuerBps", "TaxNodeBps", "TaxIssuerBps"} {
+				if value := params.FieldByName(field).Uint(); value != 0 {
+					t.Fatalf("%s = %d, want 0 to select immutable contract defaults", field, value)
+				}
 			}
 			maxCreationFee, ok := params.FieldByName("MaxCreationFee").Interface().(*big.Int)
 			if !ok || maxCreationFee.String() != "100000000000000000" {
@@ -116,10 +110,7 @@ func TestBuildCreateProjectCalldataAcceptsDisabledAltToken(t *testing.T) {
 func TestBuildCreateProjectCalldataRequiresFreshChainGuards(t *testing.T) {
 	req := models.CreateTxParamsRequest{ProjectPreviewRequest: models.ProjectPreviewRequest{
 		TokenName: "Test", TokenSymbol: "TEST", ScaleTier: "0x8ba13e97c182dded16b38dca767cb7eec95abf53928bb8e0159c1d24ea7b18e4",
-		NodeCount: 100, NodePrice: "100", BuyFeeRatePPM: 20_000, SellFeeRatePPM: 20_000,
-		MinSingleBuy: "1", MaxSingleBuy: "100", FeeFloorBps: 7_000, FeeNodeBps: 1_500,
-		FeeIssuerBps: 750, FeePlatformBps: 750, TaxFloorBps: 7_000, TaxNodeBps: 1_500,
-		TaxIssuerBps: 750, TaxPlatformBps: 750,
+		NodeCount: 100, NodePrice: "100", MaxNodesPerAddress: 20, MinSingleBuy: "1",
 	}}
 	for _, tc := range []struct {
 		fee      *big.Int
@@ -144,5 +135,37 @@ func TestBuildAltTokenConfigSnapshotDisabled(t *testing.T) {
 	}
 	if _, err := buildAltTokenConfigSnapshot("", "1"); err == nil {
 		t.Fatal("altTokenPerNode without altTokenAddress was accepted")
+	}
+}
+
+func TestBuildCreateProjectCalldataRejectsInvalidNodeLimits(t *testing.T) {
+	base := models.CreateTxParamsRequest{ProjectPreviewRequest: models.ProjectPreviewRequest{
+		TokenName: "Test", TokenSymbol: "TEST", ScaleTier: "0x8ba13e97c182dded16b38dca767cb7eec95abf53928bb8e0159c1d24ea7b18e4",
+		NodeCount: 100, NodePrice: "300", MaxNodesPerAddress: 20, MinSingleBuy: "1",
+	}}
+
+	invalidTarget := base
+	invalidTarget.NodePrice = "299"
+	if _, err := buildCreateProjectCalldata(invalidTarget, big.NewInt(100_000_000), 1, 1_800_000_000); err == nil || !strings.Contains(err.Error(), "nodeRaiseTarget") {
+		t.Fatalf("invalid node raise target error = %v", err)
+	}
+
+	invalidAddressLimit := base
+	invalidAddressLimit.MaxNodesPerAddress = 101
+	if _, err := buildCreateProjectCalldata(invalidAddressLimit, big.NewInt(100_000_000), 1, 1_800_000_000); err == nil || !strings.Contains(err.Error(), "maxNodesPerAddress") {
+		t.Fatalf("invalid per-address node limit error = %v", err)
+	}
+}
+
+func TestValidateCommunityURL(t *testing.T) {
+	for _, value := range []string{"", "https://x.com/seedx", "http://t.me/seedx"} {
+		if err := validateCommunityURL(value, "community"); err != nil {
+			t.Fatalf("valid community URL %q rejected: %v", value, err)
+		}
+	}
+	for _, value := range []string{"javascript:alert(1)", "https://user:pass@example.com/path", "//example.com/path", "https://" + strings.Repeat("a", 500)} {
+		if err := validateCommunityURL(value, "community"); err == nil {
+			t.Fatalf("invalid community URL %q accepted", value)
+		}
 	}
 }

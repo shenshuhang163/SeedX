@@ -27,20 +27,21 @@ type SeedXDeployment struct {
 		MultisigThreshold uint64   `json:"multisigThreshold"`
 	} `json:"roles"`
 	Contracts struct {
-		USDGTest                   string `json:"usdGTest"`
-		CurveTableRegistry         string `json:"curveTableRegistry"`
-		CurveTable                 string `json:"curveTable"`
-		SeedXProjectRules          string `json:"seedXProjectRules"`
-		SeedXProjectImplementation string `json:"seedXProjectImplementation"`
-		PlatformMultisig           string `json:"platformMultisig"`
-		SeedXPlatform              string `json:"seedXPlatform"`
-		UniswapV4GraduationAdapter string `json:"uniswapV4GraduationAdapter"`
-		SeedXUniswapV4Hook         string `json:"seedXUniswapV4Hook"`
-		UniswapV4Permit2           string `json:"-"`
-		UniswapV4PoolManager       string `json:"-"`
-		UniswapV4PositionManager   string `json:"-"`
-		DemoNodeSaleProjectSXSN    string `json:"demoNodeSaleProjectSXSN"`
-		DemoGraduationProjectSXSG  string `json:"demoGraduationProjectSXSG"`
+		USDGTest                      string `json:"usdGTest"`
+		CurveTableRegistry            string `json:"curveTableRegistry"`
+		CurveTable                    string `json:"curveTable"`
+		SeedXProjectRules             string `json:"seedXProjectRules"`
+		SeedXProjectImplementation    string `json:"seedXProjectImplementation"`
+		PlatformMultisig              string `json:"platformMultisig"`
+		SeedXPlatform                 string `json:"seedXPlatform"`
+		UniswapV4GraduationAdapter    string `json:"uniswapV4GraduationAdapter"`
+		SeedXUniswapV4Hook            string `json:"seedXUniswapV4Hook"`
+		UniswapV4Permit2              string `json:"-"`
+		UniswapV4PoolManager          string `json:"-"`
+		UniswapV4PositionManager      string `json:"-"`
+		DemoNodeSaleProjectSXSN       string `json:"demoNodeSaleProjectSXSN"`
+		DemoGraduationProjectSXSG     string `json:"demoGraduationProjectSXSG"`
+		DemoTradingRevenueProjectSXSR string `json:"demoTradingRevenueProjectSXSR"`
 	} `json:"contracts"`
 	OfficialUniswapV4 struct {
 		PoolManager     string `json:"poolManager"`
@@ -73,14 +74,36 @@ type SeedXDeployment struct {
 			X1       string `json:"x1"`
 			X2       string `json:"x2"`
 		} `json:"curveParameters"`
-		FOpen             string `json:"fOpen"`
-		NodeCount         uint64 `json:"nodeCount"`
-		NodePrice         string `json:"nodePrice"`
-		MaxSingleTradeBps uint16 `json:"maxSingleTradeBps"`
-		GraduationVenue   uint8  `json:"graduationVenue"`
-		PoolFee           uint32 `json:"poolFee"`
-		TickSpacing       int32  `json:"tickSpacing"`
-		TimeConfig        struct {
+		CurveAnchors struct {
+			X1          string `json:"x1"`
+			PriceAtX1   string `json:"priceAtX1"`
+			X2          string `json:"x2"`
+			PriceAtX2   string `json:"priceAtX2"`
+			SRef        string `json:"sRef"`
+			PriceAtSRef string `json:"priceAtSRef"`
+		} `json:"curveAnchors"`
+		FloorAllocationBps  uint16 `json:"floorAllocationBps"`
+		RatchetThresholdBps uint16 `json:"ratchetThresholdBps"`
+		TierVersion         uint64 `json:"tierVersion"`
+		EconomicPolicy      struct {
+			BuyFeeRate       uint64 `json:"buyFeeRate"`
+			SellFeeRate      uint64 `json:"sellFeeRate"`
+			ProfitTaxRate    uint64 `json:"profitTaxRate"`
+			FloorBps         uint16 `json:"floorBps"`
+			PlatformBps      uint16 `json:"platformBps"`
+			FlexibleBps      uint16 `json:"flexibleBps"`
+			DefaultNodeBps   uint16 `json:"defaultNodeBps"`
+			DefaultIssuerBps uint16 `json:"defaultIssuerBps"`
+		} `json:"economicPolicy"`
+		FOpen              string `json:"fOpen"`
+		NodeCount          uint64 `json:"nodeCount"`
+		NodePrice          string `json:"nodePrice"`
+		NodeRaiseTarget    string `json:"nodeRaiseTarget"`
+		MaxNodesPerAddress uint64 `json:"maxNodesPerAddress"`
+		GraduationVenue    uint8  `json:"graduationVenue"`
+		PoolFee            uint32 `json:"poolFee"`
+		TickSpacing        int32  `json:"tickSpacing"`
+		TimeConfig         struct {
 			NodeSaleDuration             uint64 `json:"nodeSaleDuration"`
 			NodeVestingCliffDuration     uint64 `json:"nodeVestingCliffDuration"`
 			NodeVestingTotalDuration     uint64 `json:"nodeVestingTotalDuration"`

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"golang.org/x/sync/singleflight"
 
@@ -16,12 +17,18 @@ import (
 )
 
 type curveProjectionSnapshot struct {
-	TwoXMarketPrice  *big.Int
-	TwoXCurveCost    *big.Int
-	TenXMarketPrice  *big.Int
-	TenXCurveCost    *big.Int
-	OpeningLiability *big.Int
-	BlockNumber      uint64
+	ShoulderMarketPrice  *big.Int
+	ShoulderCurveCost    *big.Int
+	ReferenceMarketPrice *big.Int
+	ReferenceCurveCost   *big.Int
+	OpeningLiability     *big.Int
+	BlockNumber          uint64
+}
+
+type tierEconomicPolicyABI struct {
+	BuyFeeRate    *big.Int
+	SellFeeRate   *big.Int
+	ProfitTaxRate *big.Int
 }
 
 var scaleTierConfigFlight singleflight.Group
@@ -75,6 +82,10 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 	if err != nil {
 		return scaleTierConfig{}, false
 	}
+	policyCallData, err := parsedABI.Pack("tierEconomicPolicy", tier)
+	if err != nil {
+		return scaleTierConfig{}, false
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	client, err := chain.GetSharedClient(chainRPCURL(), chainID())
@@ -90,12 +101,13 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 		{Target: target, Data: callData},
 		{Target: target, Data: versionCallData},
 		{Target: target, Data: codeHashCallData},
+		{Target: target, Data: policyCallData},
 	})
-	if err != nil || results[0].Err != nil || results[1].Err != nil || results[2].Err != nil {
+	if err != nil || len(results) != 4 || results[0].Err != nil || results[1].Err != nil || results[2].Err != nil || results[3].Err != nil {
 		return scaleTierConfig{}, false
 	}
 	values, err := parsedABI.Unpack("scaleTiers", results[0].Data)
-	if err != nil || len(values) != 22 {
+	if err != nil || len(values) != 20 {
 		return scaleTierConfig{}, false
 	}
 	versionValues, err := parsedABI.Unpack("scaleTierVersion", results[1].Data)
@@ -104,6 +116,15 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 	}
 	codeHashValues, err := parsedABI.Unpack("curveCodeHashByTier", results[2].Data)
 	if err != nil || len(codeHashValues) != 1 {
+		return scaleTierConfig{}, false
+	}
+	policyValues, err := parsedABI.Unpack("tierEconomicPolicy", results[3].Data)
+	if err != nil || len(policyValues) != 1 {
+		return scaleTierConfig{}, false
+	}
+	policy := abi.ConvertType(policyValues[0], new(tierEconomicPolicyABI)).(*tierEconomicPolicyABI)
+	if policy == nil || policy.BuyFeeRate == nil || policy.SellFeeRate == nil || policy.ProfitTaxRate == nil ||
+		!policy.BuyFeeRate.IsUint64() || !policy.SellFeeRate.IsUint64() || !policy.ProfitTaxRate.IsUint64() {
 		return scaleTierConfig{}, false
 	}
 	version, okVersion := versionValues[0].(uint64)
@@ -118,20 +139,18 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 	minNodePrice, ok7 := values[6].(*big.Int)
 	defaultNodePrice, ok8 := values[7].(*big.Int)
 	maxNodePrice, ok9 := values[8].(*big.Int)
-	maxNodePurchaseBps, ok10 := values[9].(uint16)
-	maxSingleTradeBps, ok11 := values[10].(uint16)
-	nodeSaleDuration, ok12 := values[11].(*big.Int)
-	nodeVestingCliffDuration, ok13 := values[12].(*big.Int)
-	nodeVestingTotalDuration, ok14 := values[13].(*big.Int)
-	governanceVotingPeriod, ok15 := values[14].(*big.Int)
-	governanceTimelock, ok16 := values[15].(*big.Int)
-	graduationMinTradingDuration, ok17 := values[16].(*big.Int)
-	graduationNotice, ok18 := values[17].(*big.Int)
-	graduationVolumeWindow, ok19 := values[18].(*big.Int)
-	curveHash, ok20 := values[19].([32]byte)
-	curvePointsHash, ok21 := values[20].([32]byte)
-	enabled, ok22 := values[21].(bool)
-	if !(okVersion && version > 0 && okCodeHash && curveCodeHash != ([32]byte{}) && ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 && ok8 && ok9 && ok10 && ok11 && ok12 && ok13 && ok14 && ok15 && ok16 && ok17 && ok18 && ok19 && ok20 && ok21 && ok22) || !enabled {
+	nodeSaleDuration, ok10 := values[9].(*big.Int)
+	nodeVestingCliffDuration, ok11 := values[10].(*big.Int)
+	nodeVestingTotalDuration, ok12 := values[11].(*big.Int)
+	governanceVotingPeriod, ok13 := values[12].(*big.Int)
+	governanceTimelock, ok14 := values[13].(*big.Int)
+	graduationMinTradingDuration, ok15 := values[14].(*big.Int)
+	graduationNotice, ok16 := values[15].(*big.Int)
+	graduationVolumeWindow, ok17 := values[16].(*big.Int)
+	curveHash, ok18 := values[17].([32]byte)
+	curvePointsHash, ok19 := values[18].([32]byte)
+	enabled, ok20 := values[19].(bool)
+	if !(okVersion && version > 0 && okCodeHash && curveCodeHash != ([32]byte{}) && ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 && ok8 && ok9 && ok10 && ok11 && ok12 && ok13 && ok14 && ok15 && ok16 && ok17 && ok18 && ok19 && ok20) || !enabled {
 		return scaleTierConfig{}, false
 	}
 
@@ -247,6 +266,11 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 		!okDirectParams || directParamsHash != curveHash || !okDirectPoints || directPointsHash != curvePointsHash {
 		return scaleTierConfig{}, false
 	}
+	if policy.BuyFeeRate.Uint64() != deployment.Params.EconomicPolicy.BuyFeeRate ||
+		policy.SellFeeRate.Uint64() != deployment.Params.EconomicPolicy.SellFeeRate ||
+		policy.ProfitTaxRate.Uint64() != deployment.Params.EconomicPolicy.ProfitTaxRate {
+		return scaleTierConfig{}, false
+	}
 
 	return scaleTierConfig{
 		ScaleTier:                    tierID,
@@ -260,8 +284,6 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 		MinNodePrice:                 formatDecimalUnits(minNodePrice, protocolStableDecimals()),
 		DefaultNodePrice:             formatDecimalUnits(defaultNodePrice, protocolStableDecimals()),
 		MaxNodePrice:                 formatDecimalUnits(maxNodePrice, protocolStableDecimals()),
-		MaxNodePurchaseBps:           maxNodePurchaseBps,
-		MaxSingleTradeBps:            maxSingleTradeBps,
 		NodeSaleDuration:             nodeSaleDuration.Uint64(),
 		NodeVestingCliffDuration:     nodeVestingCliffDuration.Uint64(),
 		NodeVestingTotalDuration:     nodeVestingTotalDuration.Uint64(),
@@ -284,6 +306,17 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 		CurveX2:                      formatDecimalUnits(mustPositiveInteger(deployment.Params.CurveParameters.X2), 18),
 		CurveReferenceSupply:         formatDecimalUnits(mustPositiveInteger(deployment.Params.CurveParameters.SRef), 18),
 		CurveReferencePrice:          formatDecimalUnits(mustPositiveInteger(deployment.Params.CurveParameters.PRef), protocolStableDecimals()),
+		BuyFeeRatePPM:                policy.BuyFeeRate.Uint64(),
+		SellFeeRatePPM:               policy.SellFeeRate.Uint64(),
+		ProfitTaxRatePPM:             policy.ProfitTaxRate.Uint64(),
+		FeeFloorBps:                  deployment.Params.EconomicPolicy.FloorBps,
+		FeeNodeBps:                   deployment.Params.EconomicPolicy.DefaultNodeBps,
+		FeeIssuerBps:                 deployment.Params.EconomicPolicy.DefaultIssuerBps,
+		FeePlatformBps:               deployment.Params.EconomicPolicy.PlatformBps,
+		TaxFloorBps:                  deployment.Params.EconomicPolicy.FloorBps,
+		TaxNodeBps:                   deployment.Params.EconomicPolicy.DefaultNodeBps,
+		TaxIssuerBps:                 deployment.Params.EconomicPolicy.DefaultIssuerBps,
+		TaxPlatformBps:               deployment.Params.EconomicPolicy.PlatformBps,
 		DependencyIntegrityVerified:  true,
 		IntegritySnapshotBlock:       blockNumber,
 		Enabled:                      enabled,
@@ -298,11 +331,11 @@ func canonicalCurveIntegrity(tierID string) (address, paramsHash, pointsHash str
 	return deployment.Contracts.CurveTable, deployment.Params.CurveParamsHash, deployment.Params.CurvePointsHash, true
 }
 
-func fetchCurveProjectionSnapshot(curveTableAddress string, openingSupply, twoXSupply, tenXSupply, floorPrice *big.Int) (curveProjectionSnapshot, error) {
+func fetchCurveProjectionSnapshot(curveTableAddress string, openingSupply, shoulderSupply, referenceSupply, floorPrice *big.Int) (curveProjectionSnapshot, error) {
 	if !common.IsHexAddress(curveTableAddress) || common.HexToAddress(curveTableAddress) == (common.Address{}) {
 		return curveProjectionSnapshot{}, fmt.Errorf("invalid scale tier curve table address")
 	}
-	if openingSupply == nil || openingSupply.Sign() <= 0 || twoXSupply == nil || twoXSupply.Sign() <= 0 || tenXSupply == nil || tenXSupply.Cmp(twoXSupply) <= 0 || floorPrice == nil || floorPrice.Sign() <= 0 {
+	if openingSupply == nil || openingSupply.Sign() <= 0 || shoulderSupply == nil || shoulderSupply.Sign() <= 0 || referenceSupply == nil || referenceSupply.Cmp(shoulderSupply) <= 0 || floorPrice == nil || floorPrice.Sign() <= 0 {
 		return curveProjectionSnapshot{}, fmt.Errorf("invalid curve projection inputs")
 	}
 	parsedABI, err := chainabi.Curve()
@@ -324,18 +357,18 @@ func fetchCurveProjectionSnapshot(curveTableAddress string, openingSupply, twoXS
 		method string
 		args   []interface{}
 	}
-	calls := []curveCall{{method: "rawPriceAtSupply", args: []interface{}{twoXSupply}}}
-	twoXCostIndex := -1
-	if openingSupply.Cmp(twoXSupply) < 0 {
-		twoXCostIndex = len(calls)
-		calls = append(calls, curveCall{method: "buyCost", args: []interface{}{openingSupply, new(big.Int).Sub(twoXSupply, openingSupply), floorPrice}})
+	calls := []curveCall{{method: "rawPriceAtSupply", args: []interface{}{shoulderSupply}}}
+	shoulderCostIndex := -1
+	if openingSupply.Cmp(shoulderSupply) < 0 {
+		shoulderCostIndex = len(calls)
+		calls = append(calls, curveCall{method: "buyCost", args: []interface{}{openingSupply, new(big.Int).Sub(shoulderSupply, openingSupply), floorPrice}})
 	}
-	tenXPriceIndex := len(calls)
-	calls = append(calls, curveCall{method: "rawPriceAtSupply", args: []interface{}{tenXSupply}})
-	tenXCostIndex := -1
-	if openingSupply.Cmp(tenXSupply) < 0 {
-		tenXCostIndex = len(calls)
-		calls = append(calls, curveCall{method: "buyCost", args: []interface{}{openingSupply, new(big.Int).Sub(tenXSupply, openingSupply), floorPrice}})
+	referencePriceIndex := len(calls)
+	calls = append(calls, curveCall{method: "rawPriceAtSupply", args: []interface{}{referenceSupply}})
+	referenceCostIndex := -1
+	if openingSupply.Cmp(referenceSupply) < 0 {
+		referenceCostIndex = len(calls)
+		calls = append(calls, curveCall{method: "buyCost", args: []interface{}{openingSupply, new(big.Int).Sub(referenceSupply, openingSupply), floorPrice}})
 	}
 	liabilityIndex := len(calls)
 	calls = append(calls, curveCall{method: "effectiveAreaBetween", args: []interface{}{big.NewInt(0), openingSupply, floorPrice}})
@@ -369,21 +402,21 @@ func fetchCurveProjectionSnapshot(curveTableAddress string, openingSupply, twoXS
 		}
 		decoded[index] = new(big.Int).Set(value)
 	}
-	twoXCost := new(big.Int)
-	if twoXCostIndex >= 0 {
-		twoXCost.Set(decoded[twoXCostIndex])
+	shoulderCost := new(big.Int)
+	if shoulderCostIndex >= 0 {
+		shoulderCost.Set(decoded[shoulderCostIndex])
 	}
-	tenXCost := new(big.Int)
-	if tenXCostIndex >= 0 {
-		tenXCost.Set(decoded[tenXCostIndex])
+	referenceCost := new(big.Int)
+	if referenceCostIndex >= 0 {
+		referenceCost.Set(decoded[referenceCostIndex])
 	}
 	return curveProjectionSnapshot{
-		TwoXMarketPrice:  decoded[0],
-		TwoXCurveCost:    twoXCost,
-		TenXMarketPrice:  decoded[tenXPriceIndex],
-		TenXCurveCost:    tenXCost,
-		OpeningLiability: decoded[liabilityIndex],
-		BlockNumber:      blockNumber,
+		ShoulderMarketPrice:  decoded[0],
+		ShoulderCurveCost:    shoulderCost,
+		ReferenceMarketPrice: decoded[referencePriceIndex],
+		ReferenceCurveCost:   referenceCost,
+		OpeningLiability:     decoded[liabilityIndex],
+		BlockNumber:          blockNumber,
 	}, nil
 }
 

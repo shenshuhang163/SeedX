@@ -8,11 +8,14 @@ import (
 	"time"
 
 	"github.com/beego/beego/v2/server/web"
+	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 
 	"seedx-launchpad/backend/chain"
 	"seedx-launchpad/backend/chainabi"
+	app "seedx-launchpad/backend/internal/app"
 	"seedx-launchpad/backend/models"
+	"seedx-launchpad/backend/repositories"
 )
 
 func (s *AdminService) GetMultisigOverview(limit int, offset int) (*models.AdminMultisigResponse, error) {
@@ -110,6 +113,7 @@ func (s *AdminService) BuildMultisigTxParams(userAddress string, req models.Mult
 	action := strings.ToLower(strings.TrimSpace(req.Action))
 	args := map[string]string{}
 	var data []byte
+	var revenueClaims []models.PlatformRevenueClaimPreview
 	packSelfCall := func(method string, values ...interface{}) error {
 		inner, packErr := ab.Pack(method, values...)
 		if packErr != nil {
@@ -160,6 +164,14 @@ func (s *AdminService) BuildMultisigTxParams(userAddress string, req models.Mult
 		}
 		err = packSelfCall("updateThreshold", new(big.Int).SetUint64(req.NewThreshold))
 		args["newThreshold"] = new(big.Int).SetUint64(req.NewThreshold).String()
+	case "batch_claim_platform_revenue":
+		claims, previews, readErr := readPlatformRevenueClaims(overview.Policy.ContractAddress, req.RevenueClaims, overview.SnapshotBlock, true)
+		if readErr != nil {
+			return nil, readErr
+		}
+		err = packSelfCall("batchClaimPlatformRevenue", claims)
+		args["claimCount"] = new(big.Int).SetUint64(uint64(len(claims))).String()
+		revenueClaims = previews
 	default:
 		return nil, errors.New("unsupported multisig action")
 	}
@@ -172,10 +184,142 @@ func (s *AdminService) BuildMultisigTxParams(userAddress string, req models.Mult
 		return nil, err
 	}
 	method := action
-	if strings.Contains(action, "signer") || action == "update_threshold" {
+	if strings.Contains(action, "signer") || action == "update_threshold" || action == "batch_claim_platform_revenue" {
 		method = "submit"
 	}
-	return &models.MultisigTxParamsResponse{Target: overview.Policy.ContractAddress, Method: method, Calldata: calldata, Value: "0", ChainID: chainID(), Args: args, RequiredApprovals: []models.RequiredApproval{}, BalanceChecks: []models.BalanceCheck{}, Warnings: []string{}, SnapshotBlock: overview.SnapshotBlock, Preflight: preflight}, nil
+	return &models.MultisigTxParamsResponse{Target: overview.Policy.ContractAddress, Method: method, Calldata: calldata, Value: "0", ChainID: chainID(), Args: args, RequiredApprovals: []models.RequiredApproval{}, BalanceChecks: []models.BalanceCheck{}, Warnings: []string{}, SnapshotBlock: overview.SnapshotBlock, Preflight: preflight, RevenueClaims: revenueClaims}, nil
+}
+
+type platformRevenueClaimABI struct {
+	Project    common.Address
+	ClaimFees  bool
+	ClaimTaxes bool
+}
+
+func readPlatformRevenueClaims(multisigAddress string, requests []models.PlatformRevenueClaimRequest, blockNumber uint64, rejectZero bool) ([]platformRevenueClaimABI, []models.PlatformRevenueClaimPreview, error) {
+	if len(requests) == 0 || len(requests) > 32 {
+		return nil, nil, errors.New("revenueClaims must contain between 1 and 32 projects")
+	}
+	if !common.IsHexAddress(multisigAddress) || blockNumber == 0 {
+		return nil, nil, errors.New("multisig claim snapshot is unavailable")
+	}
+	projectABI, err := chainabi.Project()
+	if err != nil {
+		return nil, nil, err
+	}
+	client, err := chain.GetSharedClient(strings.TrimSpace(web.AppConfig.DefaultString("chain_rpc_url", "")), chainID())
+	if err != nil {
+		return nil, nil, err
+	}
+	type claimPlan struct {
+		request models.PlatformRevenueClaimRequest
+		project common.Address
+	}
+	plans := make([]claimPlan, 0, len(requests))
+	calls := make([]chain.ContractCall, 0, len(requests)*2)
+	seen := make(map[common.Address]struct{}, len(requests))
+	beneficiary := common.HexToAddress(multisigAddress)
+	for _, request := range requests {
+		if !common.IsHexAddress(request.Project) || common.HexToAddress(request.Project) == (common.Address{}) {
+			return nil, nil, errors.New("each revenue claim project must be a non-zero EVM address")
+		}
+		if !request.ClaimFees && !request.ClaimTaxes {
+			return nil, nil, errors.New("each revenue claim must select claimFees, claimTaxes, or both")
+		}
+		project := common.HexToAddress(request.Project)
+		if _, duplicated := seen[project]; duplicated {
+			return nil, nil, errors.New("revenueClaims contains a duplicate project")
+		}
+		seen[project] = struct{}{}
+		feeData, packErr := projectABI.Pack("claimableFees", beneficiary)
+		if packErr != nil {
+			return nil, nil, packErr
+		}
+		taxData, packErr := projectABI.Pack("claimableTaxes", beneficiary)
+		if packErr != nil {
+			return nil, nil, packErr
+		}
+		calls = append(calls, chain.ContractCall{Target: project, Data: feeData}, chain.ContractCall{Target: project, Data: taxData})
+		plans = append(plans, claimPlan{request: request, project: project})
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	results, err := chain.BatchContractCalls(ctx, client, chainID(), new(big.Int).SetUint64(blockNumber), calls)
+	if err != nil {
+		return nil, nil, err
+	}
+	claims := make([]platformRevenueClaimABI, 0, len(plans))
+	previews := make([]models.PlatformRevenueClaimPreview, 0, len(plans))
+	for index, plan := range plans {
+		fee, unpackErr := unpackRevenueClaimable(projectABI, "claimableFees", results[index*2])
+		if unpackErr != nil {
+			return nil, nil, errors.New("cannot read platform fee revenue for " + strings.ToLower(plan.project.Hex()) + ": " + unpackErr.Error())
+		}
+		tax, unpackErr := unpackRevenueClaimable(projectABI, "claimableTaxes", results[index*2+1])
+		if unpackErr != nil {
+			return nil, nil, errors.New("cannot read platform tax revenue for " + strings.ToLower(plan.project.Hex()) + ": " + unpackErr.Error())
+		}
+		if rejectZero && ((plan.request.ClaimFees && fee.Sign() == 0) || (plan.request.ClaimTaxes && tax.Sign() == 0)) {
+			return nil, nil, errors.New("selected platform revenue is zero for " + strings.ToLower(plan.project.Hex()))
+		}
+		claims = append(claims, platformRevenueClaimABI{Project: plan.project, ClaimFees: plan.request.ClaimFees, ClaimTaxes: plan.request.ClaimTaxes})
+		previews = append(previews, models.PlatformRevenueClaimPreview{
+			Project: strings.ToLower(plan.project.Hex()), ClaimFees: plan.request.ClaimFees, ClaimTaxes: plan.request.ClaimTaxes,
+			ClaimableFeeStable: formatDecimalUnits(fee, protocolStableDecimals()), ClaimableTaxStable: formatDecimalUnits(tax, protocolStableDecimals()),
+		})
+	}
+	return claims, previews, nil
+}
+
+func (s *AdminService) GetPlatformRevenueClaimables(limit, offset int) (*models.PagedResponse[models.PlatformRevenueProjectItem], error) {
+	limit, offset = normalizePage(limit, offset, 30, 100)
+	projectRepo := repositories.NewProjectRepository(app.Store())
+	page, err := projectRepo.ListProjectsPage("", "", limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	if len(page.Items) == 0 {
+		return models.NewPagedResponse([]models.PlatformRevenueProjectItem{}, page.Total, limit, offset), nil
+	}
+	overview, err := s.GetMultisigOverview(1, 0)
+	if err != nil {
+		return nil, err
+	}
+	requests := make([]models.PlatformRevenueClaimRequest, 0, len(page.Items))
+	for _, project := range page.Items {
+		requests = append(requests, models.PlatformRevenueClaimRequest{Project: project.ProjectAddress, ClaimFees: true, ClaimTaxes: true})
+	}
+	_, previews, err := readPlatformRevenueClaims(overview.Policy.ContractAddress, requests, overview.SnapshotBlock, false)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]models.PlatformRevenueProjectItem, 0, len(page.Items))
+	for index, project := range page.Items {
+		items = append(items, models.PlatformRevenueProjectItem{
+			ProjectAddress: project.ProjectAddress, TokenName: project.TokenName, TokenSymbol: project.TokenSymbol, ProjectState: project.State,
+			ClaimableFeeStable: previews[index].ClaimableFeeStable, ClaimableTaxStable: previews[index].ClaimableTaxStable,
+			ClaimableTotalStable: decimalAdd(previews[index].ClaimableFeeStable, previews[index].ClaimableTaxStable),
+		})
+	}
+	return models.NewPagedResponse(items, page.Total, limit, offset), nil
+}
+
+func unpackRevenueClaimable(projectABI abi.ABI, method string, result chain.ContractCallResult) (*big.Int, error) {
+	if result.Err != nil {
+		return nil, result.Err
+	}
+	values, err := projectABI.Unpack(method, result.Data)
+	if err != nil || len(values) != 1 {
+		if err == nil {
+			err = errors.New("unexpected claimable response")
+		}
+		return nil, err
+	}
+	value, ok := values[0].(*big.Int)
+	if !ok || value == nil || value.Sign() < 0 {
+		return nil, errors.New("invalid claimable amount")
+	}
+	return value, nil
 }
 
 func multisigAddressPtr(value common.Address) *common.Address { return &value }

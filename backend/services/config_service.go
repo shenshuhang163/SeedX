@@ -16,9 +16,9 @@ import (
 type ConfigService struct{}
 
 const (
-	canonicalProtocolVersion             = "seedx_sepolia_20260812_9a943e14"
-	canonicalSourceBundleHash            = "0x9a943e1468b40865462601051e3f33517ee675735b7af95b9063403feec7b484"
-	canonicalDeploymentStartBlock uint64 = 11493045
+	canonicalProtocolVersion             = "seedx_sepolia_20260821_22d71686"
+	canonicalSourceBundleHash            = "0x22d7168618d2674546aeae149eaec03055cb3fdfa13830ddafacd3a03f8c2a92"
+	canonicalDeploymentStartBlock uint64 = 11535261
 	canonicalDeploymentFile              = "sepolia.json"
 )
 
@@ -64,7 +64,7 @@ func (s *ConfigService) GetPublicConfig() (*models.PublicConfigResponse, error) 
 		GraduationDisabledReason: graduationDisabledReason, BridgeEnabled: bridgeEnabled, BridgeDisabledReason: bridgeDisabledReason,
 		UniswapV4Hook: strings.ToLower(deployment.Contracts.SeedXUniswapV4Hook), UniswapV4PositionManager: strings.ToLower(deployment.Contracts.UniswapV4PositionManager),
 		UniswapV4PoolManager: strings.ToLower(deployment.Contracts.UniswapV4PoolManager), UniswapV4Permit2: strings.ToLower(deployment.Contracts.UniswapV4Permit2),
-		CreationFee: formatDecimalUnits(creationFee, int(deployment.Params.StableDecimals)), SourceBundleHash: strings.ToLower(deployment.Build.SourceBundleHash), DeploymentStartBlock: deployment.DeploymentStartBlock,
+		CreationFee: formatDecimalUnits(creationFee, int(deployment.Params.StableDecimals)), NodeRaiseTarget: formatDecimalUnits(mustPositiveInteger(deployment.Params.NodeRaiseTarget), int(deployment.Params.StableDecimals)), SourceBundleHash: strings.ToLower(deployment.Build.SourceBundleHash), DeploymentStartBlock: deployment.DeploymentStartBlock,
 		ScaleTiers: []models.ScaleTierSnapshot{scaleTierSnapshot(tier)}, DependencyIntegrity: dependencyIntegrity,
 		WalletConnect: models.WalletConnectConfig{
 			ProjectID: walletConnectProjectID, RelayURL: strings.TrimSpace(web.AppConfig.DefaultString("walletconnect_relay_url", "wss://relay.walletconnect.com")),
@@ -106,7 +106,7 @@ func loadCanonicalDeployment() (*models.SeedXDeployment, error) {
 	deployment.Contracts.UniswapV4PoolManager = deployment.OfficialUniswapV4.PoolManager
 	deployment.Contracts.UniswapV4Permit2 = deployment.OfficialUniswapV4.Permit2
 	if !matchesCanonicalSepoliaDeployment(&deployment) {
-		return nil, errors.New("canonical deployment does not exactly match the SeedX Sepolia 20260815 final handoff")
+		return nil, errors.New("canonical deployment does not exactly match the SeedX Sepolia 20260821 handoff")
 	}
 	return &deployment, nil
 }
@@ -119,17 +119,18 @@ func matchesCanonicalSepoliaDeployment(deployment *models.SeedXDeployment) bool 
 		return false
 	}
 	addresses := [][2]string{
-		{deployment.Contracts.USDGTest, "0x864Fa400d0a076B57D4A5789eba33316c06D166f"},
-		{deployment.Contracts.CurveTableRegistry, "0x29458D83552C8e8E1bF1f5ABd6AD21677C81a6bc"},
-		{deployment.Contracts.CurveTable, "0x2E7B883F5CA1e4fd03ECE50afcEa19E4fb4284c8"},
-		{deployment.Contracts.SeedXProjectRules, "0xA57eE7e464d67001e8263c81b994cc6A696bB70A"},
-		{deployment.Contracts.SeedXProjectImplementation, "0x517C9e8ddDF7d66887a8b6437f50DE88efD1165B"},
-		{deployment.Contracts.PlatformMultisig, "0x5865a665980Ccf00C10A34BD2932894ad9eD1ab5"},
-		{deployment.Contracts.SeedXPlatform, "0x0fc13300EEF1657E4BC504a983E28EAFeC3Ce820"},
-		{deployment.Contracts.UniswapV4GraduationAdapter, "0x1Ae55B3E05BBe2764c48049877Ad51Be83856Bde"},
-		{deployment.Contracts.SeedXUniswapV4Hook, "0xF83C4708Bea3E6d1967205d1D29Ff640C9ddE200"},
-		{deployment.Contracts.DemoNodeSaleProjectSXSN, "0xfEe51A4d11b7FeDeA0468d47d14FD575fF48EAF6"},
-		{deployment.Contracts.DemoGraduationProjectSXSG, "0xD460D77F00cC8f4686180E5C744F44831a8c2286"},
+		{deployment.Contracts.USDGTest, "0xF3132573De630EB84F4f7C3939AC8Bd08Fd97a89"},
+		{deployment.Contracts.CurveTableRegistry, "0x1Fb6159cce1fa86CE20e2e19B13c8f8239677817"},
+		{deployment.Contracts.CurveTable, "0x09dD927bCc5D3100EcB3C5c7F8d5239F18C471fe"},
+		{deployment.Contracts.SeedXProjectRules, "0xF7ac2f9F69c18568635186CD98a74d8Aa6B8ca8e"},
+		{deployment.Contracts.SeedXProjectImplementation, "0x1E7E7124bf46b5e74f8E0A2E90254EA0769DbD82"},
+		{deployment.Contracts.PlatformMultisig, "0x0fC7f12fC5aFCe2C0663dbBE6FE80FAFFA64D16B"},
+		{deployment.Contracts.SeedXPlatform, "0x633a8B7668370dC2444162435C58C1534E488943"},
+		{deployment.Contracts.UniswapV4GraduationAdapter, "0x315F2BbabF85C4eaE0DD70275f95F35738d4F025"},
+		{deployment.Contracts.SeedXUniswapV4Hook, "0x71409d176a73CED181B4ef2668ea727ca615A200"},
+		{deployment.Contracts.DemoNodeSaleProjectSXSN, "0x4f52CBA7293f087a9adF378F2B9f9651aE26a467"},
+		{deployment.Contracts.DemoGraduationProjectSXSG, "0xC0f7aC63A151A52A8b27a91432Dc0287c8e9EDd5"},
+		{deployment.Contracts.DemoTradingRevenueProjectSXSR, "0x848e477e28C5fb5165a3F6B74F70499aa8d4Dde3"},
 		{deployment.OfficialUniswapV4.PoolManager, "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543"},
 		{deployment.OfficialUniswapV4.PositionManager, "0x429ba70129df741B2Ca2a85BC3A2a3328e5c09b4"},
 		{deployment.OfficialUniswapV4.Permit2, "0x000000000022D473030F116dDEE9F6B43aC78BA3"},
@@ -142,19 +143,25 @@ func matchesCanonicalSepoliaDeployment(deployment *models.SeedXDeployment) bool 
 			return false
 		}
 	}
-	return deployment.Params.GraduationVenue == 1 && deployment.Params.MaxSingleTradeBps == 10_000 &&
+	return deployment.Params.GraduationVenue == 1 && deployment.Params.NodeRaiseTarget == "30000000000" &&
+		deployment.Params.MaxNodesPerAddress > 0 && deployment.Params.MaxNodesPerAddress <= deployment.Params.NodeCount &&
 		deployment.Params.TimeConfig.NodeSaleDuration == 604_800 &&
 		deployment.Params.TimeConfig.NodeVestingCliffDuration == 120 &&
 		deployment.Params.TimeConfig.NodeVestingTotalDuration == 1_200 &&
 		deployment.Status.OfficialUniswapV4OnTestnet && deployment.Status.GraduationVerified &&
-		deployment.Params.CurveModel == "seedx-absolute-endpoint-normalized-tanh-v1" && deployment.Params.CurvePointCount == 513 &&
+		deployment.Params.CurveModel == "seedx-derived-endpoint-normalized-tanh-v2" && deployment.Params.CurvePointCount == 513 &&
 		deployment.Params.CurveProductionTable && deployment.Params.CurveShoulderIntervals == 510 &&
-		deployment.Params.CurveParameters.X1 == "30000000000000000000000000" && deployment.Params.CurveParameters.X2 == "60000000000000000000000000" &&
-		deployment.Params.CurveParameters.SRef == "300000000000000000000000000" && deployment.Params.CurveParameters.PRef == "10000" &&
-		sameHash(deployment.Params.ScaleTier, "0xf69b93da33fec6f7651972351fc39d3f24f834aea61884625878a787325a93a6") &&
-		sameHash(deployment.Params.CurveParamsHash, "0xbd23b22ade5f31641d915eb93fc53a8aa8b6f0e8b8d129bcd2c126f27b7b0fa5") &&
-		sameHash(deployment.Params.CurvePointsHash, "0x93ac31994dc4f06bfb771adad1c31638b80e6148666b0e144b2ce754ffd1258b") &&
-		sameHash(deployment.DependencyIntegrity.TrustedGraduationAdapterCodeHash, "0x744ccb5ee635e6e481c7df01c420400f28b640690afca1dcc52cba3ac96cb79b") &&
+		deployment.Params.CurveParameters.X1 == "30000000000000000000000000" && deployment.Params.CurveParameters.X2 == "45470513165870116091000250" &&
+		deployment.Params.CurveParameters.SRef == "300000000000000000000000000" && deployment.Params.CurveParameters.PRef == "5000" &&
+		deployment.Params.FloorAllocationBps == 3482 && deployment.Params.RatchetThresholdBps == 200 && deployment.Params.TierVersion == 2 &&
+		deployment.Params.EconomicPolicy.BuyFeeRate == 30_000 && deployment.Params.EconomicPolicy.SellFeeRate == 50_000 &&
+		deployment.Params.EconomicPolicy.ProfitTaxRate == 200_000 && deployment.Params.EconomicPolicy.FloorBps == 6_000 &&
+		deployment.Params.EconomicPolicy.PlatformBps == 1_000 && deployment.Params.EconomicPolicy.FlexibleBps == 3_000 &&
+		deployment.Params.EconomicPolicy.DefaultNodeBps == 2_000 && deployment.Params.EconomicPolicy.DefaultIssuerBps == 1_000 &&
+		sameHash(deployment.Params.ScaleTier, "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854") &&
+		sameHash(deployment.Params.CurveParamsHash, "0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a") &&
+		sameHash(deployment.Params.CurvePointsHash, "0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62") &&
+		sameHash(deployment.DependencyIntegrity.TrustedGraduationAdapterCodeHash, "0x8bdaedac38ee338f4ce79a4ddafc36eb673fe22c6ebe0a7d37d1db87f59e4864") &&
 		sameHash(deployment.DependencyIntegrity.PositionManagerCodeHash, "0xcffd746f78c2b50aafd19076bbe9c48f14446e5248fc5d76b9b4896610e51aab") &&
 		sameHash(deployment.DependencyIntegrity.PoolManagerCodeHash, "0x09930125a49f5b95caf8052991cc14d1240dca8b43f42b899115b86867e4bce1") &&
 		sameHash(deployment.DependencyIntegrity.Permit2CodeHash, "0x96d9f5c3f0fb0423426b7f970186235b7347027f4e5c19c40c412b7d97fc3751")
@@ -173,7 +180,7 @@ func scaleTierSnapshot(tier scaleTierConfig) models.ScaleTierSnapshot {
 		ScaleTier: tier.ScaleTier, TierName: tier.TierName, Version: tier.Version, CurveTableAddress: tier.CurveTableAddress, GraduationAdapter: tier.GraduationAdapter,
 		FOpen: tier.FOpen, MinNodeCount: tier.MinNodeCount, DefaultNodeCount: tier.DefaultNodeCount, MaxNodeCount: tier.MaxNodeCount,
 		MinNodePrice: tier.MinNodePrice, DefaultNodePrice: tier.DefaultNodePrice, MaxNodePrice: tier.MaxNodePrice,
-		MaxNodePurchaseBps: tier.MaxNodePurchaseBps, MaxSingleTradeBps: tier.MaxSingleTradeBps, NodeSaleDuration: tier.NodeSaleDuration,
+		NodeSaleDuration:         tier.NodeSaleDuration,
 		NodeVestingCliffDuration: tier.NodeVestingCliffDuration, NodeVestingTotalDuration: tier.NodeVestingTotalDuration,
 		GovernanceVotingPeriod: tier.GovernanceVotingPeriod, GovernanceTimelock: tier.GovernanceTimelock,
 		GraduationMinTradingDuration: tier.GraduationMinTradingDuration, GraduationNotice: tier.GraduationNotice,
@@ -182,7 +189,12 @@ func scaleTierSnapshot(tier scaleTierConfig) models.ScaleTierSnapshot {
 		CurveRegistered: tier.CurveRegistered, CurveProductionTable: tier.CurveProductionTable, DependencyIntegrityVerified: tier.DependencyIntegrityVerified,
 		CurveFinalized: tier.CurveFinalized, CurveModel: tier.CurveModel, CurvePointCount: tier.CurvePointCount,
 		CurveX1: tier.CurveX1, CurveX2: tier.CurveX2, CurveReferenceSupply: tier.CurveReferenceSupply, CurveReferencePrice: tier.CurveReferencePrice,
-		IntegritySnapshotBlock: tier.IntegritySnapshotBlock,
+		BuyFeeRatePPM: tier.BuyFeeRatePPM, SellFeeRatePPM: tier.SellFeeRatePPM, ProfitTaxRatePPM: tier.ProfitTaxRatePPM,
+		FeeFloorBps: tier.FeeFloorBps, FeeNodeBps: tier.FeeNodeBps, FeeIssuerBps: tier.FeeIssuerBps, FeePlatformBps: tier.FeePlatformBps,
+		TaxFloorBps: tier.TaxFloorBps, TaxNodeBps: tier.TaxNodeBps, TaxIssuerBps: tier.TaxIssuerBps, TaxPlatformBps: tier.TaxPlatformBps,
+		EconomicRatesMutable: false, FloorShareMutable: false, PlatformShareMutable: false,
+		AllowedGovernanceParamIDs: []int{5, 8, 10, 11, 12},
+		IntegritySnapshotBlock:    tier.IntegritySnapshotBlock,
 	}
 }
 

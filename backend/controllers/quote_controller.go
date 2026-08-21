@@ -22,7 +22,7 @@ func (c *QuoteController) PreviewBuy() {
 	}
 	resp, err := c.quoteService.PreviewBuy(req)
 	if err != nil {
-		c.JSONError(30002, err.Error())
+		c.JSONQuoteError(30002, err)
 		return
 	}
 	c.JSONOK(resp)
@@ -36,7 +36,7 @@ func (c *QuoteController) PreviewBuyByToken() {
 	}
 	resp, err := c.quoteService.PreviewBuyByToken(req)
 	if err != nil {
-		c.JSONError(30014, err.Error())
+		c.JSONQuoteError(30014, err)
 		return
 	}
 	c.JSONOK(resp)
@@ -50,7 +50,7 @@ func (c *QuoteController) PreviewSell() {
 	}
 	resp, err := c.quoteService.PreviewSell(req)
 	if err != nil {
-		c.JSONError(30004, err.Error())
+		c.JSONQuoteError(30004, err)
 		return
 	}
 	c.JSONOK(resp)
@@ -64,7 +64,7 @@ func (c *QuoteController) PreviewSellByCash() {
 	}
 	resp, err := c.quoteService.PreviewSellByCash(req)
 	if err != nil {
-		c.JSONError(30016, err.Error())
+		c.JSONQuoteError(30016, err)
 		return
 	}
 	c.JSONOK(resp)
@@ -82,7 +82,7 @@ func (c *QuoteController) PreviewPledge() {
 			c.JSONErrorData(30008, err.Error(), data)
 			return
 		}
-		c.JSONError(30008, err.Error())
+		c.JSONQuoteError(30008, err)
 		return
 	}
 	c.JSONOK(resp)
@@ -100,7 +100,7 @@ func (c *QuoteController) PledgeBuyRange() {
 			c.JSONErrorData(30012, err.Error(), data)
 			return
 		}
-		c.JSONError(30012, err.Error())
+		c.JSONQuoteError(30012, err)
 		return
 	}
 	c.JSONOK(resp)
@@ -114,7 +114,7 @@ func (c *QuoteController) PreviewUnpledge() {
 	}
 	resp, err := c.quoteService.PreviewUnpledge(req)
 	if err != nil {
-		c.JSONError(30010, err.Error())
+		c.JSONQuoteError(30010, err)
 		return
 	}
 	c.JSONOK(resp)

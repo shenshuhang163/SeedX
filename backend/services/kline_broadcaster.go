@@ -31,9 +31,33 @@ func RunKlineBroadcaster(ctx context.Context, pollInterval time.Duration, logger
 		known = next
 		initialized = true
 		now := time.Now()
+		type chartContext struct {
+			floor   *models.KlineFloorPoint
+			summary *models.KlineChartSummary
+		}
+		contexts := make(map[string]chartContext)
 		for _, candle := range changed {
 			bar := EnrichKlineCandle(candle, candle.IntervalType, now)
-			GlobalWebSocketHub.BroadcastKlineUpdate(candle.ProjectAddress, candle.IntervalType, bar)
+			projectAddress := strings.ToLower(candle.ProjectAddress)
+			context, ok := contexts[projectAddress]
+			if !ok {
+				summary, summaryErr := repo.GetChartSummary(projectAddress, now.Add(-24*time.Hour))
+				if summaryErr == nil {
+					summary.Change24h = decimalSubtract(summary.Close24h, summary.Open24h)
+					summary.Change24hPct = decimalPercentChange(summary.Open24h, summary.Close24h)
+					context.summary = &summary
+				}
+				floorPoints, floorErr := repo.QueryFloorSeries(projectAddress, now.Add(-24*time.Hour), now, 100)
+				if floorErr == nil && len(floorPoints) > 0 {
+					floor := floorPoints[len(floorPoints)-1]
+					context.floor = &floor
+					bar.FloorPrice = floor.FloorPrice
+				}
+				contexts[projectAddress] = context
+			} else if context.floor != nil {
+				bar.FloorPrice = context.floor.FloorPrice
+			}
+			GlobalWebSocketHub.BroadcastKlineChartUpdate(projectAddress, candle.IntervalType, bar, context.floor, context.summary)
 		}
 	}
 

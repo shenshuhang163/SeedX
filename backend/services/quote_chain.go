@@ -22,41 +22,39 @@ import (
 )
 
 type onChainQuoteContext struct {
-	client            *ethclient.Client
-	projectABI        abi.ABI
-	curveABI          abi.ABI
-	project           common.Address
-	curve             common.Address
-	stableToken       common.Address
-	stableDecimals    int
-	supply            *big.Int
-	floor             *big.Int
-	currentPrice      *big.Int
-	buyFee            *big.Int
-	sellFee           *big.Int
-	profitTax         *big.Int
-	minSingleBuy      *big.Int
-	maxSingleBuy      *big.Int
-	maxSingleTradeBps uint16
-	reserveCash       *big.Int
-	floorPool         *big.Int
-	supplyNode        *big.Int
-	supplyPledged     *big.Int
-	feeFloorBps       *big.Int
-	feeNodeBps        *big.Int
-	feeIssuerBps      *big.Int
-	taxFloorBps       *big.Int
-	taxNodeBps        *big.Int
-	taxIssuerBps      *big.Int
-	projectState      uint8
-	snapshotBlock     uint64
+	client         *ethclient.Client
+	projectABI     abi.ABI
+	curveABI       abi.ABI
+	project        common.Address
+	curve          common.Address
+	stableToken    common.Address
+	stableDecimals int
+	supply         *big.Int
+	floor          *big.Int
+	currentPrice   *big.Int
+	buyFee         *big.Int
+	sellFee        *big.Int
+	profitTax      *big.Int
+	minSingleBuy   *big.Int
+	reserveCash    *big.Int
+	floorPool      *big.Int
+	supplyNode     *big.Int
+	supplyPledged  *big.Int
+	feeFloorBps    *big.Int
+	feeNodeBps     *big.Int
+	feeIssuerBps   *big.Int
+	taxFloorBps    *big.Int
+	taxNodeBps     *big.Int
+	taxIssuerBps   *big.Int
+	projectState   uint8
+	snapshotBlock  uint64
 }
 
 var quoteProjectSnapshotMethods = []string{
 	"totalSupply", "floorPrice", "currentPrice", "buyFeeRate", "sellFeeRate", "profitTaxRate",
-	"minSingleBuy", "maxSingleBuy", "reserveCash", "floorPool", "supplyNode", "supplyPledged",
+	"minSingleBuy", "reserveCash", "floorPool", "supplyNode", "supplyPledged",
 	"feeFloorBps", "feeNodeBps", "feeIssuerBps", "projectState", "curveTable",
-	"stableToken", "tradeAndVestingConfig",
+	"stableToken",
 }
 
 var (
@@ -141,9 +139,6 @@ func loadOnChainQuoteContextAtBlock(ctx context.Context, address string, client 
 	if q.minSingleBuy, ok = quoteBigInt(decoded["minSingleBuy"][0]); !ok {
 		return nil, errors.New("invalid minSingleBuy response")
 	}
-	if q.maxSingleBuy, ok = quoteBigInt(decoded["maxSingleBuy"][0]); !ok {
-		return nil, errors.New("invalid maxSingleBuy response")
-	}
 	if q.reserveCash, ok = quoteBigInt(decoded["reserveCash"][0]); !ok {
 		return nil, errors.New("invalid reserveCash response")
 	}
@@ -185,15 +180,6 @@ func loadOnChainQuoteContextAtBlock(ctx context.Context, address string, client 
 		return nil, errors.New("invalid projectState response")
 	}
 	q.projectState = uint8(state.Uint64())
-	tradeConfig := decoded["tradeAndVestingConfig"]
-	if len(tradeConfig) != 3 {
-		return nil, errors.New("invalid tradeAndVestingConfig response")
-	}
-	maxSingleTradeBps, ok := tradeConfig[0].(uint16)
-	if !ok || maxSingleTradeBps == 0 || maxSingleTradeBps > 10_000 {
-		return nil, errors.New("invalid maxSingleTradeBps response")
-	}
-	q.maxSingleTradeBps = maxSingleTradeBps
 	q.curve, _ = decoded["curveTable"][0].(common.Address)
 	if q.curve == (common.Address{}) {
 		return nil, errors.New("project curveTable is not configured")
@@ -261,14 +247,6 @@ func quoteBigInt(value interface{}) (*big.Int, bool) {
 	}
 }
 
-func (q *onChainQuoteContext) singleTradeLimit() (*big.Int, bool) {
-	if q.maxSingleTradeBps >= 10_000 {
-		return nil, false
-	}
-	limit := new(big.Int).Mul(new(big.Int).Set(q.supply), new(big.Int).SetUint64(uint64(q.maxSingleTradeBps)))
-	limit.Div(limit, big.NewInt(10_000))
-	return limit, true
-}
 func (q *onChainQuoteContext) call(ctx context.Context, contractABI abi.ABI, target common.Address, method string, args ...interface{}) ([]interface{}, error) {
 	data, err := contractABI.Pack(method, args...)
 	if err != nil {
@@ -427,9 +405,6 @@ func (s *QuoteService) previewBuyByTokenOnChain(req models.BuyByTokenQuoteReques
 	if q.projectState != 2 {
 		return nil, errors.New("buy requires project state trading")
 	}
-	if maxTokenOut, limited := q.singleTradeLimit(); limited && tokenOut.Cmp(maxTokenOut) > 0 {
-		return nil, fmt.Errorf("tokenOut exceeds the %d bps single-trade limit", q.maxSingleTradeBps)
-	}
 	netCost, err := q.curveCall(ctx, "buyCost", q.supply, tokenOut, q.floor)
 	if err != nil {
 		return nil, err
@@ -453,19 +428,12 @@ func previewBuyWithContext(q *onChainQuoteContext, ctx context.Context, cash *bi
 	if q.projectState != 2 {
 		return nil, errors.New("buy requires project state trading")
 	}
-	if cash.Cmp(q.minSingleBuy) < 0 || cash.Cmp(q.maxSingleBuy) > 0 {
-		return nil, errors.New("cashIn is outside the project single-buy range")
+	if cash.Cmp(q.minSingleBuy) < 0 {
+		return nil, errors.New("cashIn is below the project minimum buy amount")
 	}
 	fee := ceilPPM(cash, q.buyFee)
 	net := new(big.Int).Sub(cash, fee)
-	maxTokenOut, limited := q.singleTradeLimit()
 	curveCalls := []quoteBatchCall{{method: "tokensForCash", args: []interface{}{q.supply, net, q.floor}}}
-	if limited {
-		if maxTokenOut.Sign() == 0 {
-			return nil, fmt.Errorf("buy exceeds the %d bps single-trade limit", q.maxSingleTradeBps)
-		}
-		curveCalls = append(curveCalls, quoteBatchCall{method: "buyCost", args: []interface{}{q.supply, maxTokenOut, q.floor}})
-	}
 	curveValues, err := q.batchCall(ctx, q.curveABI, q.curve, curveCalls)
 	if err != nil {
 		return nil, err
@@ -479,15 +447,6 @@ func previewBuyWithContext(q *onChainQuoteContext, ctx context.Context, cash *bi
 	}
 	if tokenOut.Sign() == 0 {
 		return nil, errors.New("buy quote returns zero tokenOut")
-	}
-	if limited {
-		if len(curveValues) != 2 || len(curveValues[1]) == 0 {
-			return nil, errors.New("invalid curve buy limit response")
-		}
-		maxCost, maxCostOK := quoteBigInt(curveValues[1][0])
-		if !maxCostOK || net.Cmp(maxCost) > 0 || tokenOut.Cmp(maxTokenOut) > 0 {
-			return nil, fmt.Errorf("buy exceeds the %d bps single-trade limit", q.maxSingleTradeBps)
-		}
 	}
 	newSupply := new(big.Int).Add(q.supply, tokenOut)
 	floorPart, nodePart, _, _ := splitQuoteAmount(fee, q.feeFloorBps, q.feeNodeBps, q.feeIssuerBps)
@@ -572,11 +531,8 @@ func (s *QuoteService) previewSellByCashOnChain(req models.SellByCashQuoteReques
 		return nil, err
 	}
 	maxTokenIn := new(big.Int).Set(user.balance)
-	if singleTradeLimit, limited := q.singleTradeLimit(); limited {
-		maxTokenIn = minBigQuote(maxTokenIn, singleTradeLimit)
-	}
 	if maxTokenIn.Sign() <= 0 {
-		return nil, errors.New("user has no token balance available within the sell limit")
+		return nil, errors.New("user has no token balance available to sell")
 	}
 	points, err := q.loadCurvePoints(ctx)
 	if err != nil {
@@ -616,9 +572,6 @@ func (s *QuoteService) previewSellByCashOnChain(req models.SellByCashQuoteReques
 func previewSellWithContext(q *onChainQuoteContext, ctx context.Context, user sellUserSnapshot, tokenIn *big.Int) (*models.SellQuoteResponse, error) {
 	if q.projectState != 2 {
 		return nil, errors.New("sell requires project state trading")
-	}
-	if singleTradeLimit, limited := q.singleTradeLimit(); limited && tokenIn.Cmp(singleTradeLimit) > 0 {
-		return nil, fmt.Errorf("sell exceeds the %d bps single-trade limit", q.maxSingleTradeBps)
 	}
 	gross, err := q.curveCall(ctx, "sellReturn", q.supply, tokenIn, q.floor)
 	if err != nil {
@@ -692,9 +645,6 @@ func (s *QuoteService) previewPledgeOnChain(req models.PledgeQuoteRequest) (*mod
 	if pledge.Cmp(buy) > 0 {
 		return nil, newPledgeConstraintError("pledgeToken must not exceed buyToken", "PLEDGE_EXCEEDS_BUY", "min", formatWAD(pledge, 18), "INCREASE_BUY_TOKEN", q.snapshotBlock)
 	}
-	if singleTradeLimit, limited := q.singleTradeLimit(); limited && buy.Cmp(singleTradeLimit) > 0 {
-		return nil, newPledgeConstraintError(fmt.Sprintf("pledgeBuy exceeds the %d bps single-trade limit", q.maxSingleTradeBps), "SINGLE_TRADE_LIMIT", "max", formatWAD(singleTradeLimit, 18), "DECREASE_BUY_TOKEN", q.snapshotBlock)
-	}
 	cost, err := q.curveCall(ctx, "buyCost", q.supply, buy, q.floor)
 	if err != nil {
 		return nil, err
@@ -711,9 +661,6 @@ func (s *QuoteService) previewPledgeOnChain(req models.PledgeQuoteRequest) (*mod
 	totalTradeAmount := new(big.Int).Add(new(big.Int).Set(cost), fee)
 	if totalTradeAmount.Cmp(q.minSingleBuy) < 0 {
 		return nil, newPledgeConstraintError("pledgeBuy is outside the project single-buy range", "MIN_SINGLE_BUY", "min", "", "INCREASE_BUY_TOKEN", q.snapshotBlock)
-	}
-	if totalTradeAmount.Cmp(q.maxSingleBuy) > 0 {
-		return nil, newPledgeConstraintError("pledgeBuy is outside the project single-buy range", "MAX_SINGLE_BUY", "max", "", "DECREASE_BUY_TOKEN", q.snapshotBlock)
 	}
 	selfPay := percentWAD(userPay, cost)
 	postPledged := new(big.Int).Set(q.supplyPledged)
@@ -755,32 +702,28 @@ func (s *QuoteService) pledgeBuyRangeOnChain(req models.PledgeBuyRangeRequest) (
 	if err != nil {
 		return nil, fmt.Errorf("read stable token metadata: %w", err)
 	}
-	if q.maxSingleBuy == nil || q.maxSingleBuy.Sign() <= 0 || q.minSingleBuy == nil || q.minSingleBuy.Sign() <= 0 {
-		return nil, errors.New("project single-buy range is unavailable")
+	if q.minSingleBuy == nil || q.minSingleBuy.Sign() <= 0 {
+		return nil, errors.New("project minimum buy amount is unavailable")
 	}
 
 	zero := new(big.Int)
-	maxSearchCost := new(big.Int).Set(q.maxSingleBuy)
+	collateralValue := new(big.Int).Div(new(big.Int).Mul(new(big.Int).Set(pledge), q.floor), quoteWAD)
+	maxSearchCost := new(big.Int).Add(new(big.Int).Set(stableBalance), collateralValue)
+	if maxSearchCost.Sign() <= 0 {
+		return nil, errors.New("wallet has no pledge buying capacity")
+	}
 	minTradeCost, ok := minCostSatisfyingQuote(zero, maxSearchCost, func(cost *big.Int) bool {
 		return pledgeTradeTotal(cost, q.buyFee).Cmp(q.minSingleBuy) >= 0
 	})
 	if !ok {
 		return nil, errors.New("project minimum single-buy amount cannot be reached")
 	}
-	maxTradeCost, ok := maxCostSatisfyingQuote(zero, maxSearchCost, func(cost *big.Int) bool {
-		return pledgeTradeTotal(cost, q.buyFee).Cmp(q.maxSingleBuy) <= 0
-	})
-	if !ok || minTradeCost.Cmp(maxTradeCost) > 0 {
-		return nil, errors.New("project single-buy range is inconsistent")
-	}
-
-	collateralValue := new(big.Int).Div(new(big.Int).Mul(new(big.Int).Set(pledge), q.floor), quoteWAD)
-	selfPayMinCost, selfPayPossible := minCostSatisfyingQuote(minTradeCost, maxTradeCost, func(cost *big.Int) bool {
+	selfPayMinCost, selfPayPossible := minCostSatisfyingQuote(minTradeCost, maxSearchCost, func(cost *big.Int) bool {
 		_, _, userPay := pledgePaymentForCost(cost, collateralValue, q.buyFee)
 		minimumSelfPay := new(big.Int).Div(new(big.Int).Mul(new(big.Int).Set(cost), big.NewInt(20)), big.NewInt(100))
 		return userPay.Cmp(minimumSelfPay) >= 0
 	})
-	affordableCost, _ := maxCostSatisfyingQuote(zero, maxTradeCost, func(cost *big.Int) bool {
+	affordableCost, affordable := maxCostSatisfyingQuote(zero, maxSearchCost, func(cost *big.Int) bool {
 		_, _, userPay := pledgePaymentForCost(cost, collateralValue, q.buyFee)
 		return userPay.Cmp(stableBalance) <= 0
 	})
@@ -796,20 +739,18 @@ func (s *QuoteService) pledgeBuyRangeOnChain(req models.PledgeBuyRangeRequest) (
 	if minTradeCash.Sign() < 0 {
 		minTradeCash.SetInt64(0)
 	}
-	tokenBounds, err := q.tokensForCash(ctx, []*big.Int{minTradeCash, selfPayCash, maxTradeCost, affordableCost})
+	if !affordable {
+		return nil, errors.New("wallet stable balance cannot fund a pledge buy")
+	}
+	tokenBounds, err := q.tokensForCash(ctx, []*big.Int{minTradeCash, selfPayCash, affordableCost})
 	if err != nil {
 		return nil, err
 	}
 	minTradeToken := new(big.Int).Add(tokenBounds[0], big.NewInt(1))
 	selfPayMinToken := new(big.Int).Add(tokenBounds[1], big.NewInt(1))
-	maxTradeToken := tokenBounds[2]
-	maxAffordableToken := tokenBounds[3]
-	singleTradeLimit, tradeLimited := q.singleTradeLimit()
+	maxAffordableToken := tokenBounds[2]
 	if !selfPayPossible {
-		selfPayMinToken = new(big.Int).Add(new(big.Int).Set(maxTradeToken), big.NewInt(1))
-		if tradeLimited {
-			selfPayMinToken = new(big.Int).Add(maxBigQuote(maxTradeToken, singleTradeLimit), big.NewInt(1))
-		}
+		selfPayMinToken = new(big.Int).Add(new(big.Int).Set(maxAffordableToken), big.NewInt(1))
 	}
 
 	postPledged := new(big.Int).Add(new(big.Int).Set(q.supplyPledged), pledge)
@@ -819,11 +760,8 @@ func (s *QuoteService) pledgeBuyRangeOnChain(req models.PledgeBuyRangeRequest) (
 		postRatioMinToken.SetInt64(0)
 	}
 	minBuyToken := maxBigQuote(pledge, minTradeToken, selfPayMinToken, postRatioMinToken, big.NewInt(1))
-	maxBuyToken := new(big.Int).Set(maxTradeToken)
-	if tradeLimited {
-		maxBuyToken = minBigQuote(maxBuyToken, singleTradeLimit)
-	}
-	effectiveMaxBuyToken := minBigQuote(maxBuyToken, maxAffordableToken)
+	maxBuyToken := new(big.Int).Set(maxAffordableToken)
+	effectiveMaxBuyToken := new(big.Int).Set(maxAffordableToken)
 	protocolRangeAvailable := minBuyToken.Cmp(maxBuyToken) <= 0
 	collateralSufficient := projectBalance.Cmp(pledge) >= 0
 	stateTrading := q.projectState == 2
@@ -840,13 +778,6 @@ func (s *QuoteService) pledgeBuyRangeOnChain(req models.PledgeBuyRangeRequest) (
 		{ReasonCode: "MIN_SINGLE_BUY", Direction: "min", BoundBuyToken: formatWAD(minTradeToken, 18), BoundStable: formatDecimalUnits(q.minSingleBuy, q.stableDecimals), Satisfied: minTradeToken.Cmp(maxBuyToken) <= 0},
 		{ReasonCode: "SELF_PAY_MIN_20_PCT", Direction: "min", BoundBuyToken: formatWAD(selfPayMinToken, 18), Satisfied: selfPayPossible && selfPayMinToken.Cmp(maxBuyToken) <= 0},
 		{ReasonCode: "POST_PLEDGE_RATIO_LIMIT", Direction: "min", BoundBuyToken: formatWAD(postRatioMinToken, 18), Satisfied: postRatioMinToken.Cmp(maxBuyToken) <= 0},
-		{ReasonCode: "MAX_SINGLE_BUY", Direction: "max", BoundBuyToken: formatWAD(maxTradeToken, 18), BoundStable: formatDecimalUnits(q.maxSingleBuy, q.stableDecimals), Satisfied: minBuyToken.Cmp(maxTradeToken) <= 0},
-		{ReasonCode: "SINGLE_TRADE_LIMIT", Direction: "max", BoundBuyToken: func() string {
-			if !tradeLimited {
-				return "unlimited"
-			}
-			return formatWAD(singleTradeLimit, 18)
-		}(), Satisfied: !tradeLimited || minBuyToken.Cmp(singleTradeLimit) <= 0},
 		{ReasonCode: "STABLE_BALANCE", Direction: "affordability", BoundBuyToken: formatWAD(maxAffordableToken, 18), CurrentValue: formatDecimalUnits(stableBalance, int(stableMetadata.Decimals)), Satisfied: minBuyToken.Cmp(maxAffordableToken) <= 0},
 	}
 

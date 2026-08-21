@@ -41,31 +41,20 @@ func (v *FlexibleUint64) UnmarshalJSON(data []byte) error {
 }
 
 type ProjectPreviewRequest struct {
-	TokenName        string `json:"tokenName"`
-	TokenSymbol      string `json:"tokenSymbol"`
-	LogoURL          string `json:"logoUrl"`
-	Website          string `json:"website"`
-	Twitter          string `json:"twitter"`
-	Telegram         string `json:"telegram"`
-	Description      string `json:"description"`
-	ScaleTier        string `json:"scaleTier"`
-	NodeCount        int64  `json:"nodeCount"`
-	NodePrice        string `json:"nodePrice"`
-	BuyFeeRatePPM    uint64 `json:"buyFeeRatePpm"`
-	SellFeeRatePPM   uint64 `json:"sellFeeRatePpm"`
-	ProfitTaxRatePPM uint64 `json:"profitTaxRatePpm"`
-	MinSingleBuy     string `json:"minSingleBuy"`
-	MaxSingleBuy     string `json:"maxSingleBuy"`
-	AltTokenAddress  string `json:"altTokenAddress"`
-	AltTokenPerNode  string `json:"altTokenPerNode"`
-	FeeFloorBps      uint16 `json:"feeFloorBps"`
-	FeeNodeBps       uint16 `json:"feeNodeBps"`
-	FeeIssuerBps     uint16 `json:"feeIssuerBps"`
-	FeePlatformBps   uint16 `json:"feePlatformBps"`
-	TaxFloorBps      uint16 `json:"taxFloorBps"`
-	TaxNodeBps       uint16 `json:"taxNodeBps"`
-	TaxIssuerBps     uint16 `json:"taxIssuerBps"`
-	TaxPlatformBps   uint16 `json:"taxPlatformBps"`
+	TokenName          string `json:"tokenName"`
+	TokenSymbol        string `json:"tokenSymbol"`
+	LogoURL            string `json:"logoUrl"`
+	Website            string `json:"website"`
+	Twitter            string `json:"twitter"`
+	Telegram           string `json:"telegram"`
+	Description        string `json:"description"`
+	ScaleTier          string `json:"scaleTier"`
+	NodeCount          int64  `json:"nodeCount"`
+	NodePrice          string `json:"nodePrice"`
+	MaxNodesPerAddress int64  `json:"maxNodesPerAddress"`
+	MinSingleBuy       string `json:"minSingleBuy"`
+	AltTokenAddress    string `json:"altTokenAddress"`
+	AltTokenPerNode    string `json:"altTokenPerNode"`
 }
 
 type ScaleTierSnapshot struct {
@@ -81,8 +70,6 @@ type ScaleTierSnapshot struct {
 	MinNodePrice                 string `json:"minNodePrice"`
 	DefaultNodePrice             string `json:"defaultNodePrice"`
 	MaxNodePrice                 string `json:"maxNodePrice"`
-	MaxNodePurchaseBps           uint16 `json:"maxNodePurchaseBps"`
-	MaxSingleTradeBps            uint16 `json:"maxSingleTradeBps"`
 	NodeSaleDuration             uint64 `json:"nodeSaleDuration"`
 	NodeVestingCliffDuration     uint64 `json:"nodeVestingCliffDuration"`
 	NodeVestingTotalDuration     uint64 `json:"nodeVestingTotalDuration"`
@@ -105,40 +92,54 @@ type ScaleTierSnapshot struct {
 	CurveX2                      string `json:"curveX2"`
 	CurveReferenceSupply         string `json:"curveReferenceSupply"`
 	CurveReferencePrice          string `json:"curveReferencePrice"`
+	BuyFeeRatePPM                uint64 `json:"buyFeeRatePpm"`
+	SellFeeRatePPM               uint64 `json:"sellFeeRatePpm"`
+	ProfitTaxRatePPM             uint64 `json:"profitTaxRatePpm"`
+	FeeFloorBps                  uint16 `json:"feeFloorBps"`
+	FeeNodeBps                   uint16 `json:"feeNodeBps"`
+	FeeIssuerBps                 uint16 `json:"feeIssuerBps"`
+	FeePlatformBps               uint16 `json:"feePlatformBps"`
+	TaxFloorBps                  uint16 `json:"taxFloorBps"`
+	TaxNodeBps                   uint16 `json:"taxNodeBps"`
+	TaxIssuerBps                 uint16 `json:"taxIssuerBps"`
+	TaxPlatformBps               uint16 `json:"taxPlatformBps"`
+	EconomicRatesMutable         bool   `json:"economicRatesMutable"`
+	FloorShareMutable            bool   `json:"floorShareMutable"`
+	PlatformShareMutable         bool   `json:"platformShareMutable"`
+	AllowedGovernanceParamIDs    []int  `json:"allowedGovernanceParamIds"`
 	DependencyIntegrityVerified  bool   `json:"dependencyIntegrityVerified"`
 	IntegritySnapshotBlock       uint64 `json:"integritySnapshotBlock"`
 	Enabled                      bool   `json:"enabled"`
 }
 
 type ProjectionSummary struct {
-	NodeCount                    string `json:"nodeCount"`
-	NodePrice                    string `json:"nodePrice"`
-	NodeTargetStable             string `json:"nodeTargetStable"`
-	OpeningTotalSupply           string `json:"openingTotalSupply"`
-	TwoXMarketPrice              string `json:"twoXMarketPrice"`
-	TwoXTotalSupply              string `json:"twoXTotalSupply"`
-	TwoXAdditionalStable         string `json:"twoXAdditionalStable"`
-	TenXMarketPrice              string `json:"tenXMarketPrice"`
-	TenXTotalSupply              string `json:"tenXTotalSupply"`
-	TenXMarketCap                string `json:"tenXMarketCap"`
-	TenXAdditionalStable         string `json:"tenXAdditionalStable"`
-	TenXFloorPrice               string `json:"tenXFloorPrice"`
-	TenXFloorPool                string `json:"tenXFloorPool"`
-	TenXMarketPool               string `json:"tenXMarketPool"`
-	TenXFloorToPriceRatio        string `json:"tenXFloorToPriceRatio"`
-	TenXExternalStableWithPledge string `json:"tenXExternalStableWithPledge"`
-	NodeTokenUnit                string `json:"nodeTokenUnit"`
-	NodeSupply                   string `json:"nodeSupply"`
-	FloorPrice                   string `json:"floorPrice"`
-	MinSingleBuy                 string `json:"minSingleBuy"`
-	MaxSingleBuy                 string `json:"maxSingleBuy"`
-	NodeSaleDuration             uint64 `json:"nodeSaleDuration"`
-	MaxSingleTradeBps            uint16 `json:"maxSingleTradeBps"`
-	NodeVestingCliffDuration     uint64 `json:"nodeVestingCliffDuration"`
-	NodeVestingTotalDuration     uint64 `json:"nodeVestingTotalDuration"`
-	CurveSnapshotBlock           uint64 `json:"curveSnapshotBlock"`
-	CurveTableVerified           bool   `json:"curveTableVerified"`
-	ProjectionModel              string `json:"projectionModel"`
+	NodeCount                         string `json:"nodeCount"`
+	NodePrice                         string `json:"nodePrice"`
+	MaxNodesPerAddress                string `json:"maxNodesPerAddress"`
+	NodeTargetStable                  string `json:"nodeTargetStable"`
+	OpeningTotalSupply                string `json:"openingTotalSupply"`
+	ShoulderMarketPrice               string `json:"shoulderMarketPrice"`
+	ShoulderTotalSupply               string `json:"shoulderTotalSupply"`
+	ShoulderAdditionalStable          string `json:"shoulderAdditionalStable"`
+	ReferenceMarketPrice              string `json:"referenceMarketPrice"`
+	ReferenceTotalSupply              string `json:"referenceTotalSupply"`
+	ReferenceMarketCap                string `json:"referenceMarketCap"`
+	ReferenceAdditionalStable         string `json:"referenceAdditionalStable"`
+	ReferenceFloorPrice               string `json:"referenceFloorPrice"`
+	ReferenceFloorPool                string `json:"referenceFloorPool"`
+	ReferenceMarketPool               string `json:"referenceMarketPool"`
+	ReferenceFloorToPriceRatio        string `json:"referenceFloorToPriceRatio"`
+	ReferenceExternalStableWithPledge string `json:"referenceExternalStableWithPledge"`
+	NodeTokenUnit                     string `json:"nodeTokenUnit"`
+	NodeSupply                        string `json:"nodeSupply"`
+	FloorPrice                        string `json:"floorPrice"`
+	MinSingleBuy                      string `json:"minSingleBuy"`
+	NodeSaleDuration                  uint64 `json:"nodeSaleDuration"`
+	NodeVestingCliffDuration          uint64 `json:"nodeVestingCliffDuration"`
+	NodeVestingTotalDuration          uint64 `json:"nodeVestingTotalDuration"`
+	CurveSnapshotBlock                uint64 `json:"curveSnapshotBlock"`
+	CurveTableVerified                bool   `json:"curveTableVerified"`
+	ProjectionModel                   string `json:"projectionModel"`
 }
 
 type AltTokenConfigSnapshot struct {
@@ -151,25 +152,29 @@ type AltTokenConfigSnapshot struct {
 }
 
 type NormalizedProjectConfig struct {
-	TokenName        string                 `json:"tokenName"`
-	TokenSymbol      string                 `json:"tokenSymbol"`
-	ScaleTier        string                 `json:"scaleTier"`
-	NodeCount        int64                  `json:"nodeCount"`
-	NodePrice        string                 `json:"nodePrice"`
-	BuyFeeRatePPM    uint64                 `json:"buyFeeRatePpm"`
-	SellFeeRatePPM   uint64                 `json:"sellFeeRatePpm"`
-	ProfitTaxRatePPM uint64                 `json:"profitTaxRatePpm"`
-	MinSingleBuy     string                 `json:"minSingleBuy"`
-	MaxSingleBuy     string                 `json:"maxSingleBuy"`
-	FeeFloorBps      uint16                 `json:"feeFloorBps"`
-	FeeNodeBps       uint16                 `json:"feeNodeBps"`
-	FeeIssuerBps     uint16                 `json:"feeIssuerBps"`
-	FeePlatformBps   uint16                 `json:"feePlatformBps"`
-	TaxFloorBps      uint16                 `json:"taxFloorBps"`
-	TaxNodeBps       uint16                 `json:"taxNodeBps"`
-	TaxIssuerBps     uint16                 `json:"taxIssuerBps"`
-	TaxPlatformBps   uint16                 `json:"taxPlatformBps"`
-	AltToken         AltTokenConfigSnapshot `json:"altToken"`
+	TokenName                 string                 `json:"tokenName"`
+	TokenSymbol               string                 `json:"tokenSymbol"`
+	ScaleTier                 string                 `json:"scaleTier"`
+	NodeCount                 int64                  `json:"nodeCount"`
+	NodePrice                 string                 `json:"nodePrice"`
+	MaxNodesPerAddress        int64                  `json:"maxNodesPerAddress"`
+	BuyFeeRatePPM             uint64                 `json:"buyFeeRatePpm"`
+	SellFeeRatePPM            uint64                 `json:"sellFeeRatePpm"`
+	ProfitTaxRatePPM          uint64                 `json:"profitTaxRatePpm"`
+	MinSingleBuy              string                 `json:"minSingleBuy"`
+	FeeFloorBps               uint16                 `json:"feeFloorBps"`
+	FeeNodeBps                uint16                 `json:"feeNodeBps"`
+	FeeIssuerBps              uint16                 `json:"feeIssuerBps"`
+	FeePlatformBps            uint16                 `json:"feePlatformBps"`
+	TaxFloorBps               uint16                 `json:"taxFloorBps"`
+	TaxNodeBps                uint16                 `json:"taxNodeBps"`
+	TaxIssuerBps              uint16                 `json:"taxIssuerBps"`
+	TaxPlatformBps            uint16                 `json:"taxPlatformBps"`
+	EconomicRatesMutable      bool                   `json:"economicRatesMutable"`
+	FloorShareMutable         bool                   `json:"floorShareMutable"`
+	PlatformShareMutable      bool                   `json:"platformShareMutable"`
+	AllowedGovernanceParamIDs []int                  `json:"allowedGovernanceParamIds"`
+	AltToken                  AltTokenConfigSnapshot `json:"altToken"`
 }
 
 type ProjectPreviewResponse struct {
@@ -351,12 +356,11 @@ type ProjectDetail struct {
 	NodeCount          int64               `json:"nodeCount"`
 	NodeSold           int64               `json:"nodeSold"`
 	NodePriceStable    string              `json:"nodePriceStable"`
-	MaxNodePurchaseBps uint16              `json:"maxNodePurchaseBps"`
+	MaxNodesPerAddress int64               `json:"maxNodesPerAddress"`
 	BuyFeeRate         string              `json:"buyFeeRate"`
 	SellFeeRate        string              `json:"sellFeeRate"`
 	ProfitTaxRate      string              `json:"profitTaxRate"`
 	MinSingleBuyStable string              `json:"minSingleBuyStable"`
-	MaxSingleBuyStable string              `json:"maxSingleBuyStable"`
 	CreatedAt          string              `json:"createdAt"`
 	LogoURL            string              `json:"logoUrl"`
 	Website            string              `json:"website"`
@@ -677,12 +681,13 @@ type OnChainProjectState struct {
 	FloorPool                  string `json:"floorPool"`
 	MarketPool                 string `json:"marketPool"`
 	ReserveCash                string `json:"reserveCash"`
+	FloorAllocationBps         string `json:"floorAllocationBps"`
+	RatchetThresholdBps        string `json:"ratchetThresholdBps"`
 	RatchetThreshold           string `json:"ratchetThreshold"`
 	BuyFeeRate                 string `json:"buyFeeRate"`
 	SellFeeRate                string `json:"sellFeeRate"`
 	ProfitTaxRate              string `json:"profitTaxRate"`
 	MinSingleBuyStable         string `json:"minSingleBuyStable"`
-	MaxSingleBuyStable         string `json:"maxSingleBuyStable"`
 	NodeSold                   uint64 `json:"nodeSold"`
 	NodeCount                  uint64 `json:"nodeCount"`
 	NodePriceStable            string `json:"nodePriceStable"`
@@ -693,8 +698,7 @@ type OnChainProjectState struct {
 	NodeProgressPct            string `json:"nodeProgressPct"`
 	TradingStartedAt           uint64 `json:"tradingStartedAt"`
 	GraduationWindowVolume     string `json:"graduationWindowVolume"`
-	MaxNodePurchaseBps         uint64 `json:"maxNodePurchaseBps"`
-	MaxSingleTradeBps          uint16 `json:"maxSingleTradeBps"`
+	MaxNodesPerAddress         uint64 `json:"maxNodesPerAddress"`
 	NodeVestingCliffDuration   uint64 `json:"nodeVestingCliffDuration"`
 	NodeVestingTotalDuration   uint64 `json:"nodeVestingTotalDuration"`
 	GraduationAnnounceTime     uint64 `json:"graduationAnnounceTime"`

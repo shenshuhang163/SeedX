@@ -388,37 +388,41 @@ func (r *IndexerRepository) UpsertProjectFromCreatedEvent(event models.IndexedCh
 		TokenSymbol    string `json:"tokenSymbol"`
 		ScaleTier      string `json:"scaleTier"`
 		CreateParams   struct {
-			AltToken        string `json:"altToken"`
-			AltTokenPerNode string `json:"altTokenPerNode"`
-			BuyFeeRate      string `json:"buyFeeRate"`
-			SellFeeRate     string `json:"sellFeeRate"`
-			ProfitTaxRate   string `json:"profitTaxRate"`
-			MinSingleBuy    string `json:"minSingleBuy"`
-			MaxSingleBuy    string `json:"maxSingleBuy"`
-			FeeFloorBps     uint16 `json:"feeFloorBps"`
-			FeeNodeBps      uint16 `json:"feeNodeBps"`
-			FeeIssuerBps    uint16 `json:"feeIssuerBps"`
-			FeePlatformBps  uint16 `json:"feePlatformBps"`
-			TaxFloorBps     uint16 `json:"taxFloorBps"`
-			TaxNodeBps      uint16 `json:"taxNodeBps"`
-			TaxIssuerBps    uint16 `json:"taxIssuerBps"`
-			TaxPlatformBps  uint16 `json:"taxPlatformBps"`
+			NodeCount          string `json:"nodeCount"`
+			NodePrice          string `json:"nodePrice"`
+			MaxNodesPerAddress string `json:"maxNodesPerAddress"`
+			AltToken           string `json:"altToken"`
+			AltTokenPerNode    string `json:"altTokenPerNode"`
+			MinSingleBuy       string `json:"minSingleBuy"`
+			FeeNodeBps         uint16 `json:"feeNodeBps"`
+			FeeIssuerBps       uint16 `json:"feeIssuerBps"`
+			TaxNodeBps         uint16 `json:"taxNodeBps"`
+			TaxIssuerBps       uint16 `json:"taxIssuerBps"`
 		} `json:"createParams"`
 	}
 	_ = json.Unmarshal([]byte(event.RawJSON), &payload)
 	if payload.ProjectAddress == "" {
 		payload.ProjectAddress = event.ProjectAddress
 	}
+	resolveSplit := func(node, issuer uint16) (uint16, uint16) {
+		if node == 0 && issuer == 0 {
+			return 2_000, 1_000
+		}
+		return node, issuer
+	}
+	feeNodeBps, feeIssuerBps := resolveSplit(payload.CreateParams.FeeNodeBps, payload.CreateParams.FeeIssuerBps)
+	taxNodeBps, taxIssuerBps := resolveSplit(payload.CreateParams.TaxNodeBps, payload.CreateParams.TaxIssuerBps)
 	_, err := r.store.DB().Exec(`
 		INSERT INTO projects (
 			project_address, protocol_version, token_name, token_symbol, issuer_address, scale_tier, state,
 			platform_payout_addr, alt_token_address, alt_token_per_node_wei,
+			node_count, node_price_stable, max_nodes_per_address,
 			buy_fee_rate, sell_fee_rate, profit_tax_rate,
 			fee_floor_bps, fee_node_bps, fee_issuer_bps, fee_platform_bps,
 			tax_floor_bps, tax_node_bps, tax_issuer_bps, tax_platform_bps,
-			min_single_buy_stable, max_single_buy_stable, created_tx_hash, created_block, created_at
+			min_single_buy_stable, created_tx_hash, created_block, created_at
 		)
-		VALUES (?, ?, ?, ?, ?, ?, 'node_sale', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, 'node_sale', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE
 			protocol_version = VALUES(protocol_version),
 			token_name = COALESCE(NULLIF(VALUES(token_name), ''), token_name),
@@ -427,21 +431,21 @@ func (r *IndexerRepository) UpsertProjectFromCreatedEvent(event models.IndexedCh
 			scale_tier = COALESCE(NULLIF(VALUES(scale_tier), ''), scale_tier),
 			alt_token_address = VALUES(alt_token_address),
 			alt_token_per_node_wei = VALUES(alt_token_per_node_wei),
+			node_count = VALUES(node_count), node_price_stable = VALUES(node_price_stable), max_nodes_per_address = VALUES(max_nodes_per_address),
 			buy_fee_rate = VALUES(buy_fee_rate), sell_fee_rate = VALUES(sell_fee_rate), profit_tax_rate = VALUES(profit_tax_rate),
 			fee_floor_bps = VALUES(fee_floor_bps), fee_node_bps = VALUES(fee_node_bps), fee_issuer_bps = VALUES(fee_issuer_bps), fee_platform_bps = VALUES(fee_platform_bps),
 			tax_floor_bps = VALUES(tax_floor_bps), tax_node_bps = VALUES(tax_node_bps), tax_issuer_bps = VALUES(tax_issuer_bps), tax_platform_bps = VALUES(tax_platform_bps),
-			min_single_buy_stable = VALUES(min_single_buy_stable), max_single_buy_stable = VALUES(max_single_buy_stable),
+			min_single_buy_stable = VALUES(min_single_buy_stable),
 			created_tx_hash = COALESCE(created_tx_hash, VALUES(created_tx_hash)),
 			created_block = COALESCE(created_block, VALUES(created_block)),
 			updated_at = CURRENT_TIMESTAMP(3)
-	`, strings.ToLower(payload.ProjectAddress), web.AppConfig.DefaultString("protocol_version", "seedx_sepolia_20260812_9a943e14"), payload.TokenName, strings.ToUpper(payload.TokenSymbol),
+	`, strings.ToLower(payload.ProjectAddress), web.AppConfig.DefaultString("protocol_version", "seedx_sepolia_20260821_22d71686"), payload.TokenName, strings.ToUpper(payload.TokenSymbol),
 		strings.ToLower(payload.Issuer), payload.ScaleTier, nullableAddress(payload.CreateParams.AltToken), defaultStringRepo(payload.CreateParams.AltTokenPerNode, "0"),
-		decimalMulDiv(defaultStringRepo(payload.CreateParams.BuyFeeRate, "0"), "1", "1000000"),
-		decimalMulDiv(defaultStringRepo(payload.CreateParams.SellFeeRate, "0"), "1", "1000000"),
-		decimalMulDiv(defaultStringRepo(payload.CreateParams.ProfitTaxRate, "0"), "1", "1000000"),
-		payload.CreateParams.FeeFloorBps, payload.CreateParams.FeeNodeBps, payload.CreateParams.FeeIssuerBps, payload.CreateParams.FeePlatformBps,
-		payload.CreateParams.TaxFloorBps, payload.CreateParams.TaxNodeBps, payload.CreateParams.TaxIssuerBps, payload.CreateParams.TaxPlatformBps,
-		decimalFromStableString(payload.CreateParams.MinSingleBuy), decimalFromStableString(payload.CreateParams.MaxSingleBuy),
+		defaultStringRepo(payload.CreateParams.NodeCount, "0"), decimalFromStableString(payload.CreateParams.NodePrice), defaultStringRepo(payload.CreateParams.MaxNodesPerAddress, "0"),
+		"0.030000", "0.050000", "0.200000",
+		6_000, feeNodeBps, feeIssuerBps, 1_000,
+		6_000, taxNodeBps, taxIssuerBps, 1_000,
+		decimalFromStableString(payload.CreateParams.MinSingleBuy),
 		event.TxHash, event.BlockNumber, event.BlockTime)
 	if err != nil {
 		return fmt.Errorf("upsert project from ProjectCreated: %w", err)
@@ -714,6 +718,12 @@ func (r *IndexerRepository) ResetIndexedDerivedReadModels(projectAddress string)
 	defer tx.Rollback()
 
 	if projectAddress == "" {
+		if _, err := tx.Exec(`DELETE FROM platform_revenue_claim_items`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM platform_revenue_claim_batches`); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`DELETE FROM multisig_approvals`); err != nil {
 			return err
 		}
@@ -798,6 +808,9 @@ func (r *IndexerRepository) ResetIndexedDerivedReadModels(projectAddress string)
 		if _, err := tx.Exec(`DELETE FROM kline_trade_events`); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(`DELETE FROM kline_projection_versions`); err != nil {
+			return err
+		}
 		return tx.Commit()
 	}
 
@@ -852,6 +865,9 @@ func (r *IndexerRepository) ResetIndexedDerivedReadModels(projectAddress string)
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM kline_trade_events WHERE project_address = ?`, projectAddress); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM kline_projection_versions WHERE project_address = ?`, projectAddress); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -968,10 +984,14 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		return r.upsertScaleTierFromEvent(event)
 	case "ScaleTierVersionUpdated":
 		return r.applyScaleTierVersionFromEvent(event)
+	case "TierEconomicPolicyUpdated":
+		return r.insertTierEconomicPolicyAudit(event)
 	case "CreationFeeUpdated":
 		return r.insertChainConfigAudit(event, "creation_fee")
 	case "TransactionSubmitted", "TransactionApproved", "TransactionExecuted":
 		return r.applyMultisigEvent(event)
+	case "PlatformRevenueClaimProcessed", "PlatformRevenueBatchCompleted":
+		return r.applyPlatformRevenueClaimEvent(event)
 	case "SignerAdded", "SignerRemoved", "SignerReplaced", "ThresholdUpdated":
 		return r.applyMultisigConfigEvent(event)
 	case "UniswapV4Graduated":
@@ -1129,6 +1149,12 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		return r.applySimpleTokenTransfer(event)
 	case "FloorRatchet":
 		return r.insertMessage(event, "floor_ratchet", "地板价已上调", "项目地板价已向上抬升。")
+	case "FloorRatchetSkipped":
+		return r.insertMessage(event, "floor_ratchet_skipped", "地板价调节未触发", "本次候选地板价未达到调节阈值，链上保持原地板价。")
+	case "FloorPoolReconciled":
+		return r.insertMessage(event, "floor_pool_reconciled", "地板池已对账", "超出地板负债的稳定币已从地板池转入市场池。")
+	case "RatchetThresholdUpdated":
+		return r.applyRatchetThresholdUpdated(event)
 	case "LaunchFailed":
 		return r.insertMessage(event, "launch_failed", "发射失败", "节点认购结束时未达到全部名额。")
 	case "RefundClaimed":
@@ -1162,9 +1188,8 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		}
 		return r.insertMessage(event, "proposal_tallied", "提案已计票", "治理提案已在链上完成计票。")
 	case "FeePolicyUpdated":
-		// ProposalExecuted carries the paramId that disambiguates fee and tax splits.
-		// The shared FeePolicyUpdated event shape cannot be projected safely by itself.
-		return r.insertMessage(event, "fee_policy_updated", "费率参数已更新", "项目费率参数更新已写入后台。")
+		// ProposalExecuted disambiguates whether this shared split payload is fee or tax policy.
+		return r.insertMessage(event, "fee_policy_updated", "分账参数已更新", "节点与发射方的手续费或盈利税分配比例已按链上治理结果更新。")
 	case "GraduationAnnounced":
 		// The contract freezes the LP split when graduation is announced.
 		if err := r.initializeLPFeePolicy(event); err != nil {
@@ -1591,88 +1616,39 @@ func (r *IndexerRepository) markGovernanceProposalTallied(event models.IndexedCh
 // governanceParamActionLabel derives the governance action label from the current paramId contract.
 func governanceParamActionLabel(paramID uint64) string {
 	switch paramID {
-	case 1:
-		return "set_buy_fee_rate"
-	case 2:
-		return "set_sell_fee_rate"
-	case 3:
-		return "set_profit_tax_rate"
-	case 4:
-		return "set_fee_floor_bps"
 	case 5:
 		return "set_fee_issuer_bps"
-	case 6:
-		return "set_fee_platform_bps"
-	case 7:
-		return "set_tax_floor_bps"
 	case 8:
 		return "set_tax_issuer_bps"
-	case 9:
-		return "set_tax_platform_bps"
 	case 10:
 		return "set_lp_fee_creator_bps"
 	case 11:
 		return "set_lp_fee_platform_bps"
+	case 12:
+		return "set_ratchet_threshold_bps"
 	default:
 		return "update_param"
 	}
 }
 
 func governanceActionLabel(actionID uint64) string {
-	switch actionID {
-	case 1:
-		return "set_buy_fee_rate"
-	case 2:
-		return "set_sell_fee_rate"
-	case 3:
-		return "set_profit_tax_rate"
-	case 4:
-		return "set_fee_floor_bps"
-	case 5:
-		return "set_fee_issuer_bps"
-	case 6:
-		return "set_fee_platform_bps"
-	case 7:
-		return "set_tax_floor_bps"
-	case 8:
-		return "set_tax_issuer_bps"
-	case 9:
-		return "set_tax_platform_bps"
-	case 10:
-		return "set_lp_fee_creator_bps"
-	case 11:
-		return "set_lp_fee_platform_bps"
-	default:
-		return "unknown"
-	}
+	return governanceParamActionLabel(actionID)
 }
 
 func governanceParamMeta(paramID uint64) (string, string, string) {
 	switch paramID {
-	case 1:
-		return "buy_fee_rate", "Buy fee rate", "ppm"
-	case 2:
-		return "sell_fee_rate", "Sell fee rate", "ppm"
-	case 3:
-		return "profit_tax_rate", "Profit tax rate", "ppm"
-	case 4:
-		return "fee_floor_bps", "Fee floor split", "bps"
 	case 5:
-		return "fee_issuer_bps", "Fee issuer split", "bps"
-	case 6:
-		return "fee_platform_bps", "Fee platform split", "bps"
-	case 7:
-		return "tax_floor_bps", "Tax floor split", "bps"
+		return "fee_issuer_bps", "手续费发射方分配比例", "bps"
 	case 8:
-		return "tax_issuer_bps", "Tax issuer split", "bps"
-	case 9:
-		return "tax_platform_bps", "Tax platform split", "bps"
+		return "tax_issuer_bps", "盈利税发射方分配比例", "bps"
 	case 10:
-		return "lp_fee_creator_bps", "Post-graduation LP creator split", "bps"
+		return "lp_fee_creator_bps", "毕业后 LP 项目方分配比例", "bps"
 	case 11:
-		return "lp_fee_platform_bps", "Post-graduation LP platform split", "bps"
+		return "lp_fee_platform_bps", "毕业后 LP 平台分配比例", "bps"
+	case 12:
+		return "ratchet_threshold_bps", "地板价调节阈值", "bps"
 	default:
-		return "unknown", "Unknown governance parameter", ""
+		return "unknown", "未知治理参数", ""
 	}
 }
 
@@ -1690,9 +1666,7 @@ func governanceParamDisplay(paramID uint64, raw string) string {
 		return ""
 	}
 	switch paramID {
-	case 1, 2, 3:
-		return ppmToPercentDisplay(raw)
-	case 4, 5, 6, 7, 8, 9, 10, 11:
+	case 5, 8, 10, 11, 12:
 		return bpsToPercentDisplay(raw)
 	default:
 		return raw
@@ -1740,28 +1714,16 @@ func (r *IndexerRepository) currentGovernanceParamValue(projectAddress string, p
 	}
 	column := ""
 	switch paramID {
-	case 1:
-		column = "buy_fee_rate"
-	case 2:
-		column = "sell_fee_rate"
-	case 3:
-		column = "profit_tax_rate"
-	case 4:
-		column = "fee_floor_bps"
 	case 5:
 		column = "fee_issuer_bps"
-	case 6:
-		column = "fee_platform_bps"
-	case 7:
-		column = "tax_floor_bps"
 	case 8:
 		column = "tax_issuer_bps"
-	case 9:
-		column = "tax_platform_bps"
 	case 10:
 		column = "lp_fee_creator_bps"
 	case 11:
 		column = "lp_fee_platform_bps"
+	case 12:
+		column = "ratchet_threshold_bps"
 	default:
 		return ""
 	}
@@ -1773,9 +1735,6 @@ func (r *IndexerRepository) currentGovernanceParamValue(projectAddress string, p
 	raw := strings.TrimSpace(value.String)
 	if raw == "" {
 		return ""
-	}
-	if paramID >= 1 && paramID <= 3 {
-		return decimalRateToPPM(raw)
 	}
 	return raw
 }
@@ -2214,7 +2173,7 @@ func (r *IndexerRepository) SaveOnChainStateWithHistoryInterval(state models.OnC
 		    node_token_unit = CASE WHEN CAST(? AS DECIMAL(36,18)) > 0 THEN ? ELSE node_token_unit END,
 		    node_sale_deadline = CASE WHEN ? > 0 THEN ? ELSE node_sale_deadline END,
 		    min_single_buy_stable = CASE WHEN CAST(? AS DECIMAL(36,18)) > 0 THEN ? ELSE min_single_buy_stable END,
-		    max_single_buy_stable = CASE WHEN CAST(? AS DECIMAL(36,18)) > 0 THEN ? ELSE max_single_buy_stable END,
+		    max_nodes_per_address = CASE WHEN ? > 0 THEN ? ELSE max_nodes_per_address END,
 		    updated_at = CURRENT_TIMESTAMP(3)
 		WHERE project_address = ?
 	`, state.ProjectState,
@@ -2226,7 +2185,7 @@ func (r *IndexerRepository) SaveOnChainStateWithHistoryInterval(state models.OnC
 		state.NodeSold, state.NodeCount, state.NodeCount, state.NodePriceStable, state.NodePriceStable,
 		state.NodeTargetStable, state.NodeTargetStable, state.NodeTokenUnit, state.NodeTokenUnit,
 		state.NodeSaleDeadline, state.NodeSaleDeadline, state.MinSingleBuyStable, state.MinSingleBuyStable,
-		state.MaxSingleBuyStable, state.MaxSingleBuyStable, projectAddress)
+		state.MaxNodesPerAddress, state.MaxNodesPerAddress, projectAddress)
 	if err != nil {
 		return err
 	}
@@ -2286,8 +2245,7 @@ func (r *IndexerRepository) SaveOnChainStateWithHistoryInterval(state models.OnC
 	_, err = r.store.DB().Exec(`
 		UPDATE projects
 		SET state = ?,
-		    max_node_purchase_bps = ?,
-		    max_single_trade_bps = ?,
+		    max_nodes_per_address = ?,
 		    node_vesting_cliff_duration = ?,
 		    node_vesting_total_duration = ?,
 		    buy_fee_rate = ?,
@@ -2300,12 +2258,13 @@ func (r *IndexerRepository) SaveOnChainStateWithHistoryInterval(state models.OnC
 		    lp_fee_node_bps = ?,
 		    lp_fee_creator_bps = ?,
 		    lp_fee_platform_bps = ?,
+		    ratchet_threshold_bps = ?,
 		    updated_at = CURRENT_TIMESTAMP(3)
 		WHERE project_address = ?
-	`, state.ProjectState, state.MaxNodePurchaseBps, state.MaxSingleTradeBps, state.NodeVestingCliffDuration, state.NodeVestingTotalDuration,
+	`, state.ProjectState, state.MaxNodesPerAddress, state.NodeVestingCliffDuration, state.NodeVestingTotalDuration,
 		state.BuyFeeRate, state.SellFeeRate, state.ProfitTaxRate,
 		state.FeeFloorBps, state.FeeNodeBps, state.FeeIssuerBps, state.FeePlatformBps,
-		state.LPFeeNodeBps, state.LPFeeCreatorBps, state.LPFeePlatformBps, projectAddress)
+		state.LPFeeNodeBps, state.LPFeeCreatorBps, state.LPFeePlatformBps, state.RatchetThresholdBps, projectAddress)
 	return err
 }
 
@@ -2417,6 +2376,8 @@ func (r *IndexerRepository) upsertScaleTierFromEvent(event models.IndexedChainEv
 	}
 	tierName := tierID
 	switch tierID {
+	case "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854":
+		tierName = "sepolia-uniswap-v4-production-v2"
 	case "0xf69b93da33fec6f7651972351fc39d3f24f834aea61884625878a787325a93a6":
 		tierName = "sepolia-uniswap-v4-production-v1"
 	case "0x86522805da929082b0e571cebd9f40404c0c87d96205c3ddb13fe05baacda0ac":
@@ -2430,7 +2391,7 @@ func (r *IndexerRepository) upsertScaleTierFromEvent(event models.IndexedChainEv
 		INSERT INTO scale_tier_configs (
 			tier_id, tier_name, curve_table_address, graduation_adapter, f_open,
 			min_node_count, default_node_count, max_node_count,
-			min_node_price, default_node_price, max_node_price, max_node_purchase_bps, max_single_trade_bps, node_sale_duration,
+			min_node_price, default_node_price, max_node_price, node_sale_duration,
 			node_vesting_cliff_duration, node_vesting_total_duration,
 			governance_voting_period, governance_timelock, graduation_min_trading_duration,
 			graduation_notice, graduation_volume_window, curve_params_hash, curve_points_hash,
@@ -2439,7 +2400,7 @@ func (r *IndexerRepository) upsertScaleTierFromEvent(event models.IndexedChainEv
 			version, effective_block, tx_hash, log_index, effective_at, created_by
 		) VALUES (
 			?, ?, ?, ?, ?,
-			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?, ?,
@@ -2449,7 +2410,7 @@ func (r *IndexerRepository) upsertScaleTierFromEvent(event models.IndexedChainEv
 			tier_name = VALUES(tier_name), curve_table_address = VALUES(curve_table_address), graduation_adapter = VALUES(graduation_adapter), f_open = VALUES(f_open),
 			min_node_count = VALUES(min_node_count), default_node_count = VALUES(default_node_count), max_node_count = VALUES(max_node_count),
 			min_node_price = VALUES(min_node_price), default_node_price = VALUES(default_node_price), max_node_price = VALUES(max_node_price),
-			max_node_purchase_bps = VALUES(max_node_purchase_bps), max_single_trade_bps = VALUES(max_single_trade_bps), node_sale_duration = VALUES(node_sale_duration),
+			node_sale_duration = VALUES(node_sale_duration),
 			node_vesting_cliff_duration = VALUES(node_vesting_cliff_duration), node_vesting_total_duration = VALUES(node_vesting_total_duration),
 			governance_voting_period = VALUES(governance_voting_period), governance_timelock = VALUES(governance_timelock),
 			graduation_min_trading_duration = VALUES(graduation_min_trading_duration), graduation_notice = VALUES(graduation_notice), graduation_volume_window = VALUES(graduation_volume_window),
@@ -2462,7 +2423,7 @@ func (r *IndexerRepository) upsertScaleTierFromEvent(event models.IndexedChainEv
 		decimalFromStableString(stringFromPayload(event.RawJSON, "fOpen")),
 		stringFromPayload(event.RawJSON, "minNodeCount"), stringFromPayload(event.RawJSON, "defaultNodeCount"), stringFromPayload(event.RawJSON, "maxNodeCount"),
 		decimalFromStableString(stringFromPayload(event.RawJSON, "minNodePrice")), decimalFromStableString(stringFromPayload(event.RawJSON, "defaultNodePrice")), decimalFromStableString(stringFromPayload(event.RawJSON, "maxNodePrice")),
-		stringFromPayload(event.RawJSON, "maxNodePurchaseBps"), stringFromPayload(event.RawJSON, "maxSingleTradeBps"), stringFromPayload(event.RawJSON, "nodeSaleDuration"),
+		stringFromPayload(event.RawJSON, "nodeSaleDuration"),
 		stringFromPayload(event.RawJSON, "nodeVestingCliffDuration"), stringFromPayload(event.RawJSON, "nodeVestingTotalDuration"),
 		stringFromPayload(event.RawJSON, "governanceVotingPeriod"), stringFromPayload(event.RawJSON, "governanceTimelock"), stringFromPayload(event.RawJSON, "graduationMinTradingDuration"),
 		stringFromPayload(event.RawJSON, "graduationNotice"), stringFromPayload(event.RawJSON, "graduationVolumeWindow"), strings.ToLower(stringFromPayload(event.RawJSON, "curveParamsHash")), strings.ToLower(stringFromPayload(event.RawJSON, "curvePointsHash")),
@@ -2516,6 +2477,100 @@ func (r *IndexerRepository) insertChainConfigAudit(event models.IndexedChainEven
 	return err
 }
 
+func (r *IndexerRepository) insertTierEconomicPolicyAudit(event models.IndexedChainEvent) error {
+	tierID := strings.ToLower(stringFromPayload(event.RawJSON, "scaleTier"))
+	versionText := stringFromPayload(event.RawJSON, "version")
+	version, parseErr := strconv.ParseUint(versionText, 10, 64)
+	if tierID == "" || parseErr != nil || version == 0 {
+		return errors.New("TierEconomicPolicyUpdated has invalid scaleTier or version")
+	}
+	value, err := json.Marshal(map[string]string{
+		"scaleTier":        tierID,
+		"buyFeeRatePpm":    stringFromPayload(event.RawJSON, "buyFeeRate"),
+		"sellFeeRatePpm":   stringFromPayload(event.RawJSON, "sellFeeRate"),
+		"profitTaxRatePpm": stringFromPayload(event.RawJSON, "profitTaxRate"),
+		"version":          stringFromPayload(event.RawJSON, "version"),
+	})
+	if err != nil {
+		return err
+	}
+	if _, err = r.store.DB().Exec(`
+		INSERT INTO config_audit_logs (param_key, old_value, new_value, operator_address, source, tx_hash, log_index)
+		VALUES ('tier_economic_policy', NULL, ?, ?, 'chain-indexer', ?, ?)
+		ON DUPLICATE KEY UPDATE new_value = VALUES(new_value), operator_address = VALUES(operator_address)
+	`, string(value), strings.ToLower(event.ContractAddress), strings.ToLower(event.TxHash), event.LogIndex); err != nil {
+		return err
+	}
+
+	result, err := r.store.DB().Exec(`
+		INSERT INTO scale_tier_configs (
+			tier_id, tier_name, curve_table_address, graduation_adapter, f_open,
+			min_node_count, default_node_count, max_node_count,
+			min_node_price, default_node_price, max_node_price,
+			node_sale_duration, node_vesting_cliff_duration, node_vesting_total_duration,
+			governance_voting_period, governance_timelock, graduation_min_trading_duration,
+			graduation_notice, graduation_volume_window, curve_params_hash, curve_points_hash,
+			curve_code_hash, curve_runtime_code_hash, curve_factory_created, curve_registered,
+			curve_production_table, dependency_integrity_verified, integrity_snapshot_block,
+			enabled, version, effective_block, tx_hash, log_index, effective_at, created_by
+		)
+		SELECT tier_id, tier_name, curve_table_address, graduation_adapter, f_open,
+			min_node_count, default_node_count, max_node_count,
+			min_node_price, default_node_price, max_node_price,
+			node_sale_duration, node_vesting_cliff_duration, node_vesting_total_duration,
+			governance_voting_period, governance_timelock, graduation_min_trading_duration,
+			graduation_notice, graduation_volume_window, curve_params_hash, curve_points_hash,
+			curve_code_hash, curve_runtime_code_hash, curve_factory_created, curve_registered,
+			curve_production_table, dependency_integrity_verified, integrity_snapshot_block,
+			enabled, ?, ?, ?, ?, ?, 'chain-indexer'
+		FROM scale_tier_configs
+		WHERE tier_id = ?
+		ORDER BY version DESC
+		LIMIT 1
+		ON DUPLICATE KEY UPDATE
+			effective_block = VALUES(effective_block), tx_hash = VALUES(tx_hash),
+			log_index = VALUES(log_index), effective_at = VALUES(effective_at), created_by = VALUES(created_by)
+	`, version, event.BlockNumber, strings.ToLower(event.TxHash), event.LogIndex, event.BlockTime, tierID)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		var exists int
+		if queryErr := r.store.DB().QueryRow(`
+			SELECT COUNT(1) FROM scale_tier_configs
+			WHERE tier_id = ? AND version = ? AND tx_hash = ? AND effective_block = ?
+		`, tierID, version, strings.ToLower(event.TxHash), event.BlockNumber).Scan(&exists); queryErr != nil {
+			return queryErr
+		}
+		if exists == 0 {
+			return errors.New("TierEconomicPolicyUpdated has no prior ScaleTierUpdated projection")
+		}
+	}
+	return nil
+}
+
+func (r *IndexerRepository) applyRatchetThresholdUpdated(event models.IndexedChainEvent) error {
+	project := strings.ToLower(strings.TrimSpace(event.ProjectAddress))
+	if project == "" {
+		return errors.New("RatchetThresholdUpdated missing project address")
+	}
+	newValue := stringFromPayload(event.RawJSON, "newThresholdBps")
+	if newValue == "" {
+		return errors.New("RatchetThresholdUpdated missing newThresholdBps")
+	}
+	if _, err := r.store.DB().Exec(`
+		UPDATE projects SET ratchet_threshold_bps = ?, updated_at = CURRENT_TIMESTAMP(3)
+		WHERE project_address = ?
+	`, newValue, project); err != nil {
+		return err
+	}
+	return r.insertMessage(event, "ratchet_threshold_updated", "地板价调节阈值已更新", "后续交易将按新的地板价调节阈值判断是否抬升地板价。")
+}
+
 func (r *IndexerRepository) applyMultisigEvent(event models.IndexedChainEvent) error {
 	contract := strings.ToLower(event.ContractAddress)
 	txID := stringFromPayload(event.RawJSON, "transactionId")
@@ -2560,6 +2615,39 @@ func (r *IndexerRepository) applyMultisigConfigEvent(event models.IndexedChainEv
 		WHERE contract_address = ? AND executed = 0
 	`, configVersion, event.BlockNumber, contract)
 	return err
+}
+
+func (r *IndexerRepository) applyPlatformRevenueClaimEvent(event models.IndexedChainEvent) error {
+	contract := strings.ToLower(event.ContractAddress)
+	switch event.EventName {
+	case "PlatformRevenueClaimProcessed":
+		_, err := r.store.DB().Exec(`
+			INSERT INTO platform_revenue_claim_items (
+				multisig_address, claim_index, project_address, revenue_type, success, result_data,
+				tx_hash, log_index, block_number, block_time
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON DUPLICATE KEY UPDATE
+				project_address = VALUES(project_address), revenue_type = VALUES(revenue_type),
+				success = VALUES(success), result_data = VALUES(result_data), block_number = VALUES(block_number), block_time = VALUES(block_time)
+		`, contract, defaultStringRepo(stringFromPayload(event.RawJSON, "claimIndex"), "0"), payloadAddress(event.RawJSON, "project"),
+			defaultStringRepo(stringFromPayload(event.RawJSON, "revenueType"), "0"), boolFromPayload(event.RawJSON, "success"),
+			defaultStringRepo(stringFromPayload(event.RawJSON, "result"), "0x"), strings.ToLower(event.TxHash), event.LogIndex, event.BlockNumber, event.BlockTime)
+		return err
+	case "PlatformRevenueBatchCompleted":
+		_, err := r.store.DB().Exec(`
+			INSERT INTO platform_revenue_claim_batches (
+				multisig_address, requested_claims, successful_claims, failed_claims,
+				tx_hash, log_index, block_number, block_time
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			ON DUPLICATE KEY UPDATE
+				requested_claims = VALUES(requested_claims), successful_claims = VALUES(successful_claims),
+				failed_claims = VALUES(failed_claims), block_number = VALUES(block_number), block_time = VALUES(block_time)
+		`, contract, defaultStringRepo(stringFromPayload(event.RawJSON, "requestedClaims"), "0"),
+			defaultStringRepo(stringFromPayload(event.RawJSON, "successfulClaims"), "0"), defaultStringRepo(stringFromPayload(event.RawJSON, "failedClaims"), "0"),
+			strings.ToLower(event.TxHash), event.LogIndex, event.BlockNumber, event.BlockTime)
+		return err
+	}
+	return nil
 }
 
 func (r *IndexerRepository) upsertUniswapV4Position(event models.IndexedChainEvent) error {
@@ -2643,15 +2731,8 @@ func (r *IndexerRepository) applyExecutedGovernancePolicy(event models.IndexedCh
 	newValue := defaultStringRepo(stringFromPayload(event.RawJSON, "newValue"), "0")
 	project := strings.ToLower(event.ProjectAddress)
 	switch paramID {
-	case 1:
-		_, err := r.store.DB().Exec(`UPDATE projects SET buy_fee_rate = ? / 1000000 WHERE project_address = ?`, newValue, project)
-		return err
-	case 2:
-		_, err := r.store.DB().Exec(`UPDATE projects SET sell_fee_rate = ? / 1000000 WHERE project_address = ?`, newValue, project)
-		return err
-	case 3:
-		_, err := r.store.DB().Exec(`UPDATE projects SET profit_tax_rate = ? / 1000000 WHERE project_address = ?`, newValue, project)
-		return err
+	case 1, 2, 3, 4, 6, 7, 9:
+		return fmt.Errorf("unsupported governance paramId %d for the 20260821 protocol", paramID)
 	}
 	var feeFloor, feeIssuer, feePlatform, taxFloor, taxIssuer, taxPlatform, lpCreator, lpPlatform uint64
 	if err := r.store.DB().QueryRow(`
@@ -2662,27 +2743,22 @@ func (r *IndexerRepository) applyExecutedGovernancePolicy(event models.IndexedCh
 	}
 	value, _ := strconv.ParseUint(newValue, 10, 64)
 	switch paramID {
-	case 4:
-		feeFloor = value
 	case 5:
 		feeIssuer = value
-	case 6:
-		feePlatform = value
-	case 7:
-		taxFloor = value
 	case 8:
 		taxIssuer = value
-	case 9:
-		taxPlatform = value
 	case 10:
 		lpCreator = value
 	case 11:
 		lpPlatform = value
+	case 12:
+		_, err := r.store.DB().Exec(`UPDATE projects SET ratchet_threshold_bps = ? WHERE project_address = ?`, value, project)
+		return err
 	default:
 		return nil
 	}
-	feeNode := uint64(10000) - feeFloor - feeIssuer - feePlatform
-	taxNode := uint64(10000) - taxFloor - taxIssuer - taxPlatform
+	feeNode := uint64(3000) - feeIssuer
+	taxNode := uint64(3000) - taxIssuer
 	lpNode := uint64(10000) - lpCreator - lpPlatform
 	_, err := r.store.DB().Exec(`
 		UPDATE projects SET fee_floor_bps = ?, fee_node_bps = ?, fee_issuer_bps = ?, fee_platform_bps = ?,

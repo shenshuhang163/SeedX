@@ -183,14 +183,25 @@ func (h *WebSocketHub) BroadcastSupportConversationUpdated(conversationID uint64
 }
 
 func (h *WebSocketHub) BroadcastKlineUpdate(projectAddress, interval string, bar models.PriceCandle) {
+	h.BroadcastKlineChartUpdate(projectAddress, interval, bar, nil, nil)
+}
+
+func (h *WebSocketHub) BroadcastKlineChartUpdate(projectAddress, interval string, bar models.PriceCandle, floorPoint *models.KlineFloorPoint, summary *models.KlineChartSummary) {
+	data := map[string]interface{}{
+		"interval":   interval,
+		"priceBasis": "curve_spot",
+		"bar":        bar,
+	}
+	if floorPoint != nil {
+		data["floorPoint"] = floorPoint
+	}
+	if summary != nil {
+		data["summary"] = summary
+	}
 	message := &WebSocketMessage{
-		Type:    "kline.updated",
-		Project: strings.ToLower(strings.TrimSpace(projectAddress)),
-		Data: map[string]interface{}{
-			"interval":   interval,
-			"priceBasis": "curve_spot",
-			"bar":        bar,
-		},
+		Type:     "kline.updated",
+		Project:  strings.ToLower(strings.TrimSpace(projectAddress)),
+		Data:     data,
 		Time:     time.Now().UnixMilli(),
 		Sequence: h.sequence.Add(1),
 	}

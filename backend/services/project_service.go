@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -45,21 +46,14 @@ type createProjectABIParams struct {
 	ScaleTier           [32]byte
 	NodeCount           *big.Int
 	NodePrice           *big.Int
+	MaxNodesPerAddress  *big.Int
 	AltToken            common.Address
 	AltTokenPerNode     *big.Int
-	BuyFeeRate          *big.Int
-	SellFeeRate         *big.Int
-	ProfitTaxRate       *big.Int
 	MinSingleBuy        *big.Int
-	MaxSingleBuy        *big.Int
-	FeeFloorBps         uint16
 	FeeNodeBps          uint16
 	FeeIssuerBps        uint16
-	FeePlatformBps      uint16
-	TaxFloorBps         uint16
 	TaxNodeBps          uint16
 	TaxIssuerBps        uint16
-	TaxPlatformBps      uint16
 	MaxCreationFee      *big.Int
 	ExpectedTierVersion uint64
 	Deadline            *big.Int
@@ -165,10 +159,18 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 	req.TokenSymbol = normalizeTokenSymbol(req.TokenSymbol)
 	req.ScaleTier = strings.ToLower(strings.TrimSpace(req.ScaleTier))
 	req.AltTokenAddress = normalizeOptionalAddress(req.AltTokenAddress)
+	req.Twitter = strings.TrimSpace(req.Twitter)
+	req.Telegram = strings.TrimSpace(req.Telegram)
 	if len(req.TokenName) == 0 || len(req.TokenName) > 32 {
 		return nil, errors.New("token name must be 1-32 characters")
 	}
 	if err := validateTokenSymbol(req.TokenSymbol); err != nil {
+		return nil, err
+	}
+	if err := validateCommunityURL(req.Twitter, "twitter"); err != nil {
+		return nil, err
+	}
+	if err := validateCommunityURL(req.Telegram, "telegram"); err != nil {
 		return nil, err
 	}
 	tier, ok := loadScaleTierConfig(req.ScaleTier)
@@ -187,6 +189,9 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 	}
 	if maxNodeCount > 0 && nodeCount > maxNodeCount {
 		return nil, errors.New("nodeCount exceeds scale tier maximum")
+	}
+	if req.MaxNodesPerAddress <= 0 || req.MaxNodesPerAddress > nodeCount {
+		return nil, errors.New("maxNodesPerAddress must be between 1 and nodeCount")
 	}
 	nodePriceText := strings.TrimSpace(req.NodePrice)
 	if nodePriceText == "" || nodePriceText == "0" {
@@ -208,26 +213,6 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 	if err != nil || minSingleBuy.Cmp(stableUnit()) < 0 {
 		return nil, errors.New("minSingleBuy must be at least 1")
 	}
-	maxSingleBuy, err := parseDecimalToStable(req.MaxSingleBuy)
-	if err != nil || maxSingleBuy.Cmp(minSingleBuy) < 0 {
-		return nil, errors.New("maxSingleBuy must be greater than or equal to minSingleBuy")
-	}
-	if req.BuyFeeRatePPM < 100 || req.BuyFeeRatePPM > 50_000 || req.BuyFeeRatePPM%100 != 0 {
-		return nil, errors.New("buyFeeRatePpm must be 100-50000 in steps of 100")
-	}
-	if req.SellFeeRatePPM < 100 || req.SellFeeRatePPM > 50_000 || req.SellFeeRatePPM%100 != 0 {
-		return nil, errors.New("sellFeeRatePpm must be 100-50000 in steps of 100")
-	}
-	if req.ProfitTaxRatePPM > 300_000 || req.ProfitTaxRatePPM%100 != 0 {
-		return nil, errors.New("profitTaxRatePpm must be 0-300000 in steps of 100")
-	}
-	toBPS := func(value uint16) *big.Int { return new(big.Int).SetUint64(uint64(value)) }
-	if err := validateFourWaySplitBPS(toBPS(req.FeeFloorBps), toBPS(req.FeeNodeBps), toBPS(req.FeeIssuerBps), toBPS(req.FeePlatformBps), "fee", true); err != nil {
-		return nil, err
-	}
-	if err := validateFourWaySplitBPS(toBPS(req.TaxFloorBps), toBPS(req.TaxNodeBps), toBPS(req.TaxIssuerBps), toBPS(req.TaxPlatformBps), "tax", false); err != nil {
-		return nil, err
-	}
 	altTokenSnapshot, err := buildAltTokenConfigSnapshot(req.AltTokenAddress, req.AltTokenPerNode)
 	if err != nil {
 		return nil, err
@@ -237,62 +222,66 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 		return nil, errors.New("invalid on-chain scale tier fOpen")
 	}
 	nodeTarget := new(big.Int).Mul(nodePrice, big.NewInt(nodeCount))
+	deployment, err := loadCanonicalDeployment()
+	if err != nil {
+		return nil, err
+	}
+	expectedNodeTarget := mustPositiveInteger(deployment.Params.NodeRaiseTarget)
+	if expectedNodeTarget.Sign() <= 0 || nodeTarget.Cmp(expectedNodeTarget) != 0 {
+		return nil, errors.New("nodeCount multiplied by nodePrice must equal the platform node raise target")
+	}
 	nodeTokenUnit := new(big.Int).Div(new(big.Int).Mul(nodePrice, quoteWAD), fOpen)
 	if nodeTokenUnit.Sign() <= 0 {
 		return nil, errors.New("nodePrice and scale tier fOpen produce a zero node token unit")
 	}
 	nodeSupply := new(big.Int).Mul(nodeTokenUnit, big.NewInt(nodeCount))
 	openingFloorPrice := new(big.Int).Div(new(big.Int).Mul(nodeTarget, quoteWAD), nodeSupply)
-	deployment, err := loadCanonicalDeployment()
-	if err != nil {
-		return nil, err
-	}
-	twoXSupply := mustPositiveInteger(deployment.Params.CurveParameters.X2)
-	tenXSupply := mustPositiveInteger(deployment.Params.CurveParameters.SRef)
-	expectedTwoXPrice := mustPositiveInteger(new(big.Int).Mul(fOpen, big.NewInt(2)).String())
-	expectedTenXPrice := mustPositiveInteger(deployment.Params.CurveParameters.PRef)
-	if twoXSupply.Sign() <= 0 || tenXSupply.Cmp(twoXSupply) <= 0 || expectedTenXPrice.Sign() <= 0 {
+	shoulderSupply := mustPositiveInteger(deployment.Params.CurveAnchors.X2)
+	referenceSupply := mustPositiveInteger(deployment.Params.CurveAnchors.SRef)
+	expectedShoulderPrice := mustPositiveInteger(deployment.Params.CurveAnchors.PriceAtX2)
+	expectedReferencePrice := mustPositiveInteger(deployment.Params.CurveAnchors.PriceAtSRef)
+	if shoulderSupply.Sign() <= 0 || referenceSupply.Cmp(shoulderSupply) <= 0 || expectedShoulderPrice.Sign() <= 0 || expectedReferencePrice.Sign() <= 0 {
 		return nil, errors.New("canonical curve anchors are invalid")
 	}
-	curveProjection, err := fetchCurveProjectionSnapshot(tier.CurveTableAddress, nodeSupply, twoXSupply, tenXSupply, openingFloorPrice)
+	curveProjection, err := fetchCurveProjectionSnapshot(tier.CurveTableAddress, nodeSupply, shoulderSupply, referenceSupply, openingFloorPrice)
 	if err != nil {
 		return nil, fmt.Errorf("cannot verify scale tier projection against CurveTable: %w", err)
 	}
 	if nodeTarget.Cmp(curveProjection.OpeningLiability) < 0 {
 		return nil, errors.New("node sizing is not launch-feasible for the selected CurveTable")
 	}
-	if curveProjection.TwoXMarketPrice.Cmp(expectedTwoXPrice) != 0 || curveProjection.TenXMarketPrice.Cmp(expectedTenXPrice) != 0 {
-		return nil, errors.New("CurveTable fixed 2x/10x anchors do not match the canonical deployment")
+	if curveProjection.ShoulderMarketPrice.Cmp(expectedShoulderPrice) != 0 || curveProjection.ReferenceMarketPrice.Cmp(expectedReferencePrice) != 0 {
+		return nil, errors.New("CurveTable shoulder/reference anchors do not match the canonical deployment")
 	}
 
-	tenXDeltaSupply := new(big.Int).Sub(tenXSupply, nodeSupply)
-	if tenXDeltaSupply.Sign() < 0 {
-		tenXDeltaSupply.SetInt64(0)
+	referenceDeltaSupply := new(big.Int).Sub(referenceSupply, nodeSupply)
+	if referenceDeltaSupply.Sign() < 0 {
+		referenceDeltaSupply.SetInt64(0)
 	}
-	tenXFloorPool := new(big.Int).Add(
+	referenceFloorPool := new(big.Int).Add(
 		new(big.Int).Set(nodeTarget),
-		new(big.Int).Div(new(big.Int).Mul(openingFloorPrice, tenXDeltaSupply), quoteWAD),
+		new(big.Int).Div(new(big.Int).Mul(openingFloorPrice, referenceDeltaSupply), quoteWAD),
 	)
-	tenXReserveCash := new(big.Int).Add(new(big.Int).Set(nodeTarget), curveProjection.TenXCurveCost)
-	if tenXReserveCash.Cmp(tenXFloorPool) < 0 {
+	referenceReserveCash := new(big.Int).Add(new(big.Int).Set(nodeTarget), curveProjection.ReferenceCurveCost)
+	if referenceReserveCash.Cmp(referenceFloorPool) < 0 {
 		return nil, errors.New("CurveTable projection produces a negative market pool")
 	}
-	tenXMarketPool := new(big.Int).Sub(tenXReserveCash, tenXFloorPool)
-	tenXMarketCap := new(big.Int).Div(new(big.Int).Mul(curveProjection.TenXMarketPrice, tenXSupply), quoteWAD)
-	tenXFloorToPriceRatio := new(big.Int).Div(new(big.Int).Mul(openingFloorPrice, quoteWAD), curveProjection.TenXMarketPrice)
+	referenceMarketPool := new(big.Int).Sub(referenceReserveCash, referenceFloorPool)
+	referenceMarketCap := new(big.Int).Div(new(big.Int).Mul(curveProjection.ReferenceMarketPrice, referenceSupply), quoteWAD)
+	referenceFloorToPriceRatio := new(big.Int).Div(new(big.Int).Mul(openingFloorPrice, quoteWAD), curveProjection.ReferenceMarketPrice)
 
-	maxPledgedAtTenX := new(big.Int).Div(new(big.Int).Mul(tenXSupply, big.NewInt(70)), big.NewInt(100))
-	if maxPledgedAtTenX.Cmp(tenXDeltaSupply) > 0 {
-		maxPledgedAtTenX.Set(tenXDeltaSupply)
+	maxPledgedAtReference := new(big.Int).Div(new(big.Int).Mul(referenceSupply, big.NewInt(70)), big.NewInt(100))
+	if maxPledgedAtReference.Cmp(referenceDeltaSupply) > 0 {
+		maxPledgedAtReference.Set(referenceDeltaSupply)
 	}
-	borrowCapacity := new(big.Int).Div(new(big.Int).Mul(maxPledgedAtTenX, openingFloorPrice), quoteWAD)
-	if borrowCapacity.Cmp(curveProjection.TenXCurveCost) > 0 {
-		borrowCapacity.Set(curveProjection.TenXCurveCost)
+	borrowCapacity := new(big.Int).Div(new(big.Int).Mul(maxPledgedAtReference, openingFloorPrice), quoteWAD)
+	if borrowCapacity.Cmp(curveProjection.ReferenceCurveCost) > 0 {
+		borrowCapacity.Set(curveProjection.ReferenceCurveCost)
 	}
-	tenXExternalStableWithPledge := new(big.Int).Sub(curveProjection.TenXCurveCost, borrowCapacity)
-	minimumSelfPay := new(big.Int).Div(new(big.Int).Mul(curveProjection.TenXCurveCost, big.NewInt(20)), big.NewInt(100))
-	if tenXExternalStableWithPledge.Cmp(minimumSelfPay) < 0 {
-		tenXExternalStableWithPledge.Set(minimumSelfPay)
+	referenceExternalStableWithPledge := new(big.Int).Sub(curveProjection.ReferenceCurveCost, borrowCapacity)
+	minimumSelfPay := new(big.Int).Div(new(big.Int).Mul(curveProjection.ReferenceCurveCost, big.NewInt(20)), big.NewInt(100))
+	if referenceExternalStableWithPledge.Cmp(minimumSelfPay) < 0 {
+		referenceExternalStableWithPledge.Set(minimumSelfPay)
 	}
 	symbolAvailable, err := s.IsSymbolAvailable(req.TokenSymbol)
 	if err != nil {
@@ -312,18 +301,20 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 		Warnings:        warnings,
 		NormalizedConfig: models.NormalizedProjectConfig{
 			TokenName: req.TokenName, TokenSymbol: req.TokenSymbol, ScaleTier: req.ScaleTier,
-			NodeCount: nodeCount, NodePrice: formatDecimalUnits(nodePrice, protocolStableDecimals()),
-			BuyFeeRatePPM: req.BuyFeeRatePPM, SellFeeRatePPM: req.SellFeeRatePPM, ProfitTaxRatePPM: req.ProfitTaxRatePPM,
-			MinSingleBuy: formatDecimalUnits(minSingleBuy, protocolStableDecimals()), MaxSingleBuy: formatDecimalUnits(maxSingleBuy, protocolStableDecimals()),
-			FeeFloorBps: req.FeeFloorBps, FeeNodeBps: req.FeeNodeBps, FeeIssuerBps: req.FeeIssuerBps, FeePlatformBps: req.FeePlatformBps,
-			TaxFloorBps: req.TaxFloorBps, TaxNodeBps: req.TaxNodeBps, TaxIssuerBps: req.TaxIssuerBps, TaxPlatformBps: req.TaxPlatformBps,
-			AltToken: altTokenSnapshot,
+			NodeCount: nodeCount, NodePrice: formatDecimalUnits(nodePrice, protocolStableDecimals()), MaxNodesPerAddress: req.MaxNodesPerAddress,
+			BuyFeeRatePPM: tier.BuyFeeRatePPM, SellFeeRatePPM: tier.SellFeeRatePPM, ProfitTaxRatePPM: tier.ProfitTaxRatePPM,
+			MinSingleBuy: formatDecimalUnits(minSingleBuy, protocolStableDecimals()),
+			FeeFloorBps:  tier.FeeFloorBps, FeeNodeBps: tier.FeeNodeBps, FeeIssuerBps: tier.FeeIssuerBps, FeePlatformBps: tier.FeePlatformBps,
+			TaxFloorBps: tier.TaxFloorBps, TaxNodeBps: tier.TaxNodeBps, TaxIssuerBps: tier.TaxIssuerBps, TaxPlatformBps: tier.TaxPlatformBps,
+			EconomicRatesMutable: false, FloorShareMutable: false, PlatformShareMutable: false,
+			AllowedGovernanceParamIDs: []int{5, 8, 10, 11, 12},
+			AltToken:                  altTokenSnapshot,
 		},
 		ScaleTierSnapshot: models.ScaleTierSnapshot{
 			ScaleTier: tier.ScaleTier, TierName: tier.TierName, Version: tier.Version, CurveTableAddress: tier.CurveTableAddress, GraduationAdapter: tier.GraduationAdapter,
 			FOpen: tier.FOpen, MinNodeCount: tier.MinNodeCount, DefaultNodeCount: tier.DefaultNodeCount, MaxNodeCount: tier.MaxNodeCount,
 			MinNodePrice: tier.MinNodePrice, DefaultNodePrice: tier.DefaultNodePrice, MaxNodePrice: tier.MaxNodePrice,
-			MaxNodePurchaseBps: tier.MaxNodePurchaseBps, MaxSingleTradeBps: tier.MaxSingleTradeBps, NodeSaleDuration: tier.NodeSaleDuration,
+			NodeSaleDuration:         tier.NodeSaleDuration,
 			NodeVestingCliffDuration: tier.NodeVestingCliffDuration, NodeVestingTotalDuration: tier.NodeVestingTotalDuration,
 			GovernanceVotingPeriod: tier.GovernanceVotingPeriod, GovernanceTimelock: tier.GovernanceTimelock,
 			GraduationMinTradingDuration: tier.GraduationMinTradingDuration, GraduationNotice: tier.GraduationNotice, GraduationVolumeWindow: tier.GraduationVolumeWindow,
@@ -331,21 +322,26 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 			CurveFactoryCreated: tier.CurveFactoryCreated, CurveRegistered: tier.CurveRegistered, CurveProductionTable: tier.CurveProductionTable,
 			CurveFinalized: tier.CurveFinalized, CurveModel: tier.CurveModel, CurvePointCount: tier.CurvePointCount,
 			CurveX1: tier.CurveX1, CurveX2: tier.CurveX2, CurveReferenceSupply: tier.CurveReferenceSupply, CurveReferencePrice: tier.CurveReferencePrice,
+			BuyFeeRatePPM: tier.BuyFeeRatePPM, SellFeeRatePPM: tier.SellFeeRatePPM, ProfitTaxRatePPM: tier.ProfitTaxRatePPM,
+			FeeFloorBps: tier.FeeFloorBps, FeeNodeBps: tier.FeeNodeBps, FeeIssuerBps: tier.FeeIssuerBps, FeePlatformBps: tier.FeePlatformBps,
+			TaxFloorBps: tier.TaxFloorBps, TaxNodeBps: tier.TaxNodeBps, TaxIssuerBps: tier.TaxIssuerBps, TaxPlatformBps: tier.TaxPlatformBps,
+			EconomicRatesMutable: false, FloorShareMutable: false, PlatformShareMutable: false,
+			AllowedGovernanceParamIDs:   []int{5, 8, 10, 11, 12},
 			DependencyIntegrityVerified: tier.DependencyIntegrityVerified, IntegritySnapshotBlock: tier.IntegritySnapshotBlock, Enabled: tier.Enabled,
 		},
 		Projection: models.ProjectionSummary{
-			NodeCount: strconv.FormatInt(nodeCount, 10), NodePrice: formatDecimalUnits(nodePrice, protocolStableDecimals()),
+			NodeCount: strconv.FormatInt(nodeCount, 10), NodePrice: formatDecimalUnits(nodePrice, protocolStableDecimals()), MaxNodesPerAddress: strconv.FormatInt(req.MaxNodesPerAddress, 10),
 			NodeTargetStable: formatDecimalUnits(nodeTarget, protocolStableDecimals()), OpeningTotalSupply: formatDecimalUnits(nodeSupply, 18),
-			TwoXMarketPrice: formatDecimalUnits(curveProjection.TwoXMarketPrice, protocolStableDecimals()), TwoXTotalSupply: formatDecimalUnits(twoXSupply, 18),
-			TwoXAdditionalStable: formatDecimalUnits(curveProjection.TwoXCurveCost, protocolStableDecimals()),
-			TenXMarketPrice:      formatDecimalUnits(curveProjection.TenXMarketPrice, protocolStableDecimals()), TenXTotalSupply: formatDecimalUnits(tenXSupply, 18),
-			TenXMarketCap: formatDecimalUnits(tenXMarketCap, protocolStableDecimals()), TenXAdditionalStable: formatDecimalUnits(curveProjection.TenXCurveCost, protocolStableDecimals()),
-			TenXFloorPrice: formatDecimalUnits(openingFloorPrice, protocolStableDecimals()), TenXFloorPool: formatDecimalUnits(tenXFloorPool, protocolStableDecimals()),
-			TenXMarketPool: formatDecimalUnits(tenXMarketPool, protocolStableDecimals()), TenXFloorToPriceRatio: formatDecimalUnits(tenXFloorToPriceRatio, 18),
-			TenXExternalStableWithPledge: formatDecimalUnits(tenXExternalStableWithPledge, protocolStableDecimals()),
-			NodeTokenUnit:                formatDecimalUnits(nodeTokenUnit, 18), NodeSupply: formatDecimalUnits(nodeSupply, 18), FloorPrice: formatDecimalUnits(openingFloorPrice, protocolStableDecimals()),
-			MinSingleBuy: formatDecimalUnits(minSingleBuy, protocolStableDecimals()), MaxSingleBuy: formatDecimalUnits(maxSingleBuy, protocolStableDecimals()), NodeSaleDuration: tier.NodeSaleDuration,
-			CurveSnapshotBlock: curveProjection.BlockNumber, CurveTableVerified: true, ProjectionModel: "absolute_supply_fixed_anchors_v1",
+			ShoulderMarketPrice: formatDecimalUnits(curveProjection.ShoulderMarketPrice, protocolStableDecimals()), ShoulderTotalSupply: formatDecimalUnits(shoulderSupply, 18),
+			ShoulderAdditionalStable: formatDecimalUnits(curveProjection.ShoulderCurveCost, protocolStableDecimals()),
+			ReferenceMarketPrice:     formatDecimalUnits(curveProjection.ReferenceMarketPrice, protocolStableDecimals()), ReferenceTotalSupply: formatDecimalUnits(referenceSupply, 18),
+			ReferenceMarketCap: formatDecimalUnits(referenceMarketCap, protocolStableDecimals()), ReferenceAdditionalStable: formatDecimalUnits(curveProjection.ReferenceCurveCost, protocolStableDecimals()),
+			ReferenceFloorPrice: formatDecimalUnits(openingFloorPrice, protocolStableDecimals()), ReferenceFloorPool: formatDecimalUnits(referenceFloorPool, protocolStableDecimals()),
+			ReferenceMarketPool: formatDecimalUnits(referenceMarketPool, protocolStableDecimals()), ReferenceFloorToPriceRatio: formatDecimalUnits(referenceFloorToPriceRatio, 18),
+			ReferenceExternalStableWithPledge: formatDecimalUnits(referenceExternalStableWithPledge, protocolStableDecimals()),
+			NodeTokenUnit:                     formatDecimalUnits(nodeTokenUnit, 18), NodeSupply: formatDecimalUnits(nodeSupply, 18), FloorPrice: formatDecimalUnits(openingFloorPrice, protocolStableDecimals()),
+			MinSingleBuy: formatDecimalUnits(minSingleBuy, protocolStableDecimals()), NodeSaleDuration: tier.NodeSaleDuration,
+			CurveSnapshotBlock: curveProjection.BlockNumber, CurveTableVerified: true, ProjectionModel: "derived_endpoint_normalized_tanh_v2",
 		},
 	}, nil
 }
@@ -359,6 +355,10 @@ func (s *ProjectService) BuildCreateTxParamsForUser(userAddress string, req mode
 	if err != nil {
 		return nil, err
 	}
+	req.NodeCount = preview.NormalizedConfig.NodeCount
+	req.NodePrice = preview.NormalizedConfig.NodePrice
+	req.MaxNodesPerAddress = preview.NormalizedConfig.MaxNodesPerAddress
+	req.MinSingleBuy = preview.NormalizedConfig.MinSingleBuy
 	userAddress = strings.ToLower(strings.TrimSpace(userAddress))
 	if !common.IsHexAddress(userAddress) || common.HexToAddress(userAddress) == (common.Address{}) {
 		return nil, errors.New("authenticated wallet address is required")
@@ -394,19 +394,16 @@ func (s *ProjectService) BuildCreateTxParamsForUser(userAddress string, req mode
 	return &models.CreateTxParamsResponse{
 		Target: target, Method: "createProject", Value: "0", ChainID: chainID(), Calldata: data,
 		Args: map[string]string{
-			"tokenName":   req.TokenName,
-			"tokenSymbol": normalizeTokenSymbol(req.TokenSymbol),
-			"scaleTier":   strings.ToLower(strings.TrimSpace(req.ScaleTier)),
-			"nodeCount":   formatInt64(req.NodeCount),
-			"nodePrice":   req.NodePrice, "buyFeeRatePpm": strconv.FormatUint(req.BuyFeeRatePPM, 10),
-			"sellFeeRatePpm": strconv.FormatUint(req.SellFeeRatePPM, 10), "profitTaxRatePpm": strconv.FormatUint(req.ProfitTaxRatePPM, 10),
-			"minSingleBuy": req.MinSingleBuy, "maxSingleBuy": req.MaxSingleBuy,
-			"altTokenAddress": req.AltTokenAddress,
-			"altTokenPerNode": req.AltTokenPerNode,
-			"feeFloorBps":     strconv.FormatUint(uint64(req.FeeFloorBps), 10), "feeNodeBps": strconv.FormatUint(uint64(req.FeeNodeBps), 10),
-			"feeIssuerBps": strconv.FormatUint(uint64(req.FeeIssuerBps), 10), "feePlatformBps": strconv.FormatUint(uint64(req.FeePlatformBps), 10),
-			"taxFloorBps": strconv.FormatUint(uint64(req.TaxFloorBps), 10), "taxNodeBps": strconv.FormatUint(uint64(req.TaxNodeBps), 10),
-			"taxIssuerBps": strconv.FormatUint(uint64(req.TaxIssuerBps), 10), "taxPlatformBps": strconv.FormatUint(uint64(req.TaxPlatformBps), 10),
+			"tokenName":          req.TokenName,
+			"tokenSymbol":        normalizeTokenSymbol(req.TokenSymbol),
+			"scaleTier":          strings.ToLower(strings.TrimSpace(req.ScaleTier)),
+			"nodeCount":          formatInt64(req.NodeCount),
+			"maxNodesPerAddress": formatInt64(req.MaxNodesPerAddress),
+			"nodePrice":          req.NodePrice,
+			"minSingleBuy":       req.MinSingleBuy,
+			"altTokenAddress":    req.AltTokenAddress,
+			"altTokenPerNode":    req.AltTokenPerNode,
+			"feeNodeBps":         "0", "feeIssuerBps": "0", "taxNodeBps": "0", "taxIssuerBps": "0",
 			"maxCreationFee": creationFeeWei.String(), "expectedTierVersion": strconv.FormatUint(guards.ExpectedTierVersion, 10),
 			"deadline": strconv.FormatUint(guards.Deadline, 10),
 		},
@@ -646,6 +643,53 @@ func currentRPCBlock() uint64 {
 	}
 	block, _ := chain.LatestBlockNumber(ctx, client)
 	return block
+}
+
+func readNodeSubscriptionLimits(projectAddress, userAddress string) (*big.Int, *big.Int, error) {
+	projectABI, err := chainabi.Project()
+	if err != nil {
+		return nil, nil, err
+	}
+	maxData, err := projectABI.Pack("maxNodesPerAddress")
+	if err != nil {
+		return nil, nil, err
+	}
+	soldData, err := projectABI.Pack("nodeSoldBy", common.HexToAddress(userAddress))
+	if err != nil {
+		return nil, nil, err
+	}
+	client, err := chain.GetSharedClient(chainRPCURL(), chainID())
+	if err != nil {
+		return nil, nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	block, err := chain.LatestBlockNumber(ctx, client)
+	if err != nil {
+		return nil, nil, err
+	}
+	target := common.HexToAddress(projectAddress)
+	results, err := chain.BatchContractCalls(ctx, client, chainID(), new(big.Int).SetUint64(block), []chain.ContractCall{
+		{Target: target, Data: maxData},
+		{Target: target, Data: soldData},
+	})
+	if err != nil || results[0].Err != nil || results[1].Err != nil {
+		return nil, nil, errors.New("cannot read project node subscription limits")
+	}
+	maxValues, err := projectABI.Unpack("maxNodesPerAddress", results[0].Data)
+	if err != nil || len(maxValues) != 1 {
+		return nil, nil, errors.New("invalid maxNodesPerAddress response")
+	}
+	soldValues, err := projectABI.Unpack("nodeSoldBy", results[1].Data)
+	if err != nil || len(soldValues) != 1 {
+		return nil, nil, errors.New("invalid nodeSoldBy response")
+	}
+	maxPerAddress, maxOK := maxValues[0].(*big.Int)
+	soldByAddress, soldOK := soldValues[0].(*big.Int)
+	if !maxOK || !soldOK || maxPerAddress.Sign() <= 0 || soldByAddress.Sign() < 0 {
+		return nil, nil, errors.New("invalid project node subscription limits")
+	}
+	return new(big.Int).Set(maxPerAddress), new(big.Int).Set(soldByAddress), nil
 }
 
 // PreviewLPFeeCollection simulates the adapter collection without changing chain state.
@@ -921,6 +965,21 @@ func (s *ProjectService) projectActionPreflight(projectAddress string, userAddre
 		if err := addStableApproval(amount, "node subscription payment"); err != nil {
 			return nil, nil, nil, err
 		}
+		if userAddress == "" {
+			return nil, nil, nil, errors.New("authenticated wallet is required for node subscription")
+		}
+		maxPerAddress, soldByAddress, err := readNodeSubscriptionLimits(projectAddress, userAddress)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		requested := new(big.Int).SetInt64(req.NodeAmount)
+		if new(big.Int).Add(soldByAddress, requested).Cmp(maxPerAddress) > 0 {
+			remaining := new(big.Int).Sub(maxPerAddress, soldByAddress)
+			if remaining.Sign() < 0 {
+				remaining.SetInt64(0)
+			}
+			return nil, nil, nil, fmt.Errorf("node subscription exceeds maxNodesPerAddress; remaining allowance is %s", remaining.String())
+		}
 		altTokenAddress := firstNonEmptyProject(project.OnChainState.AltToken, project.AltTokenAddress)
 		if common.IsHexAddress(altTokenAddress) && !strings.EqualFold(altTokenAddress, zeroHexAddress) {
 			metadata, metadataErr := readERC20Metadata(altTokenAddress)
@@ -1096,13 +1155,6 @@ func validateGovernanceProposalValue(state models.OnChainProjectState, paramID u
 	if newValue.Cmp(hardCap) > 0 {
 		return fmt.Errorf("newValue exceeds paramId %d hard cap %s", paramID, hardCap.String())
 	}
-	if (paramID == 1 || paramID == 2) && (newValue.Cmp(big.NewInt(100)) < 0 || new(big.Int).Mod(newValue, big.NewInt(100)).Sign() != 0) {
-		return errors.New("buyFeeRate and sellFeeRate must be 100-50000 in steps of 100")
-	}
-	if paramID == 3 && new(big.Int).Mod(newValue, big.NewInt(100)).Sign() != 0 {
-		return errors.New("profitTaxRate must be 0-300000 in steps of 100")
-	}
-
 	value := func(raw string, name string) (*big.Int, error) {
 		parsed, ok := new(big.Int).SetString(strings.TrimSpace(raw), 10)
 		if !ok || parsed.Sign() < 0 {
@@ -1111,53 +1163,9 @@ func validateGovernanceProposalValue(state models.OnChainProjectState, paramID u
 		return parsed, nil
 	}
 	switch paramID {
-	case 4, 5, 6:
-		floor, err := value(state.FeeFloorBps, "feeFloorBps")
-		if err != nil {
-			return err
-		}
-		issuer, err := value(state.FeeIssuerBps, "feeIssuerBps")
-		if err != nil {
-			return err
-		}
-		platform, err := value(state.FeePlatformBps, "feePlatformBps")
-		if err != nil {
-			return err
-		}
-		if paramID == 4 {
-			floor = newValue
-		} else if paramID == 5 {
-			issuer = newValue
-		} else {
-			platform = newValue
-		}
-		node := new(big.Int).Sub(big.NewInt(10_000), new(big.Int).Add(new(big.Int).Set(floor), new(big.Int).Add(new(big.Int).Set(issuer), platform)))
-		if err := validateFourWaySplitBPS(floor, node, issuer, platform, "fee", true); err != nil {
-			return err
-		}
-	case 7, 8, 9:
-		floor, err := value(state.TaxFloorBps, "taxFloorBps")
-		if err != nil {
-			return err
-		}
-		issuer, err := value(state.TaxIssuerBps, "taxIssuerBps")
-		if err != nil {
-			return err
-		}
-		platform, err := value(state.TaxPlatformBps, "taxPlatformBps")
-		if err != nil {
-			return err
-		}
-		if paramID == 7 {
-			floor = newValue
-		} else if paramID == 8 {
-			issuer = newValue
-		} else {
-			platform = newValue
-		}
-		node := new(big.Int).Sub(big.NewInt(10_000), new(big.Int).Add(new(big.Int).Set(floor), new(big.Int).Add(new(big.Int).Set(issuer), platform)))
-		if err := validateFourWaySplitBPS(floor, node, issuer, platform, "tax", false); err != nil {
-			return err
+	case 5, 8:
+		if newValue.Cmp(big.NewInt(3_000)) > 0 {
+			return errors.New("issuer share must be between 0 and 3000 bps; node share is derived as 3000 minus issuer share")
 		}
 	case 10, 11:
 		creator, err := value(state.LPFeeCreatorBps, "lpFeeCreatorBps")
@@ -1177,6 +1185,10 @@ func validateGovernanceProposalValue(state models.OnChainProjectState, paramID u
 		if creatorAndPlatform.Cmp(big.NewInt(1_000)) < 0 || creatorAndPlatform.Cmp(big.NewInt(10_000)) > 0 {
 			return errors.New("invalid LP fee split: creator plus platform must be between 1000 and 10000 bps")
 		}
+	case 12:
+		if newValue.Cmp(big.NewInt(100)) < 0 || newValue.Cmp(big.NewInt(2_000)) > 0 {
+			return errors.New("ratchetThresholdBps must be between 100 and 2000")
+		}
 	}
 
 	maxChange := new(big.Int)
@@ -1193,45 +1205,13 @@ func validateGovernanceProposalValue(state models.OnChainProjectState, paramID u
 	return nil
 }
 
-func validateFourWaySplitBPS(floor, node, issuer, platform *big.Int, label string, requireDerivedLP bool) error {
-	parts := []*big.Int{floor, node, issuer, platform}
-	for _, part := range parts {
-		if part == nil || part.Sign() < 0 {
-			return fmt.Errorf("invalid %s split: every component must be non-negative", label)
-		}
-	}
-	denominator := big.NewInt(10_000)
-	total := new(big.Int)
-	for _, part := range parts {
-		total.Add(total, part)
-	}
-	issuerAndPlatform := new(big.Int).Add(new(big.Int).Set(issuer), platform)
-	if total.Cmp(denominator) != 0 || floor.Cmp(big.NewInt(5_000)) < 0 || issuerAndPlatform.Cmp(big.NewInt(2_500)) > 0 {
-		return fmt.Errorf("invalid %s split: total must be 10000 bps, floor at least 5000 bps, and issuer plus platform at most 2500 bps", label)
-	}
-	if !requireDerivedLP {
-		return nil
-	}
-	nonFloor := new(big.Int).Add(new(big.Int).Set(node), issuerAndPlatform)
-	if nonFloor.Sign() == 0 {
-		return errors.New("invalid fee split: non-floor share must be greater than zero for graduation LP distribution")
-	}
-	lpNode := new(big.Int).Quo(new(big.Int).Mul(new(big.Int).Set(node), denominator), nonFloor)
-	lpCreator := new(big.Int).Quo(new(big.Int).Mul(new(big.Int).Set(issuer), denominator), nonFloor)
-	lpPlatform := new(big.Int).Sub(new(big.Int).Set(denominator), new(big.Int).Add(lpNode, lpCreator))
-	if new(big.Int).Add(lpCreator, lpPlatform).Cmp(big.NewInt(1_000)) < 0 {
-		return errors.New("invalid fee split: derived graduation LP creator plus platform share must be at least 1000 bps")
-	}
-	return nil
-}
-
 func governanceParamIDsForState(state string) ([]uint8, []uint8) {
 	switch strings.ToLower(strings.TrimSpace(state)) {
 	case "trading":
-		allowed := []uint8{1, 2, 3, 4, 5, 6, 7, 8, 9}
+		allowed := []uint8{5, 8, 12}
 		return allowed, append([]uint8{}, allowed...)
 	case "graduated":
-		return []uint8{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}, []uint8{10, 11}
+		return []uint8{5, 8, 10, 11, 12}, []uint8{10, 11}
 	default:
 		return []uint8{}, []uint8{}
 	}
@@ -1250,33 +1230,18 @@ func governanceParamCurrentAndCap(state models.OnChainProjectState, paramID uint
 	var raw string
 	var capValue int64
 	switch paramID {
-	case 1:
-		current, err := parseRateToPPM(state.BuyFeeRate)
-		return current, big.NewInt(50_000), err
-	case 2:
-		current, err := parseRateToPPM(state.SellFeeRate)
-		return current, big.NewInt(50_000), err
-	case 3:
-		current, err := parseRateToPPM(state.ProfitTaxRate)
-		return current, big.NewInt(300_000), err
-	case 4:
-		raw, capValue = state.FeeFloorBps, 10_000
 	case 5:
-		raw, capValue = state.FeeIssuerBps, 2_500
-	case 6:
-		raw, capValue = state.FeePlatformBps, 2_500
-	case 7:
-		raw, capValue = state.TaxFloorBps, 10_000
+		raw, capValue = state.FeeIssuerBps, 3_000
 	case 8:
-		raw, capValue = state.TaxIssuerBps, 2_500
-	case 9:
-		raw, capValue = state.TaxPlatformBps, 2_500
+		raw, capValue = state.TaxIssuerBps, 3_000
 	case 10:
 		raw, capValue = state.LPFeeCreatorBps, 10_000
 	case 11:
 		raw, capValue = state.LPFeePlatformBps, 10_000
+	case 12:
+		raw, capValue = state.RatchetThresholdBps, 2_000
 	default:
-		return nil, nil, errors.New("paramId must be between 1 and 11")
+		return nil, nil, errors.New("paramId must be one of 5, 8, 10, 11, or 12")
 	}
 	current, ok := new(big.Int).SetString(strings.TrimSpace(raw), 10)
 	if !ok || current.Sign() < 0 {
@@ -1355,7 +1320,7 @@ func (s *ProjectService) GetProject(projectAddress string) (*models.ProjectDetai
 				if strings.TrimSpace(state.NodePriceStable) != "" {
 					project.NodePriceStable = state.NodePriceStable
 				}
-				project.MaxNodePurchaseBps = uint16(state.MaxNodePurchaseBps)
+				project.MaxNodesPerAddress = int64(state.MaxNodesPerAddress)
 			}
 			project.ScaleTierSnapshot = s.getScaleTierSnapshot(project.ScaleTier)
 			s.enrichProjectTradingConfig(project)
@@ -1722,8 +1687,6 @@ type scaleTierConfig struct {
 	MinNodePrice                 string
 	DefaultNodePrice             string
 	MaxNodePrice                 string
-	MaxNodePurchaseBps           uint16
-	MaxSingleTradeBps            uint16
 	NodeSaleDuration             uint64
 	NodeVestingCliffDuration     uint64
 	NodeVestingTotalDuration     uint64
@@ -1746,6 +1709,17 @@ type scaleTierConfig struct {
 	CurveX2                      string
 	CurveReferenceSupply         string
 	CurveReferencePrice          string
+	BuyFeeRatePPM                uint64
+	SellFeeRatePPM               uint64
+	ProfitTaxRatePPM             uint64
+	FeeFloorBps                  uint16
+	FeeNodeBps                   uint16
+	FeeIssuerBps                 uint16
+	FeePlatformBps               uint16
+	TaxFloorBps                  uint16
+	TaxNodeBps                   uint16
+	TaxIssuerBps                 uint16
+	TaxPlatformBps               uint16
 	DependencyIntegrityVerified  bool
 	IntegritySnapshotBlock       uint64
 	Enabled                      bool
@@ -1869,31 +1843,9 @@ func (s *ProjectService) applyProjectTradingLimits(projectAddress string, state 
 	if state == nil {
 		return
 	}
-	if strings.TrimSpace(state.MinSingleBuyStable) != "" && strings.TrimSpace(state.MaxSingleBuyStable) != "" {
-		return
+	if strings.TrimSpace(state.MinSingleBuyStable) == "" {
+		state.MinSingleBuyStable = "1"
 	}
-	repo := s.repo()
-	if !repo.IsAvailable() {
-		if strings.TrimSpace(state.MinSingleBuyStable) == "" {
-			state.MinSingleBuyStable = "1"
-		}
-		if strings.TrimSpace(state.MaxSingleBuyStable) == "" {
-			state.MaxSingleBuyStable = "1000"
-		}
-		return
-	}
-	cfg, err := repo.GetProjectTradingConfig(projectAddress)
-	if err != nil {
-		if strings.TrimSpace(state.MinSingleBuyStable) == "" {
-			state.MinSingleBuyStable = "1"
-		}
-		if strings.TrimSpace(state.MaxSingleBuyStable) == "" {
-			state.MaxSingleBuyStable = "1000"
-		}
-		return
-	}
-	state.MinSingleBuyStable = defaultString(cfg.MinSingleBuyStable, "1")
-	state.MaxSingleBuyStable = defaultString(cfg.MaxSingleBuyStable, "1000")
 }
 
 func (s *ProjectService) getScaleTierSnapshot(scaleTier string) models.ScaleTierSnapshot {
@@ -1902,7 +1854,7 @@ func (s *ProjectService) getScaleTierSnapshot(scaleTier string) models.ScaleTier
 	return models.ScaleTierSnapshot{
 		ScaleTier: cfg.ScaleTier, TierName: cfg.TierName, Version: cfg.Version, CurveTableAddress: cfg.CurveTableAddress, GraduationAdapter: cfg.GraduationAdapter,
 		FOpen: cfg.FOpen, MinNodeCount: cfg.MinNodeCount, DefaultNodeCount: cfg.DefaultNodeCount, MaxNodeCount: cfg.MaxNodeCount,
-		MinNodePrice: cfg.MinNodePrice, DefaultNodePrice: cfg.DefaultNodePrice, MaxNodePrice: cfg.MaxNodePrice, MaxNodePurchaseBps: cfg.MaxNodePurchaseBps, MaxSingleTradeBps: cfg.MaxSingleTradeBps, NodeSaleDuration: cfg.NodeSaleDuration,
+		MinNodePrice: cfg.MinNodePrice, DefaultNodePrice: cfg.DefaultNodePrice, MaxNodePrice: cfg.MaxNodePrice, NodeSaleDuration: cfg.NodeSaleDuration,
 		NodeVestingCliffDuration: cfg.NodeVestingCliffDuration, NodeVestingTotalDuration: cfg.NodeVestingTotalDuration,
 		GovernanceVotingPeriod: cfg.GovernanceVotingPeriod, GovernanceTimelock: cfg.GovernanceTimelock,
 		GraduationMinTradingDuration: cfg.GraduationMinTradingDuration, GraduationNotice: cfg.GraduationNotice, GraduationVolumeWindow: cfg.GraduationVolumeWindow,
@@ -1910,6 +1862,11 @@ func (s *ProjectService) getScaleTierSnapshot(scaleTier string) models.ScaleTier
 		CurveFactoryCreated: cfg.CurveFactoryCreated, CurveRegistered: cfg.CurveRegistered, CurveProductionTable: cfg.CurveProductionTable,
 		CurveFinalized: cfg.CurveFinalized, CurveModel: cfg.CurveModel, CurvePointCount: cfg.CurvePointCount,
 		CurveX1: cfg.CurveX1, CurveX2: cfg.CurveX2, CurveReferenceSupply: cfg.CurveReferenceSupply, CurveReferencePrice: cfg.CurveReferencePrice,
+		BuyFeeRatePPM: cfg.BuyFeeRatePPM, SellFeeRatePPM: cfg.SellFeeRatePPM, ProfitTaxRatePPM: cfg.ProfitTaxRatePPM,
+		FeeFloorBps: cfg.FeeFloorBps, FeeNodeBps: cfg.FeeNodeBps, FeeIssuerBps: cfg.FeeIssuerBps, FeePlatformBps: cfg.FeePlatformBps,
+		TaxFloorBps: cfg.TaxFloorBps, TaxNodeBps: cfg.TaxNodeBps, TaxIssuerBps: cfg.TaxIssuerBps, TaxPlatformBps: cfg.TaxPlatformBps,
+		EconomicRatesMutable: false, FloorShareMutable: false, PlatformShareMutable: false,
+		AllowedGovernanceParamIDs:   []int{5, 8, 10, 11, 12},
 		DependencyIntegrityVerified: cfg.DependencyIntegrityVerified, IntegritySnapshotBlock: cfg.IntegritySnapshotBlock, Enabled: cfg.Enabled,
 	}
 }
@@ -1948,14 +1905,19 @@ func buildCreateProjectCalldata(req models.CreateTxParamsRequest, maxCreationFee
 	if err != nil {
 		return "", errors.New("invalid minSingleBuy")
 	}
-	maxBuy, err := parseDecimalToStable(req.MaxSingleBuy)
-	if err != nil {
-		return "", errors.New("invalid maxSingleBuy")
+	if req.MaxNodesPerAddress <= 0 || req.MaxNodesPerAddress > req.NodeCount {
+		return "", errors.New("maxNodesPerAddress must be between 1 and nodeCount")
 	}
-	buyFee := new(big.Int).SetUint64(req.BuyFeeRatePPM)
-	sellFee := new(big.Int).SetUint64(req.SellFeeRatePPM)
-	profitTax := new(big.Int).SetUint64(req.ProfitTaxRatePPM)
-
+	deployment, err := loadCanonicalDeployment()
+	if err != nil {
+		return "", err
+	}
+	nodeRaiseTarget := mustPositiveInteger(deployment.Params.NodeRaiseTarget)
+	nodeCount := big.NewInt(req.NodeCount)
+	if nodeCount.Sign() <= 0 || nodePrice.Sign() <= 0 || nodeRaiseTarget.Sign() <= 0 ||
+		new(big.Int).Mul(nodeCount, nodePrice).Cmp(nodeRaiseTarget) != 0 {
+		return "", errors.New("nodeCount multiplied by nodePrice must equal nodeRaiseTarget")
+	}
 	altTokenAddress := normalizeOptionalAddress(req.AltTokenAddress)
 	altToken := common.Address{}
 	if altTokenAddress != "" {
@@ -1984,26 +1946,20 @@ func buildCreateProjectCalldata(req models.CreateTxParamsRequest, maxCreationFee
 	copy(scaleTierBytes[:], common.HexToHash(scaleTierHex).Bytes())
 
 	payload, err := parsedABI.Pack("createProject", createProjectABIParams{
-		TokenName:           strings.TrimSpace(req.TokenName),
-		TokenSymbol:         normalizeTokenSymbol(req.TokenSymbol),
-		ScaleTier:           scaleTierBytes,
-		NodeCount:           big.NewInt(req.NodeCount),
-		NodePrice:           nodePrice,
-		AltToken:            altToken,
-		AltTokenPerNode:     altTokenPerNode,
-		BuyFeeRate:          buyFee,
-		SellFeeRate:         sellFee,
-		ProfitTaxRate:       profitTax,
-		MinSingleBuy:        minBuy,
-		MaxSingleBuy:        maxBuy,
-		FeeFloorBps:         req.FeeFloorBps,
-		FeeNodeBps:          req.FeeNodeBps,
-		FeeIssuerBps:        req.FeeIssuerBps,
-		FeePlatformBps:      req.FeePlatformBps,
-		TaxFloorBps:         req.TaxFloorBps,
-		TaxNodeBps:          req.TaxNodeBps,
-		TaxIssuerBps:        req.TaxIssuerBps,
-		TaxPlatformBps:      req.TaxPlatformBps,
+		TokenName:          strings.TrimSpace(req.TokenName),
+		TokenSymbol:        normalizeTokenSymbol(req.TokenSymbol),
+		ScaleTier:          scaleTierBytes,
+		NodeCount:          big.NewInt(req.NodeCount),
+		NodePrice:          nodePrice,
+		MaxNodesPerAddress: big.NewInt(req.MaxNodesPerAddress),
+		AltToken:           altToken,
+		AltTokenPerNode:    altTokenPerNode,
+		MinSingleBuy:       minBuy,
+		// 0/0 selects the contract's immutable 20% node / 10% issuer defaults.
+		FeeNodeBps:          0,
+		FeeIssuerBps:        0,
+		TaxNodeBps:          0,
+		TaxIssuerBps:        0,
 		MaxCreationFee:      new(big.Int).Set(maxCreationFee),
 		ExpectedTierVersion: expectedTierVersion,
 		Deadline:            new(big.Int).SetUint64(deadline),
@@ -2012,6 +1968,21 @@ func buildCreateProjectCalldata(req models.CreateTxParamsRequest, maxCreationFee
 		return "", err
 	}
 	return "0x" + common.Bytes2Hex(payload), nil
+}
+
+func validateCommunityURL(raw, field string) error {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	if len(raw) > 500 {
+		return errors.New(field + " must not exceed 500 characters")
+	}
+	parsed, err := url.ParseRequestURI(raw)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.User != nil {
+		return errors.New(field + " must be a valid http or https URL")
+	}
+	return nil
 }
 
 func buildProjectActionCalldata(req models.ProjectActionTxParamsRequest) (string, string, map[string]string, error) {

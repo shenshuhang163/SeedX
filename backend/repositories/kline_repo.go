@@ -7,8 +7,11 @@ import (
 	"strings"
 	"time"
 
+	"seedx-launchpad/backend/internal/timeutil"
 	"seedx-launchpad/backend/models"
 )
+
+const klineProjectionVersion = "beijing_chart_v2"
 
 type KlineRepository struct {
 	store *Store
@@ -137,7 +140,7 @@ func (r *KlineRepository) LatestCandlesForAllProjects() ([]models.PriceCandle, e
 		) latest ON latest.project_address = candle.project_address
 		        AND latest.interval_type = candle.interval_type
 		        AND latest.open_time = candle.open_time
-		ORDER BY candle.project_address, FIELD(candle.interval_type, '1m', '5m', '15m', '1h', '4h', '1d')
+		ORDER BY candle.project_address, FIELD(candle.interval_type, '1m', '5m', '15m', '1h', '4h', '1d', '1w', '1mo')
 	`)
 	if err != nil {
 		return nil, err
@@ -162,20 +165,48 @@ func (r *KlineRepository) RebuildCandlesFromChainEvents(projectAddress string) (
 		return 0, errors.New("mysql store unavailable")
 	}
 	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
-	trades, err := r.TradesFromChainEvents(projectAddress, 50000)
+	trades, err := r.TradesFromChainEvents(projectAddress, 0)
 	if err != nil {
 		return 0, err
 	}
 	if len(trades) == 0 {
 		return 0, nil
 	}
-	if _, err := r.store.DB().Exec(`DELETE FROM price_candles WHERE project_address = ?`, projectAddress); err != nil {
+	tx, err := r.store.DB().Begin()
+	if err != nil {
 		return 0, err
 	}
-	if _, err := r.store.DB().Exec(`DELETE FROM kline_trade_events WHERE project_address = ?`, projectAddress); err != nil {
+	defer tx.Rollback()
+	txRepo := NewKlineRepository(r.store.WithTx(tx))
+	if _, err := tx.Exec(`DELETE FROM price_candles WHERE project_address = ?`, projectAddress); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(`DELETE FROM kline_trade_events WHERE project_address = ?`, projectAddress); err != nil {
 		return 0, err
 	}
 	for _, trade := range trades {
+		if err := txRepo.AggregateTradesToCandles(trade); err != nil {
+			return 0, err
+		}
+	}
+	if _, err := tx.Exec(`
+		INSERT INTO kline_projection_versions (project_address, projection_version, trade_count, rebuilt_at)
+		VALUES (?, ?, ?, CURRENT_TIMESTAMP(3))
+		ON DUPLICATE KEY UPDATE projection_version = VALUES(projection_version), trade_count = VALUES(trade_count), rebuilt_at = CURRENT_TIMESTAMP(3)
+	`, projectAddress, klineProjectionVersion, len(trades)); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	// Close the narrow race where a new chain event is committed while the
+	// historical transaction is rebuilding. Existing events are skipped by the
+	// unique key; only events not present in the rebuilt projection are applied.
+	latestTrades, err := r.TradesFromChainEvents(projectAddress, 0)
+	if err != nil {
+		return 0, err
+	}
+	for _, trade := range latestTrades {
 		if err := r.AggregateTradesToCandles(trade); err != nil {
 			return 0, err
 		}
@@ -183,21 +214,61 @@ func (r *KlineRepository) RebuildCandlesFromChainEvents(projectAddress string) (
 	return len(trades), nil
 }
 
+func (r *KlineRepository) BackfillChartHistory() (int, error) {
+	if !r.IsAvailable() {
+		return 0, nil
+	}
+	rows, err := r.store.DB().Query(`
+		SELECT DISTINCT LOWER(e.project_address)
+		FROM chain_events e
+		LEFT JOIN kline_projection_versions v ON v.project_address = LOWER(e.project_address)
+		WHERE e.event_name IN ('Buy','Sell')
+		  AND (v.project_address IS NULL OR v.projection_version <> ?)
+	`, klineProjectionVersion)
+	if err != nil {
+		return 0, err
+	}
+	projects := make([]string, 0)
+	for rows.Next() {
+		var projectAddress string
+		if err := rows.Scan(&projectAddress); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		projects = append(projects, projectAddress)
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+	rebuilt := 0
+	for _, projectAddress := range projects {
+		if _, err := r.RebuildCandlesFromChainEvents(projectAddress); err != nil {
+			return rebuilt, err
+		}
+		rebuilt++
+	}
+	return rebuilt, nil
+}
+
 func (r *KlineRepository) TradesFromChainEvents(projectAddress string, limit int) ([]models.TradeEvent, error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
-	if limit <= 0 || limit > 100000 {
-		limit = 50000
-	}
-	rows, err := r.store.DB().Query(`
+	query := `
 		SELECT event_name, tx_hash, log_index, block_number, block_time,
 		       CAST(raw_json AS CHAR)
 		FROM chain_events
 		WHERE project_address = ? AND event_name IN ('Buy','Sell')
-		ORDER BY block_number ASC, log_index ASC
-		LIMIT ?
-	`, strings.ToLower(strings.TrimSpace(projectAddress)), limit)
+		ORDER BY block_number ASC, log_index ASC`
+	args := []interface{}{strings.ToLower(strings.TrimSpace(projectAddress))}
+	if limit > 0 {
+		if limit > 100000 {
+			limit = 100000
+		}
+		query += ` LIMIT ?`
+		args = append(args, limit)
+	}
+	rows, err := r.store.DB().Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -268,6 +339,232 @@ func (r *KlineRepository) GetLatestPrice(projectAddress string) (*models.PriceSn
 	return &s, nil
 }
 
+func (r *KlineRepository) QueryFloorSeries(projectAddress string, start, end time.Time, limit int) ([]models.KlineFloorPoint, error) {
+	if !r.IsAvailable() {
+		return []models.KlineFloorPoint{}, nil
+	}
+	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	start = timeutil.InBeijing(start)
+	end = timeutil.InBeijing(end)
+	if limit <= 0 || limit > 5000 {
+		limit = 5000
+	}
+	if ratchetPoints, available, err := r.queryRatchetFloorSeries(projectAddress, start, end, limit); err != nil {
+		return nil, err
+	} else if available {
+		return ratchetPoints, nil
+	}
+	points := make([]models.KlineFloorPoint, 0)
+	var anchorPrice string
+	var anchorBlock uint64
+	var anchorAt time.Time
+	err := r.store.DB().QueryRow(`
+		SELECT CAST(floor_price AS CHAR), block_number, synced_at
+		FROM project_onchain_snapshots
+		WHERE project_address = ? AND synced_at <= ?
+		ORDER BY synced_at DESC, block_number DESC LIMIT 1
+	`, projectAddress, start).Scan(&anchorPrice, &anchorBlock, &anchorAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = r.store.DB().QueryRow(`
+			SELECT CAST(floor_price AS CHAR), block_number, synced_at
+			FROM project_onchain_snapshots
+			WHERE project_address = ? AND synced_at <= ?
+			ORDER BY synced_at ASC, block_number ASC LIMIT 1
+		`, projectAddress, end).Scan(&anchorPrice, &anchorBlock, &anchorAt)
+		if err == nil {
+			points = append(points, models.KlineFloorPoint{
+				Time: start.UnixMilli(), At: start, FloorPrice: anchorPrice,
+				BlockNumber: anchorBlock, Synthetic: true, Source: "earliest_snapshot_backfill",
+			})
+		}
+	} else if err == nil {
+		points = append(points, models.KlineFloorPoint{
+			Time: start.UnixMilli(), At: start, FloorPrice: anchorPrice,
+			BlockNumber: anchorBlock, Synthetic: anchorAt.Before(start), Source: "snapshot_carry",
+		})
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+
+	rows, err := r.store.DB().Query(`
+		SELECT CAST(floor_price AS CHAR), block_number, synced_at
+		FROM project_onchain_snapshots
+		WHERE project_address = ? AND synced_at > ? AND synced_at <= ?
+		ORDER BY synced_at ASC, block_number ASC LIMIT ?
+	`, projectAddress, start, end, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	lastPrice := ""
+	if len(points) > 0 {
+		lastPrice = points[len(points)-1].FloorPrice
+	}
+	for rows.Next() {
+		var price string
+		var block uint64
+		var at time.Time
+		if err := rows.Scan(&price, &block, &at); err != nil {
+			return nil, err
+		}
+		if price == lastPrice {
+			continue
+		}
+		at = timeutil.InBeijing(at)
+		points = append(points, models.KlineFloorPoint{
+			Time: at.UnixMilli(), At: at, FloorPrice: price,
+			BlockNumber: block, Source: "project_onchain_snapshot",
+		})
+		lastPrice = price
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(points) == 0 {
+		var floorPrice string
+		var block uint64
+		if err := r.store.DB().QueryRow(`
+			SELECT CAST(f AS CHAR), block_number FROM project_metrics WHERE project_address = ?
+		`, projectAddress).Scan(&floorPrice, &block); err == nil {
+			points = append(points, models.KlineFloorPoint{
+				Time: start.UnixMilli(), At: start, FloorPrice: floorPrice,
+				BlockNumber: block, Synthetic: true, Source: "current_snapshot_fallback",
+			})
+		}
+	}
+	return points, nil
+}
+
+func (r *KlineRepository) queryRatchetFloorSeries(projectAddress string, start, end time.Time, limit int) ([]models.KlineFloorPoint, bool, error) {
+	var eventCount int
+	if err := r.store.DB().QueryRow(`
+		SELECT COUNT(1) FROM chain_events WHERE project_address = ? AND event_name = 'FloorRatchet'
+	`, projectAddress).Scan(&eventCount); err != nil {
+		return nil, false, err
+	}
+	if eventCount == 0 {
+		return nil, false, nil
+	}
+
+	points := make([]models.KlineFloorPoint, 0)
+	var rawJSON string
+	var block uint64
+	var at time.Time
+	err := r.store.DB().QueryRow(`
+		SELECT CAST(raw_json AS CHAR), block_number, block_time
+		FROM chain_events
+		WHERE project_address = ? AND event_name = 'FloorRatchet' AND block_time <= ?
+		ORDER BY block_number DESC, log_index DESC LIMIT 1
+	`, projectAddress, start).Scan(&rawJSON, &block, &at)
+	if err == nil {
+		points = append(points, models.KlineFloorPoint{
+			Time: start.UnixMilli(), At: start,
+			FloorPrice:  decimalFromStableString(stringFromPayload(rawJSON, "newFloorPrice")),
+			BlockNumber: block, Synthetic: true, Source: "floor_ratchet_carry",
+		})
+	} else if errors.Is(err, sql.ErrNoRows) {
+		err = r.store.DB().QueryRow(`
+			SELECT CAST(raw_json AS CHAR), block_number, block_time
+			FROM chain_events
+			WHERE project_address = ? AND event_name = 'FloorRatchet'
+			ORDER BY block_number ASC, log_index ASC LIMIT 1
+		`, projectAddress).Scan(&rawJSON, &block, &at)
+		if err == nil {
+			points = append(points, models.KlineFloorPoint{
+				Time: start.UnixMilli(), At: start,
+				FloorPrice:  decimalFromStableString(stringFromPayload(rawJSON, "oldFloorPrice")),
+				BlockNumber: block, Synthetic: true, Source: "floor_ratchet_initial_backfill",
+			})
+		}
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, true, err
+	}
+
+	rows, err := r.store.DB().Query(`
+		SELECT CAST(raw_json AS CHAR), block_number, block_time
+		FROM chain_events
+		WHERE project_address = ? AND event_name = 'FloorRatchet' AND block_time > ? AND block_time <= ?
+		ORDER BY block_number ASC, log_index ASC LIMIT ?
+	`, projectAddress, start, end, limit)
+	if err != nil {
+		return nil, true, err
+	}
+	defer rows.Close()
+	lastPrice := ""
+	if len(points) > 0 {
+		lastPrice = points[len(points)-1].FloorPrice
+	}
+	for rows.Next() {
+		if err := rows.Scan(&rawJSON, &block, &at); err != nil {
+			return nil, true, err
+		}
+		price := decimalFromStableString(stringFromPayload(rawJSON, "newFloorPrice"))
+		if price == lastPrice {
+			continue
+		}
+		at = timeutil.InBeijing(at)
+		points = append(points, models.KlineFloorPoint{
+			Time: at.UnixMilli(), At: at, FloorPrice: price,
+			BlockNumber: block, Source: "floor_ratchet_event",
+		})
+		lastPrice = price
+	}
+	return points, true, rows.Err()
+}
+
+func (r *KlineRepository) GetChartSummary(projectAddress string, since time.Time) (models.KlineChartSummary, error) {
+	out := models.KlineChartSummary{}
+	if !r.IsAvailable() {
+		return out, nil
+	}
+	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	err := r.store.DB().QueryRow(`
+		SELECT p.token_name, p.token_symbol, COALESCE(p.logo_url, ''),
+		       CAST(COALESCE(m.p, 0) AS CHAR),
+		       CAST(COALESCE(m.f, 0) AS CHAR), COALESCE(m.block_number, 0)
+		FROM projects p
+		LEFT JOIN project_metrics m ON m.project_address = p.project_address
+		WHERE p.project_address = ? LIMIT 1
+	`, projectAddress).Scan(&out.TokenName, &out.TokenSymbol, &out.LogoURL,
+		&out.CurrentPrice, &out.FloorPrice, &out.SnapshotBlock)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return out, err
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, nil
+	}
+	if err := r.store.DB().QueryRow(`
+		SELECT CAST(COALESCE(MAX(price), 0) AS CHAR), CAST(COALESCE(MIN(price), 0) AS CHAR),
+		       CAST(COALESCE(SUM(amount_stable), 0) AS CHAR), CAST(COALESCE(SUM(amount_token), 0) AS CHAR), COUNT(1)
+		FROM kline_trade_events WHERE project_address = ? AND block_time >= ?
+	`, projectAddress, since).Scan(&out.High24h, &out.Low24h, &out.Volume24hStable, &out.Volume24hToken, &out.Trades24h); err != nil {
+		return out, err
+	}
+	var firstAt, lastAt time.Time
+	_ = r.store.DB().QueryRow(`
+		SELECT CAST(price AS CHAR), block_time FROM kline_trade_events
+		WHERE project_address = ? AND block_time >= ? ORDER BY block_time ASC, block_number ASC, log_index ASC LIMIT 1
+	`, projectAddress, since).Scan(&out.Open24h, &firstAt)
+	_ = r.store.DB().QueryRow(`
+		SELECT CAST(price AS CHAR), block_time FROM kline_trade_events
+		WHERE project_address = ? AND block_time >= ? ORDER BY block_time DESC, block_number DESC, log_index DESC LIMIT 1
+	`, projectAddress, since).Scan(&out.Close24h, &lastAt)
+	if out.Open24h == "" {
+		out.Open24h = out.CurrentPrice
+		out.High24h = out.CurrentPrice
+		out.Low24h = out.CurrentPrice
+	}
+	if out.Close24h == "" {
+		out.Close24h = out.CurrentPrice
+	}
+	if !lastAt.IsZero() {
+		out.LastTradeAt = timeutil.FormatBeijing(lastAt, time.RFC3339Nano)
+	}
+	return out, nil
+}
+
 func (r *KlineRepository) GetCandleStats(projectAddress string) (map[string]interface{}, error) {
 	if !r.IsAvailable() {
 		return nil, nil
@@ -326,12 +623,12 @@ func (r *KlineRepository) GetKlineHealth(projectAddress string) (models.KlineHea
 	}
 	projectAddress = out.ProjectAddress
 	_ = r.store.DB().QueryRow(`
-		SELECT COUNT(1), COALESCE(MAX(block_number), 0), COALESCE(DATE_FORMAT(MAX(block_time), '%Y-%m-%dT%H:%i:%s+00:00'), '')
+		SELECT COUNT(1), COALESCE(MAX(block_number), 0), COALESCE(DATE_FORMAT(MAX(block_time), '%Y-%m-%dT%H:%i:%s+08:00'), '')
 		FROM kline_trade_events
 		WHERE project_address = ?
 	`, projectAddress).Scan(&out.TradeEvents, &out.LastTradeBlock, &out.LastTradeAt)
 	_ = r.store.DB().QueryRow(`
-		SELECT COUNT(1), COALESCE(DATE_FORMAT(MAX(open_time), '%Y-%m-%dT%H:%i:%s+00:00'), '')
+		SELECT COUNT(1), COALESCE(DATE_FORMAT(MAX(open_time), '%Y-%m-%dT%H:%i:%s+08:00'), '')
 		FROM price_candles
 		WHERE project_address = ?
 	`, projectAddress).Scan(&out.CandleCount, &out.LastCandleAt)
@@ -379,23 +676,13 @@ func (r *KlineRepository) AggregateTradesToCandles(trade models.TradeEvent) erro
 		return nil
 	}
 
-	intervals := []struct {
-		interval string
-		duration time.Duration
-	}{
-		{"1m", 1 * time.Minute},
-		{"5m", 5 * time.Minute},
-		{"15m", 15 * time.Minute},
-		{"1h", 1 * time.Hour},
-		{"4h", 4 * time.Hour},
-		{"1d", 24 * time.Hour},
-	}
+	intervals := []string{"1m", "5m", "15m", "1h", "4h", "1d", "1w", "1mo"}
 
-	for _, iv := range intervals {
+	for _, interval := range intervals {
 		candle := models.PriceCandle{
 			ProjectAddress: strings.ToLower(trade.ProjectAddress),
-			IntervalType:   iv.interval,
-			OpenTime:       trade.BlockTime.Truncate(iv.duration),
+			IntervalType:   interval,
+			OpenTime:       timeutil.KlineBucketStart(trade.BlockTime, interval),
 			OpenPrice:      trade.Price,
 			HighPrice:      trade.Price,
 			LowPrice:       trade.Price,
@@ -406,7 +693,7 @@ func (r *KlineRepository) AggregateTradesToCandles(trade models.TradeEvent) erro
 		}
 
 		if err := r.UpsertCandle(candle); err != nil {
-			return fmt.Errorf("failed to upsert %s candle: %w", iv.interval, err)
+			return fmt.Errorf("failed to upsert %s candle: %w", interval, err)
 		}
 	}
 

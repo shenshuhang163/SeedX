@@ -25,7 +25,7 @@ func (c *KlineController) QueryKlines() {
 	// 解析查询参数
 	interval := strings.ToLower(strings.TrimSpace(c.GetString("interval", "1h")))
 	if !services.IsValidKlineInterval(interval) {
-		c.JSONError(400, "interval must be one of 1m, 5m, 15m, 1h, 4h, 1d")
+		c.JSONError(400, "interval must be one of 1m, 5m, 15m, 1h, 4h, 1d, 1w, 1mo")
 		return
 	}
 	limitStr := c.GetString("limit", "500")

@@ -12,6 +12,8 @@ const (
 	KlineInterval1h  KlineInterval = "1h"
 	KlineInterval4h  KlineInterval = "4h"
 	KlineInterval1d  KlineInterval = "1d"
+	KlineInterval1w  KlineInterval = "1w"
+	KlineInterval1mo KlineInterval = "1mo"
 )
 
 // PriceCandle K线蜡烛数据
@@ -26,11 +28,40 @@ type PriceCandle struct {
 	HighPrice      string    `json:"high"`
 	LowPrice       string    `json:"low"`
 	ClosePrice     string    `json:"close"`
+	FloorPrice     string    `json:"floorPrice"`
 	VolumeStable   string    `json:"volumeStable"`
 	VolumeToken    string    `json:"volumeToken"`
 	TradeCount     int       `json:"tradeCount"`
 	Synthetic      bool      `json:"synthetic"`
 	Confirmed      bool      `json:"confirmed"`
+}
+
+type KlineFloorPoint struct {
+	Time        int64     `json:"time"`
+	At          time.Time `json:"at"`
+	FloorPrice  string    `json:"floorPrice"`
+	BlockNumber uint64    `json:"blockNumber"`
+	Synthetic   bool      `json:"synthetic"`
+	Source      string    `json:"source"`
+}
+
+type KlineChartSummary struct {
+	TokenName       string `json:"tokenName"`
+	TokenSymbol     string `json:"tokenSymbol"`
+	LogoURL         string `json:"logoUrl"`
+	CurrentPrice    string `json:"currentPrice"`
+	FloorPrice      string `json:"floorPrice"`
+	Open24h         string `json:"open24h"`
+	High24h         string `json:"high24h"`
+	Low24h          string `json:"low24h"`
+	Close24h        string `json:"close24h"`
+	Change24h       string `json:"change24h"`
+	Change24hPct    string `json:"change24hPct"`
+	Volume24hStable string `json:"volume24hStable"`
+	Volume24hToken  string `json:"volume24hToken"`
+	Trades24h       int64  `json:"trades24h"`
+	LastTradeAt     string `json:"lastTradeAt"`
+	SnapshotBlock   uint64 `json:"snapshotBlock"`
 }
 
 // PriceSnapshot 价格快照
@@ -49,7 +80,7 @@ type PriceSnapshot struct {
 // KlineQueryRequest K线查询请求
 type KlineQueryRequest struct {
 	ProjectAddress string `json:"projectAddress"`
-	Interval       string `json:"interval"`   // 1m, 5m, 15m, 1h, 4h, 1d
+	Interval       string `json:"interval"`   // 1m, 5m, 15m, 1h, 4h, 1d, 1w, 1mo
 	Limit          int    `json:"limit"`      // 最大返回条数
 	StartTime      *int64 `json:"startTime"`  // 开始时间戳(毫秒)
 	EndTime        *int64 `json:"endTime"`    // 结束时间戳(毫秒)
@@ -66,23 +97,26 @@ type KlineQuality struct {
 
 // KlineQueryResponse K线查询响应
 type KlineQueryResponse struct {
-	ProjectAddress    string        `json:"projectAddress"`
-	Interval          string        `json:"interval"`
-	Candles           []PriceCandle `json:"candles"`
-	Bars              []PriceCandle `json:"bars"`
-	IntervalMs        int64         `json:"intervalMs"`
-	TimeUnit          string        `json:"timeUnit"`
-	Timezone          string        `json:"timezone"`
-	PriceBasis        string        `json:"priceBasis"`
-	PriceScale        int64         `json:"priceScale"`
-	FillPolicy        string        `json:"fillPolicy"`
-	HasMore           bool          `json:"hasMore"`
-	NextBefore        *int64        `json:"nextBefore"`
-	Quality           KlineQuality  `json:"quality"`
-	LastUpdate        time.Time     `json:"lastUpdate"`
-	Status            string        `json:"status"`
-	DataSource        string        `json:"dataSource"`
-	RecommendedAction string        `json:"recommendedAction"`
+	ProjectAddress    string            `json:"projectAddress"`
+	Interval          string            `json:"interval"`
+	Candles           []PriceCandle     `json:"candles"`
+	Bars              []PriceCandle     `json:"bars"`
+	FloorSeries       []KlineFloorPoint `json:"floorSeries"`
+	Summary           KlineChartSummary `json:"summary"`
+	IntervalMs        int64             `json:"intervalMs"`
+	CalendarAligned   bool              `json:"calendarAligned"`
+	TimeUnit          string            `json:"timeUnit"`
+	Timezone          string            `json:"timezone"`
+	PriceBasis        string            `json:"priceBasis"`
+	PriceScale        int64             `json:"priceScale"`
+	FillPolicy        string            `json:"fillPolicy"`
+	HasMore           bool              `json:"hasMore"`
+	NextBefore        *int64            `json:"nextBefore"`
+	Quality           KlineQuality      `json:"quality"`
+	LastUpdate        time.Time         `json:"lastUpdate"`
+	Status            string            `json:"status"`
+	DataSource        string            `json:"dataSource"`
+	RecommendedAction string            `json:"recommendedAction"`
 }
 
 // TradeEvent 交易事件 (用于K线聚合)

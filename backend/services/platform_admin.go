@@ -85,11 +85,12 @@ func (s *AdminService) BuildScaleTierTxParams(userAddress string, req models.Sca
 	}
 	copy(curvePointsHash[:], common.HexToHash(req.CurvePointsHash).Bytes())
 	if req.Enabled {
+		nodeRaiseTarget := mustPositiveInteger(deployment.Params.NodeRaiseTarget)
 		if common.HexToAddress(req.CurveTableAddress) == (common.Address{}) || common.HexToAddress(req.GraduationAdapter) == (common.Address{}) ||
 			fOpen.Sign() <= 0 || minCount.Cmp(big.NewInt(100)) < 0 || defaultCount.Cmp(minCount) < 0 || defaultCount.Cmp(maxCount) > 0 ||
 			minPrice.Cmp(new(big.Int).Mul(big.NewInt(100), new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(protocolStableDecimals())), nil))) < 0 || defaultPrice.Cmp(minPrice) < 0 || defaultPrice.Cmp(maxPrice) > 0 ||
-			req.MaxNodePurchaseBps == 0 || req.MaxNodePurchaseBps > 10_000 || new(big.Int).Div(new(big.Int).Mul(minCount, new(big.Int).SetUint64(uint64(req.MaxNodePurchaseBps))), big.NewInt(10_000)).Sign() == 0 ||
-			req.MaxSingleTradeBps == 0 || req.MaxSingleTradeBps > 10_000 || req.NodeSaleDuration == 0 || req.NodeVestingCliffDuration == 0 ||
+			nodeRaiseTarget.Sign() <= 0 || new(big.Int).Mod(nodeRaiseTarget, defaultCount).Sign() != 0 || defaultPrice.Cmp(new(big.Int).Div(nodeRaiseTarget, defaultCount)) != 0 ||
+			req.NodeSaleDuration == 0 || req.NodeVestingCliffDuration == 0 ||
 			req.NodeVestingTotalDuration <= req.NodeVestingCliffDuration || req.GovernanceVotingPeriod == 0 || req.GovernanceTimelock == 0 || req.GraduationMinTradingDuration == 0 || req.GraduationNotice == 0 || req.GraduationVolumeWindow == 0 ||
 			curveHash == ([32]byte{}) || curvePointsHash == ([32]byte{}) {
 			return nil, errors.New("enabled scale tier parameters violate SeedXPlatform bounds")
@@ -100,7 +101,7 @@ func (s *AdminService) BuildScaleTierTxParams(userAddress string, req models.Sca
 		return nil, err
 	}
 	data, err := ab.Pack("setScaleTier", tierID, common.HexToAddress(req.CurveTableAddress), common.HexToAddress(req.GraduationAdapter), fOpen,
-		minCount, defaultCount, maxCount, minPrice, defaultPrice, maxPrice, req.MaxNodePurchaseBps, req.MaxSingleTradeBps,
+		minCount, defaultCount, maxCount, minPrice, defaultPrice, maxPrice,
 		new(big.Int).SetUint64(req.NodeSaleDuration), new(big.Int).SetUint64(req.NodeVestingCliffDuration), new(big.Int).SetUint64(req.NodeVestingTotalDuration),
 		new(big.Int).SetUint64(req.GovernanceVotingPeriod), new(big.Int).SetUint64(req.GovernanceTimelock),
 		new(big.Int).SetUint64(req.GraduationMinTradingDuration), new(big.Int).SetUint64(req.GraduationNotice), new(big.Int).SetUint64(req.GraduationVolumeWindow), curveHash, curvePointsHash, req.Enabled)
@@ -115,7 +116,7 @@ func (s *AdminService) BuildScaleTierTxParams(userAddress string, req models.Sca
 	}
 	return &models.PlatformTxParamsResponse{
 		Target: target, Method: "setScaleTier", Value: "0", ChainID: chainID(), Calldata: calldata,
-		Args: map[string]string{"scaleTier": strings.ToLower(req.ScaleTier), "tierName": req.TierName, "maxSingleTradeBps": strconv.FormatUint(uint64(req.MaxSingleTradeBps), 10),
+		Args: map[string]string{"scaleTier": strings.ToLower(req.ScaleTier), "tierName": req.TierName,
 			"nodeSaleDuration": strconv.FormatUint(req.NodeSaleDuration, 10), "nodeVestingCliffDuration": strconv.FormatUint(req.NodeVestingCliffDuration, 10),
 			"nodeVestingTotalDuration": strconv.FormatUint(req.NodeVestingTotalDuration, 10), "enabled": strconv.FormatBool(req.Enabled)},
 		ExpectedCaller: expectedCaller, SnapshotBlock: currentRPCBlock(), Preflight: preflight,

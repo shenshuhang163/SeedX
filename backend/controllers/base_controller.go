@@ -95,6 +95,21 @@ func (c *BaseController) JSONErrorData(code int, message string, data interface{
 	c.JSONErrorDataStatus(400, code, message, data)
 }
 
+func (c *BaseController) JSONQuoteError(code int, err error) {
+	if err != nil && isTemporaryChainDataError(err.Error()) {
+		log.Printf("[api-error] status=503 code=%d path=%s internal=%q", code, c.Ctx.Request.URL.Path, err.Error())
+		c.Ctx.Output.SetStatus(503)
+		c.Data["json"] = models.Error(code, "chain RPC temporarily unavailable; please retry")
+		c.ServeJSON()
+		return
+	}
+	if err == nil {
+		c.JSONError(code, "request failed")
+		return
+	}
+	c.JSONError(code, err.Error())
+}
+
 func (c *BaseController) JSONErrorStatus(status, code int, message string) {
 	publicMessage := sanitizePublicErrorMessage(message)
 	if publicMessage != message {
@@ -132,6 +147,19 @@ func sanitizePublicErrorMessage(message string) string {
 		return "request failed"
 	}
 	return trimmed
+}
+
+func isTemporaryChainDataError(message string) bool {
+	lower := strings.ToLower(strings.TrimSpace(message))
+	for _, marker := range []string{
+		"context deadline exceeded", "i/o timeout", "connection refused", "no such host",
+		"no rpc endpoint is available", "service unavailable", "too many requests",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *BaseController) RequireSession() (string, bool) {

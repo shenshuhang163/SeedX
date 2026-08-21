@@ -236,8 +236,6 @@ type ScaleTierTxParamsRequest struct {
 	MinNodePrice                 string `json:"minNodePrice"`
 	DefaultNodePrice             string `json:"defaultNodePrice"`
 	MaxNodePrice                 string `json:"maxNodePrice"`
-	MaxNodePurchaseBps           uint16 `json:"maxNodePurchaseBps"`
-	MaxSingleTradeBps            uint16 `json:"maxSingleTradeBps"`
 	NodeSaleDuration             uint64 `json:"nodeSaleDuration"`
 	NodeVestingCliffDuration     uint64 `json:"nodeVestingCliffDuration"`
 	NodeVestingTotalDuration     uint64 `json:"nodeVestingTotalDuration"`

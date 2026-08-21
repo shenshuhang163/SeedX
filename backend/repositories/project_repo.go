@@ -23,7 +23,6 @@ type ProjectTradingConfig struct {
 	SellFeeRate        string
 	ProfitTaxRate      string
 	MinSingleBuyStable string
-	MaxSingleBuyStable string
 }
 
 type ProjectFeeState struct {
@@ -305,8 +304,8 @@ func (r *ProjectRepository) GetProject(projectAddress string) (*models.ProjectDe
 	err := r.store.DB().QueryRow(`
 		SELECT project_address, token_name, token_symbol, issuer_address, scale_tier, state,
 		       COALESCE(description, ''), platform_payout_addr, COALESCE(alt_token_address, ''), alt_token_per_node, alt_token_decimals,
-		       node_count, node_sold, node_price_stable, max_node_purchase_bps, buy_fee_rate, sell_fee_rate, profit_tax_rate,
-		       min_single_buy_stable, max_single_buy_stable, created_at,
+		       node_count, node_sold, node_price_stable, max_nodes_per_address, buy_fee_rate, sell_fee_rate, profit_tax_rate,
+		       min_single_buy_stable, created_at,
 		       COALESCE(logo_url, ''), COALESCE(website, ''), COALESCE(twitter, ''), COALESCE(telegram, '')
 		FROM projects
 		WHERE project_address = ?
@@ -325,12 +324,11 @@ func (r *ProjectRepository) GetProject(projectAddress string) (*models.ProjectDe
 		&project.NodeCount,
 		&project.NodeSold,
 		&project.NodePriceStable,
-		&project.MaxNodePurchaseBps,
+		&project.MaxNodesPerAddress,
 		&project.BuyFeeRate,
 		&project.SellFeeRate,
 		&project.ProfitTaxRate,
 		&project.MinSingleBuyStable,
-		&project.MaxSingleBuyStable,
 		&createdAt,
 		&project.LogoURL,
 		&project.Website,
@@ -387,7 +385,7 @@ func (r *ProjectRepository) GetProjectTradingConfig(projectAddress string) (*Pro
 	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
 	cfg := &ProjectTradingConfig{}
 	err := r.store.DB().QueryRow(`
-		SELECT buy_fee_rate, sell_fee_rate, profit_tax_rate, min_single_buy_stable, max_single_buy_stable
+		SELECT buy_fee_rate, sell_fee_rate, profit_tax_rate, min_single_buy_stable
 		FROM projects
 		WHERE project_address = ?
 	`, projectAddress).Scan(
@@ -395,7 +393,6 @@ func (r *ProjectRepository) GetProjectTradingConfig(projectAddress string) (*Pro
 		&cfg.SellFeeRate,
 		&cfg.ProfitTaxRate,
 		&cfg.MinSingleBuyStable,
-		&cfg.MaxSingleBuyStable,
 	)
 	if err != nil {
 		return nil, err
@@ -1461,7 +1458,7 @@ func (r *ProjectRepository) getScaleTierSnapshot(scaleTier string) models.ScaleT
 	_ = r.store.DB().QueryRow(`
 		SELECT tier_id, tier_name, version, curve_table_address, graduation_adapter, f_open,
 		       min_node_count, default_node_count, max_node_count,
-		       min_node_price, default_node_price, max_node_price, max_node_purchase_bps, max_single_trade_bps, node_sale_duration,
+		       min_node_price, default_node_price, max_node_price, node_sale_duration,
 		       node_vesting_cliff_duration, node_vesting_total_duration,
 		       governance_voting_period, governance_timelock, graduation_min_trading_duration, graduation_notice, graduation_volume_window,
 		       curve_params_hash, curve_points_hash, curve_code_hash, curve_runtime_code_hash,
@@ -1483,8 +1480,6 @@ func (r *ProjectRepository) getScaleTierSnapshot(scaleTier string) models.ScaleT
 		&snapshot.MinNodePrice,
 		&snapshot.DefaultNodePrice,
 		&snapshot.MaxNodePrice,
-		&snapshot.MaxNodePurchaseBps,
-		&snapshot.MaxSingleTradeBps,
 		&snapshot.NodeSaleDuration,
 		&snapshot.NodeVestingCliffDuration,
 		&snapshot.NodeVestingTotalDuration,
@@ -1846,28 +1841,16 @@ func (r *ProjectRepository) BackfillGovernanceProposals() error {
 		if oldVal == "" {
 			column := ""
 			switch item.paramID {
-			case 1:
-				column = "buy_fee_rate"
-			case 2:
-				column = "sell_fee_rate"
-			case 3:
-				column = "profit_tax_rate"
-			case 4:
-				column = "fee_floor_bps"
 			case 5:
 				column = "fee_issuer_bps"
-			case 6:
-				column = "fee_platform_bps"
-			case 7:
-				column = "tax_floor_bps"
 			case 8:
 				column = "tax_issuer_bps"
-			case 9:
-				column = "tax_platform_bps"
 			case 10:
 				column = "lp_fee_creator_bps"
 			case 11:
 				column = "lp_fee_platform_bps"
+			case 12:
+				column = "ratchet_threshold_bps"
 			}
 			if column != "" {
 				_ = r.store.DB().QueryRow(

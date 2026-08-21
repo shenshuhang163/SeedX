@@ -27,6 +27,7 @@ type PublicConfigResponse struct {
 	UniswapV4PoolManager     string                      `json:"uniswapV4PoolManager"`
 	UniswapV4Permit2         string                      `json:"uniswapV4Permit2"`
 	CreationFee              string                      `json:"creationFee"`
+	NodeRaiseTarget          string                      `json:"nodeRaiseTarget"`
 	SourceBundleHash         string                      `json:"sourceBundleHash"`
 	DeploymentStartBlock     uint64                      `json:"deploymentStartBlock"`
 	ScaleTiers               []ScaleTierSnapshot         `json:"scaleTiers"`

@@ -38,14 +38,16 @@ func (s *KlineService) QueryKlines(req models.KlineQueryRequest) (*models.KlineQ
 			Interval:          interval,
 			Candles:           []models.PriceCandle{},
 			Bars:              []models.PriceCandle{},
+			FloorSeries:       []models.KlineFloorPoint{},
 			IntervalMs:        intervalMs,
+			CalendarAligned:   isCalendarKlineInterval(interval),
 			TimeUnit:          "milliseconds",
-			Timezone:          "UTC",
+			Timezone:          "Asia/Shanghai",
 			PriceBasis:        priceBasis,
 			PriceScale:        1_000_000_000,
 			FillPolicy:        fillPolicy,
 			Quality:           models.KlineQuality{},
-			LastUpdate:        time.Now(),
+			LastUpdate:        timeutil.InBeijing(time.Now()),
 			Status:            "unavailable",
 			DataSource:        "unavailable",
 			RecommendedAction: "enable mysql indexing; mock klines are disabled for testnet validation",
@@ -159,17 +161,32 @@ func (s *KlineService) QueryKlines(req models.KlineQueryRequest) (*models.KlineQ
 			nextBefore = &value
 		}
 	}
-	now := time.Now()
+	now := timeutil.InBeijing(time.Now())
 	prepared, quality := prepareKlineCandles(candles, interval, limit, fillPolicy, startTime, endTime, now)
+	floorStart, floorEnd := chartWindow(prepared, interval, startTime, endTime, now)
+	floorSeries, err := repo.QueryFloorSeries(req.ProjectAddress, floorStart, floorEnd, 5000)
+	if err != nil {
+		return nil, err
+	}
+	prepared = applyFloorSeries(prepared, floorSeries)
+	summary, err := repo.GetChartSummary(req.ProjectAddress, now.Add(-24*time.Hour))
+	if err != nil {
+		return nil, err
+	}
+	summary.Change24h = decimalSubtract(summary.Close24h, summary.Open24h)
+	summary.Change24hPct = decimalPercentChange(summary.Open24h, summary.Close24h)
 
 	return &models.KlineQueryResponse{
 		ProjectAddress:    strings.ToLower(req.ProjectAddress),
 		Interval:          interval,
 		Candles:           prepared,
 		Bars:              prepared,
+		FloorSeries:       floorSeries,
+		Summary:           summary,
 		IntervalMs:        intervalMs,
+		CalendarAligned:   isCalendarKlineInterval(interval),
 		TimeUnit:          "milliseconds",
-		Timezone:          "UTC",
+		Timezone:          "Asia/Shanghai",
 		PriceBasis:        priceBasis,
 		PriceScale:        1_000_000_000,
 		FillPolicy:        fillPolicy,
@@ -228,6 +245,7 @@ func (s *KlineService) GetKlineHealth(projectAddress string) (*models.KlineHealt
 func validateInterval(interval string) string {
 	validIntervals := map[string]bool{
 		"1m": true, "5m": true, "15m": true, "1h": true, "4h": true, "1d": true,
+		"1w": true, "1mo": true,
 	}
 	if validIntervals[interval] {
 		return interval
@@ -267,13 +285,23 @@ func ParseInterval(interval string) time.Duration {
 		return 4 * time.Hour
 	case "1d":
 		return 24 * time.Hour
+	case "1w":
+		return 7 * 24 * time.Hour
+	case "1mo":
+		// Nominal duration for clients that require intervalMs. Actual buckets use
+		// Beijing calendar month boundaries and closeTime is authoritative.
+		return 30 * 24 * time.Hour
 	default:
 		return time.Hour
 	}
 }
 
 func CalculateOpenTime(t time.Time, interval string) time.Time {
-	return t.Truncate(ParseInterval(interval))
+	return timeutil.KlineBucketStart(t, interval)
+}
+
+func isCalendarKlineInterval(interval string) bool {
+	return interval == "1d" || interval == "1w" || interval == "1mo"
 }
 
 func FormatPrice(price string) string {
@@ -292,11 +320,10 @@ func sortCandlesAscending(candles []models.PriceCandle) []models.PriceCandle {
 }
 
 func EnrichKlineCandle(candle models.PriceCandle, interval string, now time.Time) models.PriceCandle {
-	duration := ParseInterval(interval)
 	candle.IntervalType = interval
-	candle.OpenTime = CalculateOpenTime(candle.OpenTime, interval).UTC()
+	candle.OpenTime = CalculateOpenTime(candle.OpenTime, interval)
 	candle.Time = candle.OpenTime.UnixMilli()
-	candle.CloseTime = candle.Time + duration.Milliseconds() - 1
+	candle.CloseTime = timeutil.NextKlineBucket(candle.OpenTime, interval).UnixMilli() - 1
 	candle.Confirmed = candle.CloseTime < now.UnixMilli()
 	return candle
 }
@@ -326,7 +353,6 @@ func prepareKlineCandles(candles []models.PriceCandle, interval string, limit in
 		return out, quality
 	}
 
-	duration := ParseInterval(interval)
 	firstReal := CalculateOpenTime(candles[0].OpenTime, interval)
 	lastReal := CalculateOpenTime(candles[len(candles)-1].OpenTime, interval)
 	lastRealValue := lastReal.UnixMilli()
@@ -338,7 +364,7 @@ func prepareKlineCandles(candles []models.PriceCandle, interval string, limit in
 	if end.Before(lastReal) {
 		end = lastReal
 	}
-	start := end.Add(-time.Duration(limit-1) * duration)
+	start := timeutil.ShiftKlineBucket(end, interval, -(limit - 1))
 	if start.Before(firstReal) {
 		start = firstReal
 	}
@@ -364,7 +390,7 @@ func prepareKlineCandles(candles []models.PriceCandle, interval string, limit in
 	}
 
 	out := make([]models.PriceCandle, 0, limit)
-	for bucket := start; !bucket.After(end) && len(out) < limit; bucket = bucket.Add(duration) {
+	for bucket := start; !bucket.After(end) && len(out) < limit; bucket = timeutil.NextKlineBucket(bucket, interval) {
 		if real, ok := realByTime[bucket.UnixMilli()]; ok {
 			real = EnrichKlineCandle(real, interval, now)
 			out = append(out, real)
@@ -394,6 +420,59 @@ func prepareKlineCandles(candles []models.PriceCandle, interval string, limit in
 		quality.MissingBuckets++
 	}
 	return out, quality
+}
+
+func chartWindow(candles []models.PriceCandle, interval string, startTime, endTime *time.Time, now time.Time) (time.Time, time.Time) {
+	if len(candles) > 0 {
+		return time.UnixMilli(candles[0].Time).In(timeutil.BeijingLocation()),
+			time.UnixMilli(candles[len(candles)-1].CloseTime).In(timeutil.BeijingLocation())
+	}
+	end := CalculateOpenTime(now, interval)
+	if endTime != nil {
+		end = CalculateOpenTime(*endTime, interval)
+	}
+	start := timeutil.ShiftKlineBucket(end, interval, -499)
+	if startTime != nil {
+		start = CalculateOpenTime(*startTime, interval)
+	}
+	return start, timeutil.NextKlineBucket(end, interval).Add(-time.Millisecond)
+}
+
+func applyFloorSeries(candles []models.PriceCandle, points []models.KlineFloorPoint) []models.PriceCandle {
+	if len(candles) == 0 || len(points) == 0 {
+		return candles
+	}
+	pointIndex := 0
+	currentFloor := ""
+	for candleIndex := range candles {
+		for pointIndex < len(points) && points[pointIndex].Time <= candles[candleIndex].CloseTime {
+			currentFloor = points[pointIndex].FloorPrice
+			pointIndex++
+		}
+		candles[candleIndex].FloorPrice = currentFloor
+	}
+	return candles
+}
+
+func decimalSubtract(a, b string) string {
+	aRat, aOK := new(big.Rat).SetString(strings.TrimSpace(a))
+	bRat, bOK := new(big.Rat).SetString(strings.TrimSpace(b))
+	if !aOK || !bOK {
+		return "0"
+	}
+	return trimDecimal(new(big.Rat).Sub(aRat, bRat).FloatString(18))
+}
+
+func decimalPercentChange(open, close string) string {
+	openRat, openOK := new(big.Rat).SetString(strings.TrimSpace(open))
+	closeRat, closeOK := new(big.Rat).SetString(strings.TrimSpace(close))
+	if !openOK || !closeOK || openRat.Sign() == 0 {
+		return "0"
+	}
+	change := new(big.Rat).Sub(closeRat, openRat)
+	change.Mul(change, big.NewRat(100, 1))
+	change.Quo(change, openRat)
+	return trimDecimal(change.FloatString(6))
 }
 
 func (s *KlineService) fetchRealTimeUnindexedTrades(projectAddress string, lastScannedBlock uint64) ([]models.TradeEvent, error) {

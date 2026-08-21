@@ -59,6 +59,14 @@ func main() {
 	} else if store != nil && store.Enabled() {
 		log.Printf("[server-indexer] inline indexer disabled; standalone worker owns indexing")
 	}
+	if store != nil && store.Enabled() {
+		repo := repositories.NewKlineRepository(store)
+		if rebuilt, err := repo.BackfillChartHistory(); err != nil {
+			log.Printf("[kline-history] Beijing-aligned history backfill failed: %v", err)
+		} else if rebuilt > 0 {
+			log.Printf("[kline-history] rebuilt %d project(s)", rebuilt)
+		}
+	}
 	websocketEnabled, _ := web.AppConfig.Bool("websocket_enabled")
 	if store != nil && store.Enabled() && websocketEnabled {
 		go services.RunKlineBroadcaster(ctx, 2*time.Second, log.New(os.Stdout, "[kline-ws] ", log.LstdFlags))

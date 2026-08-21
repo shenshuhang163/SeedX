@@ -46,6 +46,19 @@ func TestBroadcastKlineUpdateUsesCanonicalMessage(t *testing.T) {
 	}
 }
 
+func TestBroadcastKlineChartUpdateIncludesOverlayData(t *testing.T) {
+	hub := NewWebSocketHub()
+	bar := models.PriceCandle{ProjectAddress: "0x1111111111111111111111111111111111111111", IntervalType: "1d"}
+	floor := models.KlineFloorPoint{Time: 1, FloorPrice: "0.001", Source: "project_onchain_snapshot"}
+	summary := models.KlineChartSummary{TokenSymbol: "TEST", CurrentPrice: "0.002"}
+	hub.BroadcastKlineChartUpdate(bar.ProjectAddress, "1d", bar, &floor, &summary)
+	message := <-hub.broadcast
+	data := message.Data.(map[string]interface{})
+	if data["floorPoint"] == nil || data["summary"] == nil {
+		t.Fatalf("chart overlay fields missing: %#v", data)
+	}
+}
+
 func leftPadHex(value, width int) string {
 	const digits = "0123456789abcdef"
 	result := make([]byte, width)

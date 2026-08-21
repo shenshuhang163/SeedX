@@ -2,7 +2,7 @@ package chainabi
 
 import "testing"
 
-func TestSeedX20260815FinalABIShape(t *testing.T) {
+func TestSeedX20260821ABIShape(t *testing.T) {
 	platform, err := Platform()
 	if err != nil {
 		t.Fatal(err)
@@ -12,17 +12,32 @@ func TestSeedX20260815FinalABIShape(t *testing.T) {
 		t.Fatalf("createProject ABI mismatch: found=%v inputs=%d", ok, len(createProject.Inputs))
 	}
 	params := createProject.Inputs[0].Type.TupleRawNames
-	if len(params) != 23 {
-		t.Fatalf("CreateProjectParams components=%d want=23", len(params))
+	if len(params) != 16 {
+		t.Fatalf("CreateProjectParams components=%d want=16", len(params))
 	}
 	for _, name := range params {
-		if name == "nodeSaleDuration" {
-			t.Fatal("CreateProjectParams must not contain nodeSaleDuration")
+		if name == "nodeSaleDuration" || name == "maxSingleBuy" {
+			t.Fatalf("CreateProjectParams must not contain %s", name)
 		}
 	}
+	if params[5] != "maxNodesPerAddress" {
+		t.Fatalf("CreateProjectParams component[5]=%q want=maxNodesPerAddress", params[5])
+	}
 	for index, name := range []string{"maxCreationFee", "expectedTierVersion", "deadline"} {
-		if params[20+index] != name {
-			t.Fatalf("CreateProjectParams component[%d]=%q want=%q", 20+index, params[20+index], name)
+		if params[13+index] != name {
+			t.Fatalf("CreateProjectParams component[%d]=%q want=%q", 13+index, params[13+index], name)
+		}
+	}
+	for _, removed := range []string{"buyFeeRate", "sellFeeRate", "profitTaxRate", "feeFloorBps", "feePlatformBps", "taxFloorBps", "taxPlatformBps"} {
+		for _, name := range params {
+			if name == removed {
+				t.Fatalf("CreateProjectParams must not contain %s", removed)
+			}
+		}
+	}
+	for _, name := range []string{"tierEconomicPolicy", "setTierEconomicPolicy"} {
+		if _, ok := platform.Methods[name]; !ok {
+			t.Fatalf("platform method %s missing", name)
 		}
 	}
 	if _, ok := platform.Methods["scaleTierVersion"]; !ok {
@@ -54,13 +69,13 @@ func TestSeedX20260815FinalABIShape(t *testing.T) {
 	if !ok {
 		t.Fatal("scaleTiers getter missing")
 	}
-	if len(scaleTiers.Outputs) != 22 {
-		t.Fatalf("scaleTiers outputs=%d want=22", len(scaleTiers.Outputs))
+	if len(scaleTiers.Outputs) != 20 {
+		t.Fatalf("scaleTiers outputs=%d want=20", len(scaleTiers.Outputs))
 	}
-	if scaleTiers.Outputs[10].Name != "maxSingleTradeBps" || scaleTiers.Outputs[11].Name != "nodeSaleDuration" {
-		t.Fatalf("scaleTiers trade fields are out of order")
+	if scaleTiers.Outputs[9].Name != "nodeSaleDuration" {
+		t.Fatalf("scaleTiers nodeSaleDuration is out of order")
 	}
-	if scaleTiers.Outputs[12].Name != "nodeVestingCliffDuration" || scaleTiers.Outputs[13].Name != "nodeVestingTotalDuration" || scaleTiers.Outputs[20].Name != "curvePointsHash" {
+	if scaleTiers.Outputs[10].Name != "nodeVestingCliffDuration" || scaleTiers.Outputs[11].Name != "nodeVestingTotalDuration" || scaleTiers.Outputs[18].Name != "curvePointsHash" {
 		t.Fatalf("scaleTiers vesting/integrity fields are out of order")
 	}
 
@@ -91,8 +106,23 @@ func TestSeedX20260815FinalABIShape(t *testing.T) {
 	if outputs := project.Methods["pledgePosition"].Outputs; len(outputs) != 3 {
 		t.Fatal("pledgePosition aggregate getter missing")
 	}
-	if outputs := project.Methods["tradeAndVestingConfig"].Outputs; len(outputs) != 3 {
-		t.Fatal("tradeAndVestingConfig getter missing")
+	if outputs := project.Methods["vestingConfig"].Outputs; len(outputs) != 2 {
+		t.Fatal("vestingConfig getter missing")
+	}
+	for _, removed := range []string{"maxSingleBuy", "maxSingleTradeBps", "maxNodePurchaseBps", "tradeAndVestingConfig"} {
+		if _, ok := project.Methods[removed]; ok {
+			t.Fatalf("removed project getter %s is still present", removed)
+		}
+	}
+	for _, name := range []string{"maxNodesPerAddress", "nodeSoldBy"} {
+		if _, ok := project.Methods[name]; !ok {
+			t.Fatalf("project getter %s missing", name)
+		}
+	}
+	for _, name := range []string{"floorAllocationBps", "ratchetThresholdBps", "taxPolicy"} {
+		if _, ok := project.Methods[name]; !ok {
+			t.Fatalf("project getter %s missing", name)
+		}
 	}
 	for _, removed := range []string{"pledgedAmount", "pledgeDebt", "pledgeCostBasis", "accFeePerNode", "claimableNodeFees"} {
 		if _, ok := project.Methods[removed]; ok {
@@ -122,6 +152,14 @@ func TestSeedX20260815FinalABIShape(t *testing.T) {
 	}
 	if _, ok := multisig.Methods["replaceSigner"]; !ok {
 		t.Fatal("replaceSigner missing")
+	}
+	if method, ok := multisig.Methods["batchClaimPlatformRevenue"]; !ok || len(method.Inputs) != 1 {
+		t.Fatal("batchClaimPlatformRevenue missing")
+	}
+	for _, eventName := range []string{"PlatformRevenueClaimProcessed", "PlatformRevenueBatchCompleted"} {
+		if _, ok := multisig.Events[eventName]; !ok {
+			t.Fatalf("multisig event %s missing", eventName)
+		}
 	}
 
 	adapter, err := GraduationAdapter()

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"seedx-launchpad/backend/internal/timeutil"
 	"seedx-launchpad/backend/models"
 )
 
@@ -18,6 +19,8 @@ func TestValidateInterval(t *testing.T) {
 		{"1h", "1h"},
 		{"4h", "4h"},
 		{"1d", "1d"},
+		{"1w", "1w"},
+		{"1mo", "1mo"},
 		{"invalid", "1h"}, // default
 		{"", "1h"},        // default
 		{"2h", "1h"},      // invalid interval
@@ -42,6 +45,8 @@ func TestParseInterval(t *testing.T) {
 		{"1h", 1 * time.Hour},
 		{"4h", 4 * time.Hour},
 		{"1d", 24 * time.Hour},
+		{"1w", 7 * 24 * time.Hour},
+		{"1mo", 30 * 24 * time.Hour},
 		{"invalid", 1 * time.Hour}, // default
 	}
 
@@ -66,7 +71,9 @@ func TestCalculateOpenTime(t *testing.T) {
 		{"15m", time.Date(2026, 6, 3, 14, 30, 0, 0, time.UTC)},
 		{"1h", time.Date(2026, 6, 3, 14, 0, 0, 0, time.UTC)},
 		{"4h", time.Date(2026, 6, 3, 12, 0, 0, 0, time.UTC)},
-		{"1d", time.Date(2026, 6, 3, 0, 0, 0, 0, time.UTC)},
+		{"1d", time.Date(2026, 6, 3, 0, 0, 0, 0, timeutil.BeijingLocation())},
+		{"1w", time.Date(2026, 6, 1, 0, 0, 0, 0, timeutil.BeijingLocation())},
+		{"1mo", time.Date(2026, 6, 1, 0, 0, 0, 0, timeutil.BeijingLocation())},
 	}
 
 	for _, tt := range tests {
@@ -74,6 +81,31 @@ func TestCalculateOpenTime(t *testing.T) {
 		if !result.Equal(tt.expected) {
 			t.Errorf("CalculateOpenTime(%v, %q) = %v, want %v", testTime, tt.interval, result, tt.expected)
 		}
+	}
+}
+
+func TestCalendarKlineCloseTimeUsesBeijingMonthBoundary(t *testing.T) {
+	open := time.Date(2026, 2, 1, 0, 0, 0, 0, timeutil.BeijingLocation())
+	candle := EnrichKlineCandle(models.PriceCandle{OpenTime: open}, "1mo", open.AddDate(0, 0, 1))
+	wantClose := time.Date(2026, 3, 1, 0, 0, 0, 0, timeutil.BeijingLocation()).UnixMilli() - 1
+	if candle.Time != open.UnixMilli() || candle.CloseTime != wantClose {
+		t.Fatalf("unexpected monthly boundary: %+v", candle)
+	}
+}
+
+func TestApplyFloorSeriesCarriesStepValueAcrossCandles(t *testing.T) {
+	base := time.Date(2026, 8, 1, 0, 0, 0, 0, timeutil.BeijingLocation())
+	candles := []models.PriceCandle{
+		{Time: base.UnixMilli(), CloseTime: base.Add(time.Hour).UnixMilli() - 1},
+		{Time: base.Add(time.Hour).UnixMilli(), CloseTime: base.Add(2*time.Hour).UnixMilli() - 1},
+	}
+	points := []models.KlineFloorPoint{
+		{Time: base.UnixMilli(), FloorPrice: "1"},
+		{Time: base.Add(90 * time.Minute).UnixMilli(), FloorPrice: "1.1"},
+	}
+	result := applyFloorSeries(candles, points)
+	if result[0].FloorPrice != "1" || result[1].FloorPrice != "1.1" {
+		t.Fatalf("unexpected floor carry: %+v", result)
 	}
 }
 

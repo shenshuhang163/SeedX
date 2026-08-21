@@ -172,6 +172,18 @@ func (c *AdminController) MultisigTxParams() {
 	c.JSONOK(resp)
 }
 
+func (c *AdminController) PlatformRevenueClaimables() {
+	if _, ok := c.RequireAdminPermission("treasury.read"); !ok {
+		return
+	}
+	resp, err := c.adminService.GetPlatformRevenueClaimables(parseLimit(c.GetString("limit"), 30), parseOffset(c.GetString("offset")))
+	if err != nil {
+		c.JSONError(60022, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
 func (c *AdminController) Diagnostics() {
 	if _, ok := c.RequireAdminPermission("admin.read"); !ok {
 		return

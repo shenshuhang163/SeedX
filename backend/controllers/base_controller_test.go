@@ -19,3 +19,18 @@ func TestSanitizePublicErrorMessage(t *testing.T) {
 		})
 	}
 }
+
+func TestIsTemporaryChainDataError(t *testing.T) {
+	for _, message := range []string{
+		`Post "https://rpc.example": context deadline exceeded`,
+		"dial tcp: i/o timeout",
+		"upstream returned 429 Too Many Requests",
+	} {
+		if !isTemporaryChainDataError(message) {
+			t.Fatalf("expected temporary chain data error: %q", message)
+		}
+	}
+	if isTemporaryChainDataError("cashOut exceeds wallet balance") {
+		t.Fatal("business validation error must not be treated as an upstream outage")
+	}
+}

@@ -46,16 +46,16 @@ var (
 
 var immutableProjectViewMethods = []string{
 	"issuer", "platformPayout", "stableToken", "curveTable", "altToken", "altTokenPerNode", "curveParamsHash",
-	"minSingleBuy", "maxSingleBuy", "nodeTarget", "nodeSaleDeadline", "nodeCount", "nodePrice", "nodeTokenUnit", "maxNodePurchaseBps",
+	"minSingleBuy", "nodeTarget", "nodeSaleDeadline", "nodeCount", "nodePrice", "nodeTokenUnit", "maxNodesPerAddress",
 	"graduationAdapter", "governanceVotingPeriod", "governanceTimelock", "graduationMinTradingDuration", "graduationNotice", "graduationVolumeWindow",
-	"tradeAndVestingConfig",
+	"vestingConfig",
 }
 
 var dynamicProjectViewMethods = []string{
 	"projectState", "currentPrice", "floorPrice", "totalSupply", "supplyUserTotal", "supplyNode", "supplyPledged",
 	"totalPledgeDebt", "floorPool", "reserveCash", "buyFeeRate", "sellFeeRate", "profitTaxRate", "tradingStartedAt", "presaleLockStart", "volume30d",
 	"graduationAnnounceTime", "graduatedPoolId", "graduationHookOrLock", "feeFloorBps", "feeNodeBps", "feeIssuerBps",
-	"feePlatformBps", "nextProposalId", "nodeSold", "nodeVotingEpoch",
+	"feePlatformBps", "taxPolicy", "floorAllocationBps", "ratchetThresholdBps", "nextProposalId", "nodeSold", "nodeVotingEpoch",
 }
 
 const erc20DecimalsABI = `[{"inputs":[],"name":"decimals","outputs":[{"internalType":"uint8","name":"","type":"uint8"}],"stateMutability":"view","type":"function"}]`
@@ -237,18 +237,25 @@ func (r *RPCProjectChainReader) readProjectStateAtBlock(projectAddress string, b
 	feeNodeBps := bigValue("feeNodeBps").Uint64()
 	feeIssuerBps := bigValue("feeIssuerBps").Uint64()
 	feePlatformBps := bigValue("feePlatformBps").Uint64()
+	taxFloorBps, taxNodeBps, taxIssuerBps, taxPlatformBps := uint64(0), uint64(0), uint64(0), uint64(0)
+	if values := views["taxPolicy"]; len(values) == 4 {
+		taxFloorBps = valueAsBigInt(values[0]).Uint64()
+		taxNodeBps = valueAsBigInt(values[1]).Uint64()
+		taxIssuerBps = valueAsBigInt(values[2]).Uint64()
+		taxPlatformBps = valueAsBigInt(values[3]).Uint64()
+	}
+	floorAllocationBps := bigValue("floorAllocationBps").Uint64()
+	ratchetThresholdBps := bigValue("ratchetThresholdBps").Uint64()
 	altToken := addressValue("altToken")
 	stableToken := addressValue("stableToken")
 	stableTokenDecimals := r.readTokenDecimals(ctx, stableToken, new(big.Int).SetUint64(blockNumber))
 	altTokenDecimals := r.readTokenDecimals(ctx, altToken, new(big.Int).SetUint64(blockNumber))
 	altTokenPerNode := bigValue("altTokenPerNode")
-	maxSingleTradeBps := uint16(0)
 	nodeVestingCliffDuration := uint64(0)
 	nodeVestingTotalDuration := uint64(0)
-	if values := views["tradeAndVestingConfig"]; len(values) == 3 {
-		maxSingleTradeBps, _ = values[0].(uint16)
-		nodeVestingCliffDuration = valueAsBigInt(values[1]).Uint64()
-		nodeVestingTotalDuration = valueAsBigInt(values[2]).Uint64()
+	if values := views["vestingConfig"]; len(values) == 2 {
+		nodeVestingCliffDuration = valueAsBigInt(values[0]).Uint64()
+		nodeVestingTotalDuration = valueAsBigInt(values[1]).Uint64()
 	}
 	result := &models.OnChainProjectState{
 		ProjectAddress: projectAddress, ChainID: r.chainID, BlockNumber: blockNumber,
@@ -264,14 +271,15 @@ func (r *RPCProjectChainReader) readProjectStateAtBlock(projectAddress string, b
 		TotalPledgeDebtStable: formatWeiDecimal(bigValue("totalPledgeDebt"), int(stableTokenDecimals), int(stableTokenDecimals)),
 		CurveSupply:           formatWeiDecimal(totalSupply, 18, 18), FloorPool: formatWeiDecimal(floorPool, int(stableTokenDecimals), int(stableTokenDecimals)),
 		MarketPool: formatWeiDecimal(marketPool, int(stableTokenDecimals), int(stableTokenDecimals)), ReserveCash: formatWeiDecimal(reserveCash, int(stableTokenDecimals), int(stableTokenDecimals)),
-		RatchetThreshold: "20.000000", BuyFeeRate: formatRatePPM(bigValue("buyFeeRate")),
+		FloorAllocationBps: strconv.FormatUint(floorAllocationBps, 10), RatchetThresholdBps: strconv.FormatUint(ratchetThresholdBps, 10),
+		RatchetThreshold: formatWeiDecimal(new(big.Int).Mul(new(big.Int).SetUint64(ratchetThresholdBps), big.NewInt(10_000)), 6, 6), BuyFeeRate: formatRatePPM(bigValue("buyFeeRate")),
 		SellFeeRate: formatRatePPM(bigValue("sellFeeRate")), ProfitTaxRate: formatRatePPM(bigValue("profitTaxRate")),
-		MinSingleBuyStable: formatWeiDecimal(bigValue("minSingleBuy"), int(stableTokenDecimals), int(stableTokenDecimals)), MaxSingleBuyStable: formatWeiDecimal(bigValue("maxSingleBuy"), int(stableTokenDecimals), int(stableTokenDecimals)),
-		NodeSold: nodeSold.Uint64(), NodeCount: nodeCount.Uint64(), NodePriceStable: formatWeiDecimal(bigValue("nodePrice"), int(stableTokenDecimals), int(stableTokenDecimals)),
+		MinSingleBuyStable: formatWeiDecimal(bigValue("minSingleBuy"), int(stableTokenDecimals), int(stableTokenDecimals)),
+		NodeSold:           nodeSold.Uint64(), NodeCount: nodeCount.Uint64(), NodePriceStable: formatWeiDecimal(bigValue("nodePrice"), int(stableTokenDecimals), int(stableTokenDecimals)),
 		NodeTargetStable: formatWeiDecimal(bigValue("nodeTarget"), int(stableTokenDecimals), int(stableTokenDecimals)), NodeTokenUnit: formatWeiDecimal(nodeTokenUnit, 18, 18), NodeSaleDeadline: bigValue("nodeSaleDeadline").Uint64(), PresaleLockStart: bigValue("presaleLockStart").Uint64(),
 		NodeProgressPct:  formatPercentRatio(nodeSold, nodeCount, 6),
-		TradingStartedAt: bigValue("tradingStartedAt").Uint64(), GraduationWindowVolume: formatWeiDecimal(bigValue("volume30d"), int(stableTokenDecimals), int(stableTokenDecimals)), MaxNodePurchaseBps: bigValue("maxNodePurchaseBps").Uint64(),
-		MaxSingleTradeBps: maxSingleTradeBps, NodeVestingCliffDuration: nodeVestingCliffDuration, NodeVestingTotalDuration: nodeVestingTotalDuration,
+		TradingStartedAt: bigValue("tradingStartedAt").Uint64(), GraduationWindowVolume: formatWeiDecimal(bigValue("volume30d"), int(stableTokenDecimals), int(stableTokenDecimals)), MaxNodesPerAddress: bigValue("maxNodesPerAddress").Uint64(),
+		NodeVestingCliffDuration: nodeVestingCliffDuration, NodeVestingTotalDuration: nodeVestingTotalDuration,
 		GraduationAnnounceTime: bigValue("graduationAnnounceTime").Uint64(), GraduatedAt: 0,
 		GraduatedPoolID:           "0x" + common.Bytes2Hex(poolID[:]),
 		GraduationAdapter:         strings.ToLower(addressValue("graduationAdapter").Hex()),
@@ -282,6 +290,8 @@ func (r *RPCProjectChainReader) readProjectStateAtBlock(projectAddress string, b
 		GraduationAnnounceDelay:   bigValue("graduationNotice").Uint64(), GraduationVolumeWindow: bigValue("graduationVolumeWindow").Uint64(),
 		FeeFloorBps: strconv.FormatUint(feeFloorBps, 10), FeeNodeBps: strconv.FormatUint(feeNodeBps, 10),
 		FeeIssuerBps: strconv.FormatUint(feeIssuerBps, 10), FeePlatformBps: strconv.FormatUint(feePlatformBps, 10),
+		TaxFloorBps: strconv.FormatUint(taxFloorBps, 10), TaxNodeBps: strconv.FormatUint(taxNodeBps, 10),
+		TaxIssuerBps: strconv.FormatUint(taxIssuerBps, 10), TaxPlatformBps: strconv.FormatUint(taxPlatformBps, 10),
 		LPFeeNodeBps: "", LPFeeCreatorBps: "", LPFeePlatformBps: "", NextProposalID: bigValue("nextProposalId").Uint64(), NodeVotingEpoch: bigValue("nodeVotingEpoch").Uint64(),
 		TotalVotingPower: normalizeVotingPowerWithUnit(bigValue("supplyNode"), nodeTokenUnit), LastSyncedAt: time.Now().Format(time.RFC3339),
 		DataSource: "chain-rpc",

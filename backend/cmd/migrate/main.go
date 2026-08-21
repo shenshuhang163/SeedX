@@ -16,7 +16,7 @@ func main() {
 	apply := flag.Bool("apply", false, "apply pending migrations")
 	dryRun := flag.Bool("dry-run", false, "plan migrations without applying them")
 	lint := flag.Bool("lint", false, "lint migration files and applied checksums")
-	resetTestnet := flag.Bool("reset-testnet", false, "drop all tables and reapply the SeedX Sepolia 20260815 final baseline; requires SEEDX_TESTNET_RESET_CONFIRM=SEEDX_SEPOLIA_20260815")
+	resetTestnet := flag.Bool("reset-testnet", false, "drop all tables and reapply the SeedX Sepolia 20260821 baseline; requires SEEDX_TESTNET_RESET_CONFIRM=SEEDX_SEPOLIA_20260821")
 	dir := flag.String("dir", "", "migrations directory; defaults to backend/migrations")
 	flag.Parse()
 
@@ -64,8 +64,8 @@ func main() {
 	}
 
 	if *resetTestnet {
-		if os.Getenv("SEEDX_TESTNET_RESET_CONFIRM") != "SEEDX_SEPOLIA_20260815" {
-			logger.Fatalf("refusing testnet reset; set SEEDX_TESTNET_RESET_CONFIRM=SEEDX_SEPOLIA_20260815")
+		if os.Getenv("SEEDX_TESTNET_RESET_CONFIRM") != "SEEDX_SEPOLIA_20260821" {
+			logger.Fatalf("refusing testnet reset; set SEEDX_TESTNET_RESET_CONFIRM=SEEDX_SEPOLIA_20260821")
 		}
 		if !*apply {
 			logger.Fatalf("testnet reset requires -apply")
@@ -73,7 +73,7 @@ func main() {
 		if err := resetDatabase(store); err != nil {
 			logger.Fatalf("reset database failed: %v", err)
 		}
-		logger.Printf("SeedX Sepolia 20260815 final database reset completed; applying baseline migrations")
+		logger.Printf("SeedX Sepolia 20260821 database reset completed; applying baseline migrations")
 	}
 
 	if *dryRun || !*apply {
