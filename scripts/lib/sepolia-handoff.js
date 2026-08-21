@@ -774,6 +774,7 @@ function validateDeploymentRecord(deployment, options = {}) {
   );
   const profitTax = fixes?.profitTax;
   const taxResult = profitTax?.result;
+  const taxSellGas = taxResult?.gas;
   requirePositive(taxResult?.gross, "contractFixes.profitTax.gross");
   requirePositive(taxResult?.tax, "contractFixes.profitTax.tax");
   requirePositive(taxResult?.nodePart, "contractFixes.profitTax.nodePart");
@@ -783,7 +784,16 @@ function validateDeploymentRecord(deployment, options = {}) {
     asBigInt(taxResult.profit) !== asBigInt(taxResult.gross) ||
     asBigInt(taxResult.nodeClaimed) > asBigInt(taxResult.nodePart) ||
     asBigInt(taxResult.nodeClaimableAfter) !== 0n ||
-    !sameAddress(taxResult.seller, deployment.accounts.users[2].address)
+    !sameAddress(taxResult.seller, deployment.accounts.users[2].address) ||
+    taxSellGas?.staticCallSucceeded !== true ||
+    asBigInt(taxSellGas?.rawEstimate, "contractFixes.profitTax.gas.rawEstimate") <= 0n ||
+    asBigInt(taxSellGas?.staticCallGasLimit, "contractFixes.profitTax.gas.staticCallGasLimit") !==
+      asBigInt(taxSellGas?.gasLimit, "contractFixes.profitTax.gas.gasLimit") ||
+    asBigInt(taxSellGas?.gasUsed, "contractFixes.profitTax.gas.gasUsed") <= 0n ||
+    asBigInt(taxSellGas?.gasUsed) >= asBigInt(taxSellGas?.gasLimit) ||
+    asBigInt(taxSellGas?.gasLimit) >= 16_777_216n ||
+    typeof taxSellGas?.fallbackReason !== "string" ||
+    taxSellGas.fallbackReason.length === 0
   ) {
     fail("Sepolia zero-cost transfer profit-tax evidence is invalid");
   }

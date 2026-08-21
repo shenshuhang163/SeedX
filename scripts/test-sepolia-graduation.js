@@ -1290,19 +1290,47 @@ async function verifyContractFixes({
     };
     saveDeployment(deployment);
   }
+  let profitTaxSellGas = progress.profitTax.sellGas;
+  if (!profitTaxSellGas) {
+    const seller = project.connect(userC);
+    const amount = BigInt(taxPlan.transferAmount);
+    await seller.sell.staticCall(amount, 0, {
+      gasLimit: UNLIMITED_TRADE_GAS_LIMIT
+    });
+    let rawEstimate;
+    let estimateError = null;
+    try {
+      rawEstimate = await seller.sell.estimateGas(amount, 0);
+    } catch (error) {
+      rawEstimate = conservativeEstimateFromError(error);
+      if (rawEstimate === null) throw error;
+      estimateError = "provider rejected a conservative estimate above the transaction gas cap";
+    }
+    profitTaxSellGas = {
+      rawEstimate: rawEstimate.toString(),
+      estimateError,
+      staticCallSucceeded: true,
+      staticCallGasLimit: UNLIMITED_TRADE_GAS_LIMIT.toString(),
+      gasLimit: UNLIMITED_TRADE_GAS_LIMIT.toString(),
+      transactionGasCap: EIP_7825_TRANSACTION_GAS_CAP.toString(),
+      fallbackReason: rawEstimate >= EIP_7825_TRANSACTION_GAS_CAP
+        ? "provider estimate exceeded the EIP-7825 transaction cap; explicit 12,000,000 gas staticCall succeeded"
+        : rawEstimate > UNLIMITED_TRADE_GAS_LIMIT
+          ? "provider estimate exceeded the explicit limit; explicit 12,000,000 gas staticCall succeeded"
+          : "explicit 12,000,000 gas acceptance limit after successful staticCall"
+    };
+    progress.profitTax.sellGas = profitTaxSellGas;
+    saveDeployment(deployment);
+  }
   const taxedSell = await checkpointedTransaction(
     deployment,
     ["transactions", "graduation", "contractFixes", "profitTaxSell"],
     "Sell UserC zero-cost SXSG and charge profit tax",
-    async () => {
-      const seller = project.connect(userC);
-      const amount = BigInt(taxPlan.transferAmount);
-      const gasEstimate = await seller.sell.estimateGas(amount, 0);
-      return seller.sell(amount, 0, {
-        gasLimit: (gasEstimate * 130n + 99n) / 100n
-      });
-    }
+    () => project.connect(userC).sell(BigInt(taxPlan.transferAmount), 0, {
+      gasLimit: BigInt(profitTaxSellGas.gasLimit)
+    })
   );
+  const profitTaxSellTransaction = await ethers.provider.getTransaction(taxedSell.txHash);
   const profitTax = parseEvent(
     taxedSell.receipt,
     project,
@@ -1325,6 +1353,10 @@ async function verifyContractFixes({
     profitTax.args.profit !== profitTax.args.gross ||
     profitTax.args.tax === 0n ||
     profitTax.args.nodePart === 0n ||
+    !profitTaxSellTransaction ||
+    profitTaxSellTransaction.gasLimit !== BigInt(profitTaxSellGas.gasLimit) ||
+    taxedSell.receipt.gasUsed >= profitTaxSellTransaction.gasLimit ||
+    profitTaxSellTransaction.gasLimit >= EIP_7825_TRANSACTION_GAS_CAP ||
     (floorPoolReconciled &&
       (floorPoolReconciled.args.excess === 0n ||
         BigInt(sellInvariants.floorPool) !== BigInt(sellInvariants.reserveCash)))
@@ -1384,6 +1416,10 @@ async function verifyContractFixes({
     nodeClaimableAfter: taxClaimableAfter.toString(),
     nodeStableAfter: taxStableAfter.toString(),
     projectStableAfterClaim: projectStableAfterTaxClaim.toString(),
+    gas: {
+      ...profitTaxSellGas,
+      gasUsed: taxedSell.receipt.gasUsed.toString()
+    },
     floorPoolReconciliation: floorPoolReconciled
       ? {
           event: "FloorPoolReconciled",

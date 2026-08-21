@@ -1423,6 +1423,8 @@ async function main() {
     1_000_000n;
   const profitTaxReceipt =
     criticalReceipts["transactions.graduation.contractFixes.profitTaxSell"];
+  const profitTaxChainTransaction = await ethers.provider.getTransaction(profitTaxReceipt.hash);
+  const profitTaxGasEvidence = fixEvidence.profitTax.result.gas;
   const reconciliationEvent = optionalEvent(
     profitTaxReceipt,
     graduated,
@@ -1447,6 +1449,16 @@ async function main() {
         taxSellEvent.args.floorPool !== taxSellEvent.args.reserveCash)) ||
     taxEvent.args.tax !== BigInt(fixEvidence.profitTax.result.tax) ||
     taxEvent.args.nodePart !== BigInt(fixEvidence.profitTax.result.nodePart) ||
+    !profitTaxChainTransaction ||
+    profitTaxGasEvidence?.staticCallSucceeded !== true ||
+    BigInt(profitTaxGasEvidence?.rawEstimate ?? 0) <= 0n ||
+    BigInt(profitTaxGasEvidence?.staticCallGasLimit ?? 0) !== profitTaxChainTransaction.gasLimit ||
+    BigInt(profitTaxGasEvidence?.gasLimit ?? 0) !== profitTaxChainTransaction.gasLimit ||
+    profitTaxReceipt.gasUsed.toString() !== profitTaxGasEvidence?.gasUsed ||
+    profitTaxReceipt.gasUsed >= profitTaxChainTransaction.gasLimit ||
+    profitTaxChainTransaction.gasLimit >= 16_777_216n ||
+    typeof profitTaxGasEvidence?.fallbackReason !== "string" ||
+    profitTaxGasEvidence.fallbackReason.length === 0 ||
     taxClaimEvent.args.amount !==
       BigInt(fixEvidence.profitTax.result.nodeClaimed) ||
     unlockEvent.args.tokenAmount !==
