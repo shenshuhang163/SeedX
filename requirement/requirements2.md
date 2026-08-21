@@ -1,6 +1,6 @@
 # Requirements Document
 
-> Curve V2 normative revision: **2026-08-21 PREDEPLOYMENT**. 前后端必须等待同一最终 source bundle 导出的 ABI 与 Sepolia manifest；不得沿用 2026-08-18 地址、hash、起始区块或 verifier 结论。
+> Curve V2 normative revision: **2026-08-21 VERIFIED LIVE**. 前后端应使用 Ethereum Sepolia protocol `seedx_sepolia_20260821_22d71686`、起始区块 `11535261`、source bundle `0x22d7168618d2674546aeae149eaec03055cb3fdfa13830ddafacd3a03f8c2a92`、curve commitments `paramsHash=0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a` / `pointsHash=0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62` 对应的 manifest、integration config 与 ABI；manifest-backed verifier 已验证 53 笔关键交易回执。
 
 ## Introduction
 

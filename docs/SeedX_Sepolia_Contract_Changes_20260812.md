@@ -1,7 +1,7 @@
-# SeedX Curve V2 Sepolia 合约变更（PREDEPLOYMENT）
+# SeedX Curve V2 Sepolia 合约变更（VERIFIED LIVE）
 
 > 文件名为兼容既有引用保留，内容已更新为 2026-08-21 Curve V2。
-> 当前状态：**PREDEPLOYMENT / NOT LIVE**。任何地址、hash、起始区块、交易回执和验证结论均等待最终 `deployments/sepolia.json` 回填。2026-08-18 的部署数据仅属于上一版。
+> 当前状态：**VERIFIED LIVE / ETHEREUM SEPOLIA**。权威 manifest 为 `deployments/sepolia.json`；protocol version `seedx_sepolia_20260821_22d71686`，起始区块 `11535261`，source bundle hash `0x22d7168618d2674546aeae149eaec03055cb3fdfa13830ddafacd3a03f8c2a92`。
 
 完整交接口径见 [`SeedX_Curve_V2_Contract_Handoff_20260821.md`](SeedX_Curve_V2_Contract_Handoff_20260821.md)。
 
@@ -27,7 +27,7 @@ x2 = lambda * x1
 
 18 位项目 Token 下，`x2=45,470,513.165870116091000250 Token`。x2 是派生 shoulder 终点，不是 `2*x1`、不是 2 倍价格点，也不随 `S_open` 缩放。x3 是 5 倍价格锚点；main 段在 x3 后继续线性外推，无业务硬上限。
 
-CurveTable 必须 finalized、Registry 登记、commitment/codehash 匹配且恰好 513 点。本版稳定币必须满足 `6 <= decimals <= 18`；更低精度无法保持 V2 shoulder 与 `floorAllocationBps=3482`。稳定币精度影响价格整数、`paramsHash` 和 `pointsHash`；两项 hash 在 PREDEPLOYMENT 文档中不预填，由最终 manifest 提供。
+CurveTable 必须 finalized、Registry 登记、commitment/codehash 匹配且恰好 513 点。本版稳定币必须满足 `6 <= decimals <= 18`；更低精度无法保持 V2 shoulder 与 `floorAllocationBps=3482`。当前 6 位 `USDGTest` 表的 `paramsHash=0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a`、`pointsHash=0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62`。稳定币精度变化时必须重新生成 commitments。
 
 ## 2. `floorAllocationBps=3482`
 
@@ -173,10 +173,21 @@ fee 与 tax 分别校验；显式 `0/3000` 合法，只有两项同时为零才�
 
 治理 UI 只开放 5/8/10/11/12；管理后台显示 Tier policy “仅影响新项目”；项目详情按 full-supply + debt 口径展示覆盖。Curve ABI selector 即使未变，也必须切换到 manifest 中的新 CurveTable 地址和 commitments。
 
-## 10. 部署回填与验证
+## 10. Sepolia 部署与验证结果
 
-以下字段当前全部为 manifest placeholder：protocol version、source bundle hash、deployment start block、curve commitments、所有合约/Project 地址、交易哈希、runtime codehash、验证计数和 handoff ZIP hash。
+| 合约 | 地址 |
+| --- | --- |
+| USDGTest | `0xF3132573De630EB84F4f7C3939AC8Bd08Fd97a89` |
+| CurveTableRegistry | `0x1Fb6159cce1fa86CE20e2e19B13c8f8239677817` |
+| CurveTable | `0x09dD927bCc5D3100EcB3C5c7F8d5239F18C471fe` |
+| SeedXProjectRules | `0xF7ac2f9F69c18568635186CD98a74d8Aa6B8ca8e` |
+| SeedXProject implementation | `0x1E7E7124bf46b5e74f8E0A2E90254EA0769DbD82` |
+| PlatformMultisig | `0x0fC7f12fC5aFCe2C0663dbBE6FE80FAFFA64D16B` |
+| SeedXPlatform | `0x633a8B7668370dC2444162435C58C1534E488943` |
+| Uniswap V4 graduation adapter | `0x315F2BbabF85C4eaE0DD70275f95F35738d4F025` |
+| SeedX Uniswap V4 hook | `0x71409d176a73CED181B4ef2668ea727ca615A200` |
+| SXSN / SXSG / SXSR | `0x4f52CBA7293f087a9adF378F2B9f9651aE26a467` / `0xC0f7aC63A151A52A8b27a91432Dc0287c8e9EDd5` / `0x848e477e28C5fb5165a3F6B74F70499aa8d4Dde3` |
 
-状态改为 VERIFIED LIVE 前必须使用本 Curve V2 source bundle 内的部署与只读 verifier，验证 `3482`、2% ratchet、full-supply/debt invariants、sell reconciliation 的偿付证明/事件/提交态、经济 policy、创建默认/自定义 split、治理白名单、默认 LP、真实 AMM 生命周期及 ABI/source/runtime/receipt 一致性。
+manifest 已记录 `liveAcceptanceVerified=true`、`curveV2AcceptanceVerified=true`、`economicPolicyVerified=true`、`graduationVerified=true` 和官方 Uniswap V4 毕业验收。`npm run verify:sepolia` 使用本 Curve V2 source bundle 独立校验 source/runtime/curve commitments、历史事件与最终状态，并验证 53 笔关键交易回执。验证覆盖 `3482`、2% ratchet、full-supply/debt invariants、完整解除质押、sell reconciliation、经济 policy、默认/自定义 split、治理白名单、默认 LP 和真实 AMM 双向 swap/第三方 LP/领取流程。
 
-2026-08-18 的 `verify:sepolia` 结果和 46 笔历史回执不包含上述 V2 断言，不能作为本轮发布证据。
+测试网使用 6 位 Mock `USDGTest`，并启用 manifest 标记的加速毕业时间参数；生产部署不得直接复用测试网稳定币地址、curve commitments 或加速时间配置。

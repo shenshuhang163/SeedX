@@ -1,6 +1,6 @@
 # Requirements Document
 
-> Curve V2 normative revision: **2026-08-21 PREDEPLOYMENT**. Deployment addresses, contract/curve hashes, start block and transaction evidence are intentionally omitted until the final Sepolia manifest is generated and independently verified. The 2026-08-18 live release is historical and does not satisfy this revision.
+> Curve V2 normative revision: **2026-08-21 VERIFIED LIVE**. Ethereum Sepolia protocol `seedx_sepolia_20260821_22d71686`, deployment start block `11535261`, source bundle `0x22d7168618d2674546aeae149eaec03055cb3fdfa13830ddafacd3a03f8c2a92`, curve commitments `paramsHash=0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a` / `pointsHash=0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62`. The manifest-backed verifier passed 53 critical transaction receipts.
 
 ## Introduction
 
@@ -84,7 +84,7 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 
 1. THE AVM_Curve SHALL 由三段连续函数组成。对绝对 Token Supply `S`：`p0(S) = F_open`，作用于 `[0, x1]`；令 `u = (S - x1) / (x2 - x1)`，则 shoulder 段在 `(x1, x2]` 使用端点归一化函数 `G(u) = [tanh(α × (u - β)) - tanh(-α × β)] / [tanh(α × (1 - β)) - tanh(-α × β)]`，并令 `p1(S) = F_open + K × G(u)`；main curve 段在 `(x2, +∞)` 使用 `p2(S) = m2 × S + b2`。该归一化 SHALL 精确保证 `G(0) = 0`、`G(1) = 1`，且 `p0(x1) = p1(x1)`、`p1(x2) = p2(x2)`；main curve 无设计硬上限，仅受 uint256 与报价计算定义域约束。
 2. Standard Production Curve V2 的模型标识 SHALL 为 `seedx-derived-endpoint-normalized-tanh-v2`。固定产品输入为 `F_open=0.001` 稳定币/Token、`x1=30,000,000 Token`、`x3=S_ref=300,000,000 Token`、`P(x3)=5×F_open`、`rho=m2/m1=96/170`、`α=3.830016096309075`、`β=0.5`。生成器 SHALL 以 `lambda=sqrt(1/(1-rho))` 派生 `x2=lambda×x1`（18 位 Token 下为 `45,470,513.165870116091000250 Token`），再派生 `m1/m2/b1/b2/K/c0`；不得硬编码 `x2=2×x1`，不得强制 `b2=0`，不得把 `x2` 或 `x3` 按项目 `S_open` 横向缩放。main 段在 x3 后沿同一直线无界外推，仅受 uint256 与报价定义域限制。
-3. Standard Production Curve V2 SHALL 由确定性离线生成器生成恰好 513 个点：`0`、`x1`、510 个 `(x1,x2]` shoulder 间隔终点和 `x3`，并由最后一段直线向 x3 以上外推。价格计算使用 1e36 内部定点精度；非负除法采用 deterministic round-half-up，链上不得实时计算 tanh。全部点写入 `ChunkedCurveTable` 后 SHALL finalize，任何后续写入 SHALL 被拒绝。Project 初始化 SHALL 从实际点表计算 `thetaBps=roundHalfUp(F_open×x3×10000/effectiveAreaBetween(0,x3,F_open))`，canonical V2 表必须精确得到 `3482`，不得写成 `3481`。稳定币精度会改变价格整数和 commitments；最终 `paramsHash/pointsHash` 必须由部署 manifest 回填，PREDEPLOYMENT 文档不得复用旧 hash。
+3. Standard Production Curve V2 SHALL 由确定性离线生成器生成恰好 513 个点：`0`、`x1`、510 个 `(x1,x2]` shoulder 间隔终点和 `x3`，并由最后一段直线向 x3 以上外推。价格计算使用 1e36 内部定点精度；非负除法采用 deterministic round-half-up，链上不得实时计算 tanh。全部点写入 `ChunkedCurveTable` 后 SHALL finalize，任何后续写入 SHALL 被拒绝。Project 初始化 SHALL 从实际点表计算 `thetaBps=roundHalfUp(F_open×x3×10000/effectiveAreaBetween(0,x3,F_open))`，canonical V2 表必须精确得到 `3482`，不得写成 `3481`。稳定币精度会改变价格整数和 commitments；任何部署都必须从自身 manifest 读取 `paramsHash/pointsHash`，不得跨稳定币精度或跨部署复用 hash。
 4. THE Curve_Table SHALL 在 `[0, x1]`、`(x1, x2]`、`(x2, +∞)` 全部区间内单调非减，且任意相邻分段点处的相邻价格差非负。
 5. WHEN 调用 `buyCost(S_old, N)`，且同时满足 `N ≥ 1`、`S_old + N ≤ uint256.max` 与数学成本可由 `uint256` 表示，THE AVM_Curve SHALL 返回 `⌈A(S_old + N) − A(S_old)⌉`（向上取整）。
 6. WHEN 调用 `sellReturn(S_old, N)`，且同时满足 `N ≥ 1`、`N ≤ S_old` 与数学返回值可由 `uint256` 表示，THE AVM_Curve SHALL 返回 `⌊A(S_old) − A(S_old − N)⌋`（向下取整）。

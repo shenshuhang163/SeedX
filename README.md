@@ -1,13 +1,38 @@
 # SeedX Curve V2
 
-This branch is the **PREDEPLOYMENT** Curve V2 release candidate. It is not a
-verified live Sepolia release yet. Do not reuse the 2026-08-18 addresses,
-commitments, source hash, start block, transaction evidence, or verifier result
-for this source tree. The final deployment manifest will become the only source
-of those values after deployment and independent verification.
+This source tree is the **VERIFIED LIVE** Curve V2 release deployed to Ethereum
+Sepolia. The canonical release is
+`seedx_sepolia_20260821_22d71686`, deployment start block `11535261`, source
+bundle hash
+`0x22d7168618d2674546aeae149eaec03055cb3fdfa13830ddafacd3a03f8c2a92`.
+[`deployments/sepolia.json`](deployments/sepolia.json) is the authoritative
+deployment and acceptance record.
 
-The authoritative predeployment handoff is
+The authoritative contract handoff is
 [`docs/SeedX_Curve_V2_Contract_Handoff_20260821.md`](docs/SeedX_Curve_V2_Contract_Handoff_20260821.md).
+
+## Verified Sepolia deployment
+
+| Contract | Address |
+| --- | --- |
+| USDGTest (6 decimals) | `0xF3132573De630EB84F4f7C3939AC8Bd08Fd97a89` |
+| CurveTableRegistry | `0x1Fb6159cce1fa86CE20e2e19B13c8f8239677817` |
+| CurveTable | `0x09dD927bCc5D3100EcB3C5c7F8d5239F18C471fe` |
+| SeedXProjectRules | `0xF7ac2f9F69c18568635186CD98a74d8Aa6B8ca8e` |
+| SeedXProject implementation | `0x1E7E7124bf46b5e74f8E0A2E90254EA0769DbD82` |
+| PlatformMultisig | `0x0fC7f12fC5aFCe2C0663dbBE6FE80FAFFA64D16B` |
+| SeedXPlatform | `0x633a8B7668370dC2444162435C58C1534E488943` |
+| Uniswap V4 graduation adapter | `0x315F2BbabF85C4eaE0DD70275f95F35738d4F025` |
+| SeedX Uniswap V4 hook | `0x71409d176a73CED181B4ef2668ea727ca615A200` |
+
+Curve commitments for this 6-decimal stable-token deployment are
+`paramsHash=0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a`
+and
+`pointsHash=0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62`.
+The repository verifier passed all source/runtime/curve/state checks and
+verified 53 critical transaction receipts. Live Curve V2, economic-policy, and
+official-Uniswap-V4 graduation acceptance are all recorded as verified in the
+manifest.
 
 ## Curve V2 release boundary
 
@@ -76,8 +101,8 @@ the final ABI exported from the same source bundle and must also add:
 - reconciliation event `FloorPoolReconciled`;
 - the revised governance ID allowlist and full-supply accounting displays.
 
-Exact tuple order, events, getters, frontend/backend actions, and manifest
-placeholders are documented in the Curve V2 handoff above.
+Exact tuple order, events, getters, frontend/backend actions, and live manifest
+values are documented in the Curve V2 handoff above.
 
 ## Local release checks
 
@@ -91,10 +116,8 @@ npm run build
 node scripts/check-release.js
 ```
 
-These commands are local evidence only. A live release additionally requires a
-fresh Sepolia deployment, a completed Curve V2 manifest, real lifecycle
-acceptance transactions, and the `verify:sepolia` implementation from this same
-source bundle:
+The live release was additionally checked through the deployment, lifecycle,
+independent verifier, and handoff commands from this same source bundle:
 
 ```bash
 npm run deploy:sepolia
@@ -102,13 +125,13 @@ npm run verify:sepolia
 npm run handoff:sepolia
 ```
 
-Do not describe the release as `VERIFIED LIVE` until the manifest-backed checks
-and clean-extraction handoff verification have passed. Deployment addresses,
-hashes, blocks, receipts, and ZIP checksum remain manifest placeholders until
-then.
+`npm run verify:sepolia` passed against the public manifest and 53 critical
+transaction receipts. A delivered handoff ZIP must still be checked against the
+SHA-256 printed by its own build output; that package checksum is not a protocol
+manifest field.
 
-## Historical release
+## Integration source
 
-The previous 2026-08-18 Sepolia handoff remains archived in the repository for
-historical evidence only. It is intentionally excluded from Curve V2 delivery
-packages and must not be used as an integration source.
+Use only this release's manifest, generated integration config, exported ABI,
+and Curve V2 handoff for current Sepolia integration. Archived packages are not
+current address or ABI sources.
