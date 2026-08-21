@@ -520,16 +520,21 @@ function validatePublicAccounts(deploymentAccounts, testAccounts) {
 }
 
 function validateDeploymentRecord(deployment, options = {}) {
-  const { sourceBundleHash, testAccounts } = options;
+  const { sourceBundleHash, testAccounts, allowLocalFork = false } = options;
   if (!deployment || typeof deployment !== "object") {
     fail("Sepolia deployment record is not an object");
   }
-  if (
+  const invalidLiveSepolia =
     deployment.network?.chainId !== SEPOLIA_CHAIN_ID ||
     !/Ethereum Sepolia/i.test(deployment.network?.name || "") ||
     (deployment.network?.forkOfChainId !== null &&
-      deployment.network?.forkOfChainId !== undefined)
-  ) {
+      deployment.network?.forkOfChainId !== undefined);
+  const localFork =
+    allowLocalFork &&
+    deployment.network?.chainId === 31337 &&
+    deployment.network?.forkOfChainId === SEPOLIA_CHAIN_ID &&
+    /Ethereum Sepolia fork/i.test(deployment.network?.name || "");
+  if (invalidLiveSepolia && !localFork) {
     fail("Handoff requires a live Ethereum Sepolia deployment record");
   }
   requireHash(deployment.build?.sourceBundleHash, "build.sourceBundleHash");
@@ -931,6 +936,18 @@ function validateDeploymentRecord(deployment, options = {}) {
   const taxesBefore = (revenue?.taxesBefore || []).map((value) => asBigInt(value));
   const feesAfter = (revenue?.feesAfter || []).map((value) => asBigInt(value));
   const taxesAfter = (revenue?.taxesAfter || []).map((value) => asBigInt(value));
+  const platformFeeShare = (record, label) => {
+    const amount = asBigInt(record?.fee, `${label}.fee`);
+    const split = record?.feeSplit;
+    const floor = amount * asBigInt(split?.floorBps, `${label}.feeSplit.floorBps`) / 10_000n;
+    const node = amount * asBigInt(split?.nodeBps, `${label}.feeSplit.nodeBps`) / 10_000n;
+    const issuer = amount * asBigInt(split?.issuerBps, `${label}.feeSplit.issuerBps`) / 10_000n;
+    return amount - floor - node - issuer;
+  };
+  const expectedRevenueProjectFees =
+    asBigInt(sxsrTrade?.platformClaimableAfter) +
+    platformFeeShare(liveAcceptance?.thetaBuy, "liveAcceptance.thetaBuy") +
+    platformFeeShare(liveAcceptance?.pledgeNeutrality, "liveAcceptance.pledgeNeutrality");
   if (
     !sameAddress(revenue?.proposer, deployment.accounts.owner.address) ||
     !sameAddress(revenue?.approver, deployment.accounts.users[0].address) ||
@@ -946,7 +963,7 @@ function validateDeploymentRecord(deployment, options = {}) {
     feesBefore.length !== 2 ||
     feesBefore.some((amount) => amount <= 0n) ||
     feesBefore[0] !== asBigInt(sxsgTrade?.platformClaimableAfter) ||
-    feesBefore[1] !== asBigInt(sxsrTrade?.platformClaimableAfter) ||
+    feesBefore[1] !== expectedRevenueProjectFees ||
     taxesBefore.length !== 2 ||
     taxesBefore.some((amount) => amount !== 0n) ||
     feesAfter.length !== 2 ||

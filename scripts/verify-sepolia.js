@@ -20,7 +20,12 @@ const {
 
 const { ethers } = hre;
 const ROOT = path.join(__dirname, "..");
-const DEPLOYMENT_PATH = path.join(ROOT, "deployments", "sepolia.json");
+const LOCAL_FORK = process.env.SEEDX_LOCAL_FORK === "1";
+const DEPLOYMENT_PATH = path.join(
+  ROOT,
+  "deployments",
+  LOCAL_FORK ? "sepolia-fork.json" : "sepolia.json"
+);
 
 const POSITION_MANAGER_ABI = [
   "function poolManager() view returns (address)",
@@ -203,6 +208,14 @@ function revertData(error) {
     if (typeof candidate === "string" && /^0x[0-9a-fA-F]+$/.test(candidate)) {
       return candidate;
     }
+    if (
+      candidate &&
+      typeof candidate === "object" &&
+      typeof candidate.data === "string" &&
+      /^0x[0-9a-fA-F]+$/.test(candidate.data)
+    ) {
+      return candidate.data;
+    }
   }
   return null;
 }
@@ -213,11 +226,12 @@ async function main() {
   }
   const deployment = JSON.parse(fs.readFileSync(DEPLOYMENT_PATH, "utf8"));
   const sourceBundleHash = computeSourceBundleHash(ROOT);
-  validateDeploymentRecord(deployment, { sourceBundleHash });
+  validateDeploymentRecord(deployment, { sourceBundleHash, allowLocalFork: LOCAL_FORK });
 
   const network = await ethers.provider.getNetwork();
-  if (network.chainId !== 11155111n) {
-    fail(`Unexpected Sepolia chain id: ${network.chainId}`);
+  const expectedChainId = LOCAL_FORK ? 31337n : 11155111n;
+  if (network.chainId !== expectedChainId) {
+    fail(`Unexpected Sepolia${LOCAL_FORK ? " fork" : ""} chain id: ${network.chainId}`);
   }
 
   const actualCodeHashes = {};

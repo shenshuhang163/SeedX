@@ -22,6 +22,7 @@ const { ethers } = hre;
 const ROOT = path.join(__dirname, "..");
 const ACCOUNT_PATH = path.join(ROOT, "deployments", "sepolia-test-accounts.json");
 const LOCAL_FORK = process.env.SEEDX_LOCAL_FORK === "1";
+const RESUME_LOCAL_FORK = process.env.SEEDX_RESUME_LOCAL_FORK === "1";
 const PROGRESS_PATH = path.join(
   ROOT,
   "deployments",
@@ -51,6 +52,7 @@ const USER_NATIVE_TARGETS = Object.freeze({
 const DEPLOYMENT_GAS_UNITS = 60_000_000n;
 const MIN_REMAINING_GAS_UNITS = 6_000_000n;
 const OWNER_GAS_BUFFER = ethers.parseEther("0.001");
+const MAX_RECOVERY_BLOCK_RANGE = 10_000;
 const FAUCET_TX_HASH = process.env.SEPOLIA_FAUCET_TX_HASH || null;
 const PUBLIC_RPC = "https://ethereum-sepolia-rpc.publicnode.com";
 const OFFICIAL_UNISWAP_V4 = Object.freeze({
@@ -298,7 +300,7 @@ function initializeProgress(network, ownerAddress, sourceBundleHash) {
   };
 
   let restored = null;
-  if (!LOCAL_FORK && fs.existsSync(PROGRESS_PATH)) {
+  if ((!LOCAL_FORK || RESUME_LOCAL_FORK) && fs.existsSync(PROGRESS_PATH)) {
     restored = JSON.parse(fs.readFileSync(PROGRESS_PATH, "utf8"));
     for (const [field, expected] of Object.entries(identity)) {
       if (restored[field] !== expected) {
@@ -326,7 +328,7 @@ function initializeProgress(network, ownerAddress, sourceBundleHash) {
     if (!fs.existsSync(OUTPUT_PATH) || !completedOutputMatches(identity)) {
       progress.status = "in_progress";
       progress.completedAt = null;
-    } else {
+    } else if (!LOCAL_FORK || !RESUME_LOCAL_FORK) {
       return true;
     }
   }
@@ -405,6 +407,70 @@ async function waitFor(label, stepKey, transactionFactory) {
   return record;
 }
 
+async function recoverConfirmedCall(label, stepKey, target, data, fromBlock) {
+  const existing = await restoreStep(stepKey);
+  const targetAddress = ethers.getAddress(target);
+  if (existing) {
+    const transaction = await ethers.provider.getTransaction(existing.txHash);
+    if (
+      !transaction ||
+      !transaction.to ||
+      ethers.getAddress(transaction.to) !== targetAddress ||
+      transaction.data.toLowerCase() !== data.toLowerCase() ||
+      existing.blockNumber < fromBlock
+    ) {
+      throw new Error(`${label} checkpoint transaction does not match the expected call`);
+    }
+    return existing;
+  }
+
+  const latestBlock = await ethers.provider.getBlockNumber();
+  if (latestBlock - fromBlock > MAX_RECOVERY_BLOCK_RANGE) {
+    throw new Error(
+      `${label} recovery range exceeds ${MAX_RECOVERY_BLOCK_RANGE} blocks; verify the transaction manually`
+    );
+  }
+  for (let blockNumber = latestBlock; blockNumber >= fromBlock; blockNumber--) {
+    const block = await ethers.provider.send("eth_getBlockByNumber", [
+      ethers.toQuantity(blockNumber),
+      true
+    ]);
+    for (const transaction of block?.transactions || []) {
+      if (
+        !transaction.to ||
+        ethers.getAddress(transaction.to) !== targetAddress ||
+        transaction.input.toLowerCase() !== data.toLowerCase()
+      ) continue;
+      const receipt = await ethers.provider.getTransactionReceipt(transaction.hash);
+      if (!receipt || receipt.status !== 1) continue;
+      const record = {
+        label,
+        status: "confirmed",
+        txHash: receipt.hash,
+        blockNumber: receipt.blockNumber,
+        gasUsed: receipt.gasUsed.toString()
+      };
+      progress.steps[stepKey] = record;
+      saveProgress();
+      console.log(`${label}: ${receipt.hash} (recovered)`);
+      return record;
+    }
+  }
+  return null;
+}
+
+async function assertNoPendingDeploymentTransaction(signer, label) {
+  const [latestNonce, pendingNonce] = await Promise.all([
+    signer.provider.getTransactionCount(signer.address, "latest"),
+    signer.provider.getTransactionCount(signer.address, "pending")
+  ]);
+  if (pendingNonce !== latestNonce) {
+    throw new Error(
+      `${label} cannot be retried while deployment account nonce ${latestNonce} has a pending transaction`
+    );
+  }
+}
+
 async function deployProductionCurve(registry, owner, paramsHash, curve) {
   const create = await waitFor(
     "Create Sepolia production curve",
@@ -415,29 +481,123 @@ async function deployProductionCurve(registry, owner, paramsHash, curve) {
   const created = parseEvent(createReceipt, registry, "ProductionCurveCreated");
   const curveAddress = created.args.table;
   const table = await ethers.getContractAt("ChunkedCurveTable", curveAddress, owner);
+  if (
+    created.args.paramsHash !== paramsHash ||
+    ethers.getAddress(created.args.builder) !== owner.address ||
+    await table.paramsHash() !== paramsHash ||
+    ethers.getAddress(await table.owner()) !== owner.address ||
+    !(await table.productionTable())
+  ) {
+    throw new Error("Recovered Sepolia production curve identity does not match this release");
+  }
   const appendTransactions = [];
+  let recoveryFromBlock = createReceipt.blockNumber + 1;
   for (let start = 0; start < curve.supplies.length; start += 64) {
     const end = Math.min(start + 64, curve.supplies.length);
-    appendTransactions.push(await waitFor(
-      `Append Sepolia production curve points ${start}-${end - 1}`,
-      `append-sepolia-production-curve-${start}-${end - 1}`,
-      () => table.appendPoints(
-        curve.supplies.slice(start, end),
-        curve.prices.slice(start, end),
+    const label = `Append Sepolia production curve points ${start}-${end - 1}`;
+    const stepKey = `append-sepolia-production-curve-${start}-${end - 1}`;
+    const supplies = curve.supplies.slice(start, end);
+    const prices = curve.prices.slice(start, end);
+    const data = table.interface.encodeFunctionData("appendPoints", [supplies, prices]);
+    const pointCount = Number(await table.pointCount());
+    let append = null;
+    if (pointCount >= end) {
+      append = await recoverConfirmedCall(
+        label,
+        stepKey,
+        curveAddress,
+        data,
+        recoveryFromBlock
+      );
+      if (!append) {
+        throw new Error(`${label} is on chain but its confirmed transaction was not found`);
+      }
+    } else {
+      if (pointCount !== start) {
+        throw new Error(
+          `${label} point-count mismatch: expected ${start}, got ${pointCount}`
+        );
+      }
+      await assertNoPendingDeploymentTransaction(owner, label);
+      append = await waitFor(label, stepKey, () => table.appendPoints(
+        supplies,
+        prices,
         { gasLimit: 4_500_000 }
-      )
-    ));
+      ));
+    }
+    appendTransactions.push(append);
+    recoveryFromBlock = append.blockNumber;
   }
-  const finalize = await waitFor(
-    "Finalize Sepolia production curve",
-    "finalize-sepolia-production-curve",
-    () => table.finalize()
-  );
-  const register = await waitFor(
-    "Register Sepolia production curve",
-    "register-sepolia-production-curve",
-    () => registry.registerProductionCurve(curveAddress)
-  );
+  const finalPointCount = Number(await table.pointCount());
+  if (finalPointCount !== curve.supplies.length) {
+    throw new Error(
+      `Sepolia production curve point-count mismatch before finalization: expected ${curve.supplies.length}, got ${finalPointCount}`
+    );
+  }
+  const finalizeLabel = "Finalize Sepolia production curve";
+  const finalizeStepKey = "finalize-sepolia-production-curve";
+  const finalizeData = table.interface.encodeFunctionData("finalize");
+  let finalize;
+  if (await table.finalized()) {
+    finalize = await recoverConfirmedCall(
+      finalizeLabel,
+      finalizeStepKey,
+      curveAddress,
+      finalizeData,
+      recoveryFromBlock
+    );
+    if (!finalize) {
+      throw new Error(`${finalizeLabel} is on chain but its confirmed transaction was not found`);
+    }
+  } else {
+    await assertNoPendingDeploymentTransaction(owner, finalizeLabel);
+    finalize = await waitFor(finalizeLabel, finalizeStepKey, () => table.finalize());
+  }
+  const finalizedPointsHash = await table.pointsHash();
+  if (finalizedPointsHash !== curve.pointsHash) {
+    throw new Error(
+      `Sepolia production curve pointsHash mismatch before registration: expected ${curve.pointsHash}, got ${finalizedPointsHash}`
+    );
+  }
+  recoveryFromBlock = finalize.blockNumber;
+
+  const registerLabel = "Register Sepolia production curve";
+  const registerStepKey = "register-sepolia-production-curve";
+  const registerData = registry.interface.encodeFunctionData("registerProductionCurve", [
+    curveAddress
+  ]);
+  const registration = await registry.registrations(curveAddress);
+  let register;
+  if (registration.codeHash !== ethers.ZeroHash) {
+    const registered = await registry.isRegistered(
+      curveAddress,
+      paramsHash,
+      curve.pointsHash
+    );
+    if (
+      registration.paramsHash !== paramsHash ||
+      registration.pointsHash !== curve.pointsHash ||
+      !registration.productionTable ||
+      !registered
+    ) {
+      throw new Error("Recovered Sepolia production curve registration is invalid");
+    }
+    register = await recoverConfirmedCall(
+      registerLabel,
+      registerStepKey,
+      await registry.getAddress(),
+      registerData,
+      recoveryFromBlock
+    );
+    if (!register) {
+      throw new Error(`${registerLabel} is on chain but its confirmed transaction was not found`);
+    }
+  } else {
+    await assertNoPendingDeploymentTransaction(owner, registerLabel);
+    register = await waitFor(registerLabel, registerStepKey, () =>
+      registry.registerProductionCurve(curveAddress)
+    );
+  }
   return { table, curveAddress, create, appendTransactions, finalize, register };
 }
 
@@ -749,6 +909,14 @@ function revertData(error) {
     if (typeof candidate === "string" && /^0x[0-9a-fA-F]+$/.test(candidate)) {
       return candidate;
     }
+    if (
+      candidate &&
+      typeof candidate === "object" &&
+      typeof candidate.data === "string" &&
+      /^0x[0-9a-fA-F]+$/.test(candidate.data)
+    ) {
+      return candidate.data;
+    }
   }
   return null;
 }
@@ -794,7 +962,7 @@ async function ensureWallet(account, provider) {
 }
 
 async function prepareLocalFork(accounts) {
-  if (!LOCAL_FORK) return;
+  if (!LOCAL_FORK || RESUME_LOCAL_FORK) return;
   await hre.network.provider.send("hardhat_setBalance", [
     accounts.owner.address,
     ethers.toBeHex(ethers.parseEther("10"))
@@ -827,7 +995,8 @@ async function fundUsers(owner, userAccounts) {
     const stepKey = `fund-native-${account.address.toLowerCase()}`;
     const target = nativeFundingTarget(account);
     const checkpoint = await restoreStep(stepKey);
-    if (checkpoint) {
+    const balance = await owner.provider.getBalance(account.address);
+    if (checkpoint && balance >= target) {
       receipts.push({
         label: account.label,
         address: account.address,
@@ -836,7 +1005,6 @@ async function fundUsers(owner, userAccounts) {
       });
       continue;
     }
-    const balance = await owner.provider.getBalance(account.address);
     if (balance >= target) {
       receipts.push({
         label: account.label,
@@ -848,6 +1016,12 @@ async function fundUsers(owner, userAccounts) {
       continue;
     }
     const amount = target - balance;
+    const refillCount = Object.keys(progress.steps).filter((key) =>
+      key.startsWith(`${stepKey}-refill-`)
+    ).length;
+    const fundingStepKey = checkpoint
+      ? `${stepKey}-refill-${refillCount + 1}`
+      : stepKey;
     receipts.push({
       label: account.label,
       address: account.address,
@@ -855,7 +1029,7 @@ async function fundUsers(owner, userAccounts) {
       amount: amount.toString(),
       ...(await waitFor(
         `Fund ${account.label} with testnet ETH`,
-        stepKey,
+        fundingStepKey,
         () => owner.sendTransaction({ to: account.address, value: amount })
       ))
     });
