@@ -19,6 +19,196 @@ const {
   buildIntegrationConfig
 } = require("../../scripts/generate-sepolia-integration-config");
 const { standardProductionCurve } = require("../../scripts/lib/curve");
+const {
+  validateEconomicPolicy
+} = require("../../scripts/lib/sepolia-handoff");
+
+function buildDistributionEvidenceFixture() {
+  const address = (suffix) => `0x${suffix.toString(16).padStart(40, "0")}`;
+  const hash = (byte) => `0x${byte.repeat(64)}`;
+  const scaleTier = ethers.id("sepolia-script-distribution-fixture");
+  const platform = address(1);
+  const owner = address(2);
+  const nonAdmin = address(3);
+  const sxsn = address(4);
+  const platformInterface = new ethers.Interface([
+    "function setTierEconomicPolicy(bytes32 scaleTier,uint256 buyFeeRate,uint256 sellFeeRate,uint256 profitTaxRate)",
+    "function setTierDistributionPolicy(bytes32 scaleTier,uint16 floorBps,uint16 nodeBps,uint16 issuerBps,uint16 platformBps)",
+    "function createProject((string tokenName,string tokenSymbol,bytes32 scaleTier,uint256 nodeCount,uint256 nodePrice,uint256 maxNodesPerAddress,address altToken,uint256 altTokenPerNode,uint256 minSingleBuy,uint16 feeNodeBps,uint16 feeIssuerBps,uint16 taxNodeBps,uint16 taxIssuerBps,uint256 maxCreationFee,uint64 expectedTierVersion,uint256 deadline) params) returns (address project)"
+  ]);
+  const unauthorizedSelector = ethers.id("Unauthorized()").slice(0, 10);
+  const invalidConfigSelector = ethers.id("InvalidConfig()").slice(0, 10);
+  const economicCalldata = platformInterface.encodeFunctionData(
+    "setTierEconomicPolicy",
+    [
+      scaleTier,
+      ECONOMIC_POLICY.buyFeeRate,
+      ECONOMIC_POLICY.sellFeeRate,
+      ECONOMIC_POLICY.profitTaxRate
+    ]
+  );
+  const distributionCalldata = platformInterface.encodeFunctionData(
+    "setTierDistributionPolicy",
+    [
+      scaleTier,
+      DISTRIBUTION_POLICY.floorBps,
+      DISTRIBUTION_POLICY.nodeBps,
+      DISTRIBUTION_POLICY.issuerBps,
+      DISTRIBUTION_POLICY.platformBps
+    ]
+  );
+  const defaultSplit = {
+    floorBps: 6_000,
+    nodeBps: 2_000,
+    issuerBps: 1_000,
+    platformBps: 1_000
+  };
+  const snapshot = (fee, tax, requested, defaulted) => ({
+    buyFeeRate: ECONOMIC_POLICY.buyFeeRate,
+    sellFeeRate: ECONOMIC_POLICY.sellFeeRate,
+    profitTaxRate: ECONOMIC_POLICY.profitTaxRate,
+    floorAllocationBps: FLOOR_ALLOCATION_BPS,
+    ratchetThresholdBps: RATCHET_THRESHOLD_BPS,
+    fee,
+    tax,
+    requested,
+    defaulted
+  });
+  const customSnapshot = snapshot(
+    { floorBps: 6_000, nodeBps: 1_500, issuerBps: 1_500, platformBps: 1_000 },
+    { floorBps: 6_000, nodeBps: 2_500, issuerBps: 500, platformBps: 1_000 },
+    { feeNodeBps: 1_500, feeIssuerBps: 1_500, taxNodeBps: 2_500, taxIssuerBps: 500 },
+    { fee: false, tax: false }
+  );
+  const sentinelSnapshot = snapshot(
+    defaultSplit,
+    defaultSplit,
+    { feeNodeBps: 0, feeIssuerBps: 0, taxNodeBps: 0, taxIssuerBps: 0 },
+    { fee: true, tax: true }
+  );
+  const explicitDefaultSnapshot = snapshot(
+    defaultSplit,
+    defaultSplit,
+    { feeNodeBps: 2_000, feeIssuerBps: 1_000, taxNodeBps: 2_000, taxIssuerBps: 1_000 },
+    { fee: false, tax: false }
+  );
+  const invalidParams = {
+    tokenName: "SeedX Invalid Split Sum Proof",
+    tokenSymbol: "SXBPS",
+    scaleTier,
+    nodeCount: 150,
+    nodePrice: 200_000_000,
+    maxNodesPerAddress: 150,
+    altToken: ethers.ZeroAddress,
+    altTokenPerNode: 0,
+    minSingleBuy: 1_000_000,
+    feeNodeBps: 1_600,
+    feeIssuerBps: 1_500,
+    taxNodeBps: 2_000,
+    taxIssuerBps: 1_000,
+    maxCreationFee: 100_000_000,
+    expectedTierVersion: 3,
+    deadline: 2_000_000_000
+  };
+  const invalidCalldata = platformInterface.encodeFunctionData("createProject", [invalidParams]);
+  const creation = {
+    status: "confirmed",
+    txHash: hash("4"),
+    blockNumber: 31,
+    gasUsed: "1"
+  };
+  return {
+    params: {
+      scaleTier,
+      tierVersion: 3,
+      tierVersions: { scaleTier: 1, economicPolicy: 2, distributionPolicy: 3 },
+      economicPolicy: ECONOMIC_POLICY,
+      distributionPolicy: DISTRIBUTION_POLICY,
+      projectConfigs: {
+        SXSN: customSnapshot.requested,
+        SXSG: sentinelSnapshot.requested,
+        SXSR: explicitDefaultSnapshot.requested
+      }
+    },
+    accounts: { owner: { address: owner }, users: [{ address: nonAdmin }] },
+    contracts: { seedXPlatform: platform, demoNodeSaleProjectSXSN: sxsn },
+    transactions: {
+      configureEconomicPolicy: { blockNumber: 10 },
+      configureDistributionPolicy: { blockNumber: 20 },
+      createNodeSaleProject: { creation }
+    },
+    verification: {
+      liveAcceptance: {
+        projectPolicies: {
+          SXSN: customSnapshot,
+          SXSG: sentinelSnapshot,
+          SXSR: explicitDefaultSnapshot
+        },
+        nonAdminEconomicPolicyProof: {
+          callType: "eth_call",
+          transactionSent: false,
+          from: nonAdmin,
+          to: platform,
+          blockNumber: 20,
+          blockHash: hash("5"),
+          calldata: economicCalldata,
+          calldataHash: ethers.keccak256(economicCalldata),
+          revertData: unauthorizedSelector,
+          expectedSelector: unauthorizedSelector,
+          scaleTier,
+          attemptedPolicy: {
+            buyFeeRate: ECONOMIC_POLICY.buyFeeRate,
+            sellFeeRate: ECONOMIC_POLICY.sellFeeRate,
+            profitTaxRate: ECONOMIC_POLICY.profitTaxRate
+          }
+        },
+        nonAdminDistributionPolicyProof: {
+          callType: "eth_call",
+          transactionSent: false,
+          from: nonAdmin,
+          to: platform,
+          blockNumber: 20,
+          blockHash: hash("6"),
+          calldata: distributionCalldata,
+          calldataHash: ethers.keccak256(distributionCalldata),
+          revertData: unauthorizedSelector,
+          expectedSelector: unauthorizedSelector,
+          scaleTier,
+          attemptedPolicy: DISTRIBUTION_POLICY
+        },
+        issuerCustomSplitAcceptance: {
+          symbol: "SXSN",
+          project: sxsn,
+          creationTxHash: creation.txHash,
+          creationBlockNumber: creation.blockNumber,
+          requested: customSnapshot.requested,
+          snapshot: customSnapshot
+        },
+        invalidIssuerSplitSumProof: {
+          callType: "eth_call",
+          transactionSent: false,
+          from: owner,
+          to: platform,
+          blockNumber: 30,
+          blockHash: hash("7"),
+          calldata: invalidCalldata,
+          calldataHash: ethers.keccak256(invalidCalldata),
+          revertData: invalidConfigSelector,
+          expectedSelector: invalidConfigSelector,
+          scaleTier,
+          attemptedSplit: {
+            feeNodeBps: 1_600,
+            feeIssuerBps: 1_500,
+            taxNodeBps: 2_000,
+            taxIssuerBps: 1_000
+          },
+          expectedTierVersion: 3,
+          deadline: invalidParams.deadline
+        }
+      }
+    }
+  };
+}
 
 describe("Sepolia V2 release scripts", function () {
   it("pins the exact canonical V2 curve commitments and anchors", function () {
@@ -45,7 +235,7 @@ describe("Sepolia V2 release scripts", function () {
   it("pins the new protocol/checkpoint namespace and fee invariants", function () {
     const sourceHash = `0x${"ab".repeat(32)}`;
     expect(protocolVersionFor(sourceHash)).to.equal("seedx_sepolia_20260822_abababab");
-    expect(PROGRESS_VERSION).to.equal(8);
+    expect(PROGRESS_VERSION).to.equal(9);
     expect(SCALE_TIER_NAME).to.equal("sepolia-uniswap-v4-production-v2");
     expect(FLOOR_ALLOCATION_BPS).to.equal(3_482);
     expect(RATCHET_THRESHOLD_BPS).to.equal(200);
@@ -60,6 +250,14 @@ describe("Sepolia V2 release scripts", function () {
     expect(validateFlexibleSplit(2_000, 1_000)).to.deep.equal({
       nodeBps: 2_000,
       issuerBps: 1_000
+    });
+    expect(validateFlexibleSplit(1_500, 1_500)).to.deep.equal({
+      nodeBps: 1_500,
+      issuerBps: 1_500
+    });
+    expect(validateFlexibleSplit(2_500, 500)).to.deep.equal({
+      nodeBps: 2_500,
+      issuerBps: 500
     });
     expect(() => validateFlexibleSplit(2_000, 999)).to.throw(
       "node + issuer must equal 3000 bps"
@@ -77,15 +275,51 @@ describe("Sepolia V2 release scripts", function () {
         issuerBps: 1_000,
         platformBps: 999
       })
-    ).to.throw("sum to 10000 bps");
+    ).to.throw("floor + platform = 7000 bps and node + issuer = 3000 bps");
     expect(() =>
       validateDistributionPolicy({
-        floorBps: 0,
-        nodeBps: 9_500,
-        issuerBps: 500,
+        floorBps: 7_000,
+        nodeBps: 3_000,
+        issuerBps: 0,
         platformBps: 0
       })
     ).to.throw("LP creator+platform share of at least 1000 bps");
+  });
+
+  it("accepts custom, sentinel, and explicit-default Project split evidence", function () {
+    expect(() => validateEconomicPolicy(buildDistributionEvidenceFixture())).to.not.throw();
+  });
+
+  it("rejects a custom-split acceptance whose frozen snapshot is inconsistent", function () {
+    const deployment = buildDistributionEvidenceFixture();
+    const acceptance = deployment.verification.liveAcceptance.issuerCustomSplitAcceptance;
+    acceptance.snapshot = {
+      ...acceptance.snapshot,
+      fee: { ...acceptance.snapshot.fee, nodeBps: 1_499 }
+    };
+    expect(() => validateEconomicPolicy(deployment)).to.throw(
+      "issuer custom-split acceptance evidence is invalid"
+    );
+  });
+
+  it("rejects invalid-sum evidence whose calldata is not the recorded createProject call", function () {
+    const deployment = buildDistributionEvidenceFixture();
+    const proof = deployment.verification.liveAcceptance.invalidIssuerSplitSumProof;
+    proof.calldata = "0x3d5ad431";
+    proof.calldataHash = ethers.keccak256(proof.calldata);
+    expect(() => validateEconomicPolicy(deployment)).to.throw(
+      "invalid issuer-split proof calldata is not createProject"
+    );
+  });
+
+  it("rejects the removed issuer distribution-override proof field", function () {
+    const deployment = buildDistributionEvidenceFixture();
+    deployment.verification.liveAcceptance.issuerDistributionOverrideProof = {
+      transactionSent: false
+    };
+    expect(() => validateEconomicPolicy(deployment)).to.throw(
+      "Legacy issuer distribution-override rejection evidence must not be retained"
+    );
   });
 
   it("finds a bounded live buy that exercises the theta allocation branch", async function () {
@@ -193,10 +427,10 @@ describe("Sepolia V2 release scripts", function () {
         altToken: ethers.ZeroAddress,
         altTokenPerNode: 0,
         minSingleBuy: stableUnit,
-        feeNodeBps: DISTRIBUTION_POLICY.nodeBps,
-        feeIssuerBps: DISTRIBUTION_POLICY.issuerBps,
-        taxNodeBps: DISTRIBUTION_POLICY.nodeBps,
-        taxIssuerBps: DISTRIBUTION_POLICY.issuerBps,
+        feeNodeBps: 1_500,
+        feeIssuerBps: 1_500,
+        taxNodeBps: 2_500,
+        taxIssuerBps: 500,
         maxCreationFee: 100n * stableUnit,
         expectedTierVersion: 3,
         deadline: 2_000_000_000
@@ -211,15 +445,41 @@ describe("Sepolia V2 release scripts", function () {
 
   it("exports the V2 economic policy and acceptance fields to integration config", function () {
     const address = (suffix) => `0x${suffix.toString(16).padStart(40, "0")}`;
-    const projectPolicy = {
+    const projectPolicy = (fee, tax, requested, defaulted) => ({
       buyFeeRate: 30_000,
       sellFeeRate: 50_000,
       profitTaxRate: 200_000,
       floorAllocationBps: 3_482,
       ratchetThresholdBps: 200,
-      fee: { floorBps: 6_000, nodeBps: 2_000, issuerBps: 1_000, platformBps: 1_000 },
-      tax: { floorBps: 6_000, nodeBps: 2_000, issuerBps: 1_000, platformBps: 1_000 }
+      fee,
+      tax,
+      requested,
+      defaulted
+    });
+    const defaultSplit = {
+      floorBps: 6_000,
+      nodeBps: 2_000,
+      issuerBps: 1_000,
+      platformBps: 1_000
     };
+    const customProjectPolicy = projectPolicy(
+      { floorBps: 6_000, nodeBps: 1_500, issuerBps: 1_500, platformBps: 1_000 },
+      { floorBps: 6_000, nodeBps: 2_500, issuerBps: 500, platformBps: 1_000 },
+      { feeNodeBps: 1_500, feeIssuerBps: 1_500, taxNodeBps: 2_500, taxIssuerBps: 500 },
+      { fee: false, tax: false }
+    );
+    const sentinelProjectPolicy = projectPolicy(
+      defaultSplit,
+      defaultSplit,
+      { feeNodeBps: 0, feeIssuerBps: 0, taxNodeBps: 0, taxIssuerBps: 0 },
+      { fee: true, tax: true }
+    );
+    const explicitDefaultProjectPolicy = projectPolicy(
+      defaultSplit,
+      defaultSplit,
+      { feeNodeBps: 2_000, feeIssuerBps: 1_000, taxNodeBps: 2_000, taxIssuerBps: 1_000 },
+      { fee: false, tax: false }
+    );
     const deployment = {
       protocolVersion: "seedx_sepolia_20260822_deadbeef",
       build: { sourceBundleHash: `0x${"de".repeat(32)}` },
@@ -291,9 +551,33 @@ describe("Sepolia V2 release scripts", function () {
         nodeSubscriber: address(92),
         revenueNodeSubscriber: address(93),
         projectConfigs: {
-          SXSN: { nodeCount: 100, nodePrice: "300000000", maxNodesPerAddress: 100 },
-          SXSG: { nodeCount: 150, nodePrice: "200000000", maxNodesPerAddress: 150 },
-          SXSR: { nodeCount: 200, nodePrice: "150000000", maxNodesPerAddress: 200 }
+          SXSN: {
+            nodeCount: 100,
+            nodePrice: "300000000",
+            maxNodesPerAddress: 100,
+            feeNodeBps: 1_500,
+            feeIssuerBps: 1_500,
+            taxNodeBps: 2_500,
+            taxIssuerBps: 500
+          },
+          SXSG: {
+            nodeCount: 150,
+            nodePrice: "200000000",
+            maxNodesPerAddress: 150,
+            feeNodeBps: 0,
+            feeIssuerBps: 0,
+            taxNodeBps: 0,
+            taxIssuerBps: 0
+          },
+          SXSR: {
+            nodeCount: 200,
+            nodePrice: "150000000",
+            maxNodesPerAddress: 200,
+            feeNodeBps: 2_000,
+            feeIssuerBps: 1_000,
+            taxNodeBps: 2_000,
+            taxIssuerBps: 1_000
+          }
         }
       },
       verification: {
@@ -303,7 +587,11 @@ describe("Sepolia V2 release scripts", function () {
             DISTRIBUTION_GOVERNANCE_LOCAL_TEST_EVIDENCE
         },
         liveAcceptance: {
-          projectPolicies: { SXSN: projectPolicy, SXSG: projectPolicy, SXSR: projectPolicy },
+          projectPolicies: {
+            SXSN: customProjectPolicy,
+            SXSG: sentinelProjectPolicy,
+            SXSR: explicitDefaultProjectPolicy
+          },
           sxsrTrade: { cashIn: "1000000000" },
           platformRevenueBatch: {
             claims: [{ project: address(11) }],
@@ -323,13 +611,25 @@ describe("Sepolia V2 release scripts", function () {
           },
           nonAdminEconomicPolicyProof: { transactionSent: false },
           nonAdminDistributionPolicyProof: { transactionSent: false },
-          issuerDistributionOverrideProof: { transactionSent: false }
+          issuerCustomSplitAcceptance: {
+            symbol: "SXSN",
+            project: address(10),
+            requested: customProjectPolicy.requested,
+            snapshot: customProjectPolicy
+          },
+          invalidIssuerSplitSumProof: { transactionSent: false }
         }
       },
       graduationVerification: { poolId: `0x${"41".repeat(32)}`, tokenId: "1" }
     };
 
     const config = buildIntegrationConfig(deployment);
+    expect(config.abiCompatibility).to.deep.include({
+      relativeToPreviousSepoliaRelease: "unchanged",
+      platformSchemaChanged: false,
+      projectSchemaChanged: false,
+      createProjectSelector: "0xb64640a7"
+    });
     expect(config.scaleTier.version).to.equal(3);
     expect(config.scaleTier.versions.distributionPolicy).to.equal(3);
     expect(config.scaleTier.economicPolicy.buyFeeRate).to.equal(30_000);
@@ -337,6 +637,19 @@ describe("Sepolia V2 release scripts", function () {
     expect(config.scaleTier.distributionPolicySetter).to.equal(
       "setTierDistributionPolicy(bytes32,uint16,uint16,uint16,uint16)"
     );
+    expect(config.scaleTier.creatorSplitRules.fee).to.deep.include({
+      explicitNodeIssuerTotalBps: 3_000,
+      graduationLpSafetyRequired: true,
+      normalizedCreatorPlusPlatformMinBps: 1_000
+    });
+    expect(config.scaleTier.creatorSplitRules.fee.zeroPlatformExample).to.deep.equal({
+      maxNodeBps: 2_700,
+      minIssuerBps: 300
+    });
+    expect(config.scaleTier.creatorSplitRules.tax).to.deep.include({
+      explicitNodeIssuerTotalBps: 3_000,
+      graduationLpSafetyRequired: false
+    });
     expect(config.curve.productionTable).to.equal(true);
     expect(config.curve.floorAllocationBps).to.equal(3_482);
     expect(config.contracts).not.to.have.property("ratchetAcceptanceHarness");
@@ -351,6 +664,10 @@ describe("Sepolia V2 release scripts", function () {
     );
     expect(config.projectGovernance.paramIds[4]).to.equal("fee.floorBps");
     expect(config.projectGovernance.paramIds[9]).to.equal("tax.platformBps");
+    expect(config.projects.nodeSale.economicPolicy.fee.nodeBps).to.equal(1_500);
+    expect(config.projects.nodeSale.economicPolicy.tax.nodeBps).to.equal(2_500);
+    expect(config.curveV2Acceptance.issuerCustomSplitAcceptance.symbol).to.equal("SXSN");
+    expect(config.curveV2Acceptance.invalidIssuerSplitSumProof.transactionSent).to.equal(false);
     expect(config.projects.revenueAcceptance.economicPolicy.fee.floorBps).to.equal(6_000);
   });
 });

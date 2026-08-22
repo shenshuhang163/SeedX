@@ -479,11 +479,14 @@ contract SeedXPlatform {
 
         TierEconomicPolicy memory policy = tierEconomicPolicy(params.scaleTier);
         TierDistributionPolicy memory distribution = tierDistributionPolicy(params.scaleTier);
-        _validateDistributionAcknowledgement(
+        (uint16 feeNodeBps, uint16 feeIssuerBps) = _resolveProjectSplit(
             params.feeNodeBps, params.feeIssuerBps, distribution.nodeBps, distribution.issuerBps
         );
-        _validateDistributionAcknowledgement(
+        (uint16 taxNodeBps, uint16 taxIssuerBps) = _resolveProjectSplit(
             params.taxNodeBps, params.taxIssuerBps, distribution.nodeBps, distribution.issuerBps
+        );
+        _validateTierDistributionPolicy(
+            distribution.floorBps, feeNodeBps, feeIssuerBps, distribution.platformBps
         );
 
         SeedXProjectRules.ProjectConfig memory config = SeedXProjectRules.ProjectConfig({
@@ -513,12 +516,12 @@ contract SeedXPlatform {
             profitTaxRate: policy.profitTaxRate,
             minSingleBuy: params.minSingleBuy,
             feeFloorBps: distribution.floorBps,
-            feeNodeBps: distribution.nodeBps,
-            feeIssuerBps: distribution.issuerBps,
+            feeNodeBps: feeNodeBps,
+            feeIssuerBps: feeIssuerBps,
             feePlatformBps: distribution.platformBps,
             taxFloorBps: distribution.floorBps,
-            taxNodeBps: distribution.nodeBps,
-            taxIssuerBps: distribution.issuerBps,
+            taxNodeBps: taxNodeBps,
+            taxIssuerBps: taxIssuerBps,
             taxPlatformBps: distribution.platformBps,
             curveParamsHash: tier.curveParamsHash
         });
@@ -595,7 +598,10 @@ contract SeedXPlatform {
         uint16 issuerBps,
         uint16 platformBps
     ) internal pure {
-        if (uint256(floorBps) + nodeBps + issuerBps + platformBps != BPS_DENOMINATOR) {
+        if (
+            uint256(floorBps) + platformBps != BPS_DENOMINATOR - FLEXIBLE_SPLIT_BPS
+                || uint256(nodeBps) + issuerBps != FLEXIBLE_SPLIT_BPS
+        ) {
             revert InvalidConfig();
         }
 
@@ -605,17 +611,19 @@ contract SeedXPlatform {
         if (BPS_DENOMINATOR - lpNodeBps < 1_000) revert InvalidConfig();
     }
 
-    function _validateDistributionAcknowledgement(
+    function _resolveProjectSplit(
         uint16 nodeBps,
         uint16 issuerBps,
-        uint16 expectedNodeBps,
-        uint16 expectedIssuerBps
+        uint16 defaultNodeBps,
+        uint16 defaultIssuerBps
     )
         internal
         pure
+        returns (uint16 resolvedNodeBps, uint16 resolvedIssuerBps)
     {
-        if (nodeBps == 0 && issuerBps == 0) return;
-        if (nodeBps != expectedNodeBps || issuerBps != expectedIssuerBps) revert InvalidConfig();
+        if (nodeBps == 0 && issuerBps == 0) return (defaultNodeBps, defaultIssuerBps);
+        if (uint256(nodeBps) + issuerBps != FLEXIBLE_SPLIT_BPS) revert InvalidConfig();
+        return (nodeBps, issuerBps);
     }
 
     function _validateLaunchFeasibility(

@@ -7,7 +7,7 @@ const {
 
 const RELEASE_DATE = "20260822";
 const PROTOCOL_PREFIX = `seedx_sepolia_${RELEASE_DATE}_`;
-const PROGRESS_VERSION = 8;
+const PROGRESS_VERSION = 9;
 const SCALE_TIER_NAME = "sepolia-uniswap-v4-production-v2";
 const CURVE_MODEL = "seedx-derived-endpoint-normalized-tanh-v2";
 const TOKEN_UNIT = 10n ** 18n;
@@ -125,18 +125,25 @@ function validateDistributionPolicy(policy, label = "distribution policy") {
   const values = ["floorBps", "nodeBps", "issuerBps", "platformBps"].map((key) =>
     Number(policy?.[key])
   );
+  if (
+    values.some((value) => !Number.isInteger(value) || value < 0 || value > 10_000) ||
+    values[0] + values[3] !== 10_000 - ECONOMIC_POLICY.flexibleBps ||
+    values[1] + values[2] !== ECONOMIC_POLICY.flexibleBps
+  ) {
+    throw new Error(
+      `${label} must satisfy floor + platform = 7000 bps and node + issuer = 3000 bps`
+    );
+  }
   const nonFloorBps = values[1] + values[2] + values[3];
   const lpNodeBps = nonFloorBps === 0
     ? 10_000
     : Math.floor(values[1] * 10_000 / nonFloorBps);
   if (
-    values.some((value) => !Number.isInteger(value) || value < 0 || value > 10_000) ||
-    values.reduce((sum, value) => sum + value, 0) !== 10_000 ||
     nonFloorBps === 0 ||
     10_000 - lpNodeBps < 1_000
   ) {
     throw new Error(
-      `${label} must sum to 10000 bps and derive an LP creator+platform share of at least 1000 bps`
+      `${label} must derive an LP creator+platform share of at least 1000 bps`
     );
   }
   return {

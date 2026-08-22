@@ -114,16 +114,16 @@ This is a source and ABI handoff for the next SeedX deployment. It is **not** a 
 4. \`maxNodesPerAddress\` is supplied at Project creation, must be in \`[1, nodeCount]\`, and is frozen in the Project.
 5. Platform revenue can be collected from up to 32 Projects in one existing-multisig proposal by self-calling \`batchClaimPlatformRevenue(...)\`.
 6. The canonical V2 curve is the exact 513-point derived-endpoint model; Projects derive \`floorAllocationBps=3482\` and default \`ratchetThresholdBps=200\` from the frozen release rules.
-7. The Platform admin owns each Tier's \`3% / 5% / 20%\` buy-fee, sell-fee and profit-tax policy and its four-way fee/tax distribution. The default distribution is floor \`60%\`, node \`20%\`, issuer \`10%\`, platform \`10%\`; all four values are admin-configurable for future Projects and must sum to 100%. Creator node/issuer tuple fields are acknowledgement-only (\`0/0\` or exact Tier values), not overrides.
+7. The Platform admin owns each Tier's \`3% / 5% / 20%\` buy-fee, sell-fee and profit-tax policy and its four-way fee/tax distribution. The default distribution is floor \`60%\`, node \`20%\`, issuer \`10%\`, platform \`10%\`; admin updates must keep \`floor + platform = 70%\` and \`node + issuer = 30%\`. For each fee/tax pair, creator node/issuer tuple fields may be \`0/0\` to use Tier defaults or an explicit pair totaling 30%; floor/platform always come from the Tier policy. An explicit fee pair must also keep normalized graduation-LP creator+platform at least 10%; tax has no LP-derived constraint. For example, when Tier platform is 0, fee requires node at most 2700 bps and issuer at least 300 bps.
 8. The floor ratchet skips an unaffordable candidate without reverting the trade. Pledge debt is included in the accounted floor pool and full unpledge converts debt back to cash neutrally.
 9. Every acceptance trade proves post-state I2/I3/I4. A non-zero sell-side floor-pool reclassification is observable through \`FloorPoolReconciled(excess)\`; no fixed numerical excess cap is assumed.
 10. Project governance adjusts fee floor/issuer/platform with param IDs \`4/5/6\` and tax floor/issuer/platform with \`7/8/9\`; node is derived as the residual. The existing 20% adjustment rule applies to both the target and derived node at proposal creation and execution. Param IDs \`10/11/12\` are unchanged.
 
-The \`createProject\` selector remains \`0xb64640a7\`, but the Platform ABI is additive: integrations that administer Tier distribution must consume the new setter/getter/event. Address-only replacement is sufficient only for clients that do not use the new admin or governance functionality.
+Relative to the immediately preceding Sepolia release, Platform and Project ABI schemas are unchanged: \`createProject\` remains \`0xb64640a7\`, the distribution setter/getter/event schemas are identical, and Project selectors are unchanged. The release changes creator-parameter semantics, deployment addresses, source hash and generated config; consumers should still use the packaged ABI and must not mix artifacts from different releases.
 
 ## Deployment boundary
 
-This ABI-breaking release requires fresh deployments of the Registry/production CurveTable, SeedXProjectRules, SeedXProject implementation, PlatformMultisig and SeedXPlatform. The Platform constructor also creates the matching Adapter/Hook. Existing Projects remain bound to their old implementation, curve and payout multisig.
+This behavior/source release requires fresh deployments of the Registry/production CurveTable, SeedXProjectRules, SeedXProject implementation, PlatformMultisig and SeedXPlatform despite the unchanged ABI. The Platform constructor also creates the matching Adapter/Hook. Existing Projects remain bound to their old implementation, curve and payout multisig.
 
 Do not reuse the historical \`deployments/sepolia.json\` as evidence for this source bundle. After deployment, regenerate the deployment manifest, integration config and live-chain handoff, then run the chain verifier.
 
@@ -187,6 +187,25 @@ function main() {
       nodeBps: 2_000,
       issuerBps: 1_000,
       platformBps: 1_000,
+      floorPlusPlatformBps: 7_000,
+      nodePlusIssuerBps: 3_000,
+      creatorSplitRules: {
+        fee: {
+          zeroPairUsesTierDefaults: true,
+          explicitNodeIssuerTotalBps: 3_000,
+          graduationLpSafetyRequired: true,
+          normalizedCreatorPlusPlatformMinBps: 1_000,
+          exactSafetyCheck:
+            "10000 - floor(nodeBps * 10000 / (nodeBps + issuerBps + tierPlatformBps)) >= 1000",
+          zeroPlatformMaxNodeBps: 2_700,
+          zeroPlatformMinIssuerBps: 300
+        },
+        tax: {
+          zeroPairUsesTierDefaults: true,
+          explicitNodeIssuerTotalBps: 3_000,
+          graduationLpSafetyRequired: false
+        }
+      },
       setter: "setTierDistributionPolicy(bytes32,uint16,uint16,uint16,uint16)",
       getter: "tierDistributionPolicy(bytes32)",
       setterSelector: "0x3d5ad431",

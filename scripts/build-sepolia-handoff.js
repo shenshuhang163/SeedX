@@ -170,13 +170,13 @@ Every Project must raise exactly 30,000 stable-token units in its node sale: \`n
 
 Platform fee and tax revenue can be claimed across up to 32 Projects in one existing-multisig proposal by self-calling \`PlatformMultisig.batchClaimPlatformRevenue(...)\`.
 
-The Platform admin owns both policies snapshotted by each new Project: buy fee \`3%\`, sell fee \`5%\`, profit tax \`20%\`, and the default fee/tax distribution \`floor 60% / node 20% / issuer 10% / platform 10%\`. The four distribution values are Tier-admin configurable for future Projects and must sum to 100%. The legacy node/issuer fields in \`CreateProjectParams\` are acknowledgement-only: each pair must be \`0/0\` or exactly match the current Tier, so an issuer cannot override the policy.
+The Platform admin owns both policies snapshotted by each new Project: buy fee \`3%\`, sell fee \`5%\`, profit tax \`20%\`, and the default fee/tax distribution \`floor 60% / node 20% / issuer 10% / platform 10%\`. The four Tier distribution values are admin-configurable for future Projects, with \`floor + platform = 70%\` and \`node + issuer = 30%\`. For each fee/tax pair, an issuer may submit \`0/0\` to use the Tier node/issuer defaults or an explicit node/issuer split totaling 30%; floor/platform always come from the Tier policy. An explicit fee pair must additionally keep normalized graduation-LP creator+platform at least 10%; tax only requires the 30% sum. If Tier platform is 0, for example, fee requires node at most 2700 bps and issuer at least 300 bps.
 
 Project governance may later adjust fee floor/issuer/platform through param IDs \`4/5/6\` and tax floor/issuer/platform through \`7/8/9\`; node is always derived as the residual to 100%. Both the targeted value and derived node value must satisfy the existing 20% per-proposal adjustment bound, including execution-time revalidation after the timelock. Param IDs \`10/11/12\` retain their previous LP-fee and ratchet meanings.
 
 ## Integration impact
 
-The \`createProject\` selector remains \`0xb64640a7\`, and ordinary Project read/trade selectors are unchanged. The Platform ABI is nevertheless additive: admin integrations must include \`setTierDistributionPolicy(bytes32,uint16,uint16,uint16,uint16)\`, \`tierDistributionPolicy(bytes32)\` and \`TierDistributionPolicyUpdated\`. Governance UIs/backends must use the new param-ID mapping above. Therefore address replacement alone is sufficient only for clients that never administer Tier distribution or construct governance proposals; the packaged ABI and \`config/sepolia-integration.json\` are authoritative.
+Relative to the immediately preceding Sepolia release, the packaged Platform and Project ABI schemas are unchanged: \`createProject\` remains \`0xb64640a7\`, the distribution setter/getter/event schemas are identical, and ordinary Project selectors are unchanged. This release changes creator-parameter semantics, contract addresses, source hash and integration config, so consumers must still switch to the packaged addresses/config and should replace local ABI copies with the packaged ABI to avoid version mixing.
 
 ## Live acceptance evidence
 
@@ -188,7 +188,8 @@ The \`createProject\` selector remains \`0xb64640a7\`, and ordinary Project read
 - Owner submitted one PlatformMultisig self-call and UserA supplied the threshold approval. The same execution claimed both Projects' platform fees, cleared both fee claimables at that block, and increased the Multisig USDGTest balance by the exact claimed sum.
 - A non-\`30,000\` node raise is recorded as a reproducible historical \`eth_call\` rejection; no reverting transaction was broadcast.
 - A non-admin Tier economic-policy update is recorded as a reproducible historical \`eth_call\` rejection; no reverting transaction was broadcast.
-- A non-admin Tier distribution-policy update and an issuer attempt to override the Tier distribution during Project creation are each recorded as reproducible historical \`eth_call\` rejections; no reverting transaction was broadcast.
+- A non-admin Tier distribution-policy update and an issuer node/issuer pair whose sum is not 30% are each recorded as reproducible historical \`eth_call\` rejections; no reverting transaction was broadcast.
+- SXSN was successfully created with issuer-selected fee \`15% / 15%\` and tax \`25% / 5%\` node/issuer splits, and its frozen four-way Project snapshot is recorded. SXSG proves the \`0/0\` Tier-default path; SXSR proves the explicit-default path.
 - Distribution governance param IDs, residual-node derivation, 20% target/node bounds and execution-time revalidation are pinned to the packaged local contract test evidence.
 - The real Projects expose the frozen 2% ratchet configuration and preserve I2/I3/I4 through live trades. Deterministic \`FloorRatchet\` success/skip boundary coverage is provided by the packaged local contract tests, not by live-chain receipts.
 - SXSR records a buy where the derived theta allocation is strictly greater than the new-token floor commitment, proving the \`3482 bps\` curve allocation path is active.

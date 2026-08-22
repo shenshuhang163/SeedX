@@ -184,12 +184,12 @@ async function deployCustomSplitAccountingFixture() {
   return deployAccountingFixture({
     feeFloorBps: 5500,
     feeNodeBps: 2500,
-    feeIssuerBps: 1500,
-    feePlatformBps: 500,
+    feeIssuerBps: 500,
+    feePlatformBps: 1500,
     taxFloorBps: 5500,
     taxNodeBps: 2500,
-    taxIssuerBps: 1500,
-    taxPlatformBps: 500
+    taxIssuerBps: 500,
+    taxPlatformBps: 1500
   });
 }
 
@@ -388,7 +388,7 @@ describe("SeedXProject production accounting", function () {
     const fee = buyEvent.args.fee;
     const feeFloor = fee * 5500n / 10_000n;
     const feeNode = fee * 2500n / 10_000n;
-    const feeIssuer = fee * 1500n / 10_000n;
+    const feeIssuer = fee * 500n / 10_000n;
     const feePlatform = fee - feeFloor - feeNode - feeIssuer;
     expect(await project.claimableFees(issuer.address)).to.equal(issuerFeesBefore + feeIssuer);
     expect(await project.claimableFees(platform.address)).to.equal(platformFeesBefore + feePlatform);
@@ -402,7 +402,7 @@ describe("SeedXProject production accounting", function () {
     const tax = taxEvent.args.tax;
     const taxFloor = tax * 5500n / 10_000n;
     const taxNode = tax * 2500n / 10_000n;
-    const taxIssuer = tax * 1500n / 10_000n;
+    const taxIssuer = tax * 500n / 10_000n;
     expect(taxEvent.args.floorPart).to.equal(taxFloor);
     expect(taxEvent.args.nodePart).to.equal(taxNode);
     expect(taxEvent.args.issuerPart).to.equal(taxIssuer);

@@ -16,7 +16,8 @@ const {
   SCALE_TIER_NAME,
   canonicalCurve,
   protocolVersionFor,
-  validateDistributionPolicy
+  validateDistributionPolicy,
+  validateFlexibleSplit
 } = require("./lib/sepolia-v2");
 
 const { ethers } = hre;
@@ -73,19 +74,19 @@ const PROJECT_CONFIGS = Object.freeze({
     nodeCount: 100,
     nodePrice: "300",
     maxNodesPerAddress: 100,
-    feeNodeBps: 0,
-    feeIssuerBps: 0,
-    taxNodeBps: 0,
-    taxIssuerBps: 0
+    feeNodeBps: 1_500,
+    feeIssuerBps: 1_500,
+    taxNodeBps: 2_500,
+    taxIssuerBps: 500
   }),
   SXSG: Object.freeze({
     nodeCount: 150,
     nodePrice: "200",
     maxNodesPerAddress: 150,
-    feeNodeBps: 2_000,
-    feeIssuerBps: 1_000,
-    taxNodeBps: 2_000,
-    taxIssuerBps: 1_000
+    feeNodeBps: 0,
+    feeIssuerBps: 0,
+    taxNodeBps: 0,
+    taxIssuerBps: 0
   }),
   SXSR: Object.freeze({
     nodeCount: 200,
@@ -117,15 +118,12 @@ function ceilRate(amount, rate) {
 async function projectEconomicPolicy(project, requested, symbol) {
   const distribution = validateDistributionPolicy(DISTRIBUTION_POLICY);
   const isSentinel = (nodeBps, issuerBps) => Number(nodeBps) === 0 && Number(issuerBps) === 0;
-  const isAcknowledged = (nodeBps, issuerBps) =>
-    isSentinel(nodeBps, issuerBps) ||
-    (Number(nodeBps) === distribution.nodeBps && Number(issuerBps) === distribution.issuerBps);
-  if (
-    !isAcknowledged(requested.feeNodeBps, requested.feeIssuerBps) ||
-    !isAcknowledged(requested.taxNodeBps, requested.taxIssuerBps)
-  ) {
-    throw new Error(`${symbol} creation split does not acknowledge the Tier distribution policy`);
-  }
+  const resolveSplit = (nodeBps, issuerBps, label) =>
+    isSentinel(nodeBps, issuerBps)
+      ? { nodeBps: distribution.nodeBps, issuerBps: distribution.issuerBps }
+      : validateFlexibleSplit(nodeBps, issuerBps, `${symbol} ${label}`);
+  const expectedFee = resolveSplit(requested.feeNodeBps, requested.feeIssuerBps, "fee split");
+  const expectedTax = resolveSplit(requested.taxNodeBps, requested.taxIssuerBps, "tax split");
   const taxPolicy = await project.taxPolicy();
   const snapshot = {
     buyFeeRate: Number(await project.buyFeeRate()),
@@ -163,12 +161,12 @@ async function projectEconomicPolicy(project, requested, symbol) {
     snapshot.floorAllocationBps !== FLOOR_ALLOCATION_BPS ||
     snapshot.ratchetThresholdBps !== RATCHET_THRESHOLD_BPS ||
     snapshot.fee.floorBps !== distribution.floorBps ||
-    snapshot.fee.nodeBps !== distribution.nodeBps ||
-    snapshot.fee.issuerBps !== distribution.issuerBps ||
+    snapshot.fee.nodeBps !== expectedFee.nodeBps ||
+    snapshot.fee.issuerBps !== expectedFee.issuerBps ||
     snapshot.fee.platformBps !== distribution.platformBps ||
     snapshot.tax.floorBps !== distribution.floorBps ||
-    snapshot.tax.nodeBps !== distribution.nodeBps ||
-    snapshot.tax.issuerBps !== distribution.issuerBps ||
+    snapshot.tax.nodeBps !== expectedTax.nodeBps ||
+    snapshot.tax.issuerBps !== expectedTax.issuerBps ||
     snapshot.tax.platformBps !== distribution.platformBps
   ) {
     throw new Error(`${symbol} economic policy does not match its frozen V2 configuration`);
@@ -1303,16 +1301,16 @@ async function proveNonAdminDistributionPolicyRejected(platform, nonAdmin, scale
   return proof;
 }
 
-async function proveIssuerDistributionOverrideRejected(platform, issuer, scaleTier, creationFee) {
+async function proveInvalidIssuerSplitSumRejected(platform, issuer, scaleTier, creationFee) {
   progress.liveAcceptance ||= {};
-  if (progress.liveAcceptance.issuerDistributionOverrideProof) {
-    return progress.liveAcceptance.issuerDistributionOverrideProof;
+  if (progress.liveAcceptance.invalidIssuerSplitSumProof) {
+    return progress.liveAcceptance.invalidIssuerSplitSumProof;
   }
 
   const latest = await issuer.provider.getBlock("latest");
   const params = {
-    tokenName: "SeedX Distribution Override Proof",
-    tokenSymbol: "SXOVR",
+    tokenName: "SeedX Invalid Split Sum Proof",
+    tokenSymbol: "SXBPS",
     scaleTier,
     nodeCount: 150,
     nodePrice: usd6("200"),
@@ -1320,8 +1318,8 @@ async function proveIssuerDistributionOverrideRejected(platform, issuer, scaleTi
     altToken: ethers.ZeroAddress,
     altTokenPerNode: 0,
     minSingleBuy: usd6("1"),
-    feeNodeBps: DISTRIBUTION_POLICY.nodeBps - 100,
-    feeIssuerBps: DISTRIBUTION_POLICY.issuerBps + 100,
+    feeNodeBps: 1_600,
+    feeIssuerBps: 1_500,
     taxNodeBps: DISTRIBUTION_POLICY.nodeBps,
     taxIssuerBps: DISTRIBUTION_POLICY.issuerBps,
     maxCreationFee: creationFee,
@@ -1342,7 +1340,7 @@ async function proveIssuerDistributionOverrideRejected(platform, issuer, scaleTi
   }
   const expectedSelector = platform.interface.getError("InvalidConfig").selector;
   if (!rejection || rejection.slice(0, 10).toLowerCase() !== expectedSelector.toLowerCase()) {
-    throw new Error("Issuer distribution override was not rejected with InvalidConfig");
+    throw new Error("Issuer split whose node + issuer sum is not 3000 was not rejected");
   }
 
   const proof = {
@@ -1357,7 +1355,7 @@ async function proveIssuerDistributionOverrideRejected(platform, issuer, scaleTi
     revertData: rejection,
     expectedSelector,
     scaleTier,
-    attemptedAcknowledgement: {
+    attemptedSplit: {
       feeNodeBps: params.feeNodeBps,
       feeIssuerBps: params.feeIssuerBps,
       taxNodeBps: params.taxNodeBps,
@@ -1366,7 +1364,7 @@ async function proveIssuerDistributionOverrideRejected(platform, issuer, scaleTi
     expectedTierVersion: params.expectedTierVersion,
     deadline: params.deadline
   };
-  progress.liveAcceptance.issuerDistributionOverrideProof = proof;
+  progress.liveAcceptance.invalidIssuerSplitSumProof = proof;
   saveProgress();
   return proof;
 }
@@ -2430,7 +2428,7 @@ async function main() {
     users[0],
     scaleTier
   );
-  const issuerDistributionOverrideProof = await proveIssuerDistributionOverrideRejected(
+  const invalidIssuerSplitSumProof = await proveInvalidIssuerSplitSumRejected(
     platformContract,
     owner,
     scaleTier,
@@ -2493,6 +2491,19 @@ async function main() {
     SXSN: await projectEconomicPolicy(nodeSale, PROJECT_CONFIGS.SXSN, "SXSN"),
     SXSG: await projectEconomicPolicy(trading, PROJECT_CONFIGS.SXSG, "SXSG"),
     SXSR: await projectEconomicPolicy(revenue, PROJECT_CONFIGS.SXSR, "SXSR")
+  };
+  const issuerCustomSplitAcceptance = {
+    symbol: "SXSN",
+    project: nodeSaleProject.address,
+    creationTxHash: nodeSaleProject.creation.txHash,
+    creationBlockNumber: nodeSaleProject.creation.blockNumber,
+    requested: {
+      feeNodeBps: PROJECT_CONFIGS.SXSN.feeNodeBps,
+      feeIssuerBps: PROJECT_CONFIGS.SXSN.feeIssuerBps,
+      taxNodeBps: PROJECT_CONFIGS.SXSN.taxNodeBps,
+      taxIssuerBps: PROJECT_CONFIGS.SXSN.taxIssuerBps
+    },
+    snapshot: projectPolicies.SXSN
   };
   const nodeSubscriber = users[0];
   const approveNodes = await waitFor(
@@ -2766,7 +2777,8 @@ async function main() {
     nonTargetNodeRaiseProof,
     nonAdminEconomicPolicyProof,
     nonAdminDistributionPolicyProof,
-    issuerDistributionOverrideProof,
+    issuerCustomSplitAcceptance,
+    invalidIssuerSplitSumProof,
     thetaBuy,
     pledgeNeutrality,
     projectPolicies,

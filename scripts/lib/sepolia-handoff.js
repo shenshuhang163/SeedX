@@ -182,7 +182,7 @@ function validateProductionCurve(deployment) {
   }
 }
 
-function acknowledgedSplit(config, prefix) {
+function resolvedProjectSplit(config, prefix) {
   const node = Number(config?.[`${prefix}NodeBps`]);
   const issuer = Number(config?.[`${prefix}IssuerBps`]);
   if (node === 0 && issuer === 0) {
@@ -191,10 +191,11 @@ function acknowledgedSplit(config, prefix) {
   if (
     !Number.isInteger(node) ||
     !Number.isInteger(issuer) ||
-    node !== DISTRIBUTION_POLICY.nodeBps ||
-    issuer !== DISTRIBUTION_POLICY.issuerBps
+    node < 0 ||
+    issuer < 0 ||
+    node + issuer !== ECONOMIC_POLICY.flexibleBps
   ) {
-    fail(`${prefix} node and issuer values must acknowledge the Tier distribution policy`);
+    fail(`${prefix} node and issuer values must sum to ${ECONOMIC_POLICY.flexibleBps} bps`);
   }
   return [node, issuer, false];
 }
@@ -225,8 +226,8 @@ function validateEconomicPolicy(deployment) {
   for (const symbol of ["SXSN", "SXSG", "SXSR"]) {
     const config = deployment.params?.projectConfigs?.[symbol];
     const snapshot = snapshots?.[symbol];
-    const [feeNode, feeIssuer, feeDefaulted] = acknowledgedSplit(config, "fee");
-    const [taxNode, taxIssuer, taxDefaulted] = acknowledgedSplit(config, "tax");
+    const [feeNode, feeIssuer, feeDefaulted] = resolvedProjectSplit(config, "fee");
+    const [taxNode, taxIssuer, taxDefaulted] = resolvedProjectSplit(config, "tax");
     if (
       Number(snapshot?.buyFeeRate) !== ECONOMIC_POLICY.buyFeeRate ||
       Number(snapshot?.sellFeeRate) !== ECONOMIC_POLICY.sellFeeRate ||
@@ -325,22 +326,101 @@ function validateEconomicPolicy(deployment) {
     }
   }
 
-  const overrideProof = deployment.verification?.liveAcceptance?.issuerDistributionOverrideProof;
-  const invalidConfigSelector = ethers.id("InvalidConfig()").slice(0, 10);
+  const customAcceptance =
+    deployment.verification?.liveAcceptance?.issuerCustomSplitAcceptance;
+  const sxsnConfig = deployment.params?.projectConfigs?.SXSN;
+  const sxsnSnapshot = snapshots?.SXSN;
+  const sxsnCreation = deployment.transactions?.createNodeSaleProject?.creation;
+  const customCreationBlock = requireConfirmedTransaction(
+    sxsnCreation,
+    "transactions.createNodeSaleProject.creation"
+  );
   if (
-    overrideProof?.callType !== "eth_call" ||
-    overrideProof?.transactionSent !== false ||
-    !sameAddress(overrideProof?.from, deployment.accounts?.owner?.address) ||
-    !sameAddress(overrideProof?.to, deployment.contracts?.seedXPlatform) ||
-    asBigInt(overrideProof?.blockNumber, "issuerDistributionOverrideProof.blockNumber") <= 0n ||
-    !/^0x[0-9a-fA-F]{64}$/.test(overrideProof?.blockHash || "") ||
-    ethers.keccak256(overrideProof?.calldata || "0x") !== overrideProof?.calldataHash ||
-    String(overrideProof?.expectedSelector || "").toLowerCase() !== invalidConfigSelector ||
-    String(overrideProof?.revertData || "").slice(0, 10).toLowerCase() !== invalidConfigSelector ||
-    Number(overrideProof?.attemptedAcknowledgement?.feeNodeBps) === DISTRIBUTION_POLICY.nodeBps ||
-    Number(overrideProof?.expectedTierVersion) !== 3
+    customAcceptance?.symbol !== "SXSN" ||
+    !sameAddress(
+      customAcceptance?.project,
+      deployment.contracts?.demoNodeSaleProjectSXSN
+    ) ||
+    String(customAcceptance?.creationTxHash || "").toLowerCase() !==
+      String(sxsnCreation?.txHash || "").toLowerCase() ||
+    asBigInt(
+      customAcceptance?.creationBlockNumber,
+      "issuerCustomSplitAcceptance.creationBlockNumber"
+    ) !== customCreationBlock ||
+    Number(customAcceptance?.requested?.feeNodeBps) !== 1_500 ||
+    Number(customAcceptance?.requested?.feeIssuerBps) !== 1_500 ||
+    Number(customAcceptance?.requested?.taxNodeBps) !== 2_500 ||
+    Number(customAcceptance?.requested?.taxIssuerBps) !== 500 ||
+    Number(sxsnConfig?.feeNodeBps) !== 1_500 ||
+    Number(sxsnConfig?.feeIssuerBps) !== 1_500 ||
+    Number(sxsnConfig?.taxNodeBps) !== 2_500 ||
+    Number(sxsnConfig?.taxIssuerBps) !== 500 ||
+    JSON.stringify(customAcceptance?.snapshot) !== JSON.stringify(sxsnSnapshot)
   ) {
-    fail("Sepolia issuer distribution override eth_call proof is invalid");
+    fail("Sepolia issuer custom-split acceptance evidence is invalid");
+  }
+
+  if (
+    deployment.verification?.liveAcceptance?.issuerDistributionOverrideProof !==
+    undefined
+  ) {
+    fail("Legacy issuer distribution-override rejection evidence must not be retained");
+  }
+  const invalidSplitProof =
+    deployment.verification?.liveAcceptance?.invalidIssuerSplitSumProof;
+  const invalidConfigSelector = ethers.id("InvalidConfig()").slice(0, 10);
+  const createInterface = new ethers.Interface([
+    "function createProject((string tokenName,string tokenSymbol,bytes32 scaleTier,uint256 nodeCount,uint256 nodePrice,uint256 maxNodesPerAddress,address altToken,uint256 altTokenPerNode,uint256 minSingleBuy,uint16 feeNodeBps,uint16 feeIssuerBps,uint16 taxNodeBps,uint16 taxIssuerBps,uint256 maxCreationFee,uint64 expectedTierVersion,uint256 deadline) params) returns (address project)"
+  ]);
+  let invalidSplitParams;
+  try {
+    invalidSplitParams = createInterface.decodeFunctionData(
+      "createProject",
+      invalidSplitProof?.calldata
+    )[0];
+  } catch {
+    fail("Sepolia invalid issuer-split proof calldata is not createProject");
+  }
+  if (
+    invalidSplitProof?.callType !== "eth_call" ||
+    invalidSplitProof?.transactionSent !== false ||
+    !sameAddress(invalidSplitProof?.from, deployment.accounts?.owner?.address) ||
+    !sameAddress(invalidSplitProof?.to, deployment.contracts?.seedXPlatform) ||
+    asBigInt(invalidSplitProof?.blockNumber, "invalidIssuerSplitSumProof.blockNumber") <= 0n ||
+    asBigInt(invalidSplitProof?.blockNumber, "invalidIssuerSplitSumProof.blockNumber") <
+      asBigInt(
+        deployment.transactions?.configureDistributionPolicy?.blockNumber,
+        "transactions.configureDistributionPolicy.blockNumber"
+      ) ||
+    !/^0x[0-9a-fA-F]{64}$/.test(invalidSplitProof?.blockHash || "") ||
+    ethers.keccak256(invalidSplitProof?.calldata || "0x") !==
+      invalidSplitProof?.calldataHash ||
+    String(invalidSplitProof?.expectedSelector || "").toLowerCase() !==
+      invalidConfigSelector ||
+    String(invalidSplitProof?.revertData || "").slice(0, 10).toLowerCase() !==
+      invalidConfigSelector ||
+    invalidSplitParams.tokenSymbol !== "SXBPS" ||
+    String(invalidSplitParams.scaleTier).toLowerCase() !==
+      String(deployment.params?.scaleTier).toLowerCase() ||
+    Number(invalidSplitParams.feeNodeBps) !== 1_600 ||
+    Number(invalidSplitParams.feeIssuerBps) !== 1_500 ||
+    Number(invalidSplitParams.feeNodeBps + invalidSplitParams.feeIssuerBps) ===
+      ECONOMIC_POLICY.flexibleBps ||
+    Number(invalidSplitParams.taxNodeBps + invalidSplitParams.taxIssuerBps) !==
+      ECONOMIC_POLICY.flexibleBps ||
+    Number(invalidSplitProof?.attemptedSplit?.feeNodeBps) !==
+      Number(invalidSplitParams.feeNodeBps) ||
+    Number(invalidSplitProof?.attemptedSplit?.feeIssuerBps) !==
+      Number(invalidSplitParams.feeIssuerBps) ||
+    Number(invalidSplitProof?.attemptedSplit?.taxNodeBps) !==
+      Number(invalidSplitParams.taxNodeBps) ||
+    Number(invalidSplitProof?.attemptedSplit?.taxIssuerBps) !==
+      Number(invalidSplitParams.taxIssuerBps) ||
+    Number(invalidSplitProof?.expectedTierVersion) !== 3 ||
+    Number(invalidSplitParams.expectedTierVersion) !== 3 ||
+    Number(invalidSplitProof?.deadline) !== Number(invalidSplitParams.deadline)
+  ) {
+    fail("Sepolia invalid issuer split-sum eth_call proof is invalid");
   }
 }
 
@@ -1328,6 +1408,7 @@ module.exports = {
   containsSecretField,
   sameAddress,
   validateDeploymentRecord,
+  validateEconomicPolicy,
   validatePublicAccounts,
   validateTestAccounts,
   withoutSecrets

@@ -13,6 +13,19 @@ function buildIntegrationConfig(deployment) {
     protocolVersion: deployment.protocolVersion,
     sourceBundleHash: deployment.build.sourceBundleHash,
     deploymentStartBlock: deployment.deploymentStartBlock,
+    abiCompatibility: {
+      relativeToPreviousSepoliaRelease: "unchanged",
+      platformSchemaChanged: false,
+      projectSchemaChanged: false,
+      createProjectSelector: "0xb64640a7",
+      integrationChanges: [
+        "creator split parameter semantics",
+        "contract addresses",
+        "source bundle hash",
+        "integration config"
+      ],
+      recommendation: "Use the packaged ABI and do not mix release artifacts."
+    },
     network: {
       chainId: deployment.network.chainId,
       chainIdHex: "0xaa36a7",
@@ -64,7 +77,28 @@ function buildIntegrationConfig(deployment) {
       distributionPolicyGetter:
         "tierDistributionPolicy(bytes32):(uint16,uint16,uint16,uint16)",
       creatorAcknowledgement:
-        "CreateProjectParams fee/tax node+issuer fields must be either 0/0 or exactly match the current Tier policy; creators cannot override the Tier distribution."
+        "Each CreateProjectParams fee/tax node+issuer pair may be 0/0 to use the Tier defaults, or an explicit pair summing to 3000 bps; floor/platform always come from the Tier policy. An explicit fee pair must additionally preserve graduation LP safety; tax has no LP-derived constraint.",
+      creatorSplitRules: {
+        fee: {
+          zeroPairUsesTierDefaults: true,
+          explicitNodeIssuerTotalBps: 3_000,
+          floorAndPlatformSource: "tierDistributionPolicy",
+          graduationLpSafetyRequired: true,
+          normalizedCreatorPlusPlatformMinBps: 1_000,
+          exactSafetyCheck:
+            "10000 - floor(nodeBps * 10000 / (nodeBps + issuerBps + tierPlatformBps)) >= 1000",
+          zeroPlatformExample: {
+            maxNodeBps: 2_700,
+            minIssuerBps: 300
+          }
+        },
+        tax: {
+          zeroPairUsesTierDefaults: true,
+          explicitNodeIssuerTotalBps: 3_000,
+          floorAndPlatformSource: "tierDistributionPolicy",
+          graduationLpSafetyRequired: false
+        }
+      }
     },
     curve: {
       model: deployment.params.curveModel,
@@ -215,8 +249,10 @@ function buildIntegrationConfig(deployment) {
         deployment.verification.liveAcceptance.nonAdminEconomicPolicyProof,
       nonAdminDistributionPolicyProof:
         deployment.verification.liveAcceptance.nonAdminDistributionPolicyProof,
-      issuerDistributionOverrideProof:
-        deployment.verification.liveAcceptance.issuerDistributionOverrideProof
+      issuerCustomSplitAcceptance:
+        deployment.verification.liveAcceptance.issuerCustomSplitAcceptance,
+      invalidIssuerSplitSumProof:
+        deployment.verification.liveAcceptance.invalidIssuerSplitSumProof
     },
     graduationPermissions: {
       triggerGraduation: "issuer-only",

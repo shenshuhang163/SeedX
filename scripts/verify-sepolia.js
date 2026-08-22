@@ -11,7 +11,8 @@ const {
   FLOOR_ALLOCATION_BPS,
   RATCHET_LOCAL_TEST_EVIDENCE,
   RATCHET_THRESHOLD_BPS,
-  canonicalCurve
+  canonicalCurve,
+  validateFlexibleSplit
 } = require("./lib/sepolia-v2");
 const { HOOK_FLAGS, ALL_HOOK_MASK } = require("./lib/uniswap-v4-hook");
 const {
@@ -446,8 +447,8 @@ async function main() {
       liveAcceptance.nonAdminDistributionPolicyProof
     ],
     [
-      "issuer distribution override",
-      liveAcceptance.issuerDistributionOverrideProof
+      "invalid issuer split sum",
+      liveAcceptance.invalidIssuerSplitSumProof
     ]
   ]) {
     const proofBlock = await ethers.provider.getBlock(Number(proof.blockNumber));
@@ -706,6 +707,16 @@ async function main() {
   for (const symbol of ["SXSN", "SXSG", "SXSR"]) {
     const actual = checks.projectPolicies[symbol];
     const recorded = liveAcceptance.projectPolicies[symbol];
+    const config = deployment.params.projectConfigs[symbol];
+    const resolveSplit = (nodeBps, issuerBps, label) =>
+      Number(nodeBps) === 0 && Number(issuerBps) === 0
+        ? {
+            nodeBps: DISTRIBUTION_POLICY.nodeBps,
+            issuerBps: DISTRIBUTION_POLICY.issuerBps
+          }
+        : validateFlexibleSplit(nodeBps, issuerBps, `${symbol} ${label}`);
+    const expectedFee = resolveSplit(config.feeNodeBps, config.feeIssuerBps, "fee split");
+    const expectedTax = resolveSplit(config.taxNodeBps, config.taxIssuerBps, "tax split");
     if (
       JSON.stringify(actual) !==
         JSON.stringify({
@@ -723,12 +734,12 @@ async function main() {
       actual.floorAllocationBps !== FLOOR_ALLOCATION_BPS ||
       actual.ratchetThresholdBps !== RATCHET_THRESHOLD_BPS ||
       actual.fee.floorBps !== DISTRIBUTION_POLICY.floorBps ||
-      actual.fee.nodeBps !== DISTRIBUTION_POLICY.nodeBps ||
-      actual.fee.issuerBps !== DISTRIBUTION_POLICY.issuerBps ||
+      actual.fee.nodeBps !== expectedFee.nodeBps ||
+      actual.fee.issuerBps !== expectedFee.issuerBps ||
       actual.fee.platformBps !== DISTRIBUTION_POLICY.platformBps ||
       actual.tax.floorBps !== DISTRIBUTION_POLICY.floorBps ||
-      actual.tax.nodeBps !== DISTRIBUTION_POLICY.nodeBps ||
-      actual.tax.issuerBps !== DISTRIBUTION_POLICY.issuerBps ||
+      actual.tax.nodeBps !== expectedTax.nodeBps ||
+      actual.tax.issuerBps !== expectedTax.issuerBps ||
       actual.tax.platformBps !== DISTRIBUTION_POLICY.platformBps
     ) {
       fail(`Sepolia ${symbol} on-chain V2 economic policy does not match the manifest`);
