@@ -3,6 +3,8 @@ const { Wallet, ZeroAddress, getAddress } = ethers;
 const {
   CURVE_MODEL,
   CURVE_POINT_COUNT,
+  DISTRIBUTION_GOVERNANCE_LOCAL_TEST_EVIDENCE,
+  DISTRIBUTION_POLICY,
   ECONOMIC_POLICY,
   FLOOR_ALLOCATION_BPS,
   RATCHET_LOCAL_TEST_EVIDENCE,
@@ -164,7 +166,11 @@ function validateProductionCurve(deployment) {
     [productionCurve.finalize, "transactions.productionCurve.finalize"],
     [productionCurve.register, "transactions.productionCurve.register"],
     [deployment.transactions?.configureTier, "transactions.configureTier"],
-    [deployment.transactions?.configureEconomicPolicy, "transactions.configureEconomicPolicy"]
+    [deployment.transactions?.configureEconomicPolicy, "transactions.configureEconomicPolicy"],
+    [
+      deployment.transactions?.configureDistributionPolicy,
+      "transactions.configureDistributionPolicy"
+    ]
   ];
   let previousBlock = 0n;
   for (const [record, label] of transactionRecords) {
@@ -176,20 +182,19 @@ function validateProductionCurve(deployment) {
   }
 }
 
-function resolvedSplit(config, prefix) {
+function acknowledgedSplit(config, prefix) {
   const node = Number(config?.[`${prefix}NodeBps`]);
   const issuer = Number(config?.[`${prefix}IssuerBps`]);
   if (node === 0 && issuer === 0) {
-    return [ECONOMIC_POLICY.defaultNodeBps, ECONOMIC_POLICY.defaultIssuerBps, true];
+    return [DISTRIBUTION_POLICY.nodeBps, DISTRIBUTION_POLICY.issuerBps, true];
   }
   if (
     !Number.isInteger(node) ||
     !Number.isInteger(issuer) ||
-    node < 0 ||
-    issuer < 0 ||
-    node + issuer !== ECONOMIC_POLICY.flexibleBps
+    node !== DISTRIBUTION_POLICY.nodeBps ||
+    issuer !== DISTRIBUTION_POLICY.issuerBps
   ) {
-    fail(`${prefix} node and issuer split must sum to ${ECONOMIC_POLICY.flexibleBps}`);
+    fail(`${prefix} node and issuer values must acknowledge the Tier distribution policy`);
   }
   return [node, issuer, false];
 }
@@ -201,28 +206,39 @@ function validateEconomicPolicy(deployment) {
       fail(`params.economicPolicy.${key} must equal ${expected}`);
     }
   }
-  if (Number(deployment.params?.tierVersion) !== 2) {
-    fail("Sepolia V2 Tier version must include scale setup plus the admin economic-policy update");
+  const distribution = deployment.params?.distributionPolicy;
+  for (const [key, expected] of Object.entries(DISTRIBUTION_POLICY)) {
+    if (Number(distribution?.[key]) !== expected) {
+      fail(`params.distributionPolicy.${key} must equal ${expected}`);
+    }
+  }
+  if (
+    Number(deployment.params?.tierVersion) !== 3 ||
+    Number(deployment.params?.tierVersions?.scaleTier) !== 1 ||
+    Number(deployment.params?.tierVersions?.economicPolicy) !== 2 ||
+    Number(deployment.params?.tierVersions?.distributionPolicy) !== 3
+  ) {
+    fail("Sepolia Tier versions must record scale=1, economic=2, distribution=3");
   }
 
   const snapshots = deployment.verification?.liveAcceptance?.projectPolicies;
   for (const symbol of ["SXSN", "SXSG", "SXSR"]) {
     const config = deployment.params?.projectConfigs?.[symbol];
     const snapshot = snapshots?.[symbol];
-    const [feeNode, feeIssuer, feeDefaulted] = resolvedSplit(config, "fee");
-    const [taxNode, taxIssuer, taxDefaulted] = resolvedSplit(config, "tax");
+    const [feeNode, feeIssuer, feeDefaulted] = acknowledgedSplit(config, "fee");
+    const [taxNode, taxIssuer, taxDefaulted] = acknowledgedSplit(config, "tax");
     if (
       Number(snapshot?.buyFeeRate) !== ECONOMIC_POLICY.buyFeeRate ||
       Number(snapshot?.sellFeeRate) !== ECONOMIC_POLICY.sellFeeRate ||
       Number(snapshot?.profitTaxRate) !== ECONOMIC_POLICY.profitTaxRate ||
-      Number(snapshot?.fee?.floorBps) !== ECONOMIC_POLICY.floorBps ||
-      Number(snapshot?.fee?.platformBps) !== ECONOMIC_POLICY.platformBps ||
+      Number(snapshot?.fee?.floorBps) !== DISTRIBUTION_POLICY.floorBps ||
       Number(snapshot?.fee?.nodeBps) !== feeNode ||
       Number(snapshot?.fee?.issuerBps) !== feeIssuer ||
-      Number(snapshot?.tax?.floorBps) !== ECONOMIC_POLICY.floorBps ||
-      Number(snapshot?.tax?.platformBps) !== ECONOMIC_POLICY.platformBps ||
+      Number(snapshot?.fee?.platformBps) !== DISTRIBUTION_POLICY.platformBps ||
+      Number(snapshot?.tax?.floorBps) !== DISTRIBUTION_POLICY.floorBps ||
       Number(snapshot?.tax?.nodeBps) !== taxNode ||
       Number(snapshot?.tax?.issuerBps) !== taxIssuer ||
+      Number(snapshot?.tax?.platformBps) !== DISTRIBUTION_POLICY.platformBps ||
       snapshot?.defaulted?.fee !== feeDefaulted ||
       snapshot?.defaulted?.tax !== taxDefaulted ||
       Number(snapshot?.floorAllocationBps) !== FLOOR_ALLOCATION_BPS ||
@@ -269,6 +285,63 @@ function validateEconomicPolicy(deployment) {
       fail(`nonAdminEconomicPolicyProof.attemptedPolicy.${key} is invalid`);
     }
   }
+
+  const distributionProof = deployment.verification?.liveAcceptance?.nonAdminDistributionPolicyProof;
+  const expectedDistributionCalldata = new ethers.Interface([
+    "function setTierDistributionPolicy(bytes32 scaleTier,uint16 floorBps,uint16 nodeBps,uint16 issuerBps,uint16 platformBps)"
+  ]).encodeFunctionData("setTierDistributionPolicy", [
+    deployment.params?.scaleTier,
+    DISTRIBUTION_POLICY.floorBps,
+    DISTRIBUTION_POLICY.nodeBps,
+    DISTRIBUTION_POLICY.issuerBps,
+    DISTRIBUTION_POLICY.platformBps
+  ]);
+  if (
+    distributionProof?.callType !== "eth_call" ||
+    distributionProof?.transactionSent !== false ||
+    !sameAddress(distributionProof?.from, deployment.accounts?.users?.[0]?.address) ||
+    !sameAddress(distributionProof?.to, deployment.contracts?.seedXPlatform) ||
+    asBigInt(distributionProof?.blockNumber, "nonAdminDistributionPolicyProof.blockNumber") <= 0n ||
+    !/^0x[0-9a-fA-F]{64}$/.test(distributionProof?.blockHash || "") ||
+    asBigInt(distributionProof?.blockNumber, "nonAdminDistributionPolicyProof.blockNumber") <
+      asBigInt(
+        deployment.transactions?.configureDistributionPolicy?.blockNumber,
+        "transactions.configureDistributionPolicy.blockNumber"
+      ) ||
+    String(distributionProof?.calldata || "").toLowerCase() !==
+      expectedDistributionCalldata.toLowerCase() ||
+    ethers.keccak256(distributionProof?.calldata || "0x") !==
+      distributionProof?.calldataHash ||
+    String(distributionProof?.expectedSelector || "").toLowerCase() !==
+      unauthorizedSelector.toLowerCase() ||
+    String(distributionProof?.revertData || "").slice(0, 10).toLowerCase() !==
+      unauthorizedSelector.toLowerCase()
+  ) {
+    fail("Sepolia non-admin Tier distribution-policy eth_call proof is invalid");
+  }
+  for (const [key, expected] of Object.entries(DISTRIBUTION_POLICY)) {
+    if (Number(distributionProof.attemptedPolicy?.[key]) !== expected) {
+      fail(`nonAdminDistributionPolicyProof.attemptedPolicy.${key} is invalid`);
+    }
+  }
+
+  const overrideProof = deployment.verification?.liveAcceptance?.issuerDistributionOverrideProof;
+  const invalidConfigSelector = ethers.id("InvalidConfig()").slice(0, 10);
+  if (
+    overrideProof?.callType !== "eth_call" ||
+    overrideProof?.transactionSent !== false ||
+    !sameAddress(overrideProof?.from, deployment.accounts?.owner?.address) ||
+    !sameAddress(overrideProof?.to, deployment.contracts?.seedXPlatform) ||
+    asBigInt(overrideProof?.blockNumber, "issuerDistributionOverrideProof.blockNumber") <= 0n ||
+    !/^0x[0-9a-fA-F]{64}$/.test(overrideProof?.blockHash || "") ||
+    ethers.keccak256(overrideProof?.calldata || "0x") !== overrideProof?.calldataHash ||
+    String(overrideProof?.expectedSelector || "").toLowerCase() !== invalidConfigSelector ||
+    String(overrideProof?.revertData || "").slice(0, 10).toLowerCase() !== invalidConfigSelector ||
+    Number(overrideProof?.attemptedAcknowledgement?.feeNodeBps) === DISTRIBUTION_POLICY.nodeBps ||
+    Number(overrideProof?.expectedTierVersion) !== 3
+  ) {
+    fail("Sepolia issuer distribution override eth_call proof is invalid");
+  }
 }
 
 function validateV2Acceptance(deployment) {
@@ -284,6 +357,23 @@ function validateV2Acceptance(deployment) {
     transactions?.ratchet !== undefined
   ) {
     fail("Sepolia V2 ratchet evidence must come from the pinned local contract tests");
+  }
+  const distributionGovernance =
+    deployment.verification?.localTestEvidence?.distributionGovernance;
+  if (
+    distributionGovernance?.mode !==
+      DISTRIBUTION_GOVERNANCE_LOCAL_TEST_EVIDENCE.mode ||
+    distributionGovernance?.testFile !==
+      DISTRIBUTION_GOVERNANCE_LOCAL_TEST_EVIDENCE.testFile ||
+    distributionGovernance?.command !==
+      DISTRIBUTION_GOVERNANCE_LOCAL_TEST_EVIDENCE.command ||
+    JSON.stringify(distributionGovernance?.covers) !==
+      JSON.stringify(DISTRIBUTION_GOVERNANCE_LOCAL_TEST_EVIDENCE.covers) ||
+    transactions?.distributionGovernance !== undefined
+  ) {
+    fail(
+      "Distribution-governance evidence must come from the pinned local contract tests"
+    );
   }
 
   const theta = acceptance?.thetaBuy;
@@ -307,10 +397,10 @@ function validateV2Acceptance(deployment) {
     thetaFee !== (thetaCashIn * BigInt(ECONOMIC_POLICY.buyFeeRate) + 999_999n) / 1_000_000n ||
     Number(theta?.floorAllocationBps) !== FLOOR_ALLOCATION_BPS ||
     thetaAllocation <= floorCommitment ||
-    Number(theta?.feeSplit?.floorBps) !== ECONOMIC_POLICY.floorBps ||
-    Number(theta?.feeSplit?.platformBps) !== ECONOMIC_POLICY.platformBps ||
-    Number(theta?.feeSplit?.nodeBps) + Number(theta?.feeSplit?.issuerBps) !==
-      ECONOMIC_POLICY.flexibleBps ||
+    Number(theta?.feeSplit?.floorBps) !== DISTRIBUTION_POLICY.floorBps ||
+    Number(theta?.feeSplit?.nodeBps) !== DISTRIBUTION_POLICY.nodeBps ||
+    Number(theta?.feeSplit?.issuerBps) !== DISTRIBUTION_POLICY.issuerBps ||
+    Number(theta?.feeSplit?.platformBps) !== DISTRIBUTION_POLICY.platformBps ||
     thetaPoolDelta < thetaAllocation + thetaFloorPart ||
     thetaPoolDelta > thetaAllocation + thetaFloorPart + thetaNodePart ||
     asBigInt(theta?.floorPoolAfter) - asBigInt(theta?.floorPoolBefore) !== thetaPoolDelta ||
@@ -559,6 +649,7 @@ function validateDeploymentRecord(deployment, options = {}) {
     deployment.status?.liveAcceptanceVerified !== true ||
     deployment.status?.curveV2AcceptanceVerified !== true ||
     deployment.status?.economicPolicyVerified !== true ||
+    deployment.status?.distributionPolicyVerified !== true ||
     deployment.status?.graduationVerified !== true ||
     deployment.status?.graduationTestedAgainstOfficialUniswapV4 !== true
   ) {

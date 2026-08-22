@@ -61,9 +61,6 @@ library SeedXProjectRules {
     }
 
     uint256 private constant BPS_DENOMINATOR = 10_000;
-    uint16 private constant FIXED_FLOOR_BPS = 6_000;
-    uint16 private constant FIXED_PLATFORM_BPS = 1_000;
-    uint16 private constant FLEXIBLE_SPLIT_BPS = 3_000;
     /// @dev Ratchet step bounds, shared with SeedXProject so validation and defaults cannot drift.
     uint16 internal constant RATCHET_THRESHOLD_MIN_BPS = 100;   // 1%
     uint16 internal constant RATCHET_THRESHOLD_MAX_BPS = 2_000; // 20%
@@ -410,29 +407,58 @@ library SeedXProjectRules {
         uint8 paramId,
         uint256 newValue,
         bool graduated,
+        uint16 feeFloorBps,
         uint16 feeIssuerBps,
+        uint16 feePlatformBps,
+        uint16 taxFloorBps,
         uint16 taxIssuerBps,
+        uint16 taxPlatformBps,
         uint16 lpFeeCreatorBps,
         uint16 lpFeePlatformBps,
         uint16 ratchetThresholdBps
-    ) external pure {
-        if (paramId == 5) {
-            if (newValue > FLEXIBLE_SPLIT_BPS) revert InvalidProposal();
-            _validateFeeSplitAndLpForProposal(
-                FIXED_FLOOR_BPS,
-                uint16(FLEXIBLE_SPLIT_BPS - newValue),
-                uint16(newValue),
-                FIXED_PLATFORM_BPS
-            );
-        } else if (paramId == 8) {
-            if (newValue > FLEXIBLE_SPLIT_BPS) revert InvalidProposal();
-            _validateFeeSplitForProposal(
-                FIXED_FLOOR_BPS,
-                uint16(FLEXIBLE_SPLIT_BPS - newValue),
-                uint16(newValue),
-                FIXED_PLATFORM_BPS
-            );
-        } else if (paramId == 10 || paramId == 11) {
+    ) external pure returns (uint64 split) {
+        if ((paramId >= 4 && paramId <= 6) || (paramId >= 7 && paramId <= 9)) {
+            bool taxPolicy = paramId >= 7;
+            uint16 floorBps = taxPolicy ? taxFloorBps : feeFloorBps;
+            uint16 issuerBps = taxPolicy ? taxIssuerBps : feeIssuerBps;
+            uint16 platformBps = taxPolicy ? taxPlatformBps : feePlatformBps;
+            uint256 oldFixedBps = uint256(floorBps) + issuerBps + platformBps;
+            if (oldFixedBps > BPS_DENOMINATOR) revert InvalidProposal();
+            uint16 oldNodeBps = uint16(BPS_DENOMINATOR - oldFixedBps);
+
+            uint256 splitCurrentValue;
+            uint256 splitHardCap;
+            if (paramId == 4 || paramId == 7) {
+                (splitCurrentValue, splitHardCap) = (floorBps, BPS_DENOMINATOR);
+                if (newValue > splitHardCap) revert InvalidProposal();
+                floorBps = uint16(newValue);
+            } else if (paramId == 5 || paramId == 8) {
+                (splitCurrentValue, splitHardCap) = (issuerBps, BPS_DENOMINATOR);
+                if (newValue > splitHardCap) revert InvalidProposal();
+                issuerBps = uint16(newValue);
+            } else {
+                (splitCurrentValue, splitHardCap) = (platformBps, BPS_DENOMINATOR);
+                if (newValue > splitHardCap) revert InvalidProposal();
+                platformBps = uint16(newValue);
+            }
+
+            uint256 fixedBps = uint256(floorBps) + issuerBps + platformBps;
+            if (fixedBps > BPS_DENOMINATOR) revert InvalidProposal();
+            uint16 nodeBps = uint16(BPS_DENOMINATOR - fixedBps);
+            if (taxPolicy) {
+                _validateFeeSplitForProposal(floorBps, nodeBps, issuerBps, platformBps);
+            } else {
+                _validateFeeSplitAndLpForProposal(floorBps, nodeBps, issuerBps, platformBps);
+            }
+            _validateAdjustment(splitCurrentValue, newValue, splitHardCap);
+            _validateAdjustment(oldNodeBps, nodeBps, BPS_DENOMINATOR);
+            return uint64(floorBps) | (uint64(nodeBps) << 16) | (uint64(issuerBps) << 32)
+                | (uint64(platformBps) << 48);
+        }
+
+        uint256 currentValue;
+        uint256 hardCap;
+        if (paramId == 10 || paramId == 11) {
             if (!graduated || newValue > BPS_DENOMINATOR) revert InvalidProposal();
             uint16 creatorBps = paramId == 10 ? uint16(newValue) : lpFeeCreatorBps;
             uint16 platformBps = paramId == 11 ? uint16(newValue) : lpFeePlatformBps;
@@ -448,15 +474,15 @@ library SeedXProjectRules {
         } else {
             revert InvalidProposal();
         }
-        uint256 currentValue;
-        uint256 hardCap;
-        if (paramId == 5) (currentValue, hardCap) = (feeIssuerBps, FLEXIBLE_SPLIT_BPS);
-        else if (paramId == 8) (currentValue, hardCap) = (taxIssuerBps, FLEXIBLE_SPLIT_BPS);
-        else if (paramId == 10) (currentValue, hardCap) = (lpFeeCreatorBps, BPS_DENOMINATOR);
+        if (paramId == 10) (currentValue, hardCap) = (lpFeeCreatorBps, BPS_DENOMINATOR);
         else if (paramId == 11) (currentValue, hardCap) = (lpFeePlatformBps, BPS_DENOMINATOR);
         else if (paramId == 12) (currentValue, hardCap) = (ratchetThresholdBps, RATCHET_THRESHOLD_MAX_BPS);
         else revert InvalidProposal();
 
+        _validateAdjustment(currentValue, newValue, hardCap);
+    }
+
+    function _validateAdjustment(uint256 currentValue, uint256 newValue, uint256 hardCap) private pure {
         uint256 maxChange = currentValue == 0 ? hardCap / 100 : currentValue * 20 / 100;
         uint256 change = newValue > currentValue ? newValue - currentValue : currentValue - newValue;
         if (change > maxChange) revert AdjustmentTooLarge();
@@ -522,8 +548,7 @@ library SeedXProjectRules {
         pure
         returns (bool)
     {
-        return floorBps == FIXED_FLOOR_BPS && platformBps == FIXED_PLATFORM_BPS
-            && uint256(nodeBps) + issuerBps == FLEXIBLE_SPLIT_BPS;
+        return uint256(floorBps) + nodeBps + issuerBps + platformBps == BPS_DENOMINATOR;
     }
 
     function _isValidLpFeeSplit(uint16 nodeBps, uint16 creatorBps, uint16 platformBps)

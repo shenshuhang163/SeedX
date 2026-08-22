@@ -72,7 +72,7 @@ describe("SeedXProjectRules boundaries", function () {
     };
   }
 
-  it("requires fixed 60% floor and 10% platform with a 30% node/issuer split", async function () {
+  it("requires exact four-way sums and a fee split that can derive a valid LP split", async function () {
     const { rules } = await deployFixture();
     await expect(rules.validateInitialFeeSplits(
       6_000, 2_000, 1_000, 1_000,
@@ -82,14 +82,18 @@ describe("SeedXProjectRules boundaries", function () {
       6_000, 3_000, 0, 1_000,
       6_000, 0, 3_000, 1_000
     )).to.not.be.reverted;
+    await expect(rules.validateInitialFeeSplits(
+      5_500, 2_500, 1_500, 500,
+      4_000, 3_000, 2_000, 1_000
+    )).to.not.be.reverted;
 
     const invalid = [
-      [5_999, 2_001, 1_000, 1_000, 6_000, 2_000, 1_000, 1_000],
-      [6_000, 1_999, 1_000, 1_001, 6_000, 2_000, 1_000, 1_000],
       [6_000, 1_999, 1_000, 1_000, 6_000, 2_000, 1_000, 1_000],
-      [6_000, 2_000, 1_000, 1_000, 6_001, 1_999, 1_000, 1_000],
-      [6_000, 2_000, 1_000, 1_000, 6_000, 1_999, 1_000, 1_001],
-      [6_000, 2_000, 1_000, 1_000, 6_000, 1_999, 1_000, 1_000]
+      [6_000, 2_001, 1_000, 1_000, 6_000, 2_000, 1_000, 1_000],
+      [6_000, 2_000, 1_000, 1_000, 6_000, 1_999, 1_000, 1_000],
+      [6_000, 2_000, 1_000, 1_000, 6_000, 2_001, 1_000, 1_000],
+      // Fee non-floor value cannot be 100% node because graduation requires creator+platform >= 10%.
+      [6_000, 4_000, 0, 0, 6_000, 2_000, 1_000, 1_000]
     ];
     for (const args of invalid) {
       await expect(rules.validateInitialFeeSplits(...args))
@@ -209,20 +213,36 @@ describe("SeedXProjectRules boundaries", function () {
 
   it("enforces governance hard caps, granularity, lifecycle, and adjustment limits", async function () {
     const { rules } = await deployFixture();
-    const current = [false, 1_000, 1_000, 2_500, 2_500, 200];
+    const current = {
+      graduated: false,
+      feeFloorBps: 6_000,
+      feeIssuerBps: 1_000,
+      feePlatformBps: 1_000,
+      taxFloorBps: 6_000,
+      taxIssuerBps: 1_000,
+      taxPlatformBps: 1_000,
+      lpFeeCreatorBps: 2_500,
+      lpFeePlatformBps: 2_500,
+      ratchetThresholdBps: 200
+    };
     const validate = (paramId, newValue, overrides = {}) => rules.validateGovernanceParam(
       paramId,
       newValue,
-      overrides.graduated ?? current[0],
-      overrides.feeIssuerBps ?? current[1],
-      overrides.taxIssuerBps ?? current[2],
-      overrides.lpFeeCreatorBps ?? current[3],
-      overrides.lpFeePlatformBps ?? current[4],
-      overrides.ratchetThresholdBps ?? current[5]
+      overrides.graduated ?? current.graduated,
+      overrides.feeFloorBps ?? current.feeFloorBps,
+      overrides.feeIssuerBps ?? current.feeIssuerBps,
+      overrides.feePlatformBps ?? current.feePlatformBps,
+      overrides.taxFloorBps ?? current.taxFloorBps,
+      overrides.taxIssuerBps ?? current.taxIssuerBps,
+      overrides.taxPlatformBps ?? current.taxPlatformBps,
+      overrides.lpFeeCreatorBps ?? current.lpFeeCreatorBps,
+      overrides.lpFeePlatformBps ?? current.lpFeePlatformBps,
+      overrides.ratchetThresholdBps ?? current.ratchetThresholdBps
     );
 
     const valid = [
-      [5, 800], [5, 1_200], [8, 800], [8, 1_200],
+      [4, 5_600], [4, 6_400], [5, 800], [5, 1_200], [6, 800], [6, 1_200],
+      [7, 5_600], [7, 6_400], [8, 800], [8, 1_200], [9, 800], [9, 1_200],
       [12, 240]
     ];
     for (const [paramId, value] of valid) await expect(validate(paramId, value)).to.not.be.reverted;
@@ -230,17 +250,22 @@ describe("SeedXProjectRules boundaries", function () {
     await expect(validate(11, 3_000, { graduated: true })).to.not.be.reverted;
 
     const invalidProposal = [
-      [0, 1], [1, 20_000], [2, 20_000], [3, 100_000], [4, 6_000],
-      [6, 1_000], [7, 6_000], [9, 1_000], [13, 1],
-      [5, 3_001], [8, 3_001], [12, 99], [12, 2_001],
+      [0, 1], [1, 20_000], [2, 20_000], [3, 100_000], [13, 1],
+      [4, 10_001], [5, 10_001], [6, 10_001],
+      [7, 10_001], [8, 10_001], [9, 10_001], [12, 99], [12, 2_001],
       [10, 2_600], [11, 2_600]
     ];
     for (const [paramId, value] of invalidProposal) {
       await expect(validate(paramId, value)).to.be.revertedWithCustomError(rules, "InvalidProposal");
     }
+    // The named floor moves by less than 20%, but its node remainder would move by more than 20%.
+    await expect(validate(4, 5_599)).to.be.revertedWithCustomError(rules, "AdjustmentTooLarge");
+    await expect(validate(7, 6_401)).to.be.revertedWithCustomError(rules, "AdjustmentTooLarge");
     await expect(validate(5, 1_201)).to.be.revertedWithCustomError(rules, "AdjustmentTooLarge");
     await expect(validate(5, 799)).to.be.revertedWithCustomError(rules, "AdjustmentTooLarge");
+    await expect(validate(6, 1_201)).to.be.revertedWithCustomError(rules, "AdjustmentTooLarge");
     await expect(validate(8, 1_201)).to.be.revertedWithCustomError(rules, "AdjustmentTooLarge");
+    await expect(validate(9, 799)).to.be.revertedWithCustomError(rules, "AdjustmentTooLarge");
     await expect(validate(12, 241)).to.be.revertedWithCustomError(rules, "AdjustmentTooLarge");
     await expect(validate(10, 3_100, { graduated: true }))
       .to.be.revertedWithCustomError(rules, "AdjustmentTooLarge");

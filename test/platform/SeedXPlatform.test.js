@@ -524,7 +524,61 @@ describe("SeedXPlatform", function () {
     expect(await newProject.profitTaxRate()).to.equal(30_000n);
   });
 
-  it("rejects flexible fee and tax shares unless each pair totals exactly 30%", async function () {
+  it("lets only the platform admin update the tier distribution and invalidates stale creation signatures", async function () {
+    const { platform, platformAdmin, issuer, other, scaleTier } = await deployPlatformFixture();
+
+    const defaults = await platform.tierDistributionPolicy(scaleTier);
+    expect(defaults).to.deep.equal([6000n, 2000n, 1000n, 1000n]);
+
+    await expect(platform.connect(other).setTierDistributionPolicy(scaleTier, 5500, 2500, 1000, 1000))
+      .to.be.revertedWithCustomError(platform, "Unauthorized");
+    await expect(platform.connect(platformAdmin).setTierDistributionPolicy(
+      ethers.id("missing-tier"),
+      5500,
+      2500,
+      1000,
+      1000
+    )).to.be.revertedWithCustomError(platform, "ScaleTierNotEnabled");
+
+    await expect(platform.connect(platformAdmin).setTierDistributionPolicy(
+      scaleTier,
+      5500,
+      2500,
+      1000,
+      1000
+    ))
+      .to.emit(platform, "TierDistributionPolicyUpdated")
+      .withArgs(scaleTier, 5500, 2500, 1000, 1000, 2)
+      .and.to.emit(platform, "ScaleTierVersionUpdated")
+      .withArgs(scaleTier, 2);
+    expect(await platform.tierDistributionPolicy(scaleTier))
+      .to.deep.equal([5500n, 2500n, 1000n, 1000n]);
+
+    await expect(platform.connect(issuer).createProject(projectParams({ scaleTier })))
+      .to.be.revertedWithCustomError(platform, "ScaleTierChanged");
+  });
+
+  it("rejects invalid tier distribution totals and fee policies that cannot derive a safe LP split", async function () {
+    const { platform, platformAdmin, scaleTier } = await deployPlatformFixture();
+    const invalidPolicies = [
+      [5999, 2000, 1000, 1000],
+      [6001, 2000, 1000, 1000],
+      [10000, 0, 0, 0],
+      [0, 9001, 999, 0]
+    ];
+
+    for (const policy of invalidPolicies) {
+      await expect(platform.connect(platformAdmin).setTierDistributionPolicy(scaleTier, ...policy))
+        .to.be.revertedWithCustomError(platform, "InvalidConfig");
+      expect(await platform.scaleTierVersion(scaleTier)).to.equal(1n);
+    }
+
+    await expect(platform.connect(platformAdmin).setTierDistributionPolicy(scaleTier, 0, 9000, 1000, 0))
+      .to.emit(platform, "TierDistributionPolicyUpdated")
+      .withArgs(scaleTier, 0, 9000, 1000, 0, 2);
+  });
+
+  it("requires each legacy fee/tax pair to be zero or acknowledge the current tier policy", async function () {
     const { platform, issuer, scaleTier } = await deployPlatformFixture();
     const invalidSplits = [
       { feeNodeBps: 2000, feeIssuerBps: 999 },
@@ -539,30 +593,60 @@ describe("SeedXPlatform", function () {
     }
   });
 
-  it("defaults 0/0 flexible shares and accepts the inclusive user-adjustable boundaries", async function () {
-    const { platform, issuer, scaleTier } = await deployPlatformFixture({ creationFee: 0 });
+  it("snapshots the tier distribution into both fee and tax while preserving the create tuple", async function () {
+    const { platform, platformAdmin, issuer, scaleTier } = await deployPlatformFixture({ creationFee: 0 });
+    await platform.connect(issuer).createProject(projectParams({ tokenSymbol: "OLD", scaleTier }));
+    const oldProject = await ethers.getContractAt(
+      "SeedXProject",
+      await platform.projectBySymbol(ethers.id("OLD"))
+    );
+
+    await platform.connect(platformAdmin).setTierDistributionPolicy(scaleTier, 5500, 2500, 1500, 500);
+    await expect(platform.connect(issuer).createProject(projectParams({
+      tokenSymbol: "STALEVAL",
+      scaleTier,
+      expectedTierVersion: 2
+    }))).to.be.revertedWithCustomError(platform, "InvalidConfig");
+
     const accepted = [
-      ["DEFAULT", { feeNodeBps: 0, feeIssuerBps: 0, taxNodeBps: 0, taxIssuerBps: 0 }, 2000n, 1000n, 2000n, 1000n],
-      ["NODEMAX", { feeNodeBps: 3000, feeIssuerBps: 0, taxNodeBps: 3000, taxIssuerBps: 0 }, 3000n, 0n, 3000n, 0n],
-      ["ISSUERMAX", { feeNodeBps: 0, feeIssuerBps: 3000, taxNodeBps: 0, taxIssuerBps: 3000 }, 0n, 3000n, 0n, 3000n]
+      ["ZEROS", { feeNodeBps: 0, feeIssuerBps: 0, taxNodeBps: 0, taxIssuerBps: 0 }],
+      ["EXACT", { feeNodeBps: 2500, feeIssuerBps: 1500, taxNodeBps: 2500, taxIssuerBps: 1500 }],
+      ["MIXED", { feeNodeBps: 0, feeIssuerBps: 0, taxNodeBps: 2500, taxIssuerBps: 1500 }]
     ];
 
-    for (const [tokenSymbol, split, feeNode, feeIssuer, taxNode, taxIssuer] of accepted) {
-      await platform.connect(issuer).createProject(projectParams({ tokenSymbol, scaleTier, ...split }));
+    for (const [tokenSymbol, acknowledgement] of accepted) {
+      await platform.connect(issuer).createProject(projectParams({
+        tokenSymbol,
+        scaleTier,
+        expectedTierVersion: 2,
+        ...acknowledgement
+      }));
       const project = await ethers.getContractAt(
         "SeedXProject",
         await platform.projectBySymbol(ethers.id(tokenSymbol))
       );
-      expect(await project.feeFloorBps()).to.equal(6000n);
-      expect(await project.feeNodeBps()).to.equal(feeNode);
-      expect(await project.feeIssuerBps()).to.equal(feeIssuer);
-      expect(await project.feePlatformBps()).to.equal(1000n);
-      expect(await project.taxPolicy()).to.deep.equal([6000n, taxNode, taxIssuer, 1000n]);
+      expect(await project.feeFloorBps()).to.equal(5500n);
+      expect(await project.feeNodeBps()).to.equal(2500n);
+      expect(await project.feeIssuerBps()).to.equal(1500n);
+      expect(await project.feePlatformBps()).to.equal(500n);
+      expect(await project.taxPolicy()).to.deep.equal([5500n, 2500n, 1500n, 500n]);
     }
+
+    expect(await oldProject.feeFloorBps()).to.equal(6000n);
+    expect(await oldProject.feeNodeBps()).to.equal(2000n);
+    expect(await oldProject.feeIssuerBps()).to.equal(1000n);
+    expect(await oldProject.feePlatformBps()).to.equal(1000n);
+    expect(await oldProject.taxPolicy()).to.deep.equal([6000n, 2000n, 1000n, 1000n]);
   });
 
-  it("does not expose fixed shares or platform-controlled rates in CreateProjectParams", async function () {
-    const fields = platformCreateFields(await deployPlatformFixture());
+  it("keeps the CreateProjectParams tuple and selector unchanged", async function () {
+    const fixture = await deployPlatformFixture();
+    expect(fixture.platform.interface.getFunction("createProject").selector).to.equal("0xb64640a7");
+    expect(fixture.platform.interface.getFunction("setTierEconomicPolicy").selector)
+      .to.equal("0xa3c49e82");
+    expect(fixture.platform.interface.getFunction("setTierDistributionPolicy").selector)
+      .to.equal("0x3d5ad431");
+    const fields = platformCreateFields(fixture);
     expect(fields).to.deep.equal([
       "tokenName",
       "tokenSymbol",

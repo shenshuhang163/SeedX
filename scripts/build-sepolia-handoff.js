@@ -157,7 +157,13 @@ Every Project must raise exactly 30,000 stable-token units in its node sale: \`n
 
 Platform fee and tax revenue can be claimed across up to 32 Projects in one existing-multisig proposal by self-calling \`PlatformMultisig.batchClaimPlatformRevenue(...)\`.
 
-The Platform admin freezes the Tier trade policy for each new Project. This release uses buy fee \`3%\`, sell fee \`5%\` and profit tax \`20%\`. Fee and tax distributions fix floor at \`60%\` and platform at \`10%\`; creator-selected node and issuer shares must total \`30%\`. Project governance may adjust only that node/issuer split while preserving the fixed recipients and total.
+The Platform admin owns both policies snapshotted by each new Project: buy fee \`3%\`, sell fee \`5%\`, profit tax \`20%\`, and the default fee/tax distribution \`floor 60% / node 20% / issuer 10% / platform 10%\`. The four distribution values are Tier-admin configurable for future Projects and must sum to 100%. The legacy node/issuer fields in \`CreateProjectParams\` are acknowledgement-only: each pair must be \`0/0\` or exactly match the current Tier, so an issuer cannot override the policy.
+
+Project governance may later adjust fee floor/issuer/platform through param IDs \`4/5/6\` and tax floor/issuer/platform through \`7/8/9\`; node is always derived as the residual to 100%. Both the targeted value and derived node value must satisfy the existing 20% per-proposal adjustment bound, including execution-time revalidation after the timelock. Param IDs \`10/11/12\` retain their previous LP-fee and ratchet meanings.
+
+## Integration impact
+
+The \`createProject\` selector remains \`0xb64640a7\`, and ordinary Project read/trade selectors are unchanged. The Platform ABI is nevertheless additive: admin integrations must include \`setTierDistributionPolicy(bytes32,uint16,uint16,uint16,uint16)\`, \`tierDistributionPolicy(bytes32)\` and \`TierDistributionPolicyUpdated\`. Governance UIs/backends must use the new param-ID mapping above. Therefore address replacement alone is sufficient only for clients that never administer Tier distribution or construct governance proposals; the packaged ABI and \`config/sepolia-integration.json\` are authoritative.
 
 ## Live acceptance evidence
 
@@ -169,6 +175,8 @@ The Platform admin freezes the Tier trade policy for each new Project. This rele
 - Owner submitted one PlatformMultisig self-call and UserA supplied the threshold approval. The same execution claimed both Projects' platform fees, cleared both fee claimables at that block, and increased the Multisig USDGTest balance by the exact claimed sum.
 - A non-\`30,000\` node raise is recorded as a reproducible historical \`eth_call\` rejection; no reverting transaction was broadcast.
 - A non-admin Tier economic-policy update is recorded as a reproducible historical \`eth_call\` rejection; no reverting transaction was broadcast.
+- A non-admin Tier distribution-policy update and an issuer attempt to override the Tier distribution during Project creation are each recorded as reproducible historical \`eth_call\` rejections; no reverting transaction was broadcast.
+- Distribution governance param IDs, residual-node derivation, 20% target/node bounds and execution-time revalidation are pinned to the packaged local contract test evidence.
 - The real Projects expose the frozen 2% ratchet configuration and preserve I2/I3/I4 through live trades. Deterministic \`FloorRatchet\` success/skip boundary coverage is provided by the packaged local contract tests, not by live-chain receipts.
 - SXSR records a buy where the derived theta allocation is strictly greater than the new-token floor commitment, proving the \`3482 bps\` curve allocation path is active.
 - SXSR records pledge collateral/debt neutrality and a full unpledge that zeroes the user position, pledged supply and pledge debt without changing \`floorPool + totalPledgeDebt\`.

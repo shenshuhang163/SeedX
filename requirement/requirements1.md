@@ -1,6 +1,6 @@
 # Requirements Document
 
-> Curve V2 normative revision: **2026-08-21 VERIFIED LIVE**. Ethereum Sepolia protocol `seedx_sepolia_20260821_22d71686`, deployment start block `11535261`, source bundle `0x22d7168618d2674546aeae149eaec03055cb3fdfa13830ddafacd3a03f8c2a92`, curve commitments `paramsHash=0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a` / `pointsHash=0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62`. The manifest-backed verifier passed 53 critical transaction receipts.
+> Revenue-distribution revision: **2026-08-22 PREDEPLOYMENT**. 本版在 Curve V2 基线上增加 Tier 四向分配管理员策略并恢复 Project 对四向分配的治理；尚未分配新的 Sepolia protocol、地址、起始区块或 source bundle hash。`seedx_sepolia_20260821_22d71686` 仅为上一版已验证部署，不代表本版已部署。
 
 ## Introduction
 
@@ -63,18 +63,20 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 
 #### Acceptance Criteria
 
-1. WHEN Issuer 提交项目创建请求并附带 Token 名称（UTF-8 字节长度 1-32）、符号（长度 1-10 个字符、仅允许大写字母 A-Z 与数字 0-9）、Scale_Tier、节点数量、单节点金额、`max_nodes_per_address`、fee 的 `node_bps/issuer_bps`、tax 的 `node_bps/issuer_bps`、`min_single_buy`、`alt_token_address` 与 `alt_token_per_node`，THE Platform SHALL 从所选 Scale_Tier 加载当前曲线、时间参数和 `TierEconomicPolicy`，执行参数与 EOA 校验后创建 Project。Issuer SHALL 可配置 `min_single_buy`、`max_nodes_per_address` 和两组 node/issuer 分配，但不得提交或覆盖 Tier 的买入费率、卖出费率、盈利税率，也不得提交固定的 floor/platform 比例。
+1. WHEN Issuer 提交项目创建请求并附带 Token 名称（UTF-8 字节长度 1-32）、符号（长度 1-10 个字符、仅允许大写字母 A-Z 与数字 0-9）、Scale_Tier、节点数量、单节点金额、`max_nodes_per_address`、fee 的 `node_bps/issuer_bps` 确认值、tax 的 `node_bps/issuer_bps` 确认值、`min_single_buy`、`alt_token_address` 与 `alt_token_per_node`，THE Platform SHALL 从所选 Scale_Tier 加载当前曲线、时间参数、`TierEconomicPolicy` 与 `TierDistributionPolicy`，执行参数与 EOA 校验后创建 Project。Issuer SHALL 可配置 `min_single_buy` 与 `max_nodes_per_address`，但不得提交或覆盖 Tier 的买入费率、卖出费率、盈利税率或四向分配。
 2. IF Scale_Tier 未在 Platform 链上配置中启用，THEN THE Platform SHALL 拒绝项目创建；standard / growth / large 是初始档位而非硬编码枚举，平台可新增档位。
 3. THE `platformAdmin` SHALL 可按已启用 Scale_Tier 调用 `setTierEconomicPolicy()` 配置买入手续费率、卖出手续费率和盈利税率；合法范围仍为买/卖 `0.01%-5.00%`、盈利税 `0%-30.00%`，步长 `0.01%`。未显式配置的 Tier 使用默认 `3%/5%/20%`。每次更新递增 Tier version，仅影响后续新建 Project，存量 Project 的已固化费率不变。
 4. THE Platform SHALL 要求节点数量和单节点金额均在所选 Tier 范围内，并严格满足 `node_count × node_price == 30,000 USDC`（链上按 `node_count × node_price == 30,000 × stableUnit` 比较，不允许近似值或取整容差）；同时要求 `min_single_buy ≥ 1 USDC` 且 `1 ≤ max_nodes_per_address ≤ node_count`。任一条件不满足时 SHALL 拒绝创建并保持链上状态不变。建议 Tier 以 `100 × 300`、`150 × 200`、`200 × 150` 作为最小/默认/最大示例组合；实际可创建组合仍须同时满足 Tier 范围与 30,000 USDC 等式。
-5. THE Platform SHALL 对手续费和盈利税分别固定 `floorBps=6000`、`platformBps=1000`，并强制创建者提交的 `nodeBps + issuerBps == 3000`。仅当同一类别的 node/issuer 同时为 `0/0` 时解析为默认 `2000/1000`；其他不等于 3000 的组合 SHALL 被拒绝。floor/platform 不属于 `CreateProjectParams`，创建者和治理均不得修改。
-6. WHEN Project 创建成功，THE Platform SHALL 在同一原子交易内：(a) 校验 `msg.sender` 必须为外部账户 EOA（`code.length == 0`），IF 为合约地址 THEN 拒绝创建并返回指示「创作者地址必须为 EOA」的错误；(b) 部署 Token 项目合约实例，将发行人地址（issuer）永久固化为 `msg.sender`、将平台分润收款地址永久固化为传入的 `platform_payout_addr`（即 Platform_Multisig），二者均不可后续修改（后续手续费/盈利税分配中"发行人账户"即 issuer、"平台账户"即 platform_payout_addr）；(c) 初始化 `S_total = 0`、`S_user = 0`、`S_node = 0`、`S_pledged = 0`、`R_cash = 0`、`F = 0`、`P_eff = 0`、`Floor_Pool = 0`、`ProjectState = node_sale`，并将 `F_open` 作为曲线参数固化但暂不生效；F 在节点预售成功（Requirement 3.5）后由合约设置为 `F_open_actual`。
-7. THE Platform SHALL 根据 Issuer 选择的 Scale_Tier，加载已经 Curve_Table Registry 登记并完成 `finalize` 的生产 Curve_Table，并同时校验、固化 `curveTable`、`paramsHash` 与 `pointsHash` 承诺。`paramsHash` SHALL 承诺 `(curve_model, F_open, P_ref, S_ref, α, β, c0, K, x1, x2)`；Issuer 不可自定义曲线参数；项目创建后，任何角色（Issuer、治理、Guardian）SHALL 不得替换 Curve_Table 或修改上述承诺。
-8. THE Platform SHALL 不设置 Issuer 准入校验（无 KYC/KYB、无注册、无白名单）；任何连接钱包的 EOA 地址均可调用 `createProject()` 创建项目，唯一门槛为支付 100 USDC 创建费。
-9. IF 请求中的 Token 符号已被同一 Platform 上已创建且未废弃的 Project 占用，THEN THE Platform SHALL 拒绝项目创建并返回指示 Token 符号重复的拒绝结果，且不创建任何链上状态。
-10. THE Platform SHALL 校验附带锁仓参数的一致性：IF `alt_token_address == 零地址` 且 `alt_token_per_node != 0`，或 `alt_token_address != 零地址` 且 `alt_token_per_node == 0`，或 `alt_token_address != 零地址` 且 `alt_token_address` 不是合约地址（`code.length == 0`），或 `alt_token_address` 等于本项目 Token 地址或所选稳定币地址，THEN THE Platform SHALL 拒绝项目创建并返回指示附带锁仓参数非法的拒绝结果，且不创建任何链上状态。
-11. THE Platform SHALL 在部署时拒绝无代码的 Project implementation，并在收取创建费和登记项目之前校验 clone 初始化后的 issuer、stableToken 与 curveTable；任一校验失败时整笔创建交易回滚。
-12. THE Platform 管理员 SHALL 可按 Scale_Tier 配置 `node_sale_duration`（> 0）、`node_vesting_cliff_duration`（> 0）与 `node_vesting_total_duration`（> cliff），并使 Tier version 递增；`setTierEconomicPolicy()` 也 SHALL 递增同一 Tier version。Project 创建时 SHALL 按调用方提交的 `expectedTierVersion` 防止并发配置变化，并将创建时的时间参数和费率永久固化。生产式节点 vesting 为 30 天 cliff、365 天总周期；Sepolia 可使用 7 天节点销售期、120 秒 cliff、1200 秒总周期执行加速测试。协议 SHALL 不包含按现金金额或交易前总供应量比例计算的普通买入、普通卖出、质押加仓单笔上限；`max_single_buy`、`max_single_trade_bps` 及其 sentinel/error/config/getter 语义均不属于本版本 ABI。余额、授权、状态、`min_single_buy`、曲线报价、滑点、储备覆盖、质押自付比例与总质押率等真实安全约束仍须执行。
+5. THE `platformAdmin` SHALL 可按已启用 Scale_Tier 调用 `setTierDistributionPolicy(floorBps,nodeBps,issuerBps,platformBps)` 配置四向分配；四项必须合计 `10000`，非地板总额必须大于 0，且由 node/issuer/platform 归一化出的毕业 LP 分配必须满足创作者加平台至少 10%。未显式配置的 Tier 使用默认 `6000/2000/1000/1000`。每次更新递增 Tier version，仅影响后续新建 Project，并把同一组值同时固化为该 Project 的初始手续费分配和初始盈利税分配；存量 Project 不受管理员更新追溯影响。
+6. `CreateProjectParams` SHALL 保留 fee/tax 各自的 `nodeBps/issuerBps` 四个字段以维持上一版 tuple 与 selector 兼容，但这些字段仅为调用方对当前 Tier policy 的确认值，不是创建者配置入口。对 fee 与 tax 分别校验：`0/0` 表示接受当前 policy；其他值必须与当前 policy 的 node/issuer 完全一致，否则创建回滚。实际写入 Project 的四向值全部来自 `TierDistributionPolicy`；floor/platform 仍不属于创建 tuple。
+   为保持 ABI 向后兼容，Platform 保留的 `FIXED_FLOOR_BPS()` 与 `FIXED_PLATFORM_BPS()` legacy getter 仅表示未配置 Tier 的 fallback 默认值，不表示实际 policy 固定；集成方 SHALL 读取 `tierDistributionPolicy(scaleTier)`。
+7. WHEN Project 创建成功，THE Platform SHALL 在同一原子交易内：(a) 校验 `msg.sender` 必须为外部账户 EOA（`code.length == 0`），IF 为合约地址 THEN 拒绝创建并返回指示「创作者地址必须为 EOA」的错误；(b) 部署 Token 项目合约实例，将发行人地址（issuer）永久固化为 `msg.sender`、将平台分润收款地址永久固化为传入的 `platform_payout_addr`（即 Platform_Multisig），二者均不可后续修改（后续手续费/盈利税分配中"发行人账户"即 issuer、"平台账户"即 platform_payout_addr）；(c) 初始化 `S_total = 0`、`S_user = 0`、`S_node = 0`、`S_pledged = 0`、`R_cash = 0`、`F = 0`、`P_eff = 0`、`Floor_Pool = 0`、`ProjectState = node_sale`，并将 `F_open` 作为曲线参数固化但暂不生效；F 在节点预售成功（Requirement 3.5）后由合约设置为 `F_open_actual`。
+8. THE Platform SHALL 根据 Issuer 选择的 Scale_Tier，加载已经 Curve_Table Registry 登记并完成 `finalize` 的生产 Curve_Table，并同时校验、固化 `curveTable`、`paramsHash` 与 `pointsHash` 承诺。`paramsHash` SHALL 承诺 `(curve_model, F_open, P_ref, S_ref, α, β, c0, K, x1, x2)`；Issuer 不可自定义曲线参数；项目创建后，任何角色（Issuer、治理、Guardian）SHALL 不得替换 Curve_Table 或修改上述承诺。
+9. THE Platform SHALL 不设置 Issuer 准入校验（无 KYC/KYB、无注册、无白名单）；任何连接钱包的 EOA 地址均可调用 `createProject()` 创建项目，唯一门槛为支付 100 USDC 创建费。
+10. IF 请求中的 Token 符号已被同一 Platform 上已创建且未废弃的 Project 占用，THEN THE Platform SHALL 拒绝项目创建并返回指示 Token 符号重复的拒绝结果，且不创建任何链上状态。
+11. THE Platform SHALL 校验附带锁仓参数的一致性：IF `alt_token_address == 零地址` 且 `alt_token_per_node != 0`，或 `alt_token_address != 零地址` 且 `alt_token_per_node == 0`，或 `alt_token_address != 零地址` 且 `alt_token_address` 不是合约地址（`code.length == 0`），或 `alt_token_address` 等于本项目 Token 地址或所选稳定币地址，THEN THE Platform SHALL 拒绝项目创建并返回指示附带锁仓参数非法的拒绝结果，且不创建任何链上状态。
+12. THE Platform SHALL 在部署时拒绝无代码的 Project implementation，并在收取创建费和登记项目之前校验 clone 初始化后的 issuer、stableToken 与 curveTable；任一校验失败时整笔创建交易回滚。
+13. THE Platform 管理员 SHALL 可按 Scale_Tier 配置 `node_sale_duration`（> 0）、`node_vesting_cliff_duration`（> 0）与 `node_vesting_total_duration`（> cliff），并使 Tier version 递增；`setTierEconomicPolicy()` 与 `setTierDistributionPolicy()` 也 SHALL 递增同一 Tier version。Project 创建时 SHALL 按调用方提交的 `expectedTierVersion` 防止并发配置变化，并将创建时的时间参数、费率和初始四向分配固化。生产式节点 vesting 为 30 天 cliff、365 天总周期；Sepolia 可使用 7 天节点销售期、120 秒 cliff、1200 秒总周期执行加速测试。协议 SHALL 不包含按现金金额或交易前总供应量比例计算的普通买入、普通卖出、质押加仓单笔上限；`max_single_buy`、`max_single_trade_bps` 及其 sentinel/error/config/getter 语义均不属于本版本 ABI。余额、授权、状态、`min_single_buy`、曲线报价、滑点、储备覆盖、质押自付比例与总质押率等真实安全约束仍须执行。
 
 ### Requirement 2：AVM 联合价格曲线链上实现
 
@@ -122,7 +124,7 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 4. WHEN 买入请求通过入参校验，THE Project SHALL 先计算 `fee = USDC_in × 买入手续费率`，然后用 `USDC_in − fee` 沿 AVM 曲线反解得到 `token_out = amount`。
 5. IF `token_out < min_token_out`，THEN THE Project SHALL 回滚交易并返回滑点超限错误，且不修改任何账户余额与协议状态。
 6. WHEN 买入被接受，THE Project SHALL 快照 `F_tx = F_current`（本笔交易全程使用 F_tx 定价），将 `USDC_in − fee` 计入 `R_cash`。
-7. WHEN 买入被接受，THE Project SHALL 执行 `S_total += token_out`、`S_user[buyer] += token_out`，并把曲线侧地板贡献记为 `max((USDC_in-fee)×floorAllocationBps/10000, floorCommitment(S_after,F_tx)-floorCommitment(S_before,F_tx))`。canonical V2 的 `floorAllocationBps=3482`；该曲线几何比例与手续费固定 `floorBps=6000` 是两套独立规则。
+7. WHEN 买入被接受，THE Project SHALL 执行 `S_total += token_out`、`S_user[buyer] += token_out`，并把曲线侧地板贡献记为 `max((USDC_in-fee)×floorAllocationBps/10000, floorCommitment(S_after,F_tx)-floorCommitment(S_before,F_tx))`。canonical V2 的 `floorAllocationBps=3482`；该曲线几何比例与 Project 当前手续费 `feeFloorBps` 是两套独立规则。
 8. WHEN 买入被接受，THE Project SHALL 将手续费地板部分 Δfloor 累加进 Floor_Pool：`Floor_Pool += Δfloor`，并将剩余手续费按协议配置的分配比例分别累加进节点分润账户的 `claimable_fees`、发行人账户的 `claimable_fees`、平台账户的 `claimable_fees`，对应地址通过 `claim_fees()` 主动领取（pull-over-push 模式）。
 9. WHEN 买入被接受，THE Project SHALL 记录 `buyer` 的钱包平均成本：`cost_basis[buyer] += USDC_in`，`balance[buyer] += token_out`。
 10. WHEN 本笔交易所有状态更新完成后，THE Project SHALL 计算 `F_candidate=floor((Floor_Pool+totalPledgeDebt)/S_total)`；IF 达到 `ratchetThresholdBps`（默认 2%）且 `R_cash+totalPledgeDebt` 可覆盖候选 F 下完整 `A(S_total)`，THEN 更新 F；若达到阈值但不可负担，SHALL 发出 `FloorRatchetSkipped` 并保留原 F，不回滚本笔正常交易。
@@ -161,7 +163,7 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 4. WHEN 质押加仓请求通过 Criterion 1 的全部校验，THE Project SHALL 计算 `加仓手续费 = curve_cost × 买入手续费率`、`borrowed = min(borrow_limit, curve_cost)` 与 `user_pay = curve_cost − borrowed + 加仓手续费`；质押加仓不设独立费率，统一按买入手续费率对 `curve_cost` 收费。
 5. IF `user_pay < curve_cost × 20%`，THEN THE Project SHALL 拒绝该质押加仓请求、保持所有状态变量不变、并返回指示「自付比例低于 20% 阈值」的错误响应，以避免纯信用拉盘。
 6. WHEN 质押加仓被接受，THE Project SHALL 快照 `F_tx=F_current`，执行 `S_user[user]-=C`、`S_pledged[user]+=C`、`S_pledged+=C`，从 Floor_Pool 释放 `borrowed`，并同时执行 `pledge_debt[user]+=borrowed`、`totalPledgeDebt+=borrowed`；锁仓只改变供应构成，`S_total` 不因 C 改变。
-7. WHEN 质押加仓被接受，THE Project SHALL 执行 `S_total+=N`、`S_user[user]+=N`、`R_cash+=user_pay`，并把曲线侧地板贡献记为 `max(curve_cost×floorAllocationBps/10000, floorCommitment(S_after,F_tx)-floorCommitment(S_before,F_tx))`；手续费地板部分另按固定 6000 bps 累加，剩余手续费按 node/issuer/platform 规则记账。
+7. WHEN 质押加仓被接受，THE Project SHALL 执行 `S_total+=N`、`S_user[user]+=N`、`R_cash+=user_pay`，并把曲线侧地板贡献记为 `max(curve_cost×floorAllocationBps/10000, floorCommitment(S_after,F_tx)-floorCommitment(S_before,F_tx))`；手续费地板部分另按 Project 当前 `feeFloorBps` 累加，剩余手续费按 node/issuer/platform 规则记账。
 8. WHEN 质押加仓被接受，THE Project SHALL 以按用户聚合的两个变量 `S_pledged[user]`（锁仓数量累加）与 `pledge_debt[user]`（借款本金累加）作为该用户唯一的链上质押记录，并通过 `pledgePosition(user)` 统一返回 `(amount, debt, costBasis)`，同时发出 `PledgeCreated` 事件（负载含 `user`、本次质押数量 `C`、新买数量 `N`、本笔 `borrowed`、`F_tx` 快照地板价）；其中 `F_tx` 与本笔 `borrowed` 仅供事件追溯与前端展示、不影响后续解锁定价。THE Project SHALL 不分配 `pledge_id`，不维护任何 `pledged_amount[user, pledge_id]` 或 `borrowed[user, pledge_id]` 等按笔（per-pledge）存储的映射——逐笔质押明细一律由链上事件承载，前端从事件索引读取。
 9. WHEN 质押加仓被接受，THE Project SHALL 将新 mint Token 的成本价按 `user_pay − 加仓手续费` 计入 `cost_basis[user]`，不把 `borrowed`（地板信用部分）和加仓手续费计入成本价。
 10. WHEN 本笔交易所有状态更新完成后，THE Project SHALL 按 Requirement 8 的全供应量/债权候选值和当前 `ratchetThresholdBps` 执行棘轮检查。
@@ -211,8 +213,8 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 
 1. WHEN 用户执行买入或质押加仓交易，THE Project SHALL 按创建时从 Tier 固化的 `buyFeeRate` 收取手续费：普通买入按 `USDC_in`，质押加仓按 `curve_cost`。WHEN 用户执行卖出交易，SHALL 按同一 Project 固化的 `sellFeeRate` 对 `gross_return` 收取。默认分别为 3%/5%，但前后端必须读取 Project getter，不得假定管理员从未调整新项目的 Tier policy。
 2. WHEN 用户执行卖出交易，THE Project SHALL 按 `profit=max(0,gross_return-cost_basis_portion)` 计算盈利，并按创建时从 Tier 固化的 `profitTaxRate` 征税；默认 20%，合法范围/步长由 Platform policy 校验。Project 创建后该三项费率不可由项目治理修改。
-3. THE Project SHALL 将每笔手续费固定拆分为 `floor=6000 bps`、`platform=1000 bps`，并使用该 Project 当前 `feeNodeBps+feeIssuerBps=3000` 完成四向分配。floor/platform 不可修改；治理 `paramId=5` 仅修改 issuer，node 自动派生为 `3000-issuer`。
-4. THE Project SHALL 将每笔盈利税固定拆分为 `floor=6000 bps`、`platform=1000 bps`，并使用该 Project 当前 `taxNodeBps+taxIssuerBps=3000` 完成四向分配。floor/platform 不可修改；治理 `paramId=8` 仅修改 issuer，node 自动派生为 `3000-issuer`。
+3. THE Project SHALL 按当前 `feeFloorBps/feeNodeBps/feeIssuerBps/feePlatformBps` 四向拆分每笔手续费，四项始终合计 `10000`。Project 初始值来自创建时的 Tier distribution；治理 `paramId=4/5/6` 分别调整 floor/issuer/platform，node 自动派生为 `10000-floor-issuer-platform`。
+4. THE Project SHALL 按当前 `taxFloorBps/taxNodeBps/taxIssuerBps/taxPlatformBps` 四向拆分每笔盈利税，四项始终合计 `10000`。Project 初始值与手续费初始值相同，但创建后独立治理；`paramId=7/8/9` 分别调整 tax floor/issuer/platform，node 自动派生为 `10000-floor-issuer-platform`。
 5. WHEN 手续费或盈利税的地板部分进入 Floor_Pool，THE Project SHALL 在同一交易尾部按 Requirement 8 执行 2% 默认阈值和偿付可负担性检查；地板未达到阈值或候选不可负担时不强制上调。
 6. WHEN 手续费或盈利税的节点部分被分配，THE Project SHALL 以该交易结算时每个节点地址的 `unreleasedAmount`（未释放节点 Token 数量）作为分润权重，并使用不低于 `1e36` 的内部累计器精度与全精度乘除法累计分润；全局分配尾差与单地址结算尾差 SHALL 跨交易保留，已确定的整稳定币最小单位尾差归入 Floor_Pool（毕业后 LP 分配归入平台部分）。`claimableFees(address)` 与 `claimableTaxes(address)` SHALL 同时返回已记账余额和 lazy 节点累计收益，应用不得依赖内部 accumulator、debt 或 remainder getter。
 7. IF 某节点地址结算时的 `unreleasedAmount = 0`，THEN THE Project SHALL 不将任何节点分润分配给该地址，且不将其计入分母。
@@ -267,9 +269,9 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 
 #### Acceptance Criteria
 
-1. THE Project SHALL 只允许以下 `paramId`：`5` 修改手续费 issuer bps 并派生 node=`3000-issuer`；`8` 修改盈利税 issuer bps 并派生 node；`10/11` 在 Graduated 状态修改 LP 创作者/平台 bps 并由节点承接剩余值；`12` 修改棘轮阈值。`1-4/6/7/9` 与其他 id 均 SHALL 以 `InvalidProposal` 拒绝。买/卖手续费率、盈利税率、固定 floor/platform 比例、F 和曲线参数均不属于项目治理。
-2. THE Project SHALL 强制：param 5/8 的 `0<=issuer<=3000` 且派生后 node+issuer=3000；param 10/11 三向合计 100% 且创作者+平台至少 10%；param 12 绝对范围 100..2000 bps。所有允许参数仍受单次相对当前值变化不超过 20% 的限制（当前值为 0 时沿用对应 hard cap 1% 基准）。
-3. THE Project SHALL 限制单次治理参数调整幅度相对于当前值的变化率绝对值不超过 20%（当前值为 0 时以对应硬上限的 1% 作为基准）；IF 提案超出 20% 幅度，THEN THE Project SHALL 拒绝执行并返回指示「单次调整超过 20% 上限」的错误。
+1. THE Project SHALL 只允许以下 `paramId`：`4/5/6` 分别修改手续费 floor/issuer/platform bps；`7/8/9` 分别修改盈利税 floor/issuer/platform bps；node 均派生为 `10000-floor-issuer-platform`；`10/11` 在 Graduated 状态修改 LP 创作者/平台 bps 并由节点承接剩余值；`12` 修改棘轮阈值。`1-3` 与其他 id 均 SHALL 以 `InvalidProposal` 拒绝。买/卖手续费率、盈利税率、F 和曲线参数仍不属于项目治理。
+2. THE Project SHALL 强制：param 4-9 调整后对应四向分配合计 `10000` 且 node 不得为负；fee 的 4-6 还必须保证按非地板 node/issuer/platform 归一化出的毕业 LP 分配满足创作者加平台至少 10%；param 10/11 三向合计 100% 且创作者加平台至少 10%；param 12 绝对范围 100..2000 bps。
+3. THE Project SHALL 限制单次治理参数调整幅度相对于当前值的变化率绝对值不超过 20%（当前值为 0 时以对应硬上限的 1% 作为基准）；对 param 4-9，既校验调用方直接调整的目标 share，也校验自动派生的 node share，任一变化超限都 SHALL 以 `AdjustmentTooLarge` 拒绝。
 4. THE Project SHALL 仅允许完全节点（`isFullNode(msg.sender) == true`）调用 `createProposal(参数标识, 新值)` 发起提案；IF 调用方不是完全节点，THEN THE Project SHALL 拒绝该提案并返回指示「仅完全节点可发起提案」的错误。
 5. WHEN `createProposal()` 成功，THE Project SHALL 同时记录 `snapshotTotalVotingPower = Σ NodeInfo[*].unreleasedAmount` 与当前节点资格世代 `snapshotNodeEpoch`，并创建提案及发出 `ProposalCreated` 事件。
 6. WHILE 提案处于投票期，只有在 `snapshotNodeEpoch` 时已经存在的节点仓位可以参与；个人投票权取投票时该仓位的当前 `unreleasedAmount`，重新投票以最新权重和选择覆盖旧票。
@@ -368,7 +370,7 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 2. IF `collectAndDistribute()` 被调用时 collect 到的 USDC 与 Token 均为 0，THEN THE Project SHALL 跳过分配，不产生任何状态变更。
 3. WHEN collect 到的 Token 数量 > 0，THE Project SHALL 将该 Token 全额直接 burn（减少 Token 总供应量），不分配给任何角色。
 4. WHEN collect 到的 USDC 数量 > 0，THE Project SHALL 按 `毕业后 LP 手续费三向分配比例`（`节点部分` / `创作者部分` / `平台部分`，三者之和 = 100%）拆分该 USDC：(a) `节点部分` 按各节点地址当前 `unreleasedAmount` 权重累加进各节点的 `claimable_fees`（与毕业前节点分润同一记账与领取口径）；(b) `创作者部分` 累加进 issuer 的 `claimable_fees`；(c) `平台部分` 累加进 `platform_payout_addr`（Platform_Multisig）的 `claimable_fees`；三部分之和与 USDC 总额的偏差不超过 1 最小 USDC 单位（取整尾差归入 `平台部分`）。
-5. WHEN 毕业触发时，THE Project SHALL 丢弃手续费固定地板 6000 bps，将当时的 node/issuer/platform 在非地板 4000 bps 内归一化为 LP 节点/创作者/平台比例。默认 `2000/1000/1000` 精确派生为 `5000/2500/2500`（50%/25%/25%）；若 param 5 在毕业前已改变 node/issuer，则使用当时实际值。
+5. WHEN 毕业触发时，THE Project SHALL 丢弃当时手续费的 floor share，将当时实际的 node/issuer/platform 在其非地板总额内归一化为 LP 节点/创作者/平台比例。默认 `6000/2000/1000/1000` 中的非地板 `2000/1000/1000` 精确派生为 `5000/2500/2500`（50%/25%/25%）；若治理 param 4-6 在毕业前已改变 fee 四向分配，则使用触发时实际值。
 6. THE `毕业后 LP 手续费三向分配比例` SHALL 可由节点治理（Requirement 12）调整；调整须同时满足：三部分之和 = 100%、每部分 ≥ 0、`创作者部分 + 平台部分 ≥ 10%`（防止节点治理将创作者与平台归零）、单次调整幅度 ≤ 20%（与 Requirement 12 一致）。IF 提案目标比例违反任一约束，THEN THE Project SHALL 拒绝执行并保持当前比例不变。
 7. IF `collectAndDistribute()` 分配时全体节点 `Σ unreleasedAmount = 0`（无任何活跃节点），THEN THE Project SHALL 将该次 `节点部分` 全额并入 `平台部分`（累加进 Platform_Multisig 的 `claimable_fees`）。NOTE：此为极窄窗口的兜底；任何人可先调用 `lock_node()` 成为节点再调用 `collectAndDistribute()` 以捕获节点部分。
 8. THE 节点地址、issuer、平台 SHALL 通过与毕业前相同的 `claim_fees()` 接口领取毕业后累积的 `claimable_fees`；毕业前后机制完全一致。Platform_Multisig 可通过 Requirement 9.12 的聚合入口批量调用多个 Project 的该接口。

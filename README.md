@@ -1,17 +1,21 @@
 # SeedX Curve V2
 
-This source tree is the **VERIFIED LIVE** Curve V2 release deployed to Ethereum
-Sepolia. The canonical release is
-`seedx_sepolia_20260821_22d71686`, deployment start block `11535261`, source
-bundle hash
-`0x22d7168618d2674546aeae149eaec03055cb3fdfa13830ddafacd3a03f8c2a92`.
-[`deployments/sepolia.json`](deployments/sepolia.json) is the authoritative
-deployment and acceptance record.
+This source tree is the **PREDEPLOYMENT** Curve V2 revenue-distribution update.
+It adds administrator-controlled Tier distribution policy and restores Project
+governance over the four fee/profit-tax shares. No Sepolia address, deployment
+start block, source bundle hash, or live-acceptance result is assigned to this
+source revision yet. The previous verified release
+`seedx_sepolia_20260821_22d71686` is only the deployment baseline and must not be
+presented as the deployment record for this revision.
 
 The authoritative contract handoff is
 [`docs/SeedX_Curve_V2_Contract_Handoff_20260821.md`](docs/SeedX_Curve_V2_Contract_Handoff_20260821.md).
 
-## Verified Sepolia deployment
+## Previous verified Sepolia baseline
+
+The following addresses belong to the previous `20260821` release. They remain
+listed only for baseline comparison and are superseded as integration targets
+as soon as this predeployment revision is released.
 
 | Contract | Address |
 | --- | --- |
@@ -61,40 +65,64 @@ The committed state still enforces `floorPool <= reserveCash`; no numerical dust
 tolerance is part of the invariant.
 
 `floorAllocationBps=3482` is the curve-side allocation of net curve cash. It is
-separate from the fee and profit-tax split, whose floor share is fixed at
-`6000 bps`.
+separate from the fee and profit-tax split, whose default Tier floor share is
+`6000 bps` and is administrator-configurable for future Projects.
 
 ## Economic policy
 
-`platformAdmin` configures each Tier's buy fee, sell fee, and profit tax. The
-fallback defaults are 3%, 5%, and 20%. A Tier policy update increments the Tier
-version and affects only Projects created afterwards; existing Projects keep
-the values copied at creation.
+`platformAdmin` configures two independent policies for each Tier:
 
-For both fees and profit tax:
+- `TierEconomicPolicy`: buy fee, sell fee, and profit tax, with fallback
+  defaults 3%, 5%, and 20%;
+- `TierDistributionPolicy`: floor, node, issuer, and platform shares, with
+  fallback default `6000/2000/1000/1000` bps.
+
+Both setters increment the Tier version and affect only Projects created
+afterwards. Existing Projects keep the values copied at creation. The same Tier
+distribution is copied into the new Project's initial fee split and initial
+profit-tax split.
+
+The legacy public constants named `FIXED_FLOOR_BPS` and `FIXED_PLATFORM_BPS`
+remain for ABI compatibility. They now describe only the fallback defaults;
+read `tierDistributionPolicy(scaleTier)` for the effective Tier values.
+
+For both fees and profit tax, the fallback is:
 
 ```text
-floor    = 6000 bps (fixed)
-platform = 1000 bps (fixed)
-node + issuer = 3000 bps
+floor    = 6000 bps
+node     = 2000 bps
+issuer   = 1000 bps
+platform = 1000 bps
+total    = 10000 bps
 ```
 
-Creators submit only node/issuer values. `0/0` selects the `2000/1000` default;
-every other pair must sum exactly to `3000`. Governance can change only the
-issuer value through `paramId=5` (fee) or `paramId=8` (tax), with the node value
-derived as `3000 - issuer`. IDs `1-4`, `6`, `7`, and `9` are disabled; IDs
-`10-12` retain their LP/ratchet roles. The default graduated LP split is
-`5000/2500/2500` (node/creator/platform).
+The four legacy create fields remain in the tuple only as a compatibility and
+slippage acknowledgement. For each of fee and tax, `node/issuer=0/0` accepts
+the current Tier distribution; any non-zero pair must exactly equal its current
+Tier node/issuer values. The creator cannot set the actual distribution.
+
+Project governance can later adjust fee shares independently through parameter
+IDs `4/5/6` (floor/issuer/platform) and profit-tax shares through IDs `7/8/9`.
+Node is always the remainder to 10,000 bps. Both the directly changed share and
+the derived node share must stay within the existing 20% per-proposal movement
+limit. IDs `1-3` remain disabled; IDs `10-12` retain their LP/ratchet roles. At
+the fallback default, the graduated LP split remains `5000/2500/2500`
+(node/creator/platform).
 
 ## ABI integration warning
 
-`SeedXPlatform.CreateProjectParams` is ABI-breaking. It no longer contains the
-three trade/tax rates or the fixed floor/platform split fields. It contains only
-the fee/tax node and issuer values for economic allocation. Integrators must use
-the final ABI exported from the same source bundle and must also add:
+Relative to the previous Curve V2 release,
+`SeedXPlatform.CreateProjectParams` keeps the same 16-field tuple and selector.
+Its four fee/tax node/issuer fields are now acknowledgements, not creator-owned
+configuration. The Platform ABI changes additively, so replacing contract
+addresses alone is not sufficient for administration, event indexing, or the
+expanded governance UI. Integrators must use the final ABI exported from the
+same source bundle and add:
 
 - `setTierEconomicPolicy`, `tierEconomicPolicy`, and
   `TierEconomicPolicyUpdated`;
+- `setTierDistributionPolicy`, `tierDistributionPolicy`, and
+  `TierDistributionPolicyUpdated`;
 - Project getters `floorAllocationBps`, `ratchetThresholdBps`, and
   `totalPledgeDebt`;
 - ratchet events `FloorRatchetSkipped` and `RatchetThresholdUpdated`;
@@ -116,7 +144,7 @@ npm run build
 node scripts/check-release.js
 ```
 
-The live release was additionally checked through the deployment, lifecycle,
+Before this revision can be marked live, run the deployment, lifecycle,
 independent verifier, and handoff commands from this same source bundle:
 
 ```bash
@@ -125,13 +153,15 @@ npm run verify:sepolia
 npm run handoff:sepolia
 ```
 
-`npm run verify:sepolia` passed against the public manifest and 53 critical
-transaction receipts. A delivered handoff ZIP must still be checked against the
-SHA-256 printed by its own build output; that package checksum is not a protocol
-manifest field.
+Do not carry the previous verifier result into this revision. The new verifier
+must pass against the new public manifest and all critical receipts recorded in
+it. A delivered handoff ZIP must still be checked against the SHA-256 printed by
+its own build output; that package checksum is not a protocol manifest field.
 
 ## Integration source
 
-Use only this release's manifest, generated integration config, exported ABI,
-and Curve V2 handoff for current Sepolia integration. Archived packages are not
-current address or ABI sources.
+This revision is predeployment. Do not use the previous address table as the
+integration target for the new distribution behavior. After deployment, use
+only the new manifest, generated integration config, exported ABI, and handoff
+from the same source bundle; archived packages are not current address or ABI
+sources.

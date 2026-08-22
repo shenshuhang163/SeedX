@@ -27,6 +27,7 @@ contract SeedXPlatform {
     uint16 public constant FLEXIBLE_SPLIT_BPS = 3_000;
     uint16 public constant DEFAULT_NODE_BPS = 2_000;
     uint16 public constant DEFAULT_ISSUER_BPS = 1_000;
+    uint256 private constant BPS_DENOMINATOR = 10_000;
 
     struct ScaleTierConfig {
         address curveTable;
@@ -55,6 +56,13 @@ contract SeedXPlatform {
         uint256 buyFeeRate;
         uint256 sellFeeRate;
         uint256 profitTaxRate;
+    }
+
+    struct TierDistributionPolicy {
+        uint16 floorBps;
+        uint16 nodeBps;
+        uint16 issuerBps;
+        uint16 platformBps;
     }
 
     struct CreateProjectParams {
@@ -96,6 +104,7 @@ contract SeedXPlatform {
     mapping(bytes32 => bytes32) public curveCodeHashByTier;
     mapping(bytes32 => address) public projectBySymbol;
     address[] public allProjects;
+    mapping(bytes32 => TierDistributionPolicy) private _tierDistributionPolicies;
 
     event ScaleTierUpdated(
         bytes32 indexed scaleTier,
@@ -126,6 +135,14 @@ contract SeedXPlatform {
         uint256 buyFeeRate,
         uint256 sellFeeRate,
         uint256 profitTaxRate,
+        uint64 version
+    );
+    event TierDistributionPolicyUpdated(
+        bytes32 indexed scaleTier,
+        uint16 floorBps,
+        uint16 nodeBps,
+        uint16 issuerBps,
+        uint16 platformBps,
         uint64 version
     );
     event CreationFeeUpdated(uint256 oldFee, uint256 newFee);
@@ -380,6 +397,47 @@ contract SeedXPlatform {
         }
     }
 
+    function setTierDistributionPolicy(
+        bytes32 scaleTier,
+        uint16 floorBps,
+        uint16 nodeBps,
+        uint16 issuerBps,
+        uint16 platformBps
+    ) external onlyPlatformAdmin {
+        if (!scaleTiers[scaleTier].enabled) revert ScaleTierNotEnabled();
+        _validateTierDistributionPolicy(floorBps, nodeBps, issuerBps, platformBps);
+
+        _tierDistributionPolicies[scaleTier] = TierDistributionPolicy({
+            floorBps: floorBps,
+            nodeBps: nodeBps,
+            issuerBps: issuerBps,
+            platformBps: platformBps
+        });
+        uint64 version = scaleTierVersion[scaleTier] + 1;
+        scaleTierVersion[scaleTier] = version;
+
+        emit TierDistributionPolicyUpdated(
+            scaleTier, floorBps, nodeBps, issuerBps, platformBps, version
+        );
+        emit ScaleTierVersionUpdated(scaleTier, version);
+    }
+
+    function tierDistributionPolicy(bytes32 scaleTier)
+        public
+        view
+        returns (TierDistributionPolicy memory policy)
+    {
+        policy = _tierDistributionPolicies[scaleTier];
+        if (uint256(policy.floorBps) + policy.nodeBps + policy.issuerBps + policy.platformBps == 0) {
+            policy = TierDistributionPolicy({
+                floorBps: FIXED_FLOOR_BPS,
+                nodeBps: DEFAULT_NODE_BPS,
+                issuerBps: DEFAULT_ISSUER_BPS,
+                platformBps: FIXED_PLATFORM_BPS
+            });
+        }
+    }
+
     function updateCreationFee(uint256 newFee) external onlyCreationFeeAdmin {
         uint256 oldFee = creationFee;
         creationFee = newFee;
@@ -420,10 +478,13 @@ contract SeedXPlatform {
         _validateLaunchFeasibility(tier.curveTable, tier.fOpen, nodeCount, nodePrice);
 
         TierEconomicPolicy memory policy = tierEconomicPolicy(params.scaleTier);
-        (uint16 feeNodeBps, uint16 feeIssuerBps) =
-            _resolveFlexibleSplit(params.feeNodeBps, params.feeIssuerBps);
-        (uint16 taxNodeBps, uint16 taxIssuerBps) =
-            _resolveFlexibleSplit(params.taxNodeBps, params.taxIssuerBps);
+        TierDistributionPolicy memory distribution = tierDistributionPolicy(params.scaleTier);
+        _validateDistributionAcknowledgement(
+            params.feeNodeBps, params.feeIssuerBps, distribution.nodeBps, distribution.issuerBps
+        );
+        _validateDistributionAcknowledgement(
+            params.taxNodeBps, params.taxIssuerBps, distribution.nodeBps, distribution.issuerBps
+        );
 
         SeedXProjectRules.ProjectConfig memory config = SeedXProjectRules.ProjectConfig({
             issuer: msg.sender,
@@ -451,14 +512,14 @@ contract SeedXPlatform {
             sellFeeRate: policy.sellFeeRate,
             profitTaxRate: policy.profitTaxRate,
             minSingleBuy: params.minSingleBuy,
-            feeFloorBps: FIXED_FLOOR_BPS,
-            feeNodeBps: feeNodeBps,
-            feeIssuerBps: feeIssuerBps,
-            feePlatformBps: FIXED_PLATFORM_BPS,
-            taxFloorBps: FIXED_FLOOR_BPS,
-            taxNodeBps: taxNodeBps,
-            taxIssuerBps: taxIssuerBps,
-            taxPlatformBps: FIXED_PLATFORM_BPS,
+            feeFloorBps: distribution.floorBps,
+            feeNodeBps: distribution.nodeBps,
+            feeIssuerBps: distribution.issuerBps,
+            feePlatformBps: distribution.platformBps,
+            taxFloorBps: distribution.floorBps,
+            taxNodeBps: distribution.nodeBps,
+            taxIssuerBps: distribution.issuerBps,
+            taxPlatformBps: distribution.platformBps,
             curveParamsHash: tier.curveParamsHash
         });
 
@@ -528,14 +589,33 @@ contract SeedXPlatform {
         ) revert InvalidConfig();
     }
 
-    function _resolveFlexibleSplit(uint16 nodeBps, uint16 issuerBps)
+    function _validateTierDistributionPolicy(
+        uint16 floorBps,
+        uint16 nodeBps,
+        uint16 issuerBps,
+        uint16 platformBps
+    ) internal pure {
+        if (uint256(floorBps) + nodeBps + issuerBps + platformBps != BPS_DENOMINATOR) {
+            revert InvalidConfig();
+        }
+
+        uint256 nonFloorBps = uint256(nodeBps) + issuerBps + platformBps;
+        if (nonFloorBps == 0) revert InvalidConfig();
+        uint256 lpNodeBps = uint256(nodeBps) * BPS_DENOMINATOR / nonFloorBps;
+        if (BPS_DENOMINATOR - lpNodeBps < 1_000) revert InvalidConfig();
+    }
+
+    function _validateDistributionAcknowledgement(
+        uint16 nodeBps,
+        uint16 issuerBps,
+        uint16 expectedNodeBps,
+        uint16 expectedIssuerBps
+    )
         internal
         pure
-        returns (uint16 resolvedNodeBps, uint16 resolvedIssuerBps)
     {
-        if (nodeBps == 0 && issuerBps == 0) return (DEFAULT_NODE_BPS, DEFAULT_ISSUER_BPS);
-        if (uint256(nodeBps) + issuerBps != FLEXIBLE_SPLIT_BPS) revert InvalidConfig();
-        return (nodeBps, issuerBps);
+        if (nodeBps == 0 && issuerBps == 0) return;
+        if (nodeBps != expectedNodeBps || issuerBps != expectedIssuerBps) revert InvalidConfig();
     }
 
     function _validateLaunchFeasibility(

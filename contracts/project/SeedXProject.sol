@@ -16,7 +16,6 @@ contract SeedXProject is SeedXERC20 {
     uint256 private constant WAD = 1e18;
     uint256 private constant RATE_DENOMINATOR = 1e6;
     uint256 private constant BPS_DENOMINATOR = 10_000;
-    uint16 private constant FLEXIBLE_SPLIT_BPS = 3_000;
     /// @dev Ratchet step is now governance-tunable (R2). Bounds keep it meaningful yet safe:
     /// too low and the floor churns on dust, too high and fee inflow can never clear the bar.
     uint16 private constant RATCHET_THRESHOLD_DEFAULT_BPS = 200; // 2%
@@ -745,8 +744,8 @@ contract SeedXProject is SeedXERC20 {
         if (proposal.queuedTime == 0) revert ProposalNotPassed();
         if (block.timestamp < proposal.queuedTime + governanceTimelock) revert TimelockNotReady();
 
-        _validateGovernanceParam(proposal.paramId, proposal.newValue);
-        _applyGovernanceParam(proposal.paramId, proposal.newValue);
+        uint64 split = _validateGovernanceParam(proposal.paramId, proposal.newValue);
+        _applyGovernanceParam(proposal.paramId, proposal.newValue, split);
         proposal.executed = true;
 
         emit ProposalExecuted(proposalId, proposal.paramId, proposal.newValue, block.timestamp);
@@ -968,26 +967,46 @@ contract SeedXProject is SeedXERC20 {
         return _nodeUnreleased(user) >= nodeTokenUnit;
     }
 
-    function _validateGovernanceParam(uint8 paramId, uint256 newValue) internal view {
-        SeedXProjectRules.validateGovernanceParam(
+    function _validateGovernanceParam(uint8 paramId, uint256 newValue) internal view returns (uint64 split) {
+        return SeedXProjectRules.validateGovernanceParam(
             paramId,
             newValue,
             projectState == ProjectState.Graduated,
+            feeFloorBps,
             feeIssuerBps,
+            feePlatformBps,
+            taxFloorBps,
             taxIssuerBps,
+            taxPlatformBps,
             lpFeeCreatorBps,
             lpFeePlatformBps,
             ratchetThresholdBps
         );
     }
 
-    function _applyGovernanceParam(uint8 paramId, uint256 newValue) internal {
-        if (paramId == 5) {
-            feeIssuerBps = uint16(newValue);
-            feeNodeBps = uint16(FLEXIBLE_SPLIT_BPS - newValue);
-        } else if (paramId == 8) {
-            taxIssuerBps = uint16(newValue);
-            taxNodeBps = uint16(FLEXIBLE_SPLIT_BPS - newValue);
+    function _applyGovernanceParam(uint8 paramId, uint256 newValue, uint64 split) internal {
+        if ((paramId >= 4 && paramId <= 6) || (paramId >= 7 && paramId <= 9)) {
+            uint16 floorBps = uint16(split);
+            uint16 nodeBps = uint16(split >> 16);
+            uint16 issuerBps = uint16(split >> 32);
+            uint16 platformBps = uint16(split >> 48);
+            bool isTaxPolicy = paramId >= 7;
+            if (isTaxPolicy) {
+                (taxFloorBps, taxNodeBps, taxIssuerBps, taxPlatformBps) =
+                    (floorBps, nodeBps, issuerBps, platformBps);
+            } else {
+                (feeFloorBps, feeNodeBps, feeIssuerBps, feePlatformBps) =
+                    (floorBps, nodeBps, issuerBps, platformBps);
+            }
+            SeedXProjectRules.emitFeePolicyUpdated(
+                buyFeeRate,
+                sellFeeRate,
+                profitTaxRate,
+                floorBps,
+                nodeBps,
+                issuerBps,
+                platformBps
+            );
         } else if (paramId == 10) {
             lpFeeCreatorBps = uint16(newValue);
             lpFeeNodeBps = uint16(BPS_DENOMINATOR - newValue - lpFeePlatformBps);
@@ -1000,19 +1019,6 @@ contract SeedXProject is SeedXERC20 {
             emit RatchetThresholdUpdated(oldThreshold, uint16(newValue));
         } else {
             revert InvalidProposal();
-        }
-
-        if (paramId == 5 || paramId == 8) {
-            bool isTaxPolicy = paramId == 8;
-            SeedXProjectRules.emitFeePolicyUpdated(
-                buyFeeRate,
-                sellFeeRate,
-                profitTaxRate,
-                isTaxPolicy ? taxFloorBps : feeFloorBps,
-                isTaxPolicy ? taxNodeBps : feeNodeBps,
-                isTaxPolicy ? taxIssuerBps : feeIssuerBps,
-                isTaxPolicy ? taxPlatformBps : feePlatformBps
-            );
         }
     }
 

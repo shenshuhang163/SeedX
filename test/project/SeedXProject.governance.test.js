@@ -162,11 +162,11 @@ describe("SeedXProject governance", function () {
     await expect(project.connect(node).createProposal(5, 1_201)).to.be.revertedWithCustomError(project, "AdjustmentTooLarge");
   });
 
-  it("rejects governance of platform-snapshotted rates and fixed shares", async function () {
+  it("rejects governance of platform-snapshotted rates and unsupported parameter ids", async function () {
     const { project, node } = await deployGovernanceFixture();
 
     for (const [paramId, value] of [
-      [1, 20_000], [2, 20_000], [3, 100_000], [4, 6_000], [6, 1_000], [7, 6_000], [9, 1_000]
+      [1, 20_000], [2, 20_000], [3, 100_000], [0, 1], [13, 1], [255, 1]
     ]) {
       await expect(project.connect(node).createProposal(paramId, value))
         .to.be.revertedWithCustomError(project, "InvalidProposal");

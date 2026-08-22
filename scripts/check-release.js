@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const { Interface } = require("ethers");
 
 const root = path.join(__dirname, "..");
 const projectArtifactPath = path.join(root, "artifacts/contracts/project/SeedXProject.sol/SeedXProject.json");
@@ -103,6 +104,15 @@ function main() {
   );
   const tierEconomicPolicyUpdatedAbi = platform.abi.find(
     (item) => item.type === "event" && item.name === "TierEconomicPolicyUpdated"
+  );
+  const tierDistributionPolicyAbi = platform.abi.find(
+    (item) => item.type === "function" && item.name === "tierDistributionPolicy"
+  );
+  const setTierDistributionPolicyAbi = platform.abi.find(
+    (item) => item.type === "function" && item.name === "setTierDistributionPolicy"
+  );
+  const tierDistributionPolicyUpdatedAbi = platform.abi.find(
+    (item) => item.type === "event" && item.name === "TierDistributionPolicyUpdated"
   );
   const floorRatchetAbi = project.abi.find(
     (item) => item.type === "event" && item.name === "FloorRatchet"
@@ -379,6 +389,61 @@ function main() {
       "scaleTier:bytes32,buyFeeRate:uint256,sellFeeRate:uint256,profitTaxRate:uint256,version:uint64"
   ) {
     fail("SeedXPlatform ABI is missing TierEconomicPolicyUpdated");
+  }
+  if (
+    !setTierDistributionPolicyAbi ||
+    setTierDistributionPolicyAbi.inputs
+      .map((input) => `${input.name}:${input.type}`)
+      .join(",") !==
+      "scaleTier:bytes32,floorBps:uint16,nodeBps:uint16,issuerBps:uint16,platformBps:uint16" ||
+    setTierDistributionPolicyAbi.stateMutability !== "nonpayable"
+  ) {
+    fail(
+      "SeedXPlatform ABI is missing setTierDistributionPolicy(bytes32,uint16,uint16,uint16,uint16)"
+    );
+  }
+  const tierDistributionOutputs =
+    tierDistributionPolicyAbi?.outputs?.[0]?.components ?? [];
+  if (
+    !tierDistributionPolicyAbi ||
+    tierDistributionPolicyAbi.inputs.length !== 1 ||
+    tierDistributionPolicyAbi.inputs[0].type !== "bytes32" ||
+    tierDistributionOutputs
+      .map((output) => `${output.name}:${output.type}`)
+      .join(",") !==
+      "floorBps:uint16,nodeBps:uint16,issuerBps:uint16,platformBps:uint16"
+  ) {
+    fail("SeedXPlatform ABI is missing tierDistributionPolicy(bytes32)");
+  }
+  if (
+    tierDistributionPolicyUpdatedAbi?.inputs
+      ?.map((input) => `${input.name}:${input.type}`)
+      .join(",") !==
+      "scaleTier:bytes32,floorBps:uint16,nodeBps:uint16,issuerBps:uint16,platformBps:uint16,version:uint64" ||
+    tierDistributionPolicyUpdatedAbi?.inputs?.[0]?.indexed !== true ||
+    tierDistributionPolicyUpdatedAbi?.inputs?.slice(1).some((input) => input.indexed)
+  ) {
+    fail("SeedXPlatform ABI is missing TierDistributionPolicyUpdated");
+  }
+  const platformInterface = new Interface(platform.abi);
+  for (const [signature, expectedSelector] of [
+    [
+      "setTierDistributionPolicy(bytes32,uint16,uint16,uint16,uint16)",
+      "0x3d5ad431"
+    ],
+    ["tierDistributionPolicy(bytes32)", "0x27239b13"],
+    [
+      "setTierEconomicPolicy(bytes32,uint256,uint256,uint256)",
+      "0xa3c49e82"
+    ],
+    [
+      "createProject((string,string,bytes32,uint256,uint256,uint256,address,uint256,uint256,uint16,uint16,uint16,uint16,uint256,uint64,uint256))",
+      "0xb64640a7"
+    ]
+  ]) {
+    if (platformInterface.getFunction(signature)?.selector !== expectedSelector) {
+      fail(`${signature} selector changed from ${expectedSelector}`);
+    }
   }
   if (
     floorRatchetAbi?.inputs

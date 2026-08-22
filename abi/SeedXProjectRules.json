@@ -303,12 +303,32 @@
       },
       {
         "internalType": "uint16",
+        "name": "feeFloorBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
         "name": "feeIssuerBps",
         "type": "uint16"
       },
       {
         "internalType": "uint16",
+        "name": "feePlatformBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "taxFloorBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
         "name": "taxIssuerBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "taxPlatformBps",
         "type": "uint16"
       },
       {
@@ -328,7 +348,13 @@
       }
     ],
     "name": "validateGovernanceParam",
-    "outputs": [],
+    "outputs": [
+      {
+        "internalType": "uint64",
+        "name": "split",
+        "type": "uint64"
+      }
+    ],
     "stateMutability": "pure",
     "type": "function"
   },

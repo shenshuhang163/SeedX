@@ -1,7 +1,7 @@
-# SeedX Curve V2 Sepolia 合约变更（VERIFIED LIVE）
+# SeedX Curve V2 Sepolia 合约变更（PREDEPLOYMENT UPDATE）
 
-> 文件名为兼容既有引用保留，内容已更新为 2026-08-21 Curve V2。
-> 当前状态：**VERIFIED LIVE / ETHEREUM SEPOLIA**。权威 manifest 为 `deployments/sepolia.json`；protocol version `seedx_sepolia_20260821_22d71686`，起始区块 `11535261`，source bundle hash `0x22d7168618d2674546aeae149eaec03055cb3fdfa13830ddafacd3a03f8c2a92`。
+> 文件名为兼容既有引用保留，内容已更新为 2026-08-22 revenue-distribution revision。
+> 当前状态：**PREDEPLOYMENT**。新版 manifest、protocol version、起始区块、source bundle hash 与地址尚未生成；`seedx_sepolia_20260821_22d71686` 仅为上一版已验证基线。
 
 完整交接口径见 [`SeedX_Curve_V2_Contract_Handoff_20260821.md`](SeedX_Curve_V2_Contract_Handoff_20260821.md)。
 
@@ -48,7 +48,7 @@ max(curveSideCash * floorAllocationBps / 10,000,
     floorCommitmentAfter - floorCommitmentBefore)
 ```
 
-`3482` 是曲线净资金的几何分配比例；fee/tax 的地板分配固定为 `6000`。前后端不得把这两个百分比合并、覆盖或互相替代。
+`3482` 是曲线净资金的几何分配比例；fee/tax 的地板分配来自 Project 当前 policy（fallback 为 `6000`）。前后端不得把这两个百分比合并、覆盖或互相替代。
 
 ## 3. 全供应量与质押债权
 
@@ -105,8 +105,12 @@ Project 默认 `ratchetThresholdBps=200`。达到阈值后还要以 `reserveCash
 - `setTierEconomicPolicy(...)`，仅 `platformAdmin`；
 - `tierEconomicPolicy(scaleTier)`；
 - `TierEconomicPolicyUpdated`。
+- `TierDistributionPolicy { floorBps, nodeBps, issuerBps, platformBps }`；
+- `setTierDistributionPolicy(...)`，仅 `platformAdmin`；
+- `tierDistributionPolicy(scaleTier)`；
+- `TierDistributionPolicyUpdated`。
 
-fallback 默认值为 `30000/50000/200000`（分母 1e6，即 3%/5%/20%）。policy 更新递增 Tier version；Project 创建时复制当时值，之后的管理员更新只影响新 Project。
+economic fallback 为 `30000/50000/200000`（分母 1e6，即 3%/5%/20%）；distribution fallback 为 `6000/2000/1000/1000`（分母 10000）。任一 policy 更新都会递增 Tier version；Project 创建时复制当时值，distribution 同时初始化 fee/tax，之后的管理员更新只影响新 Project。
 
 `CreateProjectParams` 的实际顺序为：
 
@@ -129,29 +133,27 @@ expectedTierVersion
 deadline
 ```
 
-已删除三项费率和 fee/tax 的 floor/platform 字段。创建者只能配置两组 node/issuer：
+已删除三项费率和 fee/tax 的 floor/platform 字段。本次相对上一版保持 tuple 与 selector 不变；两组 node/issuer 仅为 policy acknowledgement：
 
 ```text
-floor = 6000 fixed
-platform = 1000 fixed
-node + issuer = 3000
-0/0 => default 2000/1000
+0/0 => accept current TierDistributionPolicy
+non-zero => must exactly match current Tier node/issuer
 ```
 
-fee 与 tax 分别校验；显式 `0/3000` 合法，只有两项同时为零才触发默认。
+fee 与 tax 分别校验；实际四向值均来自 Tier policy，创建者不能修改。`FIXED_FLOOR_BPS()` / `FIXED_PLATFORM_BPS()` 为保留 ABI 的 legacy getter，只表示 fallback 默认值；实际值必须读取 `tierDistributionPolicy(scaleTier)`。
 
 ## 7. 治理与 LP
 
 | paramId | 行为 |
 | ---: | --- |
-| 1-4/6/7/9 | 禁用，`InvalidProposal` |
-| 5 | fee issuer bps；node=`3000-issuer` |
-| 8 | tax issuer bps；node=`3000-issuer` |
+| 1-3 | 禁用，`InvalidProposal` |
+| 4/5/6 | fee floor/issuer/platform；node 为 10000 的剩余值 |
+| 7/8/9 | tax floor/issuer/platform；node 为 10000 的剩余值 |
 | 10 | Graduated 后 LP creator bps，保留既有行为 |
 | 11 | Graduated 后 LP platform bps，保留既有行为 |
 | 12 | ratchet threshold bps |
 
-默认 fee 非地板值为 node/issuer/platform=`2000/1000/1000`，毕业触发归一化后 LP 为 `5000/2500/2500`，即 50%/25%/25%。
+param 4-9 调整后四项必须合计 10000；直接目标和派生 node 都受单次 20% 限制。fee 与 tax 创建后独立治理。fallback fee 非地板值为 node/issuer/platform=`2000/1000/1000`，毕业触发归一化后 LP 为 `5000/2500/2500`，即 50%/25%/25%。
 
 ## 8. 交易与节点规则未放宽的边界
 
@@ -166,14 +168,16 @@ fee 与 tax 分别校验；显式 `0/3000` 合法，只有两项同时为零才�
 前后端必须从最终 handoff 根 `abi/` 覆盖各自副本并重新生成类型绑定，至少同步：
 
 - 新 `CreateProjectParams` tuple；
-- Platform policy setter/getter/constants/events；
+- Platform economic/distribution policy setter/getter/constants/events；
 - Project `floorAllocationBps()`、`ratchetThresholdBps()`、`totalPledgeDebt()`；
 - `taxPolicy()` 与 fee 四个 getter；
 - `FloorRatchetSkipped`、`RatchetThresholdUpdated`、`FloorPoolReconciled`、`FeePolicyUpdated`、`ProposalExecuted`、`LPFeeDistributed`。
 
-治理 UI 只开放 5/8/10/11/12；管理后台显示 Tier policy “仅影响新项目”；项目详情按 full-supply + debt 口径展示覆盖。Curve ABI selector 即使未变，也必须切换到 manifest 中的新 CurveTable 地址和 commitments。
+治理 UI 开放 4-12、禁用 1-3；管理后台分别显示两类 Tier policy “仅影响新项目”；项目详情按 full-supply + debt 口径展示覆盖。CreateProject/Project selector 虽保持，但 Platform 新增接口与事件，因此前后端不能只换地址，必须覆盖最终 ABI 与治理配置。
 
-## 10. Sepolia 部署与验证结果
+## 10. 上一版 Sepolia 部署与验证结果（仅基线）
+
+以下地址与验收结果属于 `seedx_sepolia_20260821_22d71686`，不含本次 distribution policy/治理修改。新版地址待部署后从新 manifest 写入，不使用占位地址。
 
 | 合约 | 地址 |
 | --- | --- |
@@ -188,6 +192,6 @@ fee 与 tax 分别校验；显式 `0/3000` 合法，只有两项同时为零才�
 | SeedX Uniswap V4 hook | `0x71409d176a73CED181B4ef2668ea727ca615A200` |
 | SXSN / SXSG / SXSR | `0x4f52CBA7293f087a9adF378F2B9f9651aE26a467` / `0xC0f7aC63A151A52A8b27a91432Dc0287c8e9EDd5` / `0x848e477e28C5fb5165a3F6B74F70499aa8d4Dde3` |
 
-manifest 已记录 `liveAcceptanceVerified=true`、`curveV2AcceptanceVerified=true`、`economicPolicyVerified=true`、`graduationVerified=true` 和官方 Uniswap V4 毕业验收。`npm run verify:sepolia` 使用本 Curve V2 source bundle 独立校验 source/runtime/curve commitments、历史事件与最终状态，并验证 53 笔关键交易回执。验证覆盖 `3482`、2% ratchet、full-supply/debt invariants、完整解除质押、sell reconciliation、经济 policy、默认/自定义 split、治理白名单、默认 LP 和真实 AMM 双向 swap/第三方 LP/领取流程。
+上一版 manifest 已记录 `liveAcceptanceVerified=true`、`curveV2AcceptanceVerified=true`、`economicPolicyVerified=true`、`graduationVerified=true` 和官方 Uniswap V4 毕业验收；这些标志不能作为本轮新行为的验收证据。本轮必须重新部署并验证 distribution setter/getter/event、Tier version、创建 acknowledgement、存量隔离和治理 4-9 后再标记 live。
 
 测试网使用 6 位 Mock `USDGTest`，并启用 manifest 标记的加速毕业时间参数；生产部署不得直接复用测试网稳定币地址、curve commitments 或加速时间配置。

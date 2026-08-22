@@ -5,6 +5,8 @@ const { computeSourceBundleHash } = require("./lib/source-bundle");
 const {
   CURVE_MODEL,
   CURVE_POINT_COUNT,
+  DISTRIBUTION_GOVERNANCE_LOCAL_TEST_EVIDENCE,
+  DISTRIBUTION_POLICY,
   ECONOMIC_POLICY,
   FLOOR_ALLOCATION_BPS,
   RATCHET_LOCAL_TEST_EVIDENCE,
@@ -388,6 +390,21 @@ async function main() {
   ) {
     fail("Ratchet acceptance must use the pinned local contract tests");
   }
+  const localDistributionGovernanceEvidence =
+    deployment.verification.localTestEvidence?.distributionGovernance;
+  if (
+    localDistributionGovernanceEvidence?.mode !==
+      DISTRIBUTION_GOVERNANCE_LOCAL_TEST_EVIDENCE.mode ||
+    localDistributionGovernanceEvidence?.testFile !==
+      DISTRIBUTION_GOVERNANCE_LOCAL_TEST_EVIDENCE.testFile ||
+    localDistributionGovernanceEvidence?.command !==
+      DISTRIBUTION_GOVERNANCE_LOCAL_TEST_EVIDENCE.command ||
+    JSON.stringify(localDistributionGovernanceEvidence?.covers) !==
+      JSON.stringify(DISTRIBUTION_GOVERNANCE_LOCAL_TEST_EVIDENCE.covers) ||
+    deployment.transactions?.liveAcceptance?.distributionGovernance !== undefined
+  ) {
+    fail("Distribution-governance acceptance must use the pinned local contract tests");
+  }
   const negativeProof = liveAcceptance.nonTargetNodeRaiseProof;
   const negativeProofBlock = await ethers.provider.getBlock(Number(negativeProof.blockNumber));
   if (!negativeProofBlock || !equalHash(negativeProofBlock.hash, negativeProof.blockHash)) {
@@ -423,6 +440,31 @@ async function main() {
     blockNumber: Number(economicPolicyProof.blockNumber),
     expectedData: economicPolicyProof.revertData
   });
+  for (const [label, proof] of [
+    [
+      "non-admin distribution-policy",
+      liveAcceptance.nonAdminDistributionPolicyProof
+    ],
+    [
+      "issuer distribution override",
+      liveAcceptance.issuerDistributionOverrideProof
+    ]
+  ]) {
+    const proofBlock = await ethers.provider.getBlock(Number(proof.blockNumber));
+    if (!proofBlock || !equalHash(proofBlock.hash, proof.blockHash)) {
+      fail(`Recorded ${label} eth_call block hash is invalid`);
+    }
+    await replayExpectedRevert({
+      label: `Recorded ${label} eth_call proof`,
+      transaction: {
+        from: proof.from,
+        to: proof.to,
+        data: proof.calldata
+      },
+      blockNumber: Number(proof.blockNumber),
+      expectedData: proof.revertData
+    });
+  }
 
   const revenueApprovalBlock = Number(
     deployment.transactions.liveAcceptance.platformRevenueBatch.approve.blockNumber
@@ -457,6 +499,9 @@ async function main() {
   const expectedCurveParamsHash = expectedCurve.paramsHash;
   const expectedCurvePointsHash = expectedCurve.pointsHash;
   const tierPolicy = await platform.tierEconomicPolicy(deployment.params.scaleTier);
+  const tierDistribution = await platform.tierDistributionPolicy(
+    deployment.params.scaleTier
+  );
   const [nodeSaleTaxPolicy, graduatedTaxPolicy, revenueTaxPolicy] = await Promise.all([
     nodeSale.taxPolicy(),
     graduated.taxPolicy(),
@@ -521,6 +566,10 @@ async function main() {
     tierBuyFeeRate: Number(tierPolicy.buyFeeRate),
     tierSellFeeRate: Number(tierPolicy.sellFeeRate),
     tierProfitTaxRate: Number(tierPolicy.profitTaxRate),
+    tierDistributionFloorBps: Number(tierDistribution.floorBps),
+    tierDistributionNodeBps: Number(tierDistribution.nodeBps),
+    tierDistributionIssuerBps: Number(tierDistribution.issuerBps),
+    tierDistributionPlatformBps: Number(tierDistribution.platformBps),
     projectPolicies: projectPolicyChecks,
     projectNodeCount: Number(await graduated.nodeCount()),
     projectNodePrice: (await graduated.nodePrice()).toString(),
@@ -673,12 +722,14 @@ async function main() {
       actual.profitTaxRate !== ECONOMIC_POLICY.profitTaxRate ||
       actual.floorAllocationBps !== FLOOR_ALLOCATION_BPS ||
       actual.ratchetThresholdBps !== RATCHET_THRESHOLD_BPS ||
-      actual.fee.floorBps !== ECONOMIC_POLICY.floorBps ||
-      actual.fee.platformBps !== ECONOMIC_POLICY.platformBps ||
-      actual.fee.nodeBps + actual.fee.issuerBps !== ECONOMIC_POLICY.flexibleBps ||
-      actual.tax.floorBps !== ECONOMIC_POLICY.floorBps ||
-      actual.tax.platformBps !== ECONOMIC_POLICY.platformBps ||
-      actual.tax.nodeBps + actual.tax.issuerBps !== ECONOMIC_POLICY.flexibleBps
+      actual.fee.floorBps !== DISTRIBUTION_POLICY.floorBps ||
+      actual.fee.nodeBps !== DISTRIBUTION_POLICY.nodeBps ||
+      actual.fee.issuerBps !== DISTRIBUTION_POLICY.issuerBps ||
+      actual.fee.platformBps !== DISTRIBUTION_POLICY.platformBps ||
+      actual.tax.floorBps !== DISTRIBUTION_POLICY.floorBps ||
+      actual.tax.nodeBps !== DISTRIBUTION_POLICY.nodeBps ||
+      actual.tax.issuerBps !== DISTRIBUTION_POLICY.issuerBps ||
+      actual.tax.platformBps !== DISTRIBUTION_POLICY.platformBps
     ) {
       fail(`Sepolia ${symbol} on-chain V2 economic policy does not match the manifest`);
     }
@@ -722,6 +773,10 @@ async function main() {
     checks.tierBuyFeeRate !== ECONOMIC_POLICY.buyFeeRate ||
     checks.tierSellFeeRate !== ECONOMIC_POLICY.sellFeeRate ||
     checks.tierProfitTaxRate !== ECONOMIC_POLICY.profitTaxRate ||
+    checks.tierDistributionFloorBps !== DISTRIBUTION_POLICY.floorBps ||
+    checks.tierDistributionNodeBps !== DISTRIBUTION_POLICY.nodeBps ||
+    checks.tierDistributionIssuerBps !== DISTRIBUTION_POLICY.issuerBps ||
+    checks.tierDistributionPlatformBps !== DISTRIBUTION_POLICY.platformBps ||
     checks.projectNodeCount !== Number(deployment.params.nodeCount) ||
     checks.projectNodePrice !== deployment.params.nodePrice ||
     checks.projectMaxNodesPerAddress !== Number(deployment.params.maxNodesPerAddress) ||
@@ -903,6 +958,7 @@ async function main() {
     "transactions.productionCurve.register",
     "transactions.configureTier",
     "transactions.configureEconomicPolicy",
+    "transactions.configureDistributionPolicy",
     "transactions.createNodeSaleProject.creation",
     "transactions.createGraduationProject.creation",
     "transactions.createRevenueProject.creation",
@@ -969,11 +1025,42 @@ async function main() {
     policyUpdated.args.buyFeeRate !== BigInt(ECONOMIC_POLICY.buyFeeRate) ||
     policyUpdated.args.sellFeeRate !== BigInt(ECONOMIC_POLICY.sellFeeRate) ||
     policyUpdated.args.profitTaxRate !== BigInt(ECONOMIC_POLICY.profitTaxRate) ||
-    policyUpdated.args.version !== BigInt(deployment.params.tierVersion) ||
+    policyUpdated.args.version !==
+      BigInt(deployment.params.tierVersions.economicPolicy) ||
     !equalHash(policyVersionUpdated.args.scaleTier, deployment.params.scaleTier) ||
-    policyVersionUpdated.args.version !== BigInt(deployment.params.tierVersion)
+    policyVersionUpdated.args.version !==
+      BigInt(deployment.params.tierVersions.economicPolicy)
   ) {
     fail("Sepolia TierEconomicPolicyUpdated receipt evidence is invalid");
+  }
+  const distributionReceipt =
+    criticalReceipts["transactions.configureDistributionPolicy"];
+  const distributionUpdated = requireEvent(
+    distributionReceipt,
+    platform,
+    "TierDistributionPolicyUpdated"
+  );
+  const distributionVersionUpdated = requireEvent(
+    distributionReceipt,
+    platform,
+    "ScaleTierVersionUpdated"
+  );
+  if (
+    !equalHash(distributionUpdated.args.scaleTier, deployment.params.scaleTier) ||
+    distributionUpdated.args.floorBps !== BigInt(DISTRIBUTION_POLICY.floorBps) ||
+    distributionUpdated.args.nodeBps !== BigInt(DISTRIBUTION_POLICY.nodeBps) ||
+    distributionUpdated.args.issuerBps !== BigInt(DISTRIBUTION_POLICY.issuerBps) ||
+    distributionUpdated.args.platformBps !== BigInt(DISTRIBUTION_POLICY.platformBps) ||
+    distributionUpdated.args.version !==
+      BigInt(deployment.params.tierVersions.distributionPolicy) ||
+    !equalHash(
+      distributionVersionUpdated.args.scaleTier,
+      deployment.params.scaleTier
+    ) ||
+    distributionVersionUpdated.args.version !==
+      BigInt(deployment.params.tierVersions.distributionPolicy)
+  ) {
+    fail("Sepolia TierDistributionPolicyUpdated receipt evidence is invalid");
   }
 
   await verifyCoreInvariantsAt(
@@ -1437,11 +1524,12 @@ async function main() {
   const expectedProfitTax =
     (taxEvent.args.profit * BigInt(ECONOMIC_POLICY.profitTaxRate) + 999_999n) /
     1_000_000n;
-  const expectedTaxFloor = expectedProfitTax * BigInt(ECONOMIC_POLICY.floorBps) / 10_000n;
+  const expectedTaxFloor =
+    expectedProfitTax * BigInt(DISTRIBUTION_POLICY.floorBps) / 10_000n;
   const expectedTaxNode =
-    expectedProfitTax * BigInt(ECONOMIC_POLICY.defaultNodeBps) / 10_000n;
+    expectedProfitTax * BigInt(DISTRIBUTION_POLICY.nodeBps) / 10_000n;
   const expectedTaxIssuer =
-    expectedProfitTax * BigInt(ECONOMIC_POLICY.defaultIssuerBps) / 10_000n;
+    expectedProfitTax * BigInt(DISTRIBUTION_POLICY.issuerBps) / 10_000n;
   const expectedTaxPlatform =
     expectedProfitTax - expectedTaxFloor - expectedTaxNode - expectedTaxIssuer;
   const expectedSellFee =

@@ -52,10 +52,19 @@ function buildIntegrationConfig(deployment) {
       nodeVestingTotalDuration:
         deployment.params.timeConfig.nodeVestingTotalDuration,
       version: deployment.params.tierVersion,
+      versions: deployment.params.tierVersions,
       economicPolicy: deployment.params.economicPolicy,
       economicPolicyAdmin: deployment.roles.platformAdmin,
       economicPolicySetter:
-        "setTierEconomicPolicy(bytes32,uint256,uint256,uint256)"
+        "setTierEconomicPolicy(bytes32,uint256,uint256,uint256)",
+      distributionPolicy: deployment.params.distributionPolicy,
+      distributionPolicyAdmin: deployment.roles.platformAdmin,
+      distributionPolicySetter:
+        "setTierDistributionPolicy(bytes32,uint16,uint16,uint16,uint16)",
+      distributionPolicyGetter:
+        "tierDistributionPolicy(bytes32):(uint16,uint16,uint16,uint16)",
+      creatorAcknowledgement:
+        "CreateProjectParams fee/tax node+issuer fields must be either 0/0 or exactly match the current Tier policy; creators cannot override the Tier distribution."
     },
     curve: {
       model: deployment.params.curveModel,
@@ -132,6 +141,23 @@ function buildIntegrationConfig(deployment) {
       parameterSource:
         "Read each Project's frozen maxNodesPerAddress and node vesting durations from the Project; use SeedXPlatform.scaleTiers(scaleTier) only for current Tier defaults."
     },
+    projectGovernance: {
+      distributionNodeRule:
+        "nodeBps is derived as 10000 - floorBps - issuerBps - platformBps",
+      adjustmentRule:
+        "Both the explicitly targeted recipient and the derived node share must remain within the existing 20% per-proposal adjustment bound; execution revalidates after the timelock.",
+      paramIds: {
+        4: "fee.floorBps",
+        5: "fee.issuerBps",
+        6: "fee.platformBps",
+        7: "tax.floorBps",
+        8: "tax.issuerBps",
+        9: "tax.platformBps",
+        10: "lpFee.creatorBps (unchanged)",
+        11: "lpFee.platformBps (unchanged)",
+        12: "ratchetThresholdBps (unchanged)"
+      }
+    },
     platformRevenue: {
       batchMethod:
         "PlatformMultisig.batchClaimPlatformRevenue((address project,bool claimFees,bool claimTaxes)[])",
@@ -152,6 +178,8 @@ function buildIntegrationConfig(deployment) {
     },
     curveV2Acceptance: {
       ratchetLocalTests: deployment.verification.localTestEvidence.ratchet,
+      distributionGovernanceLocalTests:
+        deployment.verification.localTestEvidence.distributionGovernance,
       thetaBuy: {
         project: deployment.verification.liveAcceptance.thetaBuy.project,
         txHash: deployment.verification.liveAcceptance.thetaBuy.transaction.txHash,
@@ -184,7 +212,11 @@ function buildIntegrationConfig(deployment) {
           }
         : null,
       nonAdminEconomicPolicyProof:
-        deployment.verification.liveAcceptance.nonAdminEconomicPolicyProof
+        deployment.verification.liveAcceptance.nonAdminEconomicPolicyProof,
+      nonAdminDistributionPolicyProof:
+        deployment.verification.liveAcceptance.nonAdminDistributionPolicyProof,
+      issuerDistributionOverrideProof:
+        deployment.verification.liveAcceptance.issuerDistributionOverrideProof
     },
     graduationPermissions: {
       triggerGraduation: "issuer-only",

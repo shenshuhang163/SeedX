@@ -80,7 +80,7 @@ function expectExactProfitTax(event, seller, expected) {
   expect(event.args.platformPart).to.equal(expected.platformPart);
 }
 
-async function deployAccountingFixture() {
+async function deployAccountingFixture(configOverrides = {}) {
   const [issuer, platform, buyer, zeroCostSeller, presaleNode] = await ethers.getSigners();
 
   const USDT = await ethers.getContractFactory("MockUSDT");
@@ -137,6 +137,7 @@ async function deployAccountingFixture() {
     taxPlatformBps: 1000,
     curveParamsHash
   };
+  Object.assign(config, configOverrides);
 
   const { project } = await deploySeedXProject(issuer);
   await project.initialize(config);
@@ -177,6 +178,19 @@ async function deployAccountingFixture() {
     payoutAddresses,
     config
   };
+}
+
+async function deployCustomSplitAccountingFixture() {
+  return deployAccountingFixture({
+    feeFloorBps: 5500,
+    feeNodeBps: 2500,
+    feeIssuerBps: 1500,
+    feePlatformBps: 500,
+    taxFloorBps: 5500,
+    taxNodeBps: 2500,
+    taxIssuerBps: 1500,
+    taxPlatformBps: 500
+  });
 }
 
 async function outstandingPayoutFor(project, account) {
@@ -310,6 +324,7 @@ async function createZeroCostProfit(fixture, buyCash, tokenToSell, label) {
   expect(taxEvent.args.costBasisPortion).to.equal(0n);
   expect(taxEvent.args.profit).to.equal(taxEvent.args.gross);
   expect(taxEvent.args.tax).to.be.gt(0n);
+  return taxEvent;
 }
 
 describe("SeedXProject production accounting", function () {
@@ -357,6 +372,41 @@ describe("SeedXProject production accounting", function () {
     ]) {
       await claimAndCheck(fixture, signer, "taxes", role);
     }
+  });
+
+  it("uses a non-default administrator split for real fee and profit-tax accounting", async function () {
+    const fixture = await loadFixture(deployCustomSplitAccountingFixture);
+    const { project, buyer, issuer, platform } = fixture;
+    const issuerFeesBefore = await project.claimableFees(issuer.address);
+    const platformFeesBefore = await project.claimableFees(platform.address);
+    const buyReceipt = await executeAndCheck(
+      fixture,
+      "custom split buy",
+      project.connect(buyer).buy(units("100"), 0)
+    );
+    const buyEvent = parsedEvent(buyReceipt, project, "Buy");
+    const fee = buyEvent.args.fee;
+    const feeFloor = fee * 5500n / 10_000n;
+    const feeNode = fee * 2500n / 10_000n;
+    const feeIssuer = fee * 1500n / 10_000n;
+    const feePlatform = fee - feeFloor - feeNode - feeIssuer;
+    expect(await project.claimableFees(issuer.address)).to.equal(issuerFeesBefore + feeIssuer);
+    expect(await project.claimableFees(platform.address)).to.equal(platformFeesBefore + feePlatform);
+
+    const taxEvent = await createZeroCostProfit(
+      fixture,
+      units("20"),
+      units("5000"),
+      "custom split tax"
+    );
+    const tax = taxEvent.args.tax;
+    const taxFloor = tax * 5500n / 10_000n;
+    const taxNode = tax * 2500n / 10_000n;
+    const taxIssuer = tax * 1500n / 10_000n;
+    expect(taxEvent.args.floorPart).to.equal(taxFloor);
+    expect(taxEvent.args.nodePart).to.equal(taxNode);
+    expect(taxEvent.args.issuerPart).to.equal(taxIssuer);
+    expect(taxEvent.args.platformPart).to.equal(tax - taxFloor - taxNode - taxIssuer);
   });
 
   it("stops allocating new fees and taxes to a fully released presale node", async function () {

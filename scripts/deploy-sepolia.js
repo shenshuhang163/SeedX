@@ -6,6 +6,8 @@ const { mineHookSalt, HOOK_FLAGS, ALL_HOOK_MASK } = require("./lib/uniswap-v4-ho
 const {
   CURVE_MODEL,
   CURVE_POINT_COUNT,
+  DISTRIBUTION_GOVERNANCE_LOCAL_TEST_EVIDENCE,
+  DISTRIBUTION_POLICY,
   ECONOMIC_POLICY,
   FLOOR_ALLOCATION_BPS,
   PROGRESS_VERSION,
@@ -14,7 +16,7 @@ const {
   SCALE_TIER_NAME,
   canonicalCurve,
   protocolVersionFor,
-  validateFlexibleSplit
+  validateDistributionPolicy
 } = require("./lib/sepolia-v2");
 
 const { ethers } = hre;
@@ -89,10 +91,10 @@ const PROJECT_CONFIGS = Object.freeze({
     nodeCount: 200,
     nodePrice: "150",
     maxNodesPerAddress: 200,
-    feeNodeBps: 1_500,
-    feeIssuerBps: 1_500,
-    taxNodeBps: 2_500,
-    taxIssuerBps: 500
+    feeNodeBps: 2_000,
+    feeIssuerBps: 1_000,
+    taxNodeBps: 2_000,
+    taxIssuerBps: 1_000
   })
 });
 const LIVE_ACCEPTANCE_BUY = "1000";
@@ -112,28 +114,18 @@ function ceilRate(amount, rate) {
   return (amount * BigInt(rate) + 999_999n) / 1_000_000n;
 }
 
-function resolveProjectSplit(nodeBps, issuerBps, label) {
-  if (Number(nodeBps) === 0 && Number(issuerBps) === 0) {
-    return {
-      nodeBps: ECONOMIC_POLICY.defaultNodeBps,
-      issuerBps: ECONOMIC_POLICY.defaultIssuerBps,
-      defaulted: true
-    };
-  }
-  return { ...validateFlexibleSplit(nodeBps, issuerBps, label), defaulted: false };
-}
-
 async function projectEconomicPolicy(project, requested, symbol) {
-  const feeSplit = resolveProjectSplit(
-    requested.feeNodeBps,
-    requested.feeIssuerBps,
-    `${symbol} fee split`
-  );
-  const taxSplit = resolveProjectSplit(
-    requested.taxNodeBps,
-    requested.taxIssuerBps,
-    `${symbol} tax split`
-  );
+  const distribution = validateDistributionPolicy(DISTRIBUTION_POLICY);
+  const isSentinel = (nodeBps, issuerBps) => Number(nodeBps) === 0 && Number(issuerBps) === 0;
+  const isAcknowledged = (nodeBps, issuerBps) =>
+    isSentinel(nodeBps, issuerBps) ||
+    (Number(nodeBps) === distribution.nodeBps && Number(issuerBps) === distribution.issuerBps);
+  if (
+    !isAcknowledged(requested.feeNodeBps, requested.feeIssuerBps) ||
+    !isAcknowledged(requested.taxNodeBps, requested.taxIssuerBps)
+  ) {
+    throw new Error(`${symbol} creation split does not acknowledge the Tier distribution policy`);
+  }
   const taxPolicy = await project.taxPolicy();
   const snapshot = {
     buyFeeRate: Number(await project.buyFeeRate()),
@@ -160,8 +152,8 @@ async function projectEconomicPolicy(project, requested, symbol) {
       taxIssuerBps: requested.taxIssuerBps
     },
     defaulted: {
-      fee: feeSplit.defaulted,
-      tax: taxSplit.defaulted
+      fee: isSentinel(requested.feeNodeBps, requested.feeIssuerBps),
+      tax: isSentinel(requested.taxNodeBps, requested.taxIssuerBps)
     }
   };
   if (
@@ -170,14 +162,14 @@ async function projectEconomicPolicy(project, requested, symbol) {
     snapshot.profitTaxRate !== ECONOMIC_POLICY.profitTaxRate ||
     snapshot.floorAllocationBps !== FLOOR_ALLOCATION_BPS ||
     snapshot.ratchetThresholdBps !== RATCHET_THRESHOLD_BPS ||
-    snapshot.fee.floorBps !== ECONOMIC_POLICY.floorBps ||
-    snapshot.fee.platformBps !== ECONOMIC_POLICY.platformBps ||
-    snapshot.fee.nodeBps !== feeSplit.nodeBps ||
-    snapshot.fee.issuerBps !== feeSplit.issuerBps ||
-    snapshot.tax.floorBps !== ECONOMIC_POLICY.floorBps ||
-    snapshot.tax.platformBps !== ECONOMIC_POLICY.platformBps ||
-    snapshot.tax.nodeBps !== taxSplit.nodeBps ||
-    snapshot.tax.issuerBps !== taxSplit.issuerBps
+    snapshot.fee.floorBps !== distribution.floorBps ||
+    snapshot.fee.nodeBps !== distribution.nodeBps ||
+    snapshot.fee.issuerBps !== distribution.issuerBps ||
+    snapshot.fee.platformBps !== distribution.platformBps ||
+    snapshot.tax.floorBps !== distribution.floorBps ||
+    snapshot.tax.nodeBps !== distribution.nodeBps ||
+    snapshot.tax.issuerBps !== distribution.issuerBps ||
+    snapshot.tax.platformBps !== distribution.platformBps
   ) {
     throw new Error(`${symbol} economic policy does not match its frozen V2 configuration`);
   }
@@ -1162,10 +1154,10 @@ async function proveNonTargetNodeRaiseRejected(platform, owner, scaleTier, creat
     altToken: ethers.ZeroAddress,
     altTokenPerNode: 0,
     minSingleBuy: usd6("1"),
-    feeNodeBps: ECONOMIC_POLICY.defaultNodeBps,
-    feeIssuerBps: ECONOMIC_POLICY.defaultIssuerBps,
-    taxNodeBps: ECONOMIC_POLICY.defaultNodeBps,
-    taxIssuerBps: ECONOMIC_POLICY.defaultIssuerBps,
+    feeNodeBps: DISTRIBUTION_POLICY.nodeBps,
+    feeIssuerBps: DISTRIBUTION_POLICY.issuerBps,
+    taxNodeBps: DISTRIBUTION_POLICY.nodeBps,
+    taxIssuerBps: DISTRIBUTION_POLICY.issuerBps,
     maxCreationFee: creationFee,
     expectedTierVersion: Number(await platform.scaleTierVersion(scaleTier)),
     deadline: ethers.MaxUint256
@@ -1258,6 +1250,123 @@ async function proveNonAdminEconomicPolicyRejected(platform, nonAdmin, scaleTier
     }
   };
   progress.liveAcceptance.nonAdminEconomicPolicyProof = proof;
+  saveProgress();
+  return proof;
+}
+
+async function proveNonAdminDistributionPolicyRejected(platform, nonAdmin, scaleTier) {
+  progress.liveAcceptance ||= {};
+  if (progress.liveAcceptance.nonAdminDistributionPolicyProof) {
+    return progress.liveAcceptance.nonAdminDistributionPolicyProof;
+  }
+
+  const data = platform.interface.encodeFunctionData("setTierDistributionPolicy", [
+    scaleTier,
+    DISTRIBUTION_POLICY.floorBps,
+    DISTRIBUTION_POLICY.nodeBps,
+    DISTRIBUTION_POLICY.issuerBps,
+    DISTRIBUTION_POLICY.platformBps
+  ]);
+  const block = await nonAdmin.provider.getBlock("latest");
+  let rejection;
+  try {
+    await nonAdmin.provider.call({
+      from: nonAdmin.address,
+      to: platform.target,
+      data,
+      blockTag: block.number
+    });
+  } catch (error) {
+    rejection = revertData(error);
+  }
+  const expectedSelector = platform.interface.getError("Unauthorized").selector;
+  if (!rejection || rejection.slice(0, 10).toLowerCase() !== expectedSelector.toLowerCase()) {
+    throw new Error("Non-platform-admin distribution policy update was not rejected");
+  }
+
+  const proof = {
+    callType: "eth_call",
+    transactionSent: false,
+    from: nonAdmin.address,
+    to: platform.target,
+    blockNumber: block.number,
+    blockHash: block.hash,
+    calldata: data,
+    calldataHash: ethers.keccak256(data),
+    revertData: rejection,
+    expectedSelector,
+    scaleTier,
+    attemptedPolicy: { ...DISTRIBUTION_POLICY }
+  };
+  progress.liveAcceptance.nonAdminDistributionPolicyProof = proof;
+  saveProgress();
+  return proof;
+}
+
+async function proveIssuerDistributionOverrideRejected(platform, issuer, scaleTier, creationFee) {
+  progress.liveAcceptance ||= {};
+  if (progress.liveAcceptance.issuerDistributionOverrideProof) {
+    return progress.liveAcceptance.issuerDistributionOverrideProof;
+  }
+
+  const latest = await issuer.provider.getBlock("latest");
+  const params = {
+    tokenName: "SeedX Distribution Override Proof",
+    tokenSymbol: "SXOVR",
+    scaleTier,
+    nodeCount: 150,
+    nodePrice: usd6("200"),
+    maxNodesPerAddress: 150,
+    altToken: ethers.ZeroAddress,
+    altTokenPerNode: 0,
+    minSingleBuy: usd6("1"),
+    feeNodeBps: DISTRIBUTION_POLICY.nodeBps - 100,
+    feeIssuerBps: DISTRIBUTION_POLICY.issuerBps + 100,
+    taxNodeBps: DISTRIBUTION_POLICY.nodeBps,
+    taxIssuerBps: DISTRIBUTION_POLICY.issuerBps,
+    maxCreationFee: creationFee,
+    expectedTierVersion: Number(await platform.scaleTierVersion(scaleTier)),
+    deadline: latest.timestamp + 30 * 60
+  };
+  const data = platform.interface.encodeFunctionData("createProject", [params]);
+  let rejection;
+  try {
+    await issuer.provider.call({
+      from: issuer.address,
+      to: platform.target,
+      data,
+      blockTag: latest.number
+    });
+  } catch (error) {
+    rejection = revertData(error);
+  }
+  const expectedSelector = platform.interface.getError("InvalidConfig").selector;
+  if (!rejection || rejection.slice(0, 10).toLowerCase() !== expectedSelector.toLowerCase()) {
+    throw new Error("Issuer distribution override was not rejected with InvalidConfig");
+  }
+
+  const proof = {
+    callType: "eth_call",
+    transactionSent: false,
+    from: issuer.address,
+    to: platform.target,
+    blockNumber: latest.number,
+    blockHash: latest.hash,
+    calldata: data,
+    calldataHash: ethers.keccak256(data),
+    revertData: rejection,
+    expectedSelector,
+    scaleTier,
+    attemptedAcknowledgement: {
+      feeNodeBps: params.feeNodeBps,
+      feeIssuerBps: params.feeIssuerBps,
+      taxNodeBps: params.taxNodeBps,
+      taxIssuerBps: params.taxIssuerBps
+    },
+    expectedTierVersion: params.expectedTierVersion,
+    deadline: params.deadline
+  };
+  progress.liveAcceptance.issuerDistributionOverrideProof = proof;
   saveProgress();
   return proof;
 }
@@ -1536,9 +1645,10 @@ async function runThetaBuyAcceptance({ project, curve, stable, buyer, nodeSubscr
   if (
     buyFeeRate !== BigInt(ECONOMIC_POLICY.buyFeeRate) ||
     fee !== ceilRate(cashIn, ECONOMIC_POLICY.buyFeeRate) ||
-    feeFloorBps !== BigInt(ECONOMIC_POLICY.floorBps) ||
-    feePlatformBps !== BigInt(ECONOMIC_POLICY.platformBps) ||
-    feeNodeBps + feeIssuerBps !== BigInt(ECONOMIC_POLICY.flexibleBps) ||
+    feeFloorBps !== BigInt(DISTRIBUTION_POLICY.floorBps) ||
+    feeNodeBps !== BigInt(DISTRIBUTION_POLICY.nodeBps) ||
+    feeIssuerBps !== BigInt(DISTRIBUTION_POLICY.issuerBps) ||
+    feePlatformBps !== BigInt(DISTRIBUTION_POLICY.platformBps) ||
     thetaBps !== BigInt(FLOOR_ALLOCATION_BPS) ||
     thetaAllocation <= floorCommitment ||
     floorPoolBefore > reserveCashBefore ||
@@ -1737,9 +1847,10 @@ async function runPledgeNeutralityAcceptance({ project, curve, stable, user, nod
     BigInt(plan.borrowed) !== BigInt(plan.floorRelease) ||
     debtDelta !== BigInt(plan.borrowed) ||
     supplyPledgedAfter - supplyPledgedBefore !== pledgeToken ||
-    feeFloorBps !== BigInt(ECONOMIC_POLICY.floorBps) ||
-    feePlatformBps !== BigInt(ECONOMIC_POLICY.platformBps) ||
-    feeNodeBps + feeIssuerBps !== BigInt(ECONOMIC_POLICY.flexibleBps) ||
+    feeFloorBps !== BigInt(DISTRIBUTION_POLICY.floorBps) ||
+    feeNodeBps !== BigInt(DISTRIBUTION_POLICY.nodeBps) ||
+    feeIssuerBps !== BigInt(DISTRIBUTION_POLICY.issuerBps) ||
+    feePlatformBps !== BigInt(DISTRIBUTION_POLICY.platformBps) ||
     floorPoolDelta < curveAllocation + floorFeePart + nodeFeePart - BigInt(plan.floorRelease) - nodeFeePart ||
     floorPoolDelta > curveAllocation + floorFeePart + nodeFeePart - BigInt(plan.floorRelease) ||
     accountedPoolAfter - accountedPoolBefore !== floorPoolDelta + debtDelta ||
@@ -2247,20 +2358,83 @@ async function main() {
       ECONOMIC_POLICY.profitTaxRate
     )
   );
+  const distributionLabel = "Configure Sepolia V2 tier distribution policy";
+  const distributionStepKey = "configure-sepolia-v2-distribution-policy";
+  const distributionData = platformContract.interface.encodeFunctionData(
+    "setTierDistributionPolicy",
+    [
+      scaleTier,
+      DISTRIBUTION_POLICY.floorBps,
+      DISTRIBUTION_POLICY.nodeBps,
+      DISTRIBUTION_POLICY.issuerBps,
+      DISTRIBUTION_POLICY.platformBps
+    ]
+  );
+  const versionBeforeDistribution = await platformContract.scaleTierVersion(scaleTier);
+  const distributionBefore = await platformContract.tierDistributionPolicy(scaleTier);
+  const distributionMatches =
+    distributionBefore.floorBps === BigInt(DISTRIBUTION_POLICY.floorBps) &&
+    distributionBefore.nodeBps === BigInt(DISTRIBUTION_POLICY.nodeBps) &&
+    distributionBefore.issuerBps === BigInt(DISTRIBUTION_POLICY.issuerBps) &&
+    distributionBefore.platformBps === BigInt(DISTRIBUTION_POLICY.platformBps);
+  let configureDistributionPolicy;
+  if (versionBeforeDistribution === 3n && distributionMatches) {
+    configureDistributionPolicy = await recoverConfirmedCall(
+      distributionLabel,
+      distributionStepKey,
+      platformContract.target,
+      distributionData,
+      configureEconomicPolicy.blockNumber
+    );
+    if (!configureDistributionPolicy) {
+      throw new Error("Configured Tier distribution transaction could not be recovered");
+    }
+  } else if (versionBeforeDistribution === 2n && distributionMatches) {
+    await assertNoPendingDeploymentTransaction(owner, distributionLabel);
+    configureDistributionPolicy = await waitFor(
+      distributionLabel,
+      distributionStepKey,
+      () => platformContract.setTierDistributionPolicy(
+        scaleTier,
+        DISTRIBUTION_POLICY.floorBps,
+        DISTRIBUTION_POLICY.nodeBps,
+        DISTRIBUTION_POLICY.issuerBps,
+        DISTRIBUTION_POLICY.platformBps
+      )
+    );
+  } else {
+    throw new Error("Sepolia Tier distribution state is inconsistent with the release checkpoint");
+  }
   const configuredPolicy = await platformContract.tierEconomicPolicy(scaleTier);
+  const configuredDistribution = await platformContract.tierDistributionPolicy(scaleTier);
   const configuredTierVersion = await platformContract.scaleTierVersion(scaleTier);
   if (
     configuredPolicy.buyFeeRate !== BigInt(ECONOMIC_POLICY.buyFeeRate) ||
     configuredPolicy.sellFeeRate !== BigInt(ECONOMIC_POLICY.sellFeeRate) ||
     configuredPolicy.profitTaxRate !== BigInt(ECONOMIC_POLICY.profitTaxRate) ||
-    configuredTierVersion !== 2n
+    configuredDistribution.floorBps !== BigInt(DISTRIBUTION_POLICY.floorBps) ||
+    configuredDistribution.nodeBps !== BigInt(DISTRIBUTION_POLICY.nodeBps) ||
+    configuredDistribution.issuerBps !== BigInt(DISTRIBUTION_POLICY.issuerBps) ||
+    configuredDistribution.platformBps !== BigInt(DISTRIBUTION_POLICY.platformBps) ||
+    configuredTierVersion !== 3n
   ) {
-    throw new Error("Sepolia V2 tier economic policy or version is invalid");
+    throw new Error("Sepolia V2 Tier economic/distribution policy or version is invalid");
   }
   const nonAdminEconomicPolicyProof = await proveNonAdminEconomicPolicyRejected(
     platformContract,
     users[0],
     scaleTier
+  );
+  const nonAdminDistributionPolicyProof = await proveNonAdminDistributionPolicyRejected(
+    platformContract,
+    users[0],
+    scaleTier
+  );
+  const issuerDistributionOverrideProof = await proveIssuerDistributionOverrideRejected(
+    platformContract,
+    owner,
+    scaleTier,
+    creationFee
   );
 
   const mintReceipts = [];
@@ -2591,6 +2765,8 @@ async function main() {
   progress.liveAcceptance.completed = {
     nonTargetNodeRaiseProof,
     nonAdminEconomicPolicyProof,
+    nonAdminDistributionPolicyProof,
+    issuerDistributionOverrideProof,
     thetaBuy,
     pledgeNeutrality,
     projectPolicies,
@@ -2671,6 +2847,7 @@ async function main() {
       liveAcceptanceVerified: true,
       curveV2AcceptanceVerified: true,
       economicPolicyVerified: true,
+      distributionPolicyVerified: true,
       graduationVerified: false,
       testOnlyShortGraduationTiming: true,
       note: "SeedX contracts use the official Ethereum Sepolia Uniswap v4 PoolManager, PositionManager and Permit2. Run test:sepolia-graduation to complete the live graduation closure."
@@ -2742,8 +2919,16 @@ async function main() {
       ratchetThresholdBps: RATCHET_THRESHOLD_BPS,
       fOpen: productionCurve.params.fOpen.toString(),
       tierVersion: Number(configuredTierVersion),
+      tierVersions: {
+        scaleTier: 1,
+        economicPolicy: 2,
+        distributionPolicy: 3
+      },
       economicPolicy: {
         ...ECONOMIC_POLICY
+      },
+      distributionPolicy: {
+        ...DISTRIBUTION_POLICY
       },
       nodeCount: 150,
       nodePrice: usd6("200").toString(),
@@ -2806,7 +2991,8 @@ async function main() {
         userBTokenBalance: boughtBalance.toString()
       },
       localTestEvidence: {
-        ratchet: RATCHET_LOCAL_TEST_EVIDENCE
+        ratchet: RATCHET_LOCAL_TEST_EVIDENCE,
+        distributionGovernance: DISTRIBUTION_GOVERNANCE_LOCAL_TEST_EVIDENCE
       },
       liveAcceptance: progress.liveAcceptance.completed
     },
@@ -2829,6 +3015,7 @@ async function main() {
       },
       configureTier,
       configureEconomicPolicy,
+      configureDistributionPolicy,
       mintUsdGTest: mintReceipts,
       createNodeSaleProject: nodeSaleProject,
       createGraduationProject: tradingProject,

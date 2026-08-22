@@ -105,11 +105,10 @@ async function passProposals(project, node, proposalIds) {
 }
 
 describe("SeedXProject governance boundaries", function () {
-  it("keeps rates, floor, and platform immutable and rejects their retired parameter ids", async function () {
+  it("keeps snapshotted rates immutable and rejects unsupported parameter ids", async function () {
     const { project, node } = await loadFixture(deployGovernanceFixture);
     for (const [paramId, value] of [
-      [1, 24_000], [2, 16_000], [3, 120_000], [4, 6_000],
-      [6, 1_000], [7, 6_000], [9, 1_000], [0, 1], [13, 1], [255, 1]
+      [1, 24_000], [2, 16_000], [3, 120_000], [0, 1], [13, 1], [255, 1]
     ]) {
       await expect(project.connect(node).createProposal(paramId, value))
         .to.be.revertedWithCustomError(project, "InvalidProposal");
@@ -123,7 +122,7 @@ describe("SeedXProject governance boundaries", function () {
     expect(await project.taxPolicy()).to.deep.equal([6_000n, 2_000n, 1_000n, 1_000n]);
   });
 
-  it("governs only fee/tax issuer shares while node automatically preserves the 30 percent pool", async function () {
+  it("governs fee/tax issuer shares while node automatically preserves the exact total", async function () {
     const { project, node } = await loadFixture(deployGovernanceFixture);
     const feeId = await createProposal(project, node, 5, 1_200);
     const taxId = await createProposal(project, node, 8, 800);
@@ -143,17 +142,56 @@ describe("SeedXProject governance boundaries", function () {
     expect(await project.taxPolicy()).to.deep.equal([6_000n, 2_200n, 800n, 1_000n]);
   });
 
+  it("governs fee/tax floor and platform shares while node atomically takes the remainder", async function () {
+    const { project, node } = await loadFixture(deployGovernanceFixture);
+    const feeFloorId = await createProposal(project, node, 4, 5_600);
+    const feePlatformId = await createProposal(project, node, 6, 1_200);
+    const taxFloorId = await createProposal(project, node, 7, 6_400);
+    const taxPlatformId = await createProposal(project, node, 9, 800);
+    await passProposals(project, node, [feeFloorId, feePlatformId, taxFloorId, taxPlatformId]);
+
+    await expect(project.executeProposal(feeFloorId))
+      .to.emit(project, "FeePolicyUpdated")
+      .withArgs(20_000, 20_000, 100_000, 5_600, 2_400, 1_000, 1_000);
+    await expect(project.executeProposal(feePlatformId))
+      .to.emit(project, "FeePolicyUpdated")
+      .withArgs(20_000, 20_000, 100_000, 5_600, 2_200, 1_000, 1_200);
+    await expect(project.executeProposal(taxFloorId))
+      .to.emit(project, "FeePolicyUpdated")
+      .withArgs(20_000, 20_000, 100_000, 6_400, 1_600, 1_000, 1_000);
+    await expect(project.executeProposal(taxPlatformId))
+      .to.emit(project, "FeePolicyUpdated")
+      .withArgs(20_000, 20_000, 100_000, 6_400, 1_800, 1_000, 800);
+
+    expect([
+      await project.feeFloorBps(),
+      await project.feeNodeBps(),
+      await project.feeIssuerBps(),
+      await project.feePlatformBps()
+    ]).to.deep.equal([5_600n, 2_200n, 1_000n, 1_200n]);
+    expect(await project.taxPolicy()).to.deep.equal([6_400n, 1_800n, 1_000n, 800n]);
+  });
+
   it("enforces flexible-share, ratchet, lifecycle, and 20 percent adjustment boundaries", async function () {
     const { project, node } = await loadFixture(deployGovernanceFixture);
 
-    for (const [paramId, value] of [[5, 800], [5, 1_200], [8, 800], [8, 1_200], [12, 240]]) {
+    for (const [paramId, value] of [
+      [4, 5_600], [4, 6_400], [5, 800], [5, 1_200], [6, 800], [6, 1_200],
+      [7, 5_600], [7, 6_400], [8, 800], [8, 1_200], [9, 800], [9, 1_200], [12, 240]
+    ]) {
       await createProposal(project, node, paramId, value);
     }
-    for (const [paramId, value] of [[5, 3_001], [8, 3_001], [12, 99], [12, 2_001]]) {
+    for (const [paramId, value] of [
+      [4, 10_001], [5, 10_001], [6, 10_001],
+      [7, 10_001], [8, 10_001], [9, 10_001], [12, 99], [12, 2_001]
+    ]) {
       await expect(project.connect(node).createProposal(paramId, value))
         .to.be.revertedWithCustomError(project, "InvalidProposal");
     }
-    for (const [paramId, value] of [[5, 799], [5, 1_201], [8, 799], [8, 1_201], [12, 241]]) {
+    for (const [paramId, value] of [
+      [4, 5_599], [4, 6_401], [5, 799], [5, 1_201], [6, 799], [6, 1_201],
+      [7, 5_599], [7, 6_401], [8, 799], [8, 1_201], [9, 799], [9, 1_201], [12, 241]
+    ]) {
       await expect(project.connect(node).createProposal(paramId, value))
         .to.be.revertedWithCustomError(project, "AdjustmentTooLarge");
     }
@@ -208,16 +246,17 @@ describe("SeedXProject governance boundaries", function () {
     await expect(project.executeProposal(passedId)).to.be.revertedWithCustomError(project, "InvalidProposal");
   });
 
-  it("revalidates concurrent flexible-share proposals and rejects a stale execution", async function () {
+  it("revalidates a derived node change at execution and rejects a stale proposal", async function () {
     const { project, node } = await loadFixture(deployGovernanceFixture);
-    const raiseId = await createProposal(project, node, 5, 1_200);
-    const lowerId = await createProposal(project, node, 5, 800);
-    await passProposals(project, node, [raiseId, lowerId]);
+    const lowerFloorId = await createProposal(project, node, 4, 5_600);
+    const raiseFloorId = await createProposal(project, node, 4, 6_400);
+    await passProposals(project, node, [lowerFloorId, raiseFloorId]);
 
-    await project.executeProposal(raiseId);
-    expect(await project.feeIssuerBps()).to.equal(1_200n);
-    await expect(project.executeProposal(lowerId))
+    await project.executeProposal(lowerFloorId);
+    expect(await project.feeNodeBps()).to.equal(2_400n);
+    // floor 5600 -> 6400 is within 20%, but node 2400 -> 1600 is not.
+    await expect(project.executeProposal(raiseFloorId))
       .to.be.revertedWithCustomError(project, "AdjustmentTooLarge");
-    expect((await project.proposals(lowerId)).executed).to.equal(false);
+    expect((await project.proposals(raiseFloorId)).executed).to.equal(false);
   });
 });

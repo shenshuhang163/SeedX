@@ -1,14 +1,14 @@
-# SeedX Curve V2 合约交接说明（VERIFIED LIVE）
+# SeedX Curve V2 合约交接说明（PREDEPLOYMENT UPDATE）
 
-> 状态：**VERIFIED LIVE / ETHEREUM SEPOLIA**
-> 日期：2026-08-21
-> 适用范围：Curve V2 合约源码、同一 source bundle 导出的 ABI、已验证 Sepolia manifest，以及前后端对接。
-> 权威 manifest：`deployments/sepolia.json`；protocol version：`seedx_sepolia_20260821_22d71686`；deployment start block：`11535261`。
-> source bundle hash：`0x22d7168618d2674546aeae149eaec03055cb3fdfa13830ddafacd3a03f8c2a92`。
+> 状态：**PREDEPLOYMENT / 2026-08-22 REVENUE DISTRIBUTION UPDATE**
+> 日期：2026-08-22
+> 适用范围：Curve V2 合约源码、Tier 四向分配策略、Project 分配治理与前后端对接。
+> 新版 manifest、protocol version、deployment start block、source bundle hash 与合约地址：**待部署后由同一 source bundle 生成，不使用占位值**。
+> `seedx_sepolia_20260821_22d71686` 及其地址仅为上一版已验证基线，不证明本次改动已部署。
 
 ## 1. 最终业务口径
 
-本交接以以下规则为唯一口径。其他文档、ABI、地址或 verifier 结果与本表冲突时，以本次 Curve V2 manifest、同一 source bundle 生成的 ABI 和本表为准。
+本交接以以下规则为本次预部署口径。部署完成后，只有新版 manifest、同一 source bundle 生成的 ABI 与最终更新后的本表可作为对接依据。
 
 | 项目 | Curve V2 规则 |
 | --- | --- |
@@ -17,9 +17,9 @@
 | 曲线地板分配 `theta` | 从 CurveTable 面积链上派生，canonical V2 表按 round-half-up 得到**精确 `3482 bps`** |
 | 地板棘轮 | 默认阈值 `200 bps = 2%`；治理 `paramId=12` 可调 |
 | Tier 交易费率 | 默认买入 `3%`、卖出 `5%`、盈利税 `20%`；仅 `platformAdmin` 按 Tier 配置，只冻结到之后创建的新 Project |
-| 手续费分配 | 地板 `6000`、平台 `1000` 固定；节点 + 发行人必须等于 `3000` |
-| 盈利税分配 | 地板 `6000`、平台 `1000` 固定；节点 + 发行人必须等于 `3000` |
-| 创建默认分配 | fee/tax 的 node/issuer 同时传 `0/0` 时解析为 `2000/1000`；否则必须显式合计 `3000` |
+| Tier 四向分配 | `platformAdmin` 按 Tier 配置；fallback `floor/node/issuer/platform=6000/2000/1000/1000`；同一初始值应用于 fee/tax；只影响未来 Project |
+| 创建分配字段 | fee/tax 的 legacy node/issuer 各自传 `0/0` 表示接受 Tier policy；非零值必须与当前 policy 完全一致，不再由创建者配置 |
+| Project 分配治理 | fee 使用 `4/5/6`，tax 使用 `7/8/9` 调整 floor/issuer/platform，node 为剩余值；两套创建后独立治理 |
 | 默认毕业后 LP | 节点 `5000`、创作者 `2500`、平台 `2500`，即 `50% / 25% / 25%` |
 | 单笔交易限制 | 不存在现金上限、最大买入额或按交易前 Supply 比例限制；真实余额、授权、状态、最小买入、曲线定义域、滑点和偿付约束仍生效 |
 | 节点规则 | `nodeCount × nodePrice == 30,000 × stableUnit`；Tier 的 min/default/max 与 `maxNodesPerAddress` 规则保留 |
@@ -66,7 +66,7 @@ max(curveSideCash × 3482 / 10,000,
     floorCommitmentAfter - floorCommitmentBefore)
 ```
 
-这里的 `3482 bps` 是**净曲线资金的几何分配比例**；手续费/盈利税的固定地板分配是另一套 `6000 bps` 规则，两者不能混写。
+这里的 `3482 bps` 是**净曲线资金的几何分配比例**；手续费/盈利税的 floor share 来自 Project 当前四向 policy（fallback 为 `6000 bps`），两者不能混写。
 
 ## 3. 全供应量、债权与核心不变式
 
@@ -151,30 +151,46 @@ Project 创建时复制并永久固化当时的 Tier policy；管理员后续修
 
 ### 5.2 fee/tax 四向分配
 
-手续费和盈利税都使用相同硬边界：
+`platformAdmin` 使用以下 Tier 级接口配置未来 Project 的初始四向分配：
 
-```text
-floorBps    = 6000（固定，不可由创建者或治理修改）
-platformBps = 1000（固定，不可由创建者或治理修改）
-nodeBps + issuerBps = 3000
+```solidity
+setTierDistributionPolicy(
+    bytes32 scaleTier,
+    uint16 floorBps,
+    uint16 nodeBps,
+    uint16 issuerBps,
+    uint16 platformBps
+)
 ```
 
-创建者只提交 fee 与 tax 各自的 `nodeBps/issuerBps`。两项同时为 `0/0` 才表示使用默认 `2000/1000`；例如 `0/3000` 是合法的显式配置，不会触发默认值。任一非默认组合若合计不等于 `3000`，创建交易整体回滚。
+`tierDistributionPolicy(scaleTier)` 返回当前实际 policy。未显式配置时返回：
+
+```text
+floor/node/issuer/platform = 6000/2000/1000/1000
+```
+
+设置时四项必须精确合计 `10000`，非地板总额必须大于 0，且归一化后的 LP creator+platform 至少为 10%。更新会递增 `scaleTierVersion`，发出 `TierDistributionPolicyUpdated` 和 `ScaleTierVersionUpdated`，并且只影响之后创建的新 Project。创建时同一组 Tier policy 同时复制成 fee 与 tax 的初始四向值；存量 Project 不被管理员追溯修改。
+
+`CreateProjectParams` 继续保留 fee/tax 各自的 `nodeBps/issuerBps`，但仅作为 policy 确认字段。每一组 `0/0` 都表示接受当前 Tier policy；任何非零组合必须与当前 Tier 的 node/issuer 完全一致，否则回滚。实际写入的 floor/node/issuer/platform 全部来自 Tier policy。
+
+为保持旧 getter ABI，Platform 仍公开 `FIXED_FLOOR_BPS()` 与 `FIXED_PLATFORM_BPS()`；名称中的 `FIXED` 是历史兼容，返回值现在只代表 fallback 默认 `6000/1000`。任何 UI、后端或脚本都必须以 `tierDistributionPolicy(scaleTier)` 为实际值来源。
 
 ### 5.3 治理参数白名单
 
 | paramId | 含义 | Curve V2 行为 |
 | ---: | --- | --- |
-| 1-4 | 旧费率/地板/节点入口 | 禁用，`InvalidProposal` |
-| 5 | 手续费发行人 bps | 允许；`feeNodeBps = 3000 - feeIssuerBps` |
-| 6-7 | 旧平台/税地板入口 | 禁用，`InvalidProposal` |
-| 8 | 盈利税发行人 bps | 允许；`taxNodeBps = 3000 - taxIssuerBps` |
-| 9 | 旧税平台入口 | 禁用，`InvalidProposal` |
+| 1-3 | 买入费/卖出费/盈利税率 | 禁用，`InvalidProposal`；费率仍仅由 Platform Tier policy 决定新项目初值 |
+| 4 | 手续费 floor bps | 允许；node 派生为四向总额的剩余值 |
+| 5 | 手续费 issuer bps | 允许；node 派生为四向总额的剩余值 |
+| 6 | 手续费 platform bps | 允许；node 派生为四向总额的剩余值 |
+| 7 | 盈利税 floor bps | 允许；node 派生为四向总额的剩余值 |
+| 8 | 盈利税 issuer bps | 允许；node 派生为四向总额的剩余值 |
+| 9 | 盈利税 platform bps | 允许；node 派生为四向总额的剩余值 |
 | 10 | 毕业后 LP 创作者 bps | 保持原行为，仅 Graduated 状态可改，节点为剩余值 |
 | 11 | 毕业后 LP 平台 bps | 保持原行为，仅 Graduated 状态可改，节点为剩余值 |
 | 12 | 棘轮阈值 bps | 保持治理入口；默认 200，绝对范围 100..2000 |
 
-`paramId=5/8/10/11/12` 都保留既有单次调整不超过当前值 20% 的限制。前端不得继续展示 1-4、6、7、9 的可提交表单；后端不得为这些 id 构造治理交易。
+`paramId=4-12` 的合法路径都保留既有单次调整不超过当前值 20% 的限制。对 `4-9`，合约同时校验直接目标 share 和自动派生 node share 的变化幅度；任一超限都回滚。fee 的 `4-6` 还必须保持可派生合法毕业 LP；fee 与 tax 在创建后分别治理、互不自动同步。前端不得展示或提交 `1-3`。
 
 ### 5.4 默认 LP 三向比例
 
@@ -187,7 +203,7 @@ LP creator  = 1000 / 4000 = 25%
 LP platform = 1000 / 4000 = 25%
 ```
 
-因此默认值为 `5000/2500/2500`。若毕业前 `paramId=5` 已改变手续费 node/issuer 分配，毕业触发时按当时实际值重新归一化；毕业后由 `paramId=10/11` 管理 LP 创作者/平台值，节点为剩余值。
+因此 fallback 默认值仍为 `5000/2500/2500`。若 Tier 初始 policy 或毕业前 `paramId=4-6` 已改变手续费四向分配，毕业触发时丢弃当时实际 fee floor，并按当时实际 node/issuer/platform 重新归一化；毕业后由 `paramId=10/11` 管理 LP 创作者/平台值，节点为剩余值。
 
 ## 6. 节点与交易边界保持不变
 
@@ -202,7 +218,7 @@ LP platform = 1000 / 4000 = 25%
 
 ### 7.1 `SeedXPlatform.CreateProjectParams`
 
-必须按新 ABI 的真实 tuple 顺序编码：
+必须按最终 ABI 的真实 tuple 顺序编码：
 
 ```text
 tokenName
@@ -223,14 +239,16 @@ expectedTierVersion
 deadline
 ```
 
-已删除：`buyFeeRate`、`sellFeeRate`、`profitTaxRate`、`feeFloorBps`、`feePlatformBps`、`taxFloorBps`、`taxPlatformBps`。不得沿用旧 tuple、旧签名 DTO、旧 calldata 缓存或手工拼接的 selector。
+相对上一版 `20260821`，本次 tuple 顺序与 `createProject` selector 不变。四个 node/issuer 字段的新语义是 policy 确认：每组 `0/0` 接受当前 Tier policy，非零值必须完全匹配。已删除的旧字段仍不得恢复：`buyFeeRate`、`sellFeeRate`、`profitTaxRate`、`feeFloorBps`、`feePlatformBps`、`taxFloorBps`、`taxPlatformBps`。
 
 ### 7.2 新增/重要 Platform 接口
 
 - `setTierEconomicPolicy(bytes32,uint256,uint256,uint256)`：仅 `platformAdmin`。
 - `tierEconomicPolicy(bytes32) returns (buyFeeRate,sellFeeRate,profitTaxRate)`。
-- 常量 getter：`DEFAULT_BUY_FEE_RATE`、`DEFAULT_SELL_FEE_RATE`、`DEFAULT_PROFIT_TAX_RATE`、`FIXED_FLOOR_BPS`、`FIXED_PLATFORM_BPS`、`FLEXIBLE_SPLIT_BPS`、`DEFAULT_NODE_BPS`、`DEFAULT_ISSUER_BPS`、`PRODUCTION_CURVE_POINT_COUNT`。
-- 事件：`TierEconomicPolicyUpdated`；同时继续处理 `ScaleTierVersionUpdated`。
+- `setTierDistributionPolicy(bytes32,uint16,uint16,uint16,uint16)`：仅 `platformAdmin`。
+- `tierDistributionPolicy(bytes32) returns (floorBps,nodeBps,issuerBps,platformBps)`。
+- 常量 getter：`DEFAULT_BUY_FEE_RATE`、`DEFAULT_SELL_FEE_RATE`、`DEFAULT_PROFIT_TAX_RATE`、`FIXED_FLOOR_BPS`、`FIXED_PLATFORM_BPS`、`FLEXIBLE_SPLIT_BPS`、`DEFAULT_NODE_BPS`、`DEFAULT_ISSUER_BPS`、`PRODUCTION_CURVE_POINT_COUNT`。其中 legacy `FIXED_*` 只表示 distribution fallback 默认，不是当前 Tier 实际值。
+- 事件：`TierEconomicPolicyUpdated`、`TierDistributionPolicyUpdated`；两种更新都同时发出 `ScaleTierVersionUpdated`。
 
 ### 7.3 新增/重要 Project 读取与事件
 
@@ -243,14 +261,18 @@ deadline
 
 LP 三向比例没有新增独立 public getter。索引器应从毕业触发时的 fee policy 派生初始值，并按 `ProposalExecuted(paramId=10/11)` 更新；不得虚构 getter 或继续读取旧私有槽位。
 
+Project 外部函数 selector 在本次增量中保持；但 `createProposal`/`executeProposal` 对 `paramId=4-9` 的允许集合与语义改变，前后端必须更新治理配置。Platform ABI 是加法变更，管理后台与索引器不能只替换地址。
+
 ### 7.4 Curve、地址与索引起点
 
 - Curve 函数 selector 大体保持，但当前 CurveTable 地址、runtime code、`paramsHash`、`pointsHash` 和点表必须整体按本次 manifest 校验，不能与其他部署混用。
-- 所有合约地址、Project 地址、`deploymentStartBlock=11535261` 与外部 AMM 地址必须从 Curve V2 manifest/integration config 读取。
-- 索引器必须从 `11535261` 开始，不能与其他部署的 Project 状态混合。
-- 根 `abi/` 已由本次同一 source bundle 导出；前后端必须覆盖旧 ABI 后重新生成类型绑定。
+- 本次预部署 revision 尚无新地址或新 `deploymentStartBlock`；不得把上一版 `11535261` 当成本次索引起点。
+- 部署完成后，所有合约地址、Project 地址、起始区块与外部 AMM 地址必须从新版 manifest/integration config 读取，不能与上一版状态混合。
+- 根 `abi/` 必须在最终编译后由同一 source bundle 重新导出；前后端覆盖旧 ABI 后重新生成类型绑定。
 
-## 8. VERIFIED LIVE manifest
+## 8. 上一版 VERIFIED LIVE manifest（仅基线）
+
+下表全部属于 `seedx_sepolia_20260821_22d71686`，不含本次 distribution policy 与治理修改。新版部署完成前没有可交付的新地址。
 
 | 字段 | 已验证值 |
 | --- | --- |
@@ -278,24 +300,24 @@ LP 三向比例没有新增独立 public getter。索引器应从毕业触发时
 | Demo revenue Project (SXSR) | `0x848e477e28C5fb5165a3F6B74F70499aa8d4Dde3` |
 | verifier evidence | `npm run verify:sepolia` passed; 53 critical transaction receipts verified |
 
-manifest 状态为 `liveAcceptanceVerified=true`、`curveV2AcceptanceVerified=true`、`economicPolicyVerified=true`、`graduationVerified=true`、`graduationTestedAgainstOfficialUniswapV4=true`。测试网稳定币为 6 位 Mock `USDGTest`（`officialUsdGOnTestnet=false`）；`testOnlyShortGraduationTiming=true`，不得把加速时间参数当作生产时间配置。交付 ZIP 的 SHA-256 以本次 handoff 构建输出为准，它不是协议 manifest 字段。
+上一版 manifest 状态为 `liveAcceptanceVerified=true`、`curveV2AcceptanceVerified=true`、`economicPolicyVerified=true`、`graduationVerified=true`、`graduationTestedAgainstOfficialUniswapV4=true`。这些标志不得沿用为本次 revision 的验收结论。
 
-## 9. 已完成的部署与验收
+## 9. 本次待完成的部署与验收
 
-本次 VERIFIED LIVE 发布已完成：
+以下项目在新 manifest 标记 live 前必须全部完成；当前状态为 **PREDEPLOYMENT**：
 
 1. 使用仓库要求的 Node.js 版本（当前发布基线为 Node `20.20.2`）从干净依赖执行全量测试、编译与 release check。
 2. 生成 canonical V2 513 点表，部署、finalize、Registry 登记，并由 manifest 记录最终 commitments 与 runtime codehash。
 3. 部署新的 Rules、Project implementation、Platform、PlatformMultisig、Adapter/Hook；旧 clone 不可升级获得 V2 行为。
-4. 配置 Tier 与 Tier economic policy，确认 policy 更新导致 Tier version 递增。
-5. 创建默认 `0/0` 分配 Project 和至少一个自定义 `node+issuer=3000` Project，链上读取 fee/tax 固化值。
+4. 配置 Tier、Tier economic policy 与 Tier distribution policy，确认任一 policy 更新都导致 Tier version 递增。
+5. 验证 distribution fallback `6000/2000/1000/1000`、管理员自定义四向值、fee/tax `0/0` acknowledgement、非零匹配/不匹配路径，以及新 Project 同值初始化 fee/tax、存量 Project 不变。
 6. 在真实 Project 上验证 `floorAllocationBps=3482`、`ratchetThresholdBps=200`、全供应量/债权不变式、完整解除质押、sell reconciliation 的 I2/I3 前置证明、`FloorPoolReconciled` 事件与提交态 `floorPool <= reserveCash`、无单笔交易百分比上限、30,000 节点等式与 `maxNodesPerAddress`；`FloorRatchet` success/skip 的强制边界由本 source bundle 的本地合约测试验证，测试 Harness 不部署到测试网，也不作为前后端 ABI。
-7. 实际验证治理白名单：5/8/10/11/12 的合法路径和 1-4/6/7/9 的拒绝路径。
+7. 实际验证治理白名单：4-12 合法路径、1-3 与非法 id 拒绝路径；4-9 同时验证目标 share 与派生 node 的 20% 边界。
 8. 实际验证默认 LP `5000/2500/2500`、AMM 双向 swap、第三方 LP、collect/distribute 与领取会计。
-9. 用**本次 Curve V2 source bundle 内的** `npm run verify:sepolia` 对 manifest、source hash、runtime code、curve commitments、53 笔关键交易回执/事件和最终状态完成独立只读验证。
+9. 用**本次 Curve V2 source bundle 内的** `npm run verify:sepolia` 对 manifest、source hash、runtime code、curve commitments、manifest 列出的全部关键交易回执/事件和最终状态完成独立只读验证。
 10. 从最终产物构建 keyless handoff ZIP，并在干净解压目录复验 ABI、manifest、文档、源码与校验和。
 
-只有本次 protocol version 与 source bundle 对应的 verifier 结果可作为 Curve V2 验收证据；不包含 V2 curve、`3482`、全供应量/债权不变式、2% ratchet 和新经济 policy 检查的结果不得替代本轮证据。
+只有部署后生成的新 protocol version、source bundle 与 verifier 结果可作为本轮验收证据；上一版 verifier 或仅覆盖 V2 curve、`3482`、全供应量/债权不变式、2% ratchet 的结果不能替代 distribution policy/治理验收。
 
 ## 10. 前后端接包验收
 
@@ -303,10 +325,10 @@ manifest 状态为 `liveAcceptanceVerified=true`、`curveV2AcceptanceVerified=tr
 
 - ZIP hash 与交接渠道公布值一致；manifest protocol/source hash 与 integration config 一致。
 - ABI 中 `CreateProjectParams` 顺序、新 policy 接口、新 getter 和事件完整存在。
-- 创建表单不再允许用户填写 3%/5%/20% Tier 费率或固定 floor/platform 比例；只允许配置 fee/tax 的 node/issuer。
-- `0/0` 在 UI 明确显示“使用节点 20% / 发行人 10% 默认”，自定义时对整数 bps 做 `node+issuer=3000` 校验。
-- 管理后台可读取/设置 Tier policy，并提示“仅影响新项目”及 Tier version 变化。
-- 治理 UI 只开放 5、8、10、11、12。
+- 创建表单不允许用户配置 3%/5%/20% Tier 费率或四向分配；四个 legacy node/issuer 字段只作 acknowledgement。
+- `0/0` 在 UI 明确显示“接受当前 Tier distribution”；非零值必须与 `tierDistributionPolicy` 完全一致。
+- 管理后台可分别读取/设置 economic policy 与 distribution policy，并提示“仅影响新项目”及 Tier version 变化。
+- 治理 UI 开放 4-12，禁用 1-3；4-9 正确显示 node remainder 和双重 20% 限制。
 - 项目详情显示 `floorAllocationBps`、`ratchetThresholdBps`、`totalPledgeDebt`，并按全供应量口径展示偿付覆盖。
 - 交易报价不再主动按现金或 Supply 百分比拆单；链上真实安全错误仍正确展示。
-- 索引器从新起始区块同步 `TierEconomicPolicyUpdated`、ratchet、governance、fee/tax 和 LP 事件。
+- 索引器从新起始区块同步 `TierEconomicPolicyUpdated`、`TierDistributionPolicyUpdated`、ratchet、governance、fee/tax 和 LP 事件。

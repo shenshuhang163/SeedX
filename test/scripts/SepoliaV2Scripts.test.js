@@ -2,6 +2,8 @@ const { expect } = require("chai");
 const { ethers } = require("hardhat");
 const {
   CURVE_MODEL,
+  DISTRIBUTION_GOVERNANCE_LOCAL_TEST_EVIDENCE,
+  DISTRIBUTION_POLICY,
   ECONOMIC_POLICY,
   FLOOR_ALLOCATION_BPS,
   PROGRESS_VERSION,
@@ -10,6 +12,7 @@ const {
   SCALE_TIER_NAME,
   canonicalCurve,
   protocolVersionFor,
+  validateDistributionPolicy,
   validateFlexibleSplit
 } = require("../../scripts/lib/sepolia-v2");
 const {
@@ -41,8 +44,8 @@ describe("Sepolia V2 release scripts", function () {
 
   it("pins the new protocol/checkpoint namespace and fee invariants", function () {
     const sourceHash = `0x${"ab".repeat(32)}`;
-    expect(protocolVersionFor(sourceHash)).to.equal("seedx_sepolia_20260821_abababab");
-    expect(PROGRESS_VERSION).to.equal(7);
+    expect(protocolVersionFor(sourceHash)).to.equal("seedx_sepolia_20260822_abababab");
+    expect(PROGRESS_VERSION).to.equal(8);
     expect(SCALE_TIER_NAME).to.equal("sepolia-uniswap-v4-production-v2");
     expect(FLOOR_ALLOCATION_BPS).to.equal(3_482);
     expect(RATCHET_THRESHOLD_BPS).to.equal(200);
@@ -61,6 +64,28 @@ describe("Sepolia V2 release scripts", function () {
     expect(() => validateFlexibleSplit(2_000, 999)).to.throw(
       "node + issuer must equal 3000 bps"
     );
+    expect(validateDistributionPolicy(DISTRIBUTION_POLICY)).to.deep.equal({
+      floorBps: 6_000,
+      nodeBps: 2_000,
+      issuerBps: 1_000,
+      platformBps: 1_000
+    });
+    expect(() =>
+      validateDistributionPolicy({
+        floorBps: 6_000,
+        nodeBps: 2_000,
+        issuerBps: 1_000,
+        platformBps: 999
+      })
+    ).to.throw("sum to 10000 bps");
+    expect(() =>
+      validateDistributionPolicy({
+        floorBps: 0,
+        nodeBps: 9_500,
+        issuerBps: 500,
+        platformBps: 0
+      })
+    ).to.throw("LP creator+platform share of at least 1000 bps");
   });
 
   it("finds a bounded live buy that exercises the theta allocation branch", async function () {
@@ -136,6 +161,24 @@ describe("Sepolia V2 release scripts", function () {
       ECONOMIC_POLICY.sellFeeRate,
       ECONOMIC_POLICY.profitTaxRate
     ])).to.not.throw();
+    expect(
+      platformInterface.getFunction(
+        "setTierDistributionPolicy(bytes32,uint16,uint16,uint16,uint16)"
+      ).selector
+    ).to.equal("0x3d5ad431");
+    expect(
+      platformInterface.getFunction("tierDistributionPolicy(bytes32)").selector
+    ).to.equal("0x27239b13");
+    expect(platformInterface.getFunction("createProject").selector).to.equal(
+      "0xb64640a7"
+    );
+    expect(() => platformInterface.encodeFunctionData("setTierDistributionPolicy", [
+      tier,
+      DISTRIBUTION_POLICY.floorBps,
+      DISTRIBUTION_POLICY.nodeBps,
+      DISTRIBUTION_POLICY.issuerBps,
+      DISTRIBUTION_POLICY.platformBps
+    ])).to.not.throw();
 
     for (const [stableDecimals, symbol] of [[18, "BSCV2"], [6, "RHCV2"]]) {
       const stableUnit = 10n ** BigInt(stableDecimals);
@@ -150,17 +193,17 @@ describe("Sepolia V2 release scripts", function () {
         altToken: ethers.ZeroAddress,
         altTokenPerNode: 0,
         minSingleBuy: stableUnit,
-        feeNodeBps: ECONOMIC_POLICY.defaultNodeBps,
-        feeIssuerBps: ECONOMIC_POLICY.defaultIssuerBps,
-        taxNodeBps: ECONOMIC_POLICY.defaultNodeBps,
-        taxIssuerBps: ECONOMIC_POLICY.defaultIssuerBps,
+        feeNodeBps: DISTRIBUTION_POLICY.nodeBps,
+        feeIssuerBps: DISTRIBUTION_POLICY.issuerBps,
+        taxNodeBps: DISTRIBUTION_POLICY.nodeBps,
+        taxIssuerBps: DISTRIBUTION_POLICY.issuerBps,
         maxCreationFee: 100n * stableUnit,
-        expectedTierVersion: 2,
+        expectedTierVersion: 3,
         deadline: 2_000_000_000
       };
       const calldata = platformInterface.encodeFunctionData("createProject", [params]);
       const decoded = platformInterface.decodeFunctionData("createProject", calldata)[0];
-      expect(decoded.expectedTierVersion).to.equal(2n);
+      expect(decoded.expectedTierVersion).to.equal(3n);
       expect(decoded.feeNodeBps + decoded.feeIssuerBps).to.equal(3_000n);
       expect(decoded.taxNodeBps + decoded.taxIssuerBps).to.equal(3_000n);
     }
@@ -178,7 +221,7 @@ describe("Sepolia V2 release scripts", function () {
       tax: { floorBps: 6_000, nodeBps: 2_000, issuerBps: 1_000, platformBps: 1_000 }
     };
     const deployment = {
-      protocolVersion: "seedx_sepolia_20260821_deadbeef",
+      protocolVersion: "seedx_sepolia_20260822_deadbeef",
       build: { sourceBundleHash: `0x${"de".repeat(32)}` },
       deploymentStartBlock: 1,
       network: {
@@ -220,8 +263,14 @@ describe("Sepolia V2 release scripts", function () {
         nodeCount: 150,
         nodePrice: "200000000",
         maxNodesPerAddress: 150,
-        tierVersion: 2,
+        tierVersion: 3,
+        tierVersions: {
+          scaleTier: 1,
+          economicPolicy: 2,
+          distributionPolicy: 3
+        },
         economicPolicy: ECONOMIC_POLICY,
+        distributionPolicy: DISTRIBUTION_POLICY,
         timeConfig: {
           nodeSaleDuration: 1,
           nodeVestingCliffDuration: 2,
@@ -248,7 +297,11 @@ describe("Sepolia V2 release scripts", function () {
         }
       },
       verification: {
-        localTestEvidence: { ratchet: RATCHET_LOCAL_TEST_EVIDENCE },
+        localTestEvidence: {
+          ratchet: RATCHET_LOCAL_TEST_EVIDENCE,
+          distributionGovernance:
+            DISTRIBUTION_GOVERNANCE_LOCAL_TEST_EVIDENCE
+        },
         liveAcceptance: {
           projectPolicies: { SXSN: projectPolicy, SXSG: projectPolicy, SXSR: projectPolicy },
           sxsrTrade: { cashIn: "1000000000" },
@@ -268,15 +321,22 @@ describe("Sepolia V2 release scripts", function () {
             transaction: { txHash: `0x${"36".repeat(32)}` },
             fullUnpledge: { transaction: { txHash: `0x${"37".repeat(32)}` } }
           },
-          nonAdminEconomicPolicyProof: { transactionSent: false }
+          nonAdminEconomicPolicyProof: { transactionSent: false },
+          nonAdminDistributionPolicyProof: { transactionSent: false },
+          issuerDistributionOverrideProof: { transactionSent: false }
         }
       },
       graduationVerification: { poolId: `0x${"41".repeat(32)}`, tokenId: "1" }
     };
 
     const config = buildIntegrationConfig(deployment);
-    expect(config.scaleTier.version).to.equal(2);
+    expect(config.scaleTier.version).to.equal(3);
+    expect(config.scaleTier.versions.distributionPolicy).to.equal(3);
     expect(config.scaleTier.economicPolicy.buyFeeRate).to.equal(30_000);
+    expect(config.scaleTier.distributionPolicy).to.deep.equal(DISTRIBUTION_POLICY);
+    expect(config.scaleTier.distributionPolicySetter).to.equal(
+      "setTierDistributionPolicy(bytes32,uint16,uint16,uint16,uint16)"
+    );
     expect(config.curve.productionTable).to.equal(true);
     expect(config.curve.floorAllocationBps).to.equal(3_482);
     expect(config.contracts).not.to.have.property("ratchetAcceptanceHarness");
@@ -286,6 +346,11 @@ describe("Sepolia V2 release scripts", function () {
     expect(config.curveV2Acceptance.ratchetLocalTests).to.deep.equal(
       RATCHET_LOCAL_TEST_EVIDENCE
     );
+    expect(config.curveV2Acceptance.distributionGovernanceLocalTests).to.deep.equal(
+      DISTRIBUTION_GOVERNANCE_LOCAL_TEST_EVIDENCE
+    );
+    expect(config.projectGovernance.paramIds[4]).to.equal("fee.floorBps");
+    expect(config.projectGovernance.paramIds[9]).to.equal("tax.platformBps");
     expect(config.projects.revenueAcceptance.economicPolicy.fee.floorBps).to.equal(6_000);
   });
 });
