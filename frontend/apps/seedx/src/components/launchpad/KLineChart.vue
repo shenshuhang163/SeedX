@@ -428,13 +428,14 @@ function scheduleWsReconnect() {
 function disconnectWs() {
   wsIntentionalClose = true;
   clearWsReconnectTimer();
-  const address = props.project?.id;
-  if (ws?.readyState === WebSocket.OPEN && address) {
-    ws.send(JSON.stringify({ action: 'unsubscribe', project: address }));
-  }
-  ws?.close();
+  const socket = ws;
   ws = null;
   wsSeq = null;
+  const address = props.project?.id;
+  if (socket?.readyState === WebSocket.OPEN && address) {
+    socket.send(JSON.stringify({ action: 'unsubscribe', project: address }));
+  }
+  socket?.close();
 }
 
 function connectWs() {
@@ -448,13 +449,16 @@ function connectWs() {
   const url = resolveKlineWsUrl();
   if (!url) return;
 
-  ws = new WebSocket(url);
+  const socket = new WebSocket(url);
+  ws = socket;
 
-  ws.onopen = () => {
-    ws?.send(JSON.stringify({ action: 'subscribe', project: address }));
+  socket.onopen = () => {
+    if (socket !== ws) return;
+    socket.send(JSON.stringify({ action: 'subscribe', project: address }));
   };
 
-  ws.onmessage = (event) => {
+  socket.onmessage = (event) => {
+    if (socket !== ws) return;
     try {
       const payload: unknown = JSON.parse(event.data);
       handleWsMessage(payload);
@@ -463,7 +467,8 @@ function connectWs() {
     }
   };
 
-  ws.onclose = () => {
+  socket.onclose = () => {
+    if (socket !== ws) return;
     ws = null;
     if (!wsIntentionalClose) {
       void loadKlines({ silent: true });
@@ -471,8 +476,9 @@ function connectWs() {
     }
   };
 
-  ws.onerror = () => {
-    ws?.close();
+  socket.onerror = () => {
+    if (socket !== ws) return;
+    socket.close();
   };
 }
 
@@ -561,7 +567,8 @@ async function loadKlines(options: { silent?: boolean } = {}) {
       if (!silent) rawBars.value = [];
     }
   } finally {
-    if (requestId === fetchSeq && !silent) {
+    // silent 请求也会 bump fetchSeq；若仅在非 silent 时清 loading，会与 WS 重连竞态导致永久 loading
+    if (requestId === fetchSeq) {
       klineLoading.value = false;
     }
   }

@@ -1,7 +1,7 @@
 {
   "_format": "hh-sol-artifact-1",
   "contractName": "PlatformMultisig",
-  "sourceName": "contracts/PlatformMultisig.sol",
+  "sourceName": "contracts/platform/PlatformMultisig.sol",
   "abi": [
     {
       "inputs": [

@@ -312,13 +312,14 @@ import {
   formatGovernancePassThreshold,
   formatGovernanceVotesDisplay,
   formatVotingPowerDisplay,
+  getAllowedGovernanceParams,
   getCurrentParamValue,
   getMaxAdjustmentDelta,
   getMinChangePct,
-  GOVERNANCE_PARAMS,
   paramPctToRaw,
   paramRawToPct,
   parseGovernanceAmount,
+  previewDerivedNodeBps,
   validateGovernanceProposalInput,
 } from '@/utils/governance';
 import { mapGovernanceProposal } from '@/utils/projectMapper';
@@ -348,7 +349,6 @@ const store = useLaunchpadStore();
 const { proposals, governableProjects, proposalEligibleProjects, walletConnected, actionLoading } =
   storeToRefs(store);
 
-const paramOptions = GOVERNANCE_PARAMS;
 const creatingProposal = ref(false);
 const addressProposalEligibleProjects = computed(() => {
   if (!walletConnected.value || !store.walletAddress) return [];
@@ -439,13 +439,9 @@ const canSelectedProjectPropose = computed(() => {
   return state === 'trading' || state === 'graduated';
 });
 
-const availableParamOptions = computed(() => {
-  const state = selectedProject.value?.lifecycleState;
-  if (state === 'graduated') {
-    return paramOptions;
-  }
-  return paramOptions.filter((item) => item.id === 5 || item.id === 8 || item.id === 12);
-});
+const availableParamOptions = computed(() =>
+  getAllowedGovernanceParams(selectedProject.value?.lifecycleState),
+);
 
 const selectedParam = computed(() =>
   availableParamOptions.value.find((item) => item.id === form.paramId),
@@ -467,6 +463,17 @@ const paramAdjustmentHint = computed(() => {
   const maxPct = paramRawToPct(form.paramId, current + maxDelta);
   const deltaPct = paramRawToPct(form.paramId, maxDelta);
   const minChange = getMinChangePct(form.paramId);
+  const { detail, fees } = projectFeeContext.value;
+  const previewRaw =
+    form.newValuePct == null ? current : paramPctToRaw(form.paramId, form.newValuePct);
+  const derivedNode =
+    detail != null ? previewDerivedNodeBps(form.paramId, previewRaw, detail, fees) : undefined;
+  const nodeRemainder =
+    derivedNode == null
+      ? ''
+      : t('launchpad.governance.panel.nodeRemainder', {
+          node: `${paramRawToPct(5, derivedNode).toFixed(2)}%`,
+        });
 
   return t('launchpad.governance.panel.paramHint', {
     current: `${currentPct.toFixed(2)}%`,
@@ -474,6 +481,7 @@ const paramAdjustmentHint = computed(() => {
     max: `${maxPct.toFixed(2)}%`,
     delta: `${deltaPct.toFixed(2)}%`,
     minChange: `${minChange.toFixed(2)}%`,
+    nodeRemainder,
   });
 });
 const currentGovernance = computed(() =>

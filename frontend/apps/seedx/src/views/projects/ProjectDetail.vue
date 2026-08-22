@@ -4,6 +4,7 @@ import { applySlippage, applySlippageCeiling, config as web3Config } from '@pack
 import { message } from 'ant-design-vue';
 import {
   AlertCircle,
+  ArrowDown,
   ArrowLeft,
   ArrowUpRight,
   Check,
@@ -14,6 +15,7 @@ import {
   Info,
   Loader2,
   RefreshCw,
+  Settings,
   Shield,
   UserCheck,
 } from 'lucide-vue-next';
@@ -42,7 +44,6 @@ import { getTxAmountSign } from '@/utils/txMapper';
 
 type ActiveTab = 'swap' | 'node' | 'pledge' | 'capsule' | 'earnings' | 'governance' | 'events';
 type NodeEarningsAction = 'claim_fees' | 'claim_taxes' | 'claim_unlocked';
-type SwapInputAsset = 'cash' | 'token';
 
 const route = useRoute();
 const router = useRouter();
@@ -61,8 +62,8 @@ const activeTab = ref<ActiveTab>('swap');
 const tabInitialized = ref(false);
 const copiedId = ref<string | null>(null);
 const swapType = ref<'buy' | 'sell'>('buy');
-const swapInputAsset = ref<SwapInputAsset>('cash');
-const swapAmount = ref(100);
+/** 买入只输入稳定币，卖出只输入代币数量 */
+const swapAmount = ref(0);
 const nodeInput = ref(1);
 const swapLoading = ref(false);
 const swapStatus = ref('');
@@ -272,7 +273,6 @@ watch(
     [
       activeTab.value,
       swapType.value,
-      swapInputAsset.value,
       swapAmount.value,
       project.value?.id,
       project.value?.lifecycleState,
@@ -314,19 +314,12 @@ watch(
             return;
           }
           const amount = String(swapAmount.value);
-          const inputAsset = swapInputAsset.value;
-          const quote =
-            inputAsset === 'cash'
-              ? await store.quoteBuy(p.id, amount)
-              : await store.quoteBuyByToken(p.id, amount);
+          const quote = await store.quoteBuy(p.id, amount);
           if (requestId !== quoteRequestId) return;
-          buyQuote.value =
-            inputAsset === 'cash'
-              ? { tokenOut: 'tokenOut' in quote ? quote.tokenOut : '', cashIn: amount }
-              : {
-                  tokenOut: 'tokenOut' in quote && quote.tokenOut ? String(quote.tokenOut) : amount,
-                  cashIn: 'cashIn' in quote ? quote.cashIn : '',
-                };
+          buyQuote.value = {
+            tokenOut: 'tokenOut' in quote ? quote.tokenOut : '',
+            cashIn: amount,
+          };
         } else if (canCurveSell.value && store.walletAddress) {
           const tokenBalance = freePledgeBalance.value;
           if (tokenBalance <= 0) {
@@ -343,8 +336,7 @@ watch(
             return;
           }
 
-          const inputAsset = swapInputAsset.value;
-          if (inputAsset === 'token' && swapAmount.value > tokenBalance) {
+          if (swapAmount.value > tokenBalance) {
             sellQuote.value = null;
             sellQuoteError.value = t('launchpad.detail.swap.messages.sellExceedsBalance', {
               balance: tokenBalance,
@@ -354,29 +346,14 @@ watch(
           }
 
           const amount = String(swapAmount.value);
-          const quote =
-            inputAsset === 'token'
-              ? await store.quoteSell(p.id, amount, undefined, { showError: false })
-              : await store.quoteSellByCash(p.id, amount, undefined, { showError: false });
+          const quote = await store.quoteSell(p.id, amount, undefined, { showError: false });
           if (requestId !== quoteRequestId) return;
 
-          if (inputAsset === 'cash') {
-            const tokenIn = Number('tokenIn' in quote ? quote.tokenIn : 0);
-            if (Number.isFinite(tokenIn) && tokenIn > tokenBalance) {
-              sellQuote.value = null;
-              sellQuoteError.value = t(
-                'launchpad.detail.swap.messages.requiredTokensExceedBalance',
-                { balance: tokenBalance, symbol: p.symbol },
-              );
-              return;
-            }
-          }
-
           sellQuoteError.value = '';
-          sellQuote.value =
-            inputAsset === 'token'
-              ? { cashOut: 'cashOut' in quote ? quote.cashOut : '', tokenIn: amount }
-              : { cashOut: amount, tokenIn: 'tokenIn' in quote ? quote.tokenIn : '' };
+          sellQuote.value = {
+            cashOut: 'cashOut' in quote ? quote.cashOut : '',
+            tokenIn: amount,
+          };
         } else {
           sellQuote.value = null;
           sellQuoteError.value = '';
@@ -533,89 +510,13 @@ onUnmounted(() => {
   pledgeRangeRequestId += 1;
 });
 
-const DEFAULT_BUY_CASH = 100;
-
-/** 按默认 100U 买入报价，得到对应 Token 数量作为 Token 输入默认值 */
-async function resolveDefaultBuyTokenAmount(): Promise<number> {
-  const p = project.value;
-  const cashIn = String(DEFAULT_BUY_CASH);
-
-  if (p?.id) {
-    try {
-      const quote = await store.quoteBuy(p.id, cashIn);
-      const tokenOut = Number(quote.tokenOut);
-      if (Number.isFinite(tokenOut) && tokenOut > 0) return tokenOut;
-    } catch {
-      // fallback below
-    }
-  }
-
-  const price = Number(p?.currentPrice || p?.floorPrice || 0);
-  if (price > 0) return Math.ceil(DEFAULT_BUY_CASH / price - 1e-9) || 1;
-  return 1;
-}
-
-/** 稳定币默认 100；Token 默认按 100U 反算 */
-async function applyBuyInputDefault() {
-  if (swapType.value !== 'buy') return;
-  if (!project.value?.id) return;
-
-  if (swapInputAsset.value === 'cash') {
-    swapAmount.value = DEFAULT_BUY_CASH;
-    return;
-  }
-
-  swapAmount.value = await resolveDefaultBuyTokenAmount();
-}
-
-/** 切到卖出时优先按 Token 数量，并钳制到可用余额 */
-function applySellInputDefault() {
-  if (swapType.value !== 'sell') return;
-  swapInputAsset.value = 'token';
-  const bal = freePledgeBalance.value;
-  if (bal <= 0) {
-    swapAmount.value = 0;
-    return;
-  }
-  if (!(swapAmount.value > 0) || swapAmount.value > bal) {
-    swapAmount.value = bal;
-  }
-}
-
-async function setSwapInputAsset(asset: SwapInputAsset) {
-  if (swapInputAsset.value === asset) return;
-
-  // 买入切换输入币种时，先落到按 100U 对齐的默认值再切换
-  if (swapType.value === 'buy') {
-    if (asset === 'cash') {
-      swapAmount.value = DEFAULT_BUY_CASH;
-      swapInputAsset.value = 'cash';
-      return;
-    }
-    swapAmount.value = await resolveDefaultBuyTokenAmount();
-    swapInputAsset.value = 'token';
-    return;
-  }
-
-  swapInputAsset.value = asset;
-  if (asset === 'token') {
-    const bal = freePledgeBalance.value;
-    if (bal <= 0) {
-      swapAmount.value = 0;
-    } else if (swapAmount.value > bal) {
-      swapAmount.value = bal;
-    }
-  }
-}
-
 watch(
   () => swapType.value,
-  (type) => {
-    if (type === 'buy') {
-      void applyBuyInputDefault();
-    } else {
-      applySellInputDefault();
-    }
+  () => {
+    swapAmount.value = 0;
+    buyQuote.value = null;
+    sellQuote.value = null;
+    sellQuoteError.value = '';
   },
 );
 
@@ -630,6 +531,67 @@ const freePledgeBalance = computed(() => {
   }
   return Math.max(0, walletBalance.value.avm || 0);
 });
+
+const swapPayBalance = computed(() =>
+  swapType.value === 'buy' ? Math.max(0, walletBalance.value.usdt || 0) : freePledgeBalance.value,
+);
+
+const swapReceiveBalance = computed(() =>
+  swapType.value === 'buy' ? freePledgeBalance.value : Math.max(0, walletBalance.value.usdt || 0),
+);
+
+const swapPaySymbol = computed(() =>
+  swapType.value === 'buy' ? store.stableTokenSymbol : project.value?.symbol || '',
+);
+
+const swapReceiveSymbol = computed(() =>
+  swapType.value === 'buy' ? project.value?.symbol || '' : store.stableTokenSymbol,
+);
+
+const swapReceiveAmount = computed(() => {
+  if (swapType.value === 'buy') return formatSwapQuoteNum(buyQuote.value?.tokenOut);
+  if (sellQuoteError.value) return '-';
+  return formatSwapQuoteNum(sellQuote.value?.cashOut);
+});
+
+const swapReceiveUsdText = computed(() => {
+  if (swapType.value === 'buy') {
+    const cash = Number(buyQuote.value?.cashIn || swapAmount.value || 0);
+    if (!(cash > 0)) return '≈ $0.00';
+    return `≈ $${cash.toLocaleString(undefined, { maximumFractionDigits: 2 })} USD`;
+  }
+  const cashOut = Number(sellQuote.value?.cashOut || 0);
+  if (!(cashOut > 0)) return '≈ $0.00';
+  return `≈ $${cashOut.toLocaleString(undefined, { maximumFractionDigits: 2 })} USD`;
+});
+
+const swapActionLabel = computed(() => {
+  if (swapLoading.value) return swapStatus.value;
+  if (!walletConnected.value) return t('launchpad.detail.swap.messages.connectWallet');
+  if (!(swapAmount.value > 0)) return t('launchpad.detail.swap.enterAmount');
+  if (sellQuoteError.value && swapType.value === 'sell') return sellQuoteError.value;
+  return swapType.value === 'buy'
+    ? t('launchpad.detail.swap.submitBuy')
+    : t('launchpad.detail.swap.submitSell');
+});
+
+function formatBalanceDisplay(value: number, digits = 4) {
+  if (!Number.isFinite(value) || value <= 0) return (0).toFixed(digits);
+  return value.toLocaleString(undefined, { maximumFractionDigits: digits });
+}
+
+function setSwapQuickAmount(kind: 'half' | 'max') {
+  const bal = swapPayBalance.value;
+  if (kind === 'half') {
+    swapAmount.value = bal > 0 ? Number((bal / 2).toFixed(6)) : 0;
+    return;
+  }
+  swapAmount.value = bal > 0 ? Number(bal.toFixed(6)) : 0;
+}
+
+function toggleSwapDirection() {
+  swapType.value = swapType.value === 'buy' ? 'sell' : 'buy';
+}
 
 const pledgeTokenMax = computed(() => Math.max(0, freePledgeBalance.value));
 
@@ -1107,7 +1069,7 @@ async function handleSwap() {
       message.warning(t('launchpad.detail.swap.messages.noTokenToSell', { symbol: p.symbol }));
       return;
     }
-    if (swapInputAsset.value === 'token' && swapAmount.value > tokenBalance) {
+    if (swapAmount.value > tokenBalance) {
       message.warning(
         t('launchpad.detail.swap.messages.sellExceedsBalance', {
           balance: tokenBalance,
@@ -1126,18 +1088,10 @@ async function handleSwap() {
       const amount = String(swapAmount.value);
       let quote = buyQuote.value;
       if (!quote) {
-        if (swapInputAsset.value === 'cash') {
-          quote = {
-            cashIn: amount,
-            tokenOut: (await store.quoteBuy(p.id, amount)).tokenOut,
-          };
-        } else {
-          const byToken = await store.quoteBuyByToken(p.id, amount);
-          quote = {
-            cashIn: byToken.cashIn,
-            tokenOut: byToken.tokenOut || amount,
-          };
-        }
+        quote = {
+          cashIn: amount,
+          tokenOut: (await store.quoteBuy(p.id, amount)).tokenOut,
+        };
       }
       const minTokenOut = applySlippage(quote.tokenOut, 100);
 
@@ -1158,19 +1112,10 @@ async function handleSwap() {
       const amount = String(swapAmount.value);
       let quote = sellQuote.value;
       if (!quote) {
-        quote =
-          swapInputAsset.value === 'token'
-            ? {
-                cashOut: (await store.quoteSell(p.id, amount, undefined, { showError: false }))
-                  .cashOut,
-                tokenIn: amount,
-              }
-            : {
-                cashOut: amount,
-                tokenIn: (
-                  await store.quoteSellByCash(p.id, amount, undefined, { showError: false })
-                ).tokenIn,
-              };
+        quote = {
+          cashOut: (await store.quoteSell(p.id, amount, undefined, { showError: false })).cashOut,
+          tokenIn: amount,
+        };
       }
       if (Number(quote.tokenIn) > freePledgeBalance.value) {
         message.warning(
@@ -1632,6 +1577,12 @@ function txPrice(tx: TxHistory) {
   return tx.price || '-';
 }
 
+function formatTxAmount(value: string | number) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return String(value);
+  return n.toFixed(4);
+}
+
 function txTokenSign(tx: TxHistory) {
   return getTxAmountSign(tx.type, 'token');
 }
@@ -1964,6 +1915,60 @@ function eventTypeBadge(type: string) {
               ${{ project.floorPrice.toFixed(6) }}
             </span>
           </div>
+          <div
+            v-if="project.floorAllocationBps"
+            class="flex items-center justify-between border-b pb-2"
+            :class="theme.isLight ? 'border-slate-200' : 'border-white/5'"
+          >
+            <span
+              class="text-[13px] uppercase"
+              :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+            >
+              {{ t('launchpad.detail.overview.floorAllocation') }}
+            </span>
+            <span
+              class="text-[14px] font-bold"
+              :class="theme.isLight ? 'text-slate-950' : 'text-white'"
+            >
+              {{ (project.floorAllocationBps / 100).toFixed(2) }}%
+            </span>
+          </div>
+          <div
+            v-if="project.ratchetThresholdBps"
+            class="flex items-center justify-between border-b pb-2"
+            :class="theme.isLight ? 'border-slate-200' : 'border-white/5'"
+          >
+            <span
+              class="text-[13px] uppercase"
+              :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+            >
+              {{ t('launchpad.detail.overview.ratchetThreshold') }}
+            </span>
+            <span
+              class="text-[14px] font-bold"
+              :class="theme.isLight ? 'text-slate-950' : 'text-white'"
+            >
+              {{ (project.ratchetThresholdBps / 100).toFixed(2) }}%
+            </span>
+          </div>
+          <div
+            v-if="project.totalPledgeDebtStable"
+            class="flex items-center justify-between border-b pb-2"
+            :class="theme.isLight ? 'border-slate-200' : 'border-white/5'"
+          >
+            <span
+              class="text-[13px] uppercase"
+              :class="theme.isLight ? 'text-slate-600' : 'text-slate-400'"
+            >
+              {{ t('launchpad.detail.overview.totalPledgeDebt') }}
+            </span>
+            <span
+              class="text-[14px] font-bold"
+              :class="theme.isLight ? 'text-slate-950' : 'text-white'"
+            >
+              {{ project.totalPledgeDebtStable }} {{ store.stableTokenSymbol }}
+            </span>
+          </div>
           <!-- <div class="flex items-center justify-between">
             <span
               class="text-[12px] uppercase"
@@ -2155,198 +2160,297 @@ function eventTypeBadge(type: string) {
 
               <div v-else class="space-y-4">
                 <div
-                  class="grid grid-cols-2 rounded-xl border p-1 font-mono text-xs transition-colors"
-                  :class="
-                    theme.isLight ? 'border-slate-200 bg-slate-100' : 'border-white/5 bg-slate-950'
-                  "
+                  class="flex gap-4 overflow-x-auto border-b pb-0 font-sans text-sm"
+                  :class="theme.isLight ? 'border-slate-200' : 'border-white/10'"
                 >
                   <button
                     type="button"
-                    class="cursor-pointer rounded-lg py-2 text-center transition-all"
+                    class="relative cursor-pointer whitespace-nowrap pb-2.5 transition-colors"
                     :class="
                       swapType === 'buy'
                         ? theme.isLight
-                          ? 'bg-indigo-600 font-bold text-white shadow-xs'
-                          : 'bg-sky-400 font-bold text-slate-950 shadow-md shadow-sky-400/10'
+                          ? 'font-medium text-slate-900'
+                          : 'font-medium text-white'
                         : theme.isLight
-                          ? 'text-slate-600 hover:text-slate-900'
-                          : 'text-slate-400 hover:text-white'
+                          ? 'text-slate-500 hover:text-slate-800'
+                          : 'text-slate-500 hover:text-slate-200'
                     "
                     @click="swapType = 'buy'"
                   >
-                    {{ t('launchpad.detail.swap.buy') }} {{ project.symbol }}
+                    {{ t('launchpad.detail.swap.buy') }}
+                    <span
+                      v-if="swapType === 'buy'"
+                      class="absolute inset-x-0 -bottom-px h-0.5 rounded-full"
+                      :class="theme.isLight ? 'bg-slate-900' : 'bg-white'"
+                    />
                   </button>
                   <button
                     type="button"
-                    class="cursor-pointer rounded-lg py-2 text-center transition-all"
+                    class="relative cursor-pointer whitespace-nowrap pb-2.5 transition-colors"
                     :class="
                       swapType === 'sell'
                         ? theme.isLight
-                          ? 'bg-rose-600 font-bold text-white shadow-xs'
-                          : 'bg-red-400 font-bold text-slate-950 shadow-md shadow-red-400/10'
+                          ? 'font-medium text-slate-900'
+                          : 'font-medium text-white'
                         : theme.isLight
-                          ? 'text-slate-600 hover:text-slate-900'
-                          : 'text-slate-400 hover:text-white'
+                          ? 'text-slate-500 hover:text-slate-800'
+                          : 'text-slate-500 hover:text-slate-200'
                     "
                     @click="swapType = 'sell'"
                   >
-                    {{ t('launchpad.detail.swap.sell') }} {{ project.symbol }}
+                    {{ t('launchpad.detail.swap.sell') }}
+                    <span
+                      v-if="swapType === 'sell'"
+                      class="absolute inset-x-0 -bottom-px h-0.5 rounded-full"
+                      :class="theme.isLight ? 'bg-slate-900' : 'bg-white'"
+                    />
                   </button>
                 </div>
 
+                <!-- Pay card -->
                 <div
-                  class="space-y-2 rounded-xl border p-4 transition-colors"
+                  class="relative space-y-3 rounded-2xl border p-4 transition-colors"
                   :class="
-                    theme.isLight ? 'border-slate-200 bg-white' : 'border-white/5 bg-slate-950'
+                    theme.isLight ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-slate-950/80'
                   "
                 >
-                  <div class="flex items-center justify-between font-mono text-xs">
-                    <span :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-400'">
-                      {{
-                        swapType === 'buy'
-                          ? swapInputAsset === 'cash'
-                            ? t('launchpad.detail.swap.input.cashIn')
-                            : t('launchpad.detail.swap.input.targetToken')
-                          : swapInputAsset === 'token'
-                            ? t('launchpad.detail.swap.input.sellToken')
-                            : t('launchpad.detail.swap.input.targetStable')
-                      }}
-                    </span>
-                    <span
-                      class="flex items-center gap-1.5"
-                      :class="theme.isLight ? 'text-slate-800' : 'text-slate-500'"
-                    >
-                      {{ t('launchpad.detail.swap.wallet') }}
-                      {{
-                        swapType === 'buy'
-                          ? `${walletBalance.usdt.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${store.stableTokenSymbol}`
-                          : `${freePledgeBalance.toLocaleString(undefined, { maximumFractionDigits: 4 })} ${project.symbol}`
-                      }}
+                  <div
+                    class="flex items-center justify-between text-xs"
+                    :class="theme.isLight ? 'text-slate-500' : 'text-slate-400'"
+                  >
+                    <span>{{ t('launchpad.detail.swap.pay') }}</span>
+                    <span>
+                      {{ t('launchpad.detail.swap.balance') }}:
+                      {{ formatBalanceDisplay(swapPayBalance) }}
                     </span>
                   </div>
-                  <div class="flex items-center gap-2 font-mono">
+
+                  <div class="flex items-center gap-3">
+                    <div class="flex min-w-0 items-center gap-2">
+                      <template v-if="swapType === 'buy'">
+                        <div
+                          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border font-mono text-[10px] font-bold"
+                          :class="
+                            theme.isLight
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                              : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                          "
+                        >
+                          $
+                        </div>
+                        <span
+                          class="truncate text-sm font-semibold"
+                          :class="theme.isLight ? 'text-slate-900' : 'text-white'"
+                        >
+                          {{ swapPaySymbol }}
+                        </span>
+                      </template>
+                      <template v-else>
+                        <img
+                          v-if="project.brandImage"
+                          :src="project.brandImage"
+                          :alt="project.symbol"
+                          referrerpolicy="no-referrer"
+                          class="h-8 w-8 shrink-0 rounded-full border object-cover"
+                          :class="theme.isLight ? 'border-slate-200' : 'border-white/15'"
+                        />
+                        <div
+                          v-else
+                          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border font-mono text-[10px] font-bold"
+                          :class="[
+                            theme.isLight ? 'border-slate-200 bg-slate-100' : 'border-white/10 bg-white/5',
+                            project.textColor,
+                          ]"
+                        >
+                          {{ project.symbol.slice(0, 2).toUpperCase() }}
+                        </div>
+                        <span
+                          class="truncate text-sm font-semibold"
+                          :class="theme.isLight ? 'text-slate-900' : 'text-white'"
+                        >
+                          {{ swapPaySymbol }}
+                        </span>
+                      </template>
+                    </div>
+
                     <input
                       v-model.number="swapAmount"
                       type="number"
                       min="0"
                       step="any"
-                      class="flex-grow bg-transparent text-xl font-bold focus:outline-none"
+                      placeholder="0.0"
+                      class="min-w-0 flex-1 bg-transparent text-right !text-4xl font-bold leading-none tracking-tight focus:outline-none"
                       :class="theme.isLight ? 'text-slate-950' : 'text-white'"
                     />
-                    <div
-                      class="flex shrink-0 rounded-lg border p-0.5 text-[12px] font-bold"
+                  </div>
+
+                  <div class="flex items-center gap-3 text-xs">
+                    <button
+                      type="button"
+                      class="cursor-pointer transition-colors"
                       :class="
                         theme.isLight
-                          ? 'border-slate-200 bg-slate-100'
-                          : 'border-white/10 bg-white/5'
+                          ? 'text-slate-500 hover:text-slate-800'
+                          : 'text-slate-500 hover:text-slate-200'
                       "
+                      @click="setSwapQuickAmount('half')"
                     >
-                      <button
-                        type="button"
-                        class="cursor-pointer rounded-md px-2 py-1.5 transition-colors"
-                        :class="
-                          swapInputAsset === 'cash'
-                            ? theme.isLight
-                              ? 'bg-white text-indigo-700 shadow-xs'
-                              : 'bg-slate-700 text-white'
-                            : theme.isLight
-                              ? 'text-slate-500'
-                              : 'text-slate-400'
-                        "
-                        @click="setSwapInputAsset('cash')"
-                      >
-                        {{ store.stableTokenSymbol }}
-                      </button>
-                      <button
-                        type="button"
-                        class="cursor-pointer rounded-md px-2 py-1.5 transition-colors"
-                        :class="
-                          swapInputAsset === 'token'
-                            ? theme.isLight
-                              ? 'bg-white text-indigo-700 shadow-xs'
-                              : 'bg-slate-700 text-white'
-                            : theme.isLight
-                              ? 'text-slate-500'
-                              : 'text-slate-400'
-                        "
-                        @click="setSwapInputAsset('token')"
-                      >
-                        {{ project.symbol }}
-                      </button>
-                    </div>
+                      {{ t('launchpad.detail.swap.half') }}
+                    </button>
+                    <button
+                      type="button"
+                      class="cursor-pointer transition-colors"
+                      :class="
+                        theme.isLight
+                          ? 'text-slate-500 hover:text-slate-800'
+                          : 'text-slate-500 hover:text-slate-200'
+                      "
+                      @click="setSwapQuickAmount('max')"
+                    >
+                      {{ t('launchpad.detail.swap.max') }}
+                    </button>
                   </div>
                 </div>
 
+                <div class="relative z-10 -my-2 flex justify-center">
+                  <button
+                    type="button"
+                    class="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border shadow-sm transition-colors"
+                    :class="
+                      theme.isLight
+                        ? 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        : 'border-white/15 bg-slate-900 text-white hover:bg-slate-800'
+                    "
+                    :title="t('launchpad.detail.swap.flip')"
+                    @click="toggleSwapDirection"
+                  >
+                    <ArrowDown class="h-4 w-4" />
+                  </button>
+                </div>
+
+                <!-- Receive card -->
                 <div
-                  class="space-y-2 rounded-xl border p-3 font-mono text-xs transition-colors"
+                  class="space-y-3 rounded-2xl border p-4 transition-colors"
                   :class="
-                    theme.isLight
-                      ? 'border-slate-200 bg-slate-50'
-                      : 'border-white/5 bg-white/[0.01]'
+                    theme.isLight ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-slate-950/80'
                   "
                 >
-                  <div class="flex justify-between">
-                    <span :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-400'">
-                      {{ t('launchpad.detail.swap.estimatedRate') }}
-                    </span>
-                    <span
-                      class="font-semibold"
-                      :class="theme.isLight ? 'text-slate-950' : 'text-white'"
-                    >
-                      ${{ project.currentPrice.toFixed(6) }}
+                  <div
+                    class="flex items-center justify-between text-xs"
+                    :class="theme.isLight ? 'text-slate-500' : 'text-slate-400'"
+                  >
+                    <span>{{ t('launchpad.detail.swap.receive') }}</span>
+                    <span>
+                      {{ t('launchpad.detail.swap.balance') }}:
+                      {{ formatBalanceDisplay(swapReceiveBalance) }}
                     </span>
                   </div>
-                  <div class="flex justify-between">
-                    <span :class="theme.isLight ? 'font-medium text-slate-600' : 'text-slate-400'">
-                      {{
-                        swapType === 'buy'
-                          ? t('launchpad.detail.swap.buyQuote')
-                          : t('launchpad.detail.swap.sellQuote')
-                      }}
-                    </span>
-                    <span
+
+                  <div class="flex items-center gap-3">
+                    <div class="flex min-w-0 items-center gap-2">
+                      <template v-if="swapType === 'sell'">
+                        <div
+                          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border font-mono text-[10px] font-bold"
+                          :class="
+                            theme.isLight
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                              : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                          "
+                        >
+                          $
+                        </div>
+                        <span
+                          class="truncate text-sm font-semibold"
+                          :class="theme.isLight ? 'text-slate-900' : 'text-white'"
+                        >
+                          {{ swapReceiveSymbol }}
+                        </span>
+                      </template>
+                      <template v-else>
+                        <img
+                          v-if="project.brandImage"
+                          :src="project.brandImage"
+                          :alt="project.symbol"
+                          referrerpolicy="no-referrer"
+                          class="h-8 w-8 shrink-0 rounded-full border object-cover"
+                          :class="theme.isLight ? 'border-slate-200' : 'border-white/15'"
+                        />
+                        <div
+                          v-else
+                          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border font-mono text-[10px] font-bold"
+                          :class="[
+                            theme.isLight ? 'border-slate-200 bg-slate-100' : 'border-white/10 bg-white/5',
+                            project.textColor,
+                          ]"
+                        >
+                          {{ project.symbol.slice(0, 2).toUpperCase() }}
+                        </div>
+                        <span
+                          class="truncate text-sm font-semibold"
+                          :class="theme.isLight ? 'text-slate-900' : 'text-white'"
+                        >
+                          {{ swapReceiveSymbol }}
+                        </span>
+                      </template>
+                    </div>
+
+                    <div
+                      class="min-w-0 flex-1 text-right text-4xl font-bold leading-none tracking-tight"
                       :class="
-                        sellQuoteError
+                        sellQuoteError && swapType === 'sell'
                           ? theme.isLight
                             ? 'text-rose-600'
                             : 'text-red-400'
                           : theme.isLight
-                            ? 'text-emerald-700'
-                            : 'text-emerald-400'
+                            ? 'text-slate-950'
+                            : 'text-white'
                       "
-                      class="font-bold"
                     >
                       {{
-                        swapType === 'buy'
-                          ? `${formatSwapQuoteNum(buyQuote?.cashIn)} ${store.stableTokenSymbol} → ${formatSwapQuoteNum(buyQuote?.tokenOut)} ${project.symbol}`
-                          : sellQuoteError
-                            ? sellQuoteError
-                            : `${formatSwapQuoteNum(sellQuote?.tokenIn)} ${project.symbol} → ${formatSwapQuoteNum(sellQuote?.cashOut)} ${store.stableTokenSymbol}`
+                        sellQuoteError && swapType === 'sell'
+                          ? '-'
+                          : swapAmount > 0
+                            ? swapReceiveAmount
+                            : '0.0'
                       }}
-                    </span>
+                    </div>
                   </div>
-                  <div
-                    class="flex justify-between border-t pt-1.5 text-[12px] text-slate-500"
-                    :class="theme.isLight ? 'border-slate-200' : 'border-white/5'"
+
+                  <!-- <div
+                    class="text-xs"
+                    :class="theme.isLight ? 'text-slate-500' : 'text-slate-500'"
                   >
-                    <span>{{ t('launchpad.detail.swap.slippage') }}</span>
-                    <span>1%</span>
-                  </div>
+                    {{
+                      sellQuoteError && swapType === 'sell' ? sellQuoteError : swapReceiveUsdText
+                    }}
+                  </div> -->
                 </div>
 
                 <button
                   type="button"
-                  :disabled="swapLoading || !walletConnected"
-                  class="seedx-primary-action flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl py-3.5 text-sm font-bold tracking-tight shadow-sm transition-all"
+                  :disabled="
+                    swapLoading ||
+                    !walletConnected ||
+                    !(swapAmount > 0) ||
+                    (!!sellQuoteError && swapType === 'sell')
+                  "
+                  class="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border py-3.5 text-sm font-semibold tracking-tight transition-all"
                   :class="
-                    swapLoading || !walletConnected
-                      ? 'cursor-not-allowed opacity-50'
-                      : 'active:scale-[0.99]'
+                    swapLoading ||
+                    !walletConnected ||
+                    !(swapAmount > 0) ||
+                    (!!sellQuoteError && swapType === 'sell')
+                      ? theme.isLight
+                        ? 'cursor-not-allowed border-emerald-300/60 bg-transparent text-emerald-600/50'
+                        : 'cursor-not-allowed border-emerald-500/30 bg-transparent text-emerald-400/40'
+                      : theme.isLight
+                        ? 'border-emerald-600 bg-transparent text-emerald-700 hover:bg-emerald-50 active:scale-[0.99]'
+                        : 'border-emerald-500/60 bg-transparent text-emerald-400 hover:bg-emerald-500/10 active:scale-[0.99]'
                   "
                   @click="handleSwap"
                 >
                   <Loader2 v-if="swapLoading" class="h-4 w-4 shrink-0 animate-spin" />
-                  {{ swapLoading ? swapStatus : t('launchpad.detail.swap.submitButton') }}
+                  {{ swapActionLabel }}
                 </button>
               </div>
             </div>
@@ -4150,7 +4254,7 @@ function eventTypeBadge(type: string) {
                 </template>
                 <template v-else>
                   <span v-if="Number(tx.amount) > 0">{{ txTokenSign(tx) }}</span>
-                  {{ tx.amount }}
+                  {{ formatTxAmount(tx.amount) }}
                   <span class="text-[12px] text-slate-500 uppercase">{{ project.symbol }}</span>
                 </template>
               </td>

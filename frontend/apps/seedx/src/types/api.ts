@@ -48,6 +48,23 @@ export interface PublicConfigScaleTier {
   curveX2?: string;
   curveReferenceSupply?: string;
   curveReferencePrice?: string;
+  buyFeeRatePpm?: number;
+  sellFeeRatePpm?: number;
+  profitTaxRatePpm?: number;
+  feeFloorBps?: number;
+  feeNodeBps?: number;
+  feeIssuerBps?: number;
+  feePlatformBps?: number;
+  taxFloorBps?: number;
+  taxNodeBps?: number;
+  taxIssuerBps?: number;
+  taxPlatformBps?: number;
+  economicRatesMutable?: boolean;
+  economicPolicyMutable?: boolean;
+  economicPolicyScope?: string;
+  distributionPolicyMutable?: boolean;
+  distributionPolicyScope?: string;
+  allowedGovernanceParamIds?: number[];
   dependencyIntegrityVerified?: boolean;
   integritySnapshotBlock?: number;
   enabled: boolean;
@@ -149,6 +166,23 @@ export interface ScaleTierSnapshot {
   curveX2?: string;
   curveReferenceSupply?: string;
   curveReferencePrice?: string;
+  buyFeeRatePpm?: number;
+  sellFeeRatePpm?: number;
+  profitTaxRatePpm?: number;
+  feeFloorBps?: number;
+  feeNodeBps?: number;
+  feeIssuerBps?: number;
+  feePlatformBps?: number;
+  taxFloorBps?: number;
+  taxNodeBps?: number;
+  taxIssuerBps?: number;
+  taxPlatformBps?: number;
+  economicRatesMutable?: boolean;
+  economicPolicyMutable?: boolean;
+  economicPolicyScope?: string;
+  distributionPolicyMutable?: boolean;
+  distributionPolicyScope?: string;
+  allowedGovernanceParamIds?: number[];
   dependencyIntegrityVerified?: boolean;
   integritySnapshotBlock?: number;
   enabled?: boolean;
@@ -169,10 +203,10 @@ export interface ProjectFees {
   feeNodeBps: number;
   feeIssuerBps: number;
   feePlatformBps: number;
-  taxFloorBps: number;
-  taxNodeBps: number;
-  taxIssuerBps: number;
-  taxPlatformBps: number;
+  taxFloorBps?: number;
+  taxNodeBps?: number;
+  taxIssuerBps?: number;
+  taxPlatformBps?: number;
   lpFeeNodeBps: number;
   lpFeeCreatorBps: number;
   lpFeePlatformBps: number;
@@ -268,10 +302,15 @@ export interface OnChainProjectState {
   supplyUserTotal?: string;
   supplyNode?: string;
   supplyPledged?: string;
+  /** 项目未偿还质押本金，稳定币可读数量 */
+  totalPledgeDebtStable?: string;
   curveSupply?: string;
   floorPool?: string;
   marketPool?: string;
   reserveCash?: string;
+  /** 曲线净资金地板分配 BPS；canonical V2 为 3482 */
+  floorAllocationBps?: string;
+  ratchetThresholdBps?: string;
   ratchetThreshold?: string;
   buyFeeRate?: string;
   sellFeeRate?: string;
@@ -535,6 +574,12 @@ export interface ProjectPreviewPayload {
   /** 建项时固化的单地址节点认购数量上限；须在 1..nodeCount */
   maxNodesPerAddress: number;
   minSingleBuy: string;
+  /** 手续费节点 BPS；与 feeIssuerBps 同为 0 表示采用当前 Tier 默认，否则两者必须合计 3000 */
+  feeNodeBps?: number;
+  feeIssuerBps?: number;
+  /** 盈利税节点 BPS；与 taxIssuerBps 同为 0 表示采用当前 Tier 默认，否则两者必须合计 3000 */
+  taxNodeBps?: number;
+  taxIssuerBps?: number;
   altTokenAddress?: string;
   altTokenPerNode?: string;
   logoUrl?: string;
@@ -572,27 +617,35 @@ export interface NormalizedProjectConfig {
   taxNodeBps: number;
   taxIssuerBps: number;
   taxPlatformBps: number;
+  economicRatesMutable?: boolean;
+  economicPolicyMutable?: boolean;
+  economicPolicyScope?: string;
+  floorShareMutable?: boolean;
+  platformShareMutable?: boolean;
+  distributionPolicyMutable?: boolean;
+  distributionPolicyScope?: string;
+  allowedGovernanceParamIds?: number[];
   altToken: AltTokenConfigSnapshot;
 }
 
-/** 创建预览派生摘要；2x/10x 是固定绝对锚点 x2 / S_ref，不是 openingSupply 的倍数 */
+/** 创建预览派生摘要；x2 是固定 shoulder，S_ref 是 5×F_open 锚点，不是 openingSupply 的倍数 */
 export interface ProjectionSummary {
   nodeCount?: string;
   nodePrice?: string;
   nodeTargetStable?: string;
   openingTotalSupply?: string;
-  twoXMarketPrice?: string;
-  twoXTotalSupply?: string;
-  twoXAdditionalStable?: string;
-  tenXMarketPrice?: string;
-  tenXTotalSupply?: string;
-  tenXMarketCap?: string;
-  tenXAdditionalStable?: string;
-  tenXFloorPrice?: string;
-  tenXFloorPool?: string;
-  tenXMarketPool?: string;
-  tenXFloorToPriceRatio?: string;
-  tenXExternalStableWithPledge?: string;
+  shoulderMarketPrice?: string;
+  shoulderTotalSupply?: string;
+  shoulderAdditionalStable?: string;
+  referenceMarketPrice?: string;
+  referenceTotalSupply?: string;
+  referenceMarketCap?: string;
+  referenceAdditionalStable?: string;
+  referenceFloorPrice?: string;
+  referenceFloorPool?: string;
+  referenceMarketPool?: string;
+  referenceFloorToPriceRatio?: string;
+  referenceExternalStableWithPledge?: string;
   nodeTokenUnit?: string;
   nodeSupply?: string;
   floorPrice?: string;
@@ -603,17 +656,31 @@ export interface ProjectionSummary {
   maxNodesPerAddress?: string | number;
   curveSnapshotBlock?: number;
   curveTableVerified?: boolean;
-  /** absolute_supply_fixed_anchors_v1：从实际开盘供给积分到固定 x2 / S_ref */
+  /** derived_endpoint_normalized_tanh_v2：从实际开盘供给积分到固定 x2 / S_ref */
   projectionModel?: string;
+  /** @deprecated 兼容旧字段，优先用 shoulder* */
+  twoXMarketPrice?: string;
+  twoXTotalSupply?: string;
+  twoXAdditionalStable?: string;
+  /** @deprecated 兼容旧字段，优先用 reference* */
+  tenXMarketPrice?: string;
+  tenXTotalSupply?: string;
+  tenXMarketCap?: string;
+  tenXAdditionalStable?: string;
+  tenXFloorPrice?: string;
+  tenXFloorPool?: string;
+  tenXMarketPool?: string;
+  tenXFloorToPriceRatio?: string;
+  tenXExternalStableWithPledge?: string;
   /** @deprecated 兼容旧字段，优先用 nodeTargetStable */
   nodeFundraiseStable?: string;
   /** @deprecated 兼容旧字段，优先用 openingTotalSupply */
   estimatedOpenSupply?: string;
-  /** @deprecated 兼容旧字段，优先用 tenXFloorPrice / floorPrice */
+  /** @deprecated 兼容旧字段，优先用 referenceFloorPrice / floorPrice */
   estimatedOpenFloor?: string;
-  /** @deprecated 兼容旧字段，优先用 tenXFloorPool */
+  /** @deprecated 兼容旧字段，优先用 referenceFloorPool */
   estimatedFloorPool?: string;
-  /** @deprecated 兼容旧字段，优先用 tenXMarketPool */
+  /** @deprecated 兼容旧字段，优先用 referenceMarketPool */
   estimatedMarketPool?: string;
 }
 

@@ -13,11 +13,20 @@ export interface GovernanceParamOption {
   category: 'fee_split' | 'parameter';
 }
 
+const BPS_DENOMINATOR = 10_000;
+const LP_CREATOR_PLATFORM_MIN_BPS = 1_000;
+const TRADING_PARAM_IDS = [4, 5, 6, 7, 8, 9, 12];
+const GRADUATED_PARAM_IDS = [4, 5, 6, 7, 8, 9, 10, 11, 12];
+
 const PARAM_HARD_CAPS: Record<number, number> = {
-  5: 3_000,
-  8: 3_000,
-  10: 10_000,
-  11: 10_000,
+  4: BPS_DENOMINATOR,
+  5: BPS_DENOMINATOR,
+  6: BPS_DENOMINATOR,
+  7: BPS_DENOMINATOR,
+  8: BPS_DENOMINATOR,
+  9: BPS_DENOMINATOR,
+  10: BPS_DENOMINATOR,
+  11: BPS_DENOMINATOR,
   12: 2_000,
 };
 
@@ -31,27 +40,77 @@ function fail(messageZh: string, messageEn: string): GovernanceValidationResult 
   return { ok: false, messageZh, messageEn };
 }
 
+function toBps(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : undefined;
+}
+
 export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
+  {
+    id: 4,
+    key: 'fee_floor_bps',
+    labelZh: '手续费地板分配',
+    labelEn: 'Fee Floor Share',
+    unit: 'bps',
+    minChangeUnit: 1,
+    hintZh: '节点份额 = 100% − 地板 − 发起人 − 平台；目标值与派生节点均受单次 20% 限制',
+    hintEn: 'Node share = 100% − floor − issuer − platform; both the target and derived node are capped at ±20%',
+    category: 'fee_split',
+  },
   {
     id: 5,
     key: 'fee_issuer_bps',
-    labelZh: '发起人手续费分配',
+    labelZh: '手续费发起人分配',
     labelEn: 'Fee Issuer Share',
     unit: 'bps',
     minChangeUnit: 1,
-    hintZh: '发起人与节点共享固定 30.00%，发起人上限 30.00%',
-    hintEn: 'Issuer and node share a fixed 30.00%; issuer max is 30.00%',
+    hintZh: '节点份额自动派生为剩余值；目标值与派生节点均受单次 20% 限制',
+    hintEn: 'Node share is the remainder; both the target and derived node are capped at ±20%',
+    category: 'fee_split',
+  },
+  {
+    id: 6,
+    key: 'fee_platform_bps',
+    labelZh: '手续费平台分配',
+    labelEn: 'Fee Platform Share',
+    unit: 'bps',
+    minChangeUnit: 1,
+    hintZh: '节点份额自动派生为剩余值；手续费四向还必须能派生合法毕业 LP',
+    hintEn: 'Node share is the remainder; fee splits must still derive a valid graduated LP split',
+    category: 'fee_split',
+  },
+  {
+    id: 7,
+    key: 'tax_floor_bps',
+    labelZh: '盈利税地板分配',
+    labelEn: 'Tax Floor Share',
+    unit: 'bps',
+    minChangeUnit: 1,
+    hintZh: '节点份额 = 100% − 地板 − 发起人 − 平台；目标值与派生节点均受单次 20% 限制',
+    hintEn: 'Node share = 100% − floor − issuer − platform; both the target and derived node are capped at ±20%',
     category: 'fee_split',
   },
   {
     id: 8,
     key: 'tax_issuer_bps',
-    labelZh: '发起人盈利税分配',
+    labelZh: '盈利税发起人分配',
     labelEn: 'Tax Issuer Share',
     unit: 'bps',
     minChangeUnit: 1,
-    hintZh: '发起人与节点共享固定 30.00%，发起人上限 30.00%',
-    hintEn: 'Issuer and node share a fixed 30.00%; issuer max is 30.00%',
+    hintZh: '节点份额自动派生为剩余值；目标值与派生节点均受单次 20% 限制',
+    hintEn: 'Node share is the remainder; both the target and derived node are capped at ±20%',
+    category: 'fee_split',
+  },
+  {
+    id: 9,
+    key: 'tax_platform_bps',
+    labelZh: '盈利税平台分配',
+    labelEn: 'Tax Platform Share',
+    unit: 'bps',
+    minChangeUnit: 1,
+    hintZh: '节点份额自动派生为剩余值；目标值与派生节点均受单次 20% 限制',
+    hintEn: 'Node share is the remainder; both the target and derived node are capped at ±20%',
     category: 'fee_split',
   },
   {
@@ -61,8 +120,8 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
     labelEn: 'Graduated LP Creator Share',
     unit: 'bps',
     minChangeUnit: 1,
-    hintZh: '百分比，发起人与平台合计不低于 10.00%，最小改动 0.01%',
-    hintEn: 'Percent; creator + platform must be at least 10.00%, min step 0.01%',
+    hintZh: '仅已毕业项目可改；发起人与平台合计不低于 10.00%，节点为剩余值',
+    hintEn: 'Graduated only; creator + platform must be at least 10.00%, node is the remainder',
     category: 'fee_split',
   },
   {
@@ -72,8 +131,8 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
     labelEn: 'Graduated LP Platform Share',
     unit: 'bps',
     minChangeUnit: 1,
-    hintZh: '百分比，发起人与平台合计不低于 10.00%，最小改动 0.01%',
-    hintEn: 'Percent; creator + platform must be at least 10.00%, min step 0.01%',
+    hintZh: '仅已毕业项目可改；发起人与平台合计不低于 10.00%，节点为剩余值',
+    hintEn: 'Graduated only; creator + platform must be at least 10.00%, node is the remainder',
     category: 'fee_split',
   },
   {
@@ -90,13 +149,21 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
 ];
 
 const ACTION_PARAM_MAP: Record<string, number> = {
+  fee_floor_bps: 4,
   fee_issuer_bps: 5,
+  fee_platform_bps: 6,
+  tax_floor_bps: 7,
   tax_issuer_bps: 8,
+  tax_platform_bps: 9,
   lp_fee_creator_bps: 10,
   lp_fee_platform_bps: 11,
   ratchet_threshold_bps: 12,
+  set_fee_floor_bps: 4,
   set_fee_issuer_bps: 5,
+  set_fee_platform_bps: 6,
+  set_tax_floor_bps: 7,
   set_tax_issuer_bps: 8,
+  set_tax_platform_bps: 9,
   set_lp_fee_creator_bps: 10,
   set_lp_fee_platform_bps: 11,
   set_ratchet_threshold_bps: 12,
@@ -107,29 +174,75 @@ export function getParamOption(paramId?: number) {
   return GOVERNANCE_PARAMS.find((item) => item.id === paramId);
 }
 
+export function isGovernanceParamAllowed(paramId: number, lifecycleState?: string) {
+  if (paramId < 4 || paramId > 12) return false;
+  const state = String(lifecycleState || '').toLowerCase();
+  if (state === 'graduated') return GRADUATED_PARAM_IDS.includes(paramId);
+  if (state === 'trading' || !state) return TRADING_PARAM_IDS.includes(paramId);
+  return false;
+}
+
+export function getAllowedGovernanceParams(lifecycleState?: string) {
+  return GOVERNANCE_PARAMS.filter((item) => isGovernanceParamAllowed(item.id, lifecycleState));
+}
+
+function readFeeSplit(detail: ProjectDetail, fees?: ProjectFees, tax = false) {
+  const chain = detail.onChainState;
+  const floor = tax
+    ? toBps(fees?.taxFloorBps) ?? toBps(chain?.taxFloorBps)
+    : toBps(fees?.feeFloorBps) ?? toBps(chain?.feeFloorBps);
+  const issuer = tax
+    ? toBps(fees?.taxIssuerBps) ?? toBps(chain?.taxIssuerBps)
+    : toBps(fees?.feeIssuerBps) ?? toBps(chain?.feeIssuerBps);
+  const platform = tax
+    ? toBps(fees?.taxPlatformBps) ?? toBps(chain?.taxPlatformBps)
+    : toBps(fees?.feePlatformBps) ?? toBps(chain?.feePlatformBps);
+  const node = tax
+    ? toBps(fees?.taxNodeBps) ?? toBps(chain?.taxNodeBps)
+    : toBps(fees?.feeNodeBps) ?? toBps(chain?.feeNodeBps);
+  return {
+    floor: floor ?? 0,
+    issuer: issuer ?? 0,
+    platform: platform ?? 0,
+    node: node ?? Math.max(0, BPS_DENOMINATOR - (floor ?? 0) - (issuer ?? 0) - (platform ?? 0)),
+  };
+}
+
+export function deriveNodeBps(floorBps: number, issuerBps: number, platformBps: number) {
+  return BPS_DENOMINATOR - floorBps - issuerBps - platformBps;
+}
+
 export function getCurrentParamValue(
   detail: ProjectDetail,
   fees?: ProjectFees,
   paramId?: number,
 ): number | undefined {
   if (!paramId) return undefined;
+  const feeSplit = readFeeSplit(detail, fees, false);
+  const taxSplit = readFeeSplit(detail, fees, true);
 
   switch (paramId) {
+    case 4:
+      return feeSplit.floor;
     case 5:
-      return fees?.feeIssuerBps;
+      return feeSplit.issuer;
+    case 6:
+      return feeSplit.platform;
+    case 7:
+      return taxSplit.floor;
     case 8:
-      if (fees?.taxIssuerBps !== undefined) return Number(fees.taxIssuerBps);
-      return detail.onChainState?.taxIssuerBps
-        ? Number(detail.onChainState.taxIssuerBps)
-        : undefined;
+      return taxSplit.issuer;
+    case 9:
+      return taxSplit.platform;
     case 10:
-      return fees?.lpFeeCreatorBps;
+      return toBps(fees?.lpFeeCreatorBps) ?? toBps(detail.onChainState?.lpFeeCreatorBps);
     case 11:
-      return fees?.lpFeePlatformBps;
+      return toBps(fees?.lpFeePlatformBps) ?? toBps(detail.onChainState?.lpFeePlatformBps);
     case 12:
-      return detail.onChainState?.ratchetThreshold
-        ? Number(detail.onChainState.ratchetThreshold)
-        : undefined;
+      return (
+        toBps(detail.onChainState?.ratchetThresholdBps) ??
+        toBps(detail.onChainState?.ratchetThreshold)
+      );
     default:
       return undefined;
   }
@@ -138,7 +251,7 @@ export function getCurrentParamValue(
 export function getMaxAdjustmentDelta(paramId: number, current = 0): number {
   const hardCap = PARAM_HARD_CAPS[paramId];
   if (!hardCap) return 0;
-  return current === 0 ? hardCap / 100 : Math.floor(current * 0.2);
+  return current === 0 ? Math.floor(hardCap / 100) : Math.floor((current * 20) / 100);
 }
 
 export function getMinChangeUnit(paramId: number): number {
@@ -166,6 +279,21 @@ export function getMinChangePct(paramId: number): number {
   return paramRawToPct(paramId, getMinChangeUnit(paramId));
 }
 
+export function previewDerivedNodeBps(
+  paramId: number,
+  newValue: number,
+  detail: ProjectDetail,
+  fees?: ProjectFees,
+): number | undefined {
+  if (paramId < 4 || paramId > 9) return undefined;
+  const tax = paramId >= 7;
+  const split = readFeeSplit(detail, fees, tax);
+  const floor = paramId === 4 || paramId === 7 ? newValue : split.floor;
+  const issuer = paramId === 5 || paramId === 8 ? newValue : split.issuer;
+  const platform = paramId === 6 || paramId === 9 ? newValue : split.platform;
+  return deriveNodeBps(floor, issuer, platform);
+}
+
 export function validateGovernanceParamValue(
   paramId: number,
   newValue: number,
@@ -174,23 +302,16 @@ export function validateGovernanceParamValue(
     return fail('新参数值无效', 'Invalid new value');
   }
 
-  if (paramId === 5 || paramId === 8) {
-    if (newValue > 3_000) {
-      return fail(
-        '发起人分配上限为 30.00%，节点自动获得剩余份额',
-        'Issuer share max is 30.00%; node receives the remainder',
-      );
-    }
-  } else if (paramId === 10 || paramId === 11) {
-    if (newValue > 10_000) {
-      return fail('毕业后 LP 分配不能超过 100.00%', 'Graduated LP share max is 100.00%');
+  if (paramId >= 4 && paramId <= 11) {
+    if (newValue > BPS_DENOMINATOR) {
+      return fail('分配不能超过 100.00%', 'Share max is 100.00%');
     }
   } else if (paramId === 12) {
     if (newValue < 100 || newValue > 2_000) {
       return fail('地板棘轮阈值须在 1.00%–20.00% 之间', 'Ratchet threshold must be 1.00%–20.00%');
     }
   } else {
-    return fail('无效参数 ID', 'Invalid parameter id');
+    return fail('无效参数 ID（费率 1-3 已禁用）', 'Invalid parameter id (params 1-3 are disabled)');
   }
 
   return { ok: true };
@@ -229,14 +350,54 @@ export function validateGovernanceProposalInput(
   const baseCheck = validateGovernanceAdjustment(paramId, newValue, current);
   if (!baseCheck.ok) return baseCheck;
 
-  if (paramId === 10 && newValue + (fees?.lpFeePlatformBps ?? 0) < 1_000) {
+  if (paramId >= 4 && paramId <= 9) {
+    const tax = paramId >= 7;
+    const split = readFeeSplit(detail, fees, tax);
+    const floor = paramId === 4 || paramId === 7 ? newValue : split.floor;
+    const issuer = paramId === 5 || paramId === 8 ? newValue : split.issuer;
+    const platform = paramId === 6 || paramId === 9 ? newValue : split.platform;
+    const node = deriveNodeBps(floor, issuer, platform);
+    if (node < 0) {
+      return fail(
+        '地板、发起人与平台合计不能超过 100.00%',
+        'Floor + issuer + platform cannot exceed 100.00%',
+      );
+    }
+
+    const nodeMaxChange =
+      split.node === 0 ? Math.floor(BPS_DENOMINATOR / 100) : Math.floor((split.node * 20) / 100);
+    if (Math.abs(node - split.node) > nodeMaxChange) {
+      return fail(
+        `派生节点份额变化超过 20%（当前 ${paramRawToPct(5, split.node).toFixed(2)}% → ${paramRawToPct(5, node).toFixed(2)}%）`,
+        `Derived node share exceeds ±20% (current ${paramRawToPct(5, split.node).toFixed(2)}% → ${paramRawToPct(5, node).toFixed(2)}%)`,
+      );
+    }
+
+    if (!tax) {
+      const nonFloor = node + issuer + platform;
+      if (nonFloor <= 0) {
+        return fail('手续费非地板份额必须大于 0', 'Fee non-floor share must be greater than 0');
+      }
+      const lpCreator = Math.floor((issuer * BPS_DENOMINATOR) / nonFloor);
+      const lpNode = Math.floor((node * BPS_DENOMINATOR) / nonFloor);
+      const lpPlatform = BPS_DENOMINATOR - lpNode - lpCreator;
+      if (lpCreator + lpPlatform < LP_CREATOR_PLATFORM_MIN_BPS) {
+        return fail(
+          '手续费非地板份额派生的毕业 LP 发起人+平台须至少 10.00%',
+          'Derived graduated LP creator + platform share must be at least 10.00%',
+        );
+      }
+    }
+  }
+
+  if (paramId === 10 && newValue + (fees?.lpFeePlatformBps ?? 0) < LP_CREATOR_PLATFORM_MIN_BPS) {
     return fail(
       '毕业后 LP 发起人与平台分配合计不得低于 10.00%',
       'Graduated LP creator + platform share must be at least 10.00%',
     );
   }
 
-  if (paramId === 11 && newValue + (fees?.lpFeeCreatorBps ?? 0) < 1_000) {
+  if (paramId === 11 && newValue + (fees?.lpFeeCreatorBps ?? 0) < LP_CREATOR_PLATFORM_MIN_BPS) {
     return fail(
       '毕业后 LP 发起人与平台分配合计不得低于 10.00%',
       'Graduated LP creator + platform share must be at least 10.00%',
@@ -256,7 +417,7 @@ export function parseActionToParamId(action?: string): number | undefined {
   if (paramMatch) return Number(paramMatch[1]);
 
   const numeric = Number(normalized);
-  if ([5, 8, 10, 11, 12].includes(numeric)) return numeric;
+  if ([4, 5, 6, 7, 8, 9, 10, 11, 12].includes(numeric)) return numeric;
 
   return undefined;
 }

@@ -36,9 +36,9 @@ export interface Project {
   fOpen?: number;
   /** 绝对曲线 flat 结束锚点 x1 */
   curveX1?: number;
-  /** 绝对曲线 2x 价格锚点 x2，不是 2 * openingSupply */
+  /** 绝对曲线 shoulder 锚点 x2，不是 2 * openingSupply，也不是 2 倍价格点 */
   curveX2?: number;
-  /** 绝对曲线 10x 价格锚点 S_ref，不是 10 * openingSupply */
+  /** 绝对曲线 S_ref 锚点（P(x3)=5×F_open），不是 10 * openingSupply */
   curveReferenceSupply?: number;
   totalPledged: number;
   lpSplits: {
@@ -81,6 +81,12 @@ export interface Project {
   graduationReserveThreshold?: string;
   graduationTradingDuration?: number;
   graduationAnnounceDelay?: number;
+  /** 曲线净资金地板分配 BPS；canonical V2 为 3482 */
+  floorAllocationBps?: number;
+  /** 地板棘轮阈值 BPS；默认 200 */
+  ratchetThresholdBps?: number;
+  /** 全项目未偿还质押本金（稳定币可读数量） */
+  totalPledgeDebtStable?: string;
   reserveCash?: string;
   altTokenAddress?: string;
   altTokenPerNode?: string;

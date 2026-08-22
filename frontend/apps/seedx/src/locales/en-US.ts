@@ -170,6 +170,9 @@ export default {
         lockedMarketCapPct: 'Locked Share',
         nodeSaleProgress: 'Node Sale Progress',
         protectedFloorBacking: 'Protected Floor backing',
+        floorAllocation: 'Curve floor allocation θ',
+        ratchetThreshold: 'Floor ratchet threshold',
+        totalPledgeDebt: 'Total pledge debt',
         nodeFundraiseTarget: 'Node Fundraise / Target',
         backingCollateralRaised: 'Backing Collateral Raised',
         progressBarNode: 'Node Sale Progress:',
@@ -179,7 +182,7 @@ export default {
         pricePerNode: 'Price per Node:',
         supplyIssued: 'Supply Issued:',
         graduationCap: 'Graduation Cap:',
-        curveX2Anchor: '2x price-anchor supply:',
+        curveX2Anchor: 'shoulder-anchor supply x2:',
       },
       swap: {
         moduleTitle: 'Curve Trading Module',
@@ -205,6 +208,16 @@ export default {
         navigateToNode: 'Navigate to Node Offering Tab →',
         buy: 'Buy',
         sell: 'Sell',
+        panelTitle: 'Swap',
+        pay: 'Pay',
+        receive: 'Receive',
+        balance: 'Balance',
+        half: 'Half',
+        max: 'Max',
+        flip: 'Flip buy / sell',
+        enterAmount: 'Enter amount',
+        submitBuy: 'Buy',
+        submitSell: 'Sell',
         input: {
           cashIn: 'Cash in (stable):',
           targetToken: 'Target token amount:',
@@ -619,7 +632,7 @@ export default {
       profitTax: 'Profit tax %',
       minBuy: 'Min single buy',
       feeRangeHint:
-        'Buy fee is fixed at 3%, sell fee at 5%, and profit tax at 20%. These read-only values are omitted from create requests. Min single buy must be ≥ 1 stablecoin.',
+        'Buy/sell fees and profit tax come from the current Scale Tier policy. Creators confirm them read-only. Min single buy must be ≥ 1 stablecoin.',
       feeSplitTitle: 'Fee split (must total 100.00%)',
       taxSplitTitle: 'Tax split (must total 100.00%)',
       floorPct: 'Floor %',
@@ -629,7 +642,7 @@ export default {
       feeTotal: 'Fee total',
       taxTotal: 'Tax total',
       splitRulesHint:
-        'Initial split is fixed at floor 60%, node 20%, issuer 10%, and platform 10%. Floor and platform shares are immutable; split fields are omitted from create requests.',
+        'Floor and platform shares are locked by the current Scale Tier. Node and issuer can be adjusted within the remaining budget and the four-way split must total 100.00%.',
       altTokenTitle: 'Attached locked asset (optional)',
       altAddress: 'Asset address',
       altPerNode: 'Amount per node',
@@ -662,7 +675,7 @@ export default {
         feeRangeInvalid: 'Buy/sell fee must be 0.01%–5.00% with 0.01% steps.',
         taxRangeInvalid: 'Profit tax must be 0%–30.00% with 0.01% steps.',
         splitInvalid:
-          'Fee/tax splits must total 100.00%, floor ≥ 50.00%, Issuer+platform ≤ 25.00%.',
+          'Fee/tax splits must total 100.00%. Floor and platform are locked; node and issuer must fill the remaining budget.',
         lpSplitInvalid: 'Fee-derived LP creator+platform must be at least 10.00%.',
         altAddressInvalid: 'Enter a valid attached locked asset contract address.',
         altAmountInvalid: 'Attached asset amount per node must be greater than 0.',
@@ -689,8 +702,8 @@ export default {
         maxNodesPerAddress: 'Max nodes per address',
         nodeVesting: 'Node vesting',
         openingSupply: 'Opening supply',
-        twoXAnchor: '2x anchor x2 / additional stable',
-        tenXAnchor: '10x anchor S_ref / additional stable',
+        shoulderAnchor: 'shoulder anchor x2 / additional stable',
+        referenceAnchor: 'S_ref anchor (5×F_open) / additional stable',
         maxCreationFee: 'Max creation fee maxCreationFee: {fee} {stable}',
         tierVersion: 'Tier version expectedTierVersion: {version}',
         deadline: 'Deadline: {deadline}',
@@ -969,7 +982,7 @@ export default {
       panel: {
         createTitle: 'Submit On-chain Proposal',
         createDesc:
-          'Only full node holders can propose. Each adjustment is capped at 20% of the current value.',
+          'Only full node holders can propose. Trading unlocks params 4-9 and 12; graduated also unlocks 10/11. Each target and the derived node share are capped at ±20%. Params 1-3 remain disabled.',
         targetProject: 'Target Project',
         parameter: 'Parameter',
         newValue: 'New Value (%)',
@@ -1010,7 +1023,8 @@ export default {
           executedDesc: 'Historically executed on-chain',
         },
         paramHint:
-          'Current {current}; allowed range {min}–{max} (±{delta}, max 20%); min change {minChange}',
+          'Current {current}; allowed range {min}–{max} (±{delta}, max 20%); min change {minChange}{nodeRemainder}',
+        nodeRemainder: '; derived node share {node}',
         messages: {
           connectWallet: 'Please connect your wallet first.',
           alreadyVoted: 'You have already voted on this proposal.',

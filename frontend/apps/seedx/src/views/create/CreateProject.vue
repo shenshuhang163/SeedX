@@ -357,7 +357,7 @@
           <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
             <a-form-item class="mb-0" :label="t('launchpad.create.buyFee')">
               <a-input-number
-                :value="FIXED_BUY_FEE_PCT"
+                :value="tierBuyFeePct"
                 :precision="2"
                 disabled
                 class="launchpad-input w-full"
@@ -365,7 +365,7 @@
             </a-form-item>
             <a-form-item class="mb-0" :label="t('launchpad.create.sellFee')">
               <a-input-number
-                :value="FIXED_SELL_FEE_PCT"
+                :value="tierSellFeePct"
                 :precision="2"
                 disabled
                 class="launchpad-input w-full"
@@ -373,7 +373,7 @@
             </a-form-item>
             <a-form-item class="mb-0" :label="t('launchpad.create.profitTax')">
               <a-input-number
-                :value="FIXED_PROFIT_TAX_PCT"
+                :value="tierProfitTaxPct"
                 :precision="2"
                 disabled
                 class="launchpad-input w-full"
@@ -396,7 +396,7 @@
             <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
               <a-form-item class="mb-0" :label="t('launchpad.create.floorPct')">
                 <a-input-number
-                  :value="FIXED_FLOOR_PCT"
+                  :value="tierFeeFloorPct"
                   :precision="2"
                   disabled
                   class="launchpad-input w-full"
@@ -404,31 +404,40 @@
               </a-form-item>
               <a-form-item class="mb-0" :label="t('launchpad.create.nodePct')">
                 <a-input-number
-                  :value="FIXED_NODE_PCT"
+                  v-model:value="form.feeNodePct"
+                  :min="0"
+                  :max="feeFlexiblePct"
+                  :step="0.01"
                   :precision="2"
-                  disabled
                   class="launchpad-input w-full"
+                  @change="onFeeNodeChange"
                 />
               </a-form-item>
               <a-form-item class="mb-0" :label="t('launchpad.create.issuerPct')">
                 <a-input-number
-                  :value="FIXED_ISSUER_PCT"
+                  v-model:value="form.feeIssuerPct"
+                  :min="0"
+                  :max="feeFlexiblePct"
+                  :step="0.01"
                   :precision="2"
-                  disabled
                   class="launchpad-input w-full"
+                  @change="onFeeIssuerChange"
                 />
               </a-form-item>
               <a-form-item class="mb-0" :label="t('launchpad.create.platformPct')">
                 <a-input-number
-                  :value="FIXED_PLATFORM_PCT"
+                  :value="tierFeePlatformPct"
                   :precision="2"
                   disabled
                   class="launchpad-input w-full"
                 />
               </a-form-item>
             </div>
-            <div class="font-mono text-[12px] text-emerald-400">
-              {{ t('launchpad.create.feeTotal') }}: 100.00% / 100.00%
+            <div
+              class="font-mono text-[12px]"
+              :class="feeSplitExact ? 'text-emerald-400' : 'text-amber-400'"
+            >
+              {{ t('launchpad.create.feeTotal') }}: {{ feeSplitTotalPct.toFixed(2) }}% / 100.00%
             </div>
           </div>
 
@@ -439,7 +448,7 @@
             <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
               <a-form-item class="mb-0" :label="t('launchpad.create.floorPct')">
                 <a-input-number
-                  :value="FIXED_FLOOR_PCT"
+                  :value="tierTaxFloorPct"
                   :precision="2"
                   disabled
                   class="launchpad-input w-full"
@@ -447,35 +456,44 @@
               </a-form-item>
               <a-form-item class="mb-0" :label="t('launchpad.create.nodePct')">
                 <a-input-number
-                  :value="FIXED_NODE_PCT"
+                  v-model:value="form.taxNodePct"
+                  :min="0"
+                  :max="taxFlexiblePct"
+                  :step="0.01"
                   :precision="2"
-                  disabled
                   class="launchpad-input w-full"
+                  @change="onTaxNodeChange"
                 />
               </a-form-item>
               <a-form-item class="mb-0" :label="t('launchpad.create.issuerPct')">
                 <a-input-number
-                  :value="FIXED_ISSUER_PCT"
+                  v-model:value="form.taxIssuerPct"
+                  :min="0"
+                  :max="taxFlexiblePct"
+                  :step="0.01"
                   :precision="2"
-                  disabled
                   class="launchpad-input w-full"
+                  @change="onTaxIssuerChange"
                 />
               </a-form-item>
               <a-form-item class="mb-0" :label="t('launchpad.create.platformPct')">
                 <a-input-number
-                  :value="FIXED_PLATFORM_PCT"
+                  :value="tierTaxPlatformPct"
                   :precision="2"
                   disabled
                   class="launchpad-input w-full"
                 />
               </a-form-item>
             </div>
-            <div class="font-mono text-[12px] text-emerald-400">
-              {{ t('launchpad.create.taxTotal') }}: 100.00% / 100.00%
+            <div
+              class="font-mono text-[12px]"
+              :class="taxSplitExact ? 'text-emerald-400' : 'text-amber-400'"
+            >
+              {{ t('launchpad.create.taxTotal') }}: {{ taxSplitTotalPct.toFixed(2) }}% / 100.00%
             </div>
-            <p class="font-mono text-[12px] text-slate-500">
+            <!-- <p class="font-mono text-[12px] text-slate-500">
               {{ t('launchpad.create.splitRulesHint') }}
-            </p>
+            </p> -->
           </div>
 
           <div
@@ -619,8 +637,8 @@
 </template>
 
 <script setup lang="ts">
-import { message, Modal } from 'ant-design-vue';
 import { FIXED_NODE_RAISE_TARGET } from '@packages/web3';
+import { message, Modal } from 'ant-design-vue';
 import { AlertOctagon, Cpu, Loader2, Lock, Sparkles, Trash2, Upload } from 'lucide-vue-next';
 import { storeToRefs } from 'pinia';
 import { computed, h, reactive, ref, watch } from 'vue';
@@ -689,17 +707,32 @@ function formatTierLabel(tier: { scaleTier?: string; tierName?: string; version?
   return tier.version != null ? `${name} (v${tier.version})` : name;
 }
 
+const BPS_DENOMINATOR = 10_000;
+const LP_CREATOR_PLATFORM_MIN_BPS = 1_000;
+
 function bpsToPct(bps: number) {
   return Number((bps / 100).toFixed(2));
 }
 
-const FIXED_BUY_FEE_PCT = 3;
-const FIXED_SELL_FEE_PCT = 5;
-const FIXED_PROFIT_TAX_PCT = 20;
-const FIXED_FLOOR_PCT = 60;
-const FIXED_NODE_PCT = 20;
-const FIXED_ISSUER_PCT = 10;
-const FIXED_PLATFORM_PCT = 10;
+function pctToBps(pct: number) {
+  return Math.round(Number(pct || 0) * 100);
+}
+
+function ppmToPct(ppm: number) {
+  return Number((ppm / 10_000).toFixed(2));
+}
+
+function fallbackBps(value: number | undefined, fallback: number) {
+  return Number.isFinite(Number(value)) ? Number(value) : fallback;
+}
+
+const DEFAULT_BUY_FEE_PPM = 30_000;
+const DEFAULT_SELL_FEE_PPM = 50_000;
+const DEFAULT_PROFIT_TAX_PPM = 200_000;
+const DEFAULT_FLOOR_BPS = 6_000;
+const DEFAULT_NODE_BPS = 2_000;
+const DEFAULT_ISSUER_BPS = 1_000;
+const DEFAULT_PLATFORM_BPS = 1_000;
 
 const enabledTiers = computed(() => {
   const tiers = store.publicConfig?.scaleTiers || [];
@@ -713,6 +746,55 @@ const selectedTier = computed(
     enabledTiers.value.find((tier) => tier.scaleTier === selectedScaleTier.value) ||
     enabledTiers.value[0],
 );
+
+const tierBuyFeePct = computed(() =>
+  ppmToPct(fallbackBps(selectedTier.value?.buyFeeRatePpm, DEFAULT_BUY_FEE_PPM)),
+);
+const tierSellFeePct = computed(() =>
+  ppmToPct(fallbackBps(selectedTier.value?.sellFeeRatePpm, DEFAULT_SELL_FEE_PPM)),
+);
+const tierProfitTaxPct = computed(() =>
+  ppmToPct(fallbackBps(selectedTier.value?.profitTaxRatePpm, DEFAULT_PROFIT_TAX_PPM)),
+);
+const tierFeeFloorPct = computed(() =>
+  bpsToPct(fallbackBps(selectedTier.value?.feeFloorBps, DEFAULT_FLOOR_BPS)),
+);
+const tierFeeNodePct = computed(() =>
+  bpsToPct(fallbackBps(selectedTier.value?.feeNodeBps, DEFAULT_NODE_BPS)),
+);
+const tierFeeIssuerPct = computed(() =>
+  bpsToPct(fallbackBps(selectedTier.value?.feeIssuerBps, DEFAULT_ISSUER_BPS)),
+);
+const tierFeePlatformPct = computed(() =>
+  bpsToPct(fallbackBps(selectedTier.value?.feePlatformBps, DEFAULT_PLATFORM_BPS)),
+);
+const tierTaxFloorPct = computed(() =>
+  bpsToPct(fallbackBps(selectedTier.value?.taxFloorBps, DEFAULT_FLOOR_BPS)),
+);
+const tierTaxNodePct = computed(() =>
+  bpsToPct(fallbackBps(selectedTier.value?.taxNodeBps, DEFAULT_NODE_BPS)),
+);
+const tierTaxIssuerPct = computed(() =>
+  bpsToPct(fallbackBps(selectedTier.value?.taxIssuerBps, DEFAULT_ISSUER_BPS)),
+);
+const tierTaxPlatformPct = computed(() =>
+  bpsToPct(fallbackBps(selectedTier.value?.taxPlatformBps, DEFAULT_PLATFORM_BPS)),
+);
+
+const feeFlexibleBps = computed(() =>
+  Math.max(
+    0,
+    BPS_DENOMINATOR - pctToBps(tierFeeFloorPct.value) - pctToBps(tierFeePlatformPct.value),
+  ),
+);
+const taxFlexibleBps = computed(() =>
+  Math.max(
+    0,
+    BPS_DENOMINATOR - pctToBps(tierTaxFloorPct.value) - pctToBps(tierTaxPlatformPct.value),
+  ),
+);
+const feeFlexiblePct = computed(() => bpsToPct(feeFlexibleBps.value));
+const taxFlexiblePct = computed(() => bpsToPct(taxFlexibleBps.value));
 
 const tierSelectOptions = computed(() =>
   enabledTiers.value.map((tier) => ({
@@ -820,10 +902,110 @@ const form = reactive({
   maxNodesPerAddress: 0,
   maxSupply: 5000000,
   minSingleBuy: 1,
+  feeNodePct: bpsToPct(DEFAULT_NODE_BPS),
+  feeIssuerPct: bpsToPct(DEFAULT_ISSUER_BPS),
+  taxNodePct: bpsToPct(DEFAULT_NODE_BPS),
+  taxIssuerPct: bpsToPct(DEFAULT_ISSUER_BPS),
   altTokenEnabled: false,
   altTokenAddress: '',
   altTokenPerNode: 0,
 });
+
+const feeSplitTotalPct = computed(
+  () =>
+    Number(
+      (
+        tierFeeFloorPct.value +
+        Number(form.feeNodePct || 0) +
+        Number(form.feeIssuerPct || 0) +
+        tierFeePlatformPct.value
+      ).toFixed(2),
+    ),
+);
+const taxSplitTotalPct = computed(
+  () =>
+    Number(
+      (
+        tierTaxFloorPct.value +
+        Number(form.taxNodePct || 0) +
+        Number(form.taxIssuerPct || 0) +
+        tierTaxPlatformPct.value
+      ).toFixed(2),
+    ),
+);
+const feeSplitExact = computed(() => feeSplitTotalPct.value === 100);
+const taxSplitExact = computed(() => taxSplitTotalPct.value === 100);
+
+function clampBps(value: number, max: number) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.min(max, Math.max(0, Math.round(value)));
+}
+
+function onFlexibleSplitChange(
+  kind: 'fee' | 'tax',
+  field: 'node' | 'issuer',
+  raw: number | string | null,
+) {
+  const budget = kind === 'fee' ? feeFlexibleBps.value : taxFlexibleBps.value;
+  const next = clampBps(pctToBps(Number(raw ?? 0)), budget);
+  const remainder = budget - next;
+  if (kind === 'fee') {
+    if (field === 'node') {
+      form.feeNodePct = bpsToPct(next);
+      form.feeIssuerPct = bpsToPct(remainder);
+    } else {
+      form.feeIssuerPct = bpsToPct(next);
+      form.feeNodePct = bpsToPct(remainder);
+    }
+    return;
+  }
+  if (field === 'node') {
+    form.taxNodePct = bpsToPct(next);
+    form.taxIssuerPct = bpsToPct(remainder);
+  } else {
+    form.taxIssuerPct = bpsToPct(next);
+    form.taxNodePct = bpsToPct(remainder);
+  }
+}
+
+function onFeeNodeChange(val: number | string | null) {
+  onFlexibleSplitChange('fee', 'node', val);
+}
+function onFeeIssuerChange(val: number | string | null) {
+  onFlexibleSplitChange('fee', 'issuer', val);
+}
+function onTaxNodeChange(val: number | string | null) {
+  onFlexibleSplitChange('tax', 'node', val);
+}
+function onTaxIssuerChange(val: number | string | null) {
+  onFlexibleSplitChange('tax', 'issuer', val);
+}
+
+function isValidCreateSplit(
+  floorBps: number,
+  nodeBps: number,
+  issuerBps: number,
+  platformBps: number,
+  requireLp: boolean,
+) {
+  if (floorBps + nodeBps + issuerBps + platformBps !== BPS_DENOMINATOR) return false;
+  if (!requireLp) return true;
+  const nonFloor = nodeBps + issuerBps + platformBps;
+  if (nonFloor <= 0) return false;
+  const lpCreator = Math.floor((issuerBps * BPS_DENOMINATOR) / nonFloor);
+  const lpNode = Math.floor((nodeBps * BPS_DENOMINATOR) / nonFloor);
+  const lpPlatform = BPS_DENOMINATOR - lpNode - lpCreator;
+  return lpCreator + lpPlatform >= LP_CREATOR_PLATFORM_MIN_BPS;
+}
+
+watch(
+  selectedScaleTier,
+  () => {
+    onFlexibleSplitChange('fee', 'node', tierFeeNodePct.value);
+    onFlexibleSplitChange('tax', 'node', tierTaxNodePct.value);
+  },
+  { immediate: true },
+);
 
 watch(
   [tierDefaultNodeCount, tierDefaultNodePrice, selectedScaleTier],
@@ -1056,6 +1238,27 @@ function triggerLaunchSimulation() {
     return;
   }
 
+  const feeFloorBps = pctToBps(tierFeeFloorPct.value);
+  const feeNodeBps = pctToBps(form.feeNodePct);
+  const feeIssuerBps = pctToBps(form.feeIssuerPct);
+  const feePlatformBps = pctToBps(tierFeePlatformPct.value);
+  const taxFloorBps = pctToBps(tierTaxFloorPct.value);
+  const taxNodeBps = pctToBps(form.taxNodePct);
+  const taxIssuerBps = pctToBps(form.taxIssuerPct);
+  const taxPlatformBps = pctToBps(tierTaxPlatformPct.value);
+
+  if (
+    !isValidCreateSplit(feeFloorBps, feeNodeBps, feeIssuerBps, feePlatformBps, false) ||
+    !isValidCreateSplit(taxFloorBps, taxNodeBps, taxIssuerBps, taxPlatformBps, false)
+  ) {
+    message.warning(t('launchpad.create.messages.splitInvalid'));
+    return;
+  }
+  if (!isValidCreateSplit(feeFloorBps, feeNodeBps, feeIssuerBps, feePlatformBps, true)) {
+    message.warning(t('launchpad.create.messages.lpSplitInvalid'));
+    return;
+  }
+
   if (form.altTokenEnabled) {
     const alt = form.altTokenAddress.trim();
     if (!/^0x[a-fA-F0-9]{40}$/.test(alt) || /^0x0{40}$/i.test(alt)) {
@@ -1097,6 +1300,10 @@ async function submitCreateProject() {
       nodePrice: form.nodePrice > 0 ? String(form.nodePrice) : '0',
       maxNodesPerAddress: form.maxNodesPerAddress,
       minSingleBuy: String(form.minSingleBuy),
+      feeNodeBps: pctToBps(form.feeNodePct),
+      feeIssuerBps: pctToBps(form.feeIssuerPct),
+      taxNodeBps: pctToBps(form.taxNodePct),
+      taxIssuerBps: pctToBps(form.taxIssuerPct),
       altTokenAddress: form.altTokenEnabled ? form.altTokenAddress.trim() : zeroAddress,
       altTokenPerNode: form.altTokenEnabled ? String(form.altTokenPerNode) : '0',
       ...(logoUrl.value ? { logoUrl: logoUrl.value } : {}),
@@ -1189,11 +1396,15 @@ function confirmCreateGuards(
         projection?.openingTotalSupply
           ? `${t('launchpad.create.confirm.openingSupply')}: ${projection.openingTotalSupply}`
           : '',
-        projection?.twoXTotalSupply
-          ? `${t('launchpad.create.confirm.twoXAnchor')}: ${projection.twoXTotalSupply} / +${projection.twoXAdditionalStable || '0'} ${stable}`
+        projection?.shoulderTotalSupply || projection?.twoXTotalSupply
+          ? `${t('launchpad.create.confirm.shoulderAnchor')}: ${
+              projection.shoulderTotalSupply || projection.twoXTotalSupply
+            } / +${projection.shoulderAdditionalStable || projection.twoXAdditionalStable || '0'} ${stable}`
           : '',
-        projection?.tenXTotalSupply
-          ? `${t('launchpad.create.confirm.tenXAnchor')}: ${projection.tenXTotalSupply} / +${projection.tenXAdditionalStable || '0'} ${stable}`
+        projection?.referenceTotalSupply || projection?.tenXTotalSupply
+          ? `${t('launchpad.create.confirm.referenceAnchor')}: ${
+              projection.referenceTotalSupply || projection.tenXTotalSupply
+            } / +${projection.referenceAdditionalStable || projection.tenXAdditionalStable || '0'} ${stable}`
           : '',
       ].filter(Boolean)
     : [];

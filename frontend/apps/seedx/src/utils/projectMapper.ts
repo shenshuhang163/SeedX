@@ -278,7 +278,7 @@ function resolveSupplyTotal(
   return 0;
 }
 
-/** 进度条分母默认用固定 2x 锚点 x2，不是毕业硬顶，也不是 2 * openingSupply */
+/** 进度条分母默认用固定 shoulder 锚点 x2，不是毕业硬顶，也不是 2 * openingSupply */
 const DEFAULT_CURVE_X2 = STANDARD_CURVE_X2;
 
 /** 曲线表第一个非零供给点（生产表通常为 x1=30M）；仅作锚点兜底，不是毕业硬顶 */
@@ -632,6 +632,15 @@ export function mapProjectDetail(
     graduationTradingDuration: toUnixSeconds(onChainState?.graduationTradingDuration),
     graduationAnnounceDelay: toUnixSeconds(onChainState?.graduationAnnounceDelay),
     reserveCash: onChainState?.reserveCash || metrics?.reserveCash,
+    floorAllocationBps:
+      onChainState?.floorAllocationBps != null && String(onChainState.floorAllocationBps) !== ''
+        ? toNumber(onChainState.floorAllocationBps)
+        : undefined,
+    ratchetThresholdBps:
+      onChainState?.ratchetThresholdBps != null || onChainState?.ratchetThreshold != null
+        ? toNumber(onChainState?.ratchetThresholdBps || onChainState?.ratchetThreshold)
+        : undefined,
+    totalPledgeDebtStable: onChainState?.totalPledgeDebtStable || undefined,
     altTokenAddress: detail.altTokenAddress || undefined,
     altTokenPerNode: detail.altTokenPerNode || undefined,
     altTokenDecimals: detail.altTokenDecimals,

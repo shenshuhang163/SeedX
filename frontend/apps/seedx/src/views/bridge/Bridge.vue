@@ -264,6 +264,38 @@ import { useLaunchpadTheme } from '@/composables/useLaunchpadTheme';
 import { useLaunchpadStore } from '@/stores/launchpad';
 
 const RECENT_ORDER_STORAGE_KEY = 'seedx:bridge:recent-order:v1';
+const BSC_CHAIN_ID = 56;
+const BSC_USDT_ADDRESS = '0x55d398326f99059fF775485246999027B3197955';
+
+/** UI 占位路线：仅展示选择与预览，不走真实报价 / 兑换接口 */
+const MOCK_BRIDGE_ROUTES: BridgeRoute[] = [
+  {
+    originChainId: ROBINHOOD_BRIDGE_CHAIN_ID,
+    originChainName: 'Robinhood',
+    originCurrency: ROBINHOOD_USDG_ADDRESS,
+    originSymbol: 'USDG',
+    originDecimals: 6,
+    destinationChainId: BSC_CHAIN_ID,
+    destinationChainName: 'BSC',
+    destinationCurrency: BSC_USDT_ADDRESS,
+    destinationSymbol: 'USDT',
+    destinationDecimals: 18,
+  },
+  {
+    originChainId: BSC_CHAIN_ID,
+    originChainName: 'BSC',
+    originCurrency: BSC_USDT_ADDRESS,
+    originSymbol: 'USDT',
+    originDecimals: 18,
+    destinationChainId: ROBINHOOD_BRIDGE_CHAIN_ID,
+    destinationChainName: 'Robinhood',
+    destinationCurrency: ROBINHOOD_USDG_ADDRESS,
+    destinationSymbol: 'USDG',
+    destinationDecimals: 6,
+  },
+];
+
+const MOCK_ROUTE_KEYS = new Set(MOCK_BRIDGE_ROUTES.map((route) => bridgeRouteKey(route)));
 
 interface StoredBridgeOrder {
   version: 1;
@@ -301,7 +333,12 @@ const restoredOrderId = ref('');
 let pollingController: AbortController | null = null;
 let quoteRequestVersion = 0;
 
-const routes = computed(() => bridgeConfig.value?.routes || []);
+const routes = computed(() => [
+  ...MOCK_BRIDGE_ROUTES,
+  ...(bridgeConfig.value?.routes || []).filter(
+    (route) => !MOCK_ROUTE_KEYS.has(bridgeRouteKey(route)),
+  ),
+]);
 const routeOptions = computed(() =>
   routes.value.map((route) => ({
     label: routeLabel(route),
@@ -474,9 +511,15 @@ async function monitorOrder(orderId: string, route: BridgeRoute, wallet: string)
   }
 }
 
+function isMockRoute(route: BridgeRoute | null) {
+  return !!route && MOCK_ROUTE_KEYS.has(bridgeRouteKey(route));
+}
+
 async function loadQuote() {
   const route = selectedRoute.value;
   if (!route || !bridgeConfig.value?.enabled) return;
+  // 占位路线：点按钮无反应，不请求报价接口
+  if (isMockRoute(route)) return;
   pollingController?.abort();
   const requestVersion = ++quoteRequestVersion;
   quoteLoading.value = true;
@@ -618,10 +661,14 @@ async function loadBridgeConfig() {
       selectedRouteKey.value = '';
       return;
     }
-    if (!config.routes?.length) {
+    const mergedRoutes = [
+      ...MOCK_BRIDGE_ROUTES,
+      ...(config.routes || []).filter((route) => !MOCK_ROUTE_KEYS.has(bridgeRouteKey(route))),
+    ];
+    if (!mergedRoutes.length) {
       throw new Error(t('launchpad.bridge.noRoutes'));
     }
-    selectedRouteKey.value = bridgeRouteKey(config.routes[0]);
+    selectedRouteKey.value = bridgeRouteKey(mergedRoutes[0]);
     void tryRestoreRecentOrder();
   } catch (error: any) {
     bridgeConfig.value = {

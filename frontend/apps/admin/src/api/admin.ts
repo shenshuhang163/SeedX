@@ -213,3 +213,32 @@ export async function fetchPublicMultisigMembers() {
   });
   return res.data;
 }
+
+export async function fetchTierEconomicPolicyTxParams(payload: {
+  scaleTier: string;
+  buyFeeRatePpm: number;
+  sellFeeRatePpm: number;
+  profitTaxRatePpm: number;
+}) {
+  const res = await request<MultisigTxParamsData>({
+    url: '/api/admin/platform/tier-economic-policy-tx-params',
+    method: 'post',
+    data: payload,
+  });
+  return res.data;
+}
+
+export async function fetchTierDistributionPolicyTxParams(payload: {
+  scaleTier: string;
+  floorBps: number;
+  nodeBps: number;
+  issuerBps: number;
+  platformBps: number;
+}) {
+  const res = await request<MultisigTxParamsData>({
+    url: '/api/admin/platform/tier-distribution-policy-tx-params',
+    method: 'post',
+    data: payload,
+  });
+  return res.data;
+}
