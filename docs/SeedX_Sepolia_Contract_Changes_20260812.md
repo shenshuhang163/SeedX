@@ -1,7 +1,7 @@
-# SeedX Curve V2 Sepolia 合约变更（PREDEPLOYMENT UPDATE）
+# SeedX Curve V2 Sepolia 合约变更（VERIFIED LIVE）
 
 > 文件名为兼容既有引用保留，内容已更新为 2026-08-22 revenue-distribution revision。
-> 当前状态：**PREDEPLOYMENT**。新版 manifest、protocol version、起始区块、source bundle hash 与地址尚未生成；`seedx_sepolia_20260821_22d71686` 仅为上一版已验证基线。
+> 当前状态：**VERIFIED LIVE / ETHEREUM SEPOLIA**。权威 manifest 为 `deployments/sepolia.json`；protocol version `seedx_sepolia_20260822_d2e90b84`，起始区块 `11541453`，source bundle hash `0xd2e90b847b9edeee7322eef2e9a84958ae14ff39e11b63acf00757328e5c067f`。
 
 完整交接口径见 [`SeedX_Curve_V2_Contract_Handoff_20260821.md`](SeedX_Curve_V2_Contract_Handoff_20260821.md)。
 
@@ -110,7 +110,7 @@ Project 默认 `ratchetThresholdBps=200`。达到阈值后还要以 `reserveCash
 - `tierDistributionPolicy(scaleTier)`；
 - `TierDistributionPolicyUpdated`。
 
-economic fallback 为 `30000/50000/200000`（分母 1e6，即 3%/5%/20%）；distribution fallback 为 `6000/2000/1000/1000`（分母 10000）。任一 policy 更新都会递增 Tier version；Project 创建时复制当时值，distribution 同时初始化 fee/tax，之后的管理员更新只影响新 Project。
+economic fallback 为 `30000/50000/200000`（分母 1e6，即 3%/5%/20%）；distribution fallback 为 `6000/2000/1000/1000`（分母 10000）。任一 policy 更新都会递增 Tier version；Project 创建时复制当时值，distribution 同时初始化 fee/tax，之后的管理员更新只影响新 Project。当前 Sepolia Tier version 为 `3`（scale `1`、economic `2`、distribution `3`）。
 
 `CreateProjectParams` 的实际顺序为：
 
@@ -175,23 +175,23 @@ param 4-9 调整后四项必须合计 10000；直接目标和派生 node 都受�
 
 治理 UI 开放 4-12、禁用 1-3；管理后台分别显示两类 Tier policy “仅影响新项目”；项目详情按 full-supply + debt 口径展示覆盖。CreateProject/Project selector 虽保持，但 Platform 新增接口与事件，因此前后端不能只换地址，必须覆盖最终 ABI 与治理配置。
 
-## 10. 上一版 Sepolia 部署与验证结果（仅基线）
-
-以下地址与验收结果属于 `seedx_sepolia_20260821_22d71686`，不含本次 distribution policy/治理修改。新版地址待部署后从新 manifest 写入，不使用占位地址。
+## 10. Sepolia 部署与验证结果
 
 | 合约 | 地址 |
 | --- | --- |
-| USDGTest | `0xF3132573De630EB84F4f7C3939AC8Bd08Fd97a89` |
-| CurveTableRegistry | `0x1Fb6159cce1fa86CE20e2e19B13c8f8239677817` |
-| CurveTable | `0x09dD927bCc5D3100EcB3C5c7F8d5239F18C471fe` |
-| SeedXProjectRules | `0xF7ac2f9F69c18568635186CD98a74d8Aa6B8ca8e` |
-| SeedXProject implementation | `0x1E7E7124bf46b5e74f8E0A2E90254EA0769DbD82` |
-| PlatformMultisig | `0x0fC7f12fC5aFCe2C0663dbBE6FE80FAFFA64D16B` |
-| SeedXPlatform | `0x633a8B7668370dC2444162435C58C1534E488943` |
-| Uniswap V4 graduation adapter | `0x315F2BbabF85C4eaE0DD70275f95F35738d4F025` |
-| SeedX Uniswap V4 hook | `0x71409d176a73CED181B4ef2668ea727ca615A200` |
-| SXSN / SXSG / SXSR | `0x4f52CBA7293f087a9adF378F2B9f9651aE26a467` / `0xC0f7aC63A151A52A8b27a91432Dc0287c8e9EDd5` / `0x848e477e28C5fb5165a3F6B74F70499aa8d4Dde3` |
+| USDGTest | `0x8f2E997840c5B9D2a81441497551a15514EC7223` |
+| CurveTableRegistry | `0x314D97828C0d17859412160DE226F3060D44C82f` |
+| CurveTable | `0xf56e9E67730E46b4C61A464e63f47F24e8d1889F` |
+| SeedXProjectRules | `0x7afF83Cc4C796944C1bFA70510069e1eC9d5083D` |
+| SeedXProject implementation | `0x7151d7b6B61930D98E64593DE1FBdb14ED307448` |
+| PlatformMultisig | `0x0e3Ea5C6002c4f12B76542031c3dc96B4e28877c` |
+| SeedXPlatform | `0x996693F9EFD6AD6852A21E9D32fA5fc53cacB71c` |
+| Uniswap V4 graduation adapter | `0x0092dD2Ee00ba9CbFd46d69c8748C87176f59b0B` |
+| SeedX Uniswap V4 hook | `0x2234e364480d8a45324531f940F89064C07cE200` |
+| SXSN / SXSG / SXSR | `0x3Bc809887c1a208F7E7D507dfAc119519d3E0821` / `0x411561Fe78C567AF8F8C6f812bc94C66dD9e86dB` / `0x24d21599235BFD1b823ae908409294771dc4B4A8` |
 
-上一版 manifest 已记录 `liveAcceptanceVerified=true`、`curveV2AcceptanceVerified=true`、`economicPolicyVerified=true`、`graduationVerified=true` 和官方 Uniswap V4 毕业验收；这些标志不能作为本轮新行为的验收证据。本轮必须重新部署并验证 distribution setter/getter/event、Tier version、创建 acknowledgement、存量隔离和治理 4-9 后再标记 live。
+curve commitments 为 `paramsHash=0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a`、`pointsHash=0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62`。manifest 已记录 `liveAcceptanceVerified=true`、`curveV2AcceptanceVerified=true`、`economicPolicyVerified=true`、`distributionPolicyVerified=true`、`graduationVerified=true` 和官方 Uniswap V4 毕业验收；独立 verifier 已验证 54 笔关键交易回执。
+
+链上负面证明确认非管理员不能修改 economic/distribution policy，创建者也不能通过 acknowledgement 字段覆盖 Tier distribution。SXSG 已完成毕业、协议 LP 锁、双向 swap、第三方 LP add/remove、精确 `50/25/25` LP 收益分配与节点领取；PlatformMultisig 已在单次多签执行中从 SXSG/SXSR 聚合领取 2 项平台手续费，2 项成功、0 项失败。
 
 测试网使用 6 位 Mock `USDGTest`，并启用 manifest 标记的加速毕业时间参数；生产部署不得直接复用测试网稳定币地址、curve commitments 或加速时间配置。

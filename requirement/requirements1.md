@@ -1,6 +1,6 @@
 # Requirements Document
 
-> Revenue-distribution revision: **2026-08-22 PREDEPLOYMENT**. 本版在 Curve V2 基线上增加 Tier 四向分配管理员策略并恢复 Project 对四向分配的治理；尚未分配新的 Sepolia protocol、地址、起始区块或 source bundle hash。`seedx_sepolia_20260821_22d71686` 仅为上一版已验证部署，不代表本版已部署。
+> Revenue-distribution revision: **2026-08-22 VERIFIED LIVE**. Ethereum Sepolia protocol `seedx_sepolia_20260822_d2e90b84`，deployment start block `11541453`，source bundle `0xd2e90b847b9edeee7322eef2e9a84958ae14ff39e11b63acf00757328e5c067f`，curve commitments `paramsHash=0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a` / `pointsHash=0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62`。manifest-backed verifier 已验证 54 笔关键交易回执。
 
 ## Introduction
 

@@ -1,7 +1,7 @@
 {
-  "protocolVersion": "seedx_sepolia_20260821_22d71686",
-  "sourceBundleHash": "0x22d7168618d2674546aeae149eaec03055cb3fdfa13830ddafacd3a03f8c2a92",
-  "deploymentStartBlock": 11535261,
+  "protocolVersion": "seedx_sepolia_20260822_d2e90b84",
+  "sourceBundleHash": "0xd2e90b847b9edeee7322eef2e9a84958ae14ff39e11b63acf00757328e5c067f",
+  "deploymentStartBlock": 11541453,
   "network": {
     "chainId": 11155111,
     "chainIdHex": "0xaa36a7",
@@ -16,17 +16,17 @@
     "faucetUrl": "https://cloud.google.com/application/web3/faucet/ethereum/sepolia"
   },
   "contracts": {
-    "stableTokenAddress": "0xF3132573De630EB84F4f7C3939AC8Bd08Fd97a89",
+    "stableTokenAddress": "0x8f2E997840c5B9D2a81441497551a15514EC7223",
     "stableTokenSymbol": "USDGTest",
     "stableTokenDecimals": 6,
-    "platformAddress": "0x633a8B7668370dC2444162435C58C1534E488943",
-    "platformMultisig": "0x0fC7f12fC5aFCe2C0663dbBE6FE80FAFFA64D16B",
-    "curveTableRegistry": "0x1Fb6159cce1fa86CE20e2e19B13c8f8239677817",
-    "curveTable": "0x09dD927bCc5D3100EcB3C5c7F8d5239F18C471fe",
-    "projectImplementation": "0x1E7E7124bf46b5e74f8E0A2E90254EA0769DbD82",
-    "projectRules": "0xF7ac2f9F69c18568635186CD98a74d8Aa6B8ca8e",
-    "graduationAdapter": "0x315F2BbabF85C4eaE0DD70275f95F35738d4F025",
-    "uniswapV4Hook": "0x71409d176a73CED181B4ef2668ea727ca615A200"
+    "platformAddress": "0x996693F9EFD6AD6852A21E9D32fA5fc53cacB71c",
+    "platformMultisig": "0x0e3Ea5C6002c4f12B76542031c3dc96B4e28877c",
+    "curveTableRegistry": "0x314D97828C0d17859412160DE226F3060D44C82f",
+    "curveTable": "0xf56e9E67730E46b4C61A464e63f47F24e8d1889F",
+    "projectImplementation": "0x7151d7b6B61930D98E64593DE1FBdb14ED307448",
+    "projectRules": "0x7afF83Cc4C796944C1bFA70510069e1eC9d5083D",
+    "graduationAdapter": "0x0092dD2Ee00ba9CbFd46d69c8748C87176f59b0B",
+    "uniswapV4Hook": "0x2234e364480d8a45324531f940F89064C07cE200"
   },
   "scaleTier": {
     "name": "sepolia-uniswap-v4-production-v2",
@@ -38,7 +38,12 @@
     "nodeSaleDuration": 604800,
     "nodeVestingCliffDuration": 120,
     "nodeVestingTotalDuration": 1200,
-    "version": 2,
+    "version": 3,
+    "versions": {
+      "scaleTier": 1,
+      "economicPolicy": 2,
+      "distributionPolicy": 3
+    },
     "economicPolicy": {
       "buyFeeRate": 30000,
       "sellFeeRate": 50000,
@@ -50,7 +55,17 @@
       "defaultIssuerBps": 1000
     },
     "economicPolicyAdmin": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
-    "economicPolicySetter": "setTierEconomicPolicy(bytes32,uint256,uint256,uint256)"
+    "economicPolicySetter": "setTierEconomicPolicy(bytes32,uint256,uint256,uint256)",
+    "distributionPolicy": {
+      "floorBps": 6000,
+      "nodeBps": 2000,
+      "issuerBps": 1000,
+      "platformBps": 1000
+    },
+    "distributionPolicyAdmin": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+    "distributionPolicySetter": "setTierDistributionPolicy(bytes32,uint16,uint16,uint16,uint16)",
+    "distributionPolicyGetter": "tierDistributionPolicy(bytes32):(uint16,uint16,uint16,uint16)",
+    "creatorAcknowledgement": "CreateProjectParams fee/tax node+issuer fields must be either 0/0 or exactly match the current Tier policy; creators cannot override the Tier distribution."
   },
   "curve": {
     "model": "seedx-derived-endpoint-normalized-tanh-v2",
@@ -86,7 +101,7 @@
   "projects": {
     "nodeSale": {
       "symbol": "SXSN",
-      "address": "0x4f52CBA7293f087a9adF378F2B9f9651aE26a467",
+      "address": "0x3Bc809887c1a208F7E7D507dfAc119519d3E0821",
       "issuer": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
       "nodeCount": 100,
       "nodePrice": "300000000",
@@ -123,7 +138,7 @@
     },
     "graduation": {
       "symbol": "SXSG",
-      "address": "0xC0f7aC63A151A52A8b27a91432Dc0287c8e9EDd5",
+      "address": "0x411561Fe78C567AF8F8C6f812bc94C66dD9e86dB",
       "issuer": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
       "nodeSubscriber": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
       "nodeCount": 150,
@@ -158,12 +173,12 @@
           "tax": false
         }
       },
-      "poolId": "0x205381acdd21770029b09be10410e44bacd52b4a6483d232a53e37a1ebecc18f",
-      "lpNftTokenId": "38358"
+      "poolId": "0x7f11f7a53f2711d7774a44e517a299fe394e1b48d866ddb36c7d97421c7ee87b",
+      "lpNftTokenId": "38372"
     },
     "revenueAcceptance": {
       "symbol": "SXSR",
-      "address": "0x848e477e28C5fb5165a3F6B74F70499aa8d4Dde3",
+      "address": "0x24d21599235BFD1b823ae908409294771dc4B4A8",
       "issuer": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
       "nodeSubscriber": "0x010d050AFacc1C175Be3B28dA436BaD2AEF317c2",
       "nodeCount": 200,
@@ -177,21 +192,21 @@
         "ratchetThresholdBps": 200,
         "fee": {
           "floorBps": 6000,
-          "nodeBps": 1500,
-          "issuerBps": 1500,
+          "nodeBps": 2000,
+          "issuerBps": 1000,
           "platformBps": 1000
         },
         "tax": {
           "floorBps": 6000,
-          "nodeBps": 2500,
-          "issuerBps": 500,
+          "nodeBps": 2000,
+          "issuerBps": 1000,
           "platformBps": 1000
         },
         "requested": {
-          "feeNodeBps": 1500,
-          "feeIssuerBps": 1500,
-          "taxNodeBps": 2500,
-          "taxIssuerBps": 500
+          "feeNodeBps": 2000,
+          "feeIssuerBps": 1000,
+          "taxNodeBps": 2000,
+          "taxIssuerBps": 1000
         },
         "defaulted": {
           "fee": false,
@@ -220,17 +235,32 @@
     "claimableTaxes": "claimableTaxes(address):uint256",
     "parameterSource": "Read each Project's frozen maxNodesPerAddress and node vesting durations from the Project; use SeedXPlatform.scaleTiers(scaleTier) only for current Tier defaults."
   },
+  "projectGovernance": {
+    "distributionNodeRule": "nodeBps is derived as 10000 - floorBps - issuerBps - platformBps",
+    "adjustmentRule": "Both the explicitly targeted recipient and the derived node share must remain within the existing 20% per-proposal adjustment bound; execution revalidates after the timelock.",
+    "paramIds": {
+      "4": "fee.floorBps",
+      "5": "fee.issuerBps",
+      "6": "fee.platformBps",
+      "7": "tax.floorBps",
+      "8": "tax.issuerBps",
+      "9": "tax.platformBps",
+      "10": "lpFee.creatorBps (unchanged)",
+      "11": "lpFee.platformBps (unchanged)",
+      "12": "ratchetThresholdBps (unchanged)"
+    }
+  },
   "platformRevenue": {
     "batchMethod": "PlatformMultisig.batchClaimPlatformRevenue((address project,bool claimFees,bool claimTaxes)[])",
     "authorization": "Submit a PlatformMultisig self-call and reach the existing signer threshold; at most 32 projects per batch.",
     "liveAcceptance": {
       "projects": [
-        "0xC0f7aC63A151A52A8b27a91432Dc0287c8e9EDd5",
-        "0x848e477e28C5fb5165a3F6B74F70499aa8d4Dde3"
+        "0x411561Fe78C567AF8F8C6f812bc94C66dD9e86dB",
+        "0x24d21599235BFD1b823ae908409294771dc4B4A8"
       ],
-      "submitTxHash": "0xaedee5d66e9f5be618418944c96072f43b213527fcaca66a78750c27f0776d49",
-      "approveAndExecuteTxHash": "0x6da26cda6dfdcbc13dfd979b11be0a6ab3ba67be278870e712f6469932f289dd",
-      "stableDelta": "2256704776"
+      "submitTxHash": "0x2f31eef6341da95f31b85e66d9ee272f594f0ccdf2946dd076a775291cfcd00f",
+      "approveAndExecuteTxHash": "0xc9031ddfacec239a633a8bb216504999a9af48033fae27be166171fbeec7ece7",
+      "stableDelta": "2256704775"
     }
   },
   "curveV2Acceptance": {
@@ -245,12 +275,24 @@
         "FloorPoolReconciled guarded by I2/I3 with strict I4"
       ]
     },
+    "distributionGovernanceLocalTests": {
+      "mode": "local-contract-tests",
+      "testFile": "test/project/SeedXProject.governance.boundaries.test.js",
+      "command": "npx hardhat test test/project/SeedXProject.governance.boundaries.test.js",
+      "covers": [
+        "fee distribution governance paramIds 4/5/6",
+        "tax distribution governance paramIds 7/8/9",
+        "derived node share preserves 10000 bps",
+        "target and derived-node 20% adjustment bounds",
+        "execution-time revalidation after timelock"
+      ]
+    },
     "thetaBuy": {
-      "project": "0x848e477e28C5fb5165a3F6B74F70499aa8d4Dde3",
-      "txHash": "0xb24435c9666aa3802daa35afe91e77f54479db1c19bd5f137522f24475f96535",
+      "project": "0x24d21599235BFD1b823ae908409294771dc4B4A8",
+      "txHash": "0x34b90b7d051ae16a8d26442a74ce130d6c390a0411ef51882e4dc622d50ac4ca",
       "floorAllocationBps": "3482",
       "coreInvariants": {
-        "blockNumber": 11535338,
+        "blockNumber": 11541520,
         "totalSupply": "278751425471767931106607281",
         "floorPool": "297801194431",
         "totalPledgeDebt": "0",
@@ -264,11 +306,11 @@
       }
     },
     "pledgeNeutrality": {
-      "project": "0x848e477e28C5fb5165a3F6B74F70499aa8d4Dde3",
-      "pledgeTxHash": "0xde0c1562df5cd02e2c897aa820e69966749434d25a6e2d91eb2b7a7a02c7d3b4",
-      "fullUnpledgeTxHash": "0x83c60e3d23269196f524423832a7bf8835f46a34002c905c66bc0a861793d1b9",
+      "project": "0x24d21599235BFD1b823ae908409294771dc4B4A8",
+      "pledgeTxHash": "0xf39e2608776127344a1c3156abd64f521612c41c510883e5fad2f5d13827c523",
+      "fullUnpledgeTxHash": "0x91bdf44348995c5c8eb7e024cf6a07adecae3e89abc1c6a3a5c03e26f695622f",
       "coreInvariants": {
-        "blockNumber": 11535342,
+        "blockNumber": 11541523,
         "totalSupply": "278801425471767931106607281",
         "floorPool": "297876543966",
         "totalPledgeDebt": "10680000",
@@ -281,7 +323,7 @@
         "i4FloorPoolWithinReserve": true
       },
       "fullUnpledgeCoreInvariants": {
-        "blockNumber": 11535344,
+        "blockNumber": 11541526,
         "totalSupply": "278801425471767931106607281",
         "floorPool": "297887223966",
         "totalPledgeDebt": "0",
@@ -295,10 +337,10 @@
       }
     },
     "sellReconciliation": {
-      "txHash": "0x10fecb272a97de72df21c99581130cffaa1cd12241641a9bb7cfe199a84126df",
+      "txHash": "0xf513f025f52c45c84c933a55a90d3f25b3345ea89480d04b06b3857f2d072d9f",
       "event": null,
       "coreInvariants": {
-        "blockNumber": 11535360,
+        "blockNumber": 11541537,
         "totalSupply": "72725697191854788749731264",
         "floorPool": "74777298431",
         "totalPledgeDebt": "483847215",
@@ -315,9 +357,9 @@
       "callType": "eth_call",
       "transactionSent": false,
       "from": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
-      "to": "0x633a8B7668370dC2444162435C58C1534E488943",
-      "blockNumber": 11535287,
-      "blockHash": "0xda303a3fb7bd8c6ed5f431a44c340db068779df40bcc10b2c72745bcdda0fa75",
+      "to": "0x996693F9EFD6AD6852A21E9D32fA5fc53cacB71c",
+      "blockNumber": 11541475,
+      "blockHash": "0x5f52d332b8a2244643394f4f7949b35cf43ba89db5303521974bfbf7ac664dfb",
       "calldata": "0xa3c49e82265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d8540000000000000000000000000000000000000000000000000000000000007530000000000000000000000000000000000000000000000000000000000000c3500000000000000000000000000000000000000000000000000000000000030d40",
       "calldataHash": "0x6fe59a338663a53e128dda88bcc2290e16c5369811b48840bff481522e055f1e",
       "revertData": "0x82b42900",
@@ -328,6 +370,46 @@
         "sellFeeRate": 50000,
         "profitTaxRate": 200000
       }
+    },
+    "nonAdminDistributionPolicyProof": {
+      "callType": "eth_call",
+      "transactionSent": false,
+      "from": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
+      "to": "0x996693F9EFD6AD6852A21E9D32fA5fc53cacB71c",
+      "blockNumber": 11541475,
+      "blockHash": "0x5f52d332b8a2244643394f4f7949b35cf43ba89db5303521974bfbf7ac664dfb",
+      "calldata": "0x3d5ad431265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854000000000000000000000000000000000000000000000000000000000000177000000000000000000000000000000000000000000000000000000000000007d000000000000000000000000000000000000000000000000000000000000003e800000000000000000000000000000000000000000000000000000000000003e8",
+      "calldataHash": "0xf497f73298ab283a3b4f7ef9ca9e2d8336c117bc59f559d6ede62dcbae10bbd5",
+      "revertData": "0x82b42900",
+      "expectedSelector": "0x82b42900",
+      "scaleTier": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854",
+      "attemptedPolicy": {
+        "floorBps": 6000,
+        "nodeBps": 2000,
+        "issuerBps": 1000,
+        "platformBps": 1000
+      }
+    },
+    "issuerDistributionOverrideProof": {
+      "callType": "eth_call",
+      "transactionSent": false,
+      "from": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+      "to": "0x996693F9EFD6AD6852A21E9D32fA5fc53cacB71c",
+      "blockNumber": 11541475,
+      "blockHash": "0x5f52d332b8a2244643394f4f7949b35cf43ba89db5303521974bfbf7ac664dfb",
+      "calldata": "0xb64640a7000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000260265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d8540000000000000000000000000000000000000000000000000000000000000096000000000000000000000000000000000000000000000000000000000bebc20000000000000000000000000000000000000000000000000000000000000000960000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f4240000000000000000000000000000000000000000000000000000000000000076c000000000000000000000000000000000000000000000000000000000000044c00000000000000000000000000000000000000000000000000000000000007d000000000000000000000000000000000000000000000000000000000000003e80000000000000000000000000000000000000000000000000000000005f5e1000000000000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000006a8952bc0000000000000000000000000000000000000000000000000000000000000021536565645820446973747269627574696f6e204f766572726964652050726f6f6600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000553584f5652000000000000000000000000000000000000000000000000000000",
+      "calldataHash": "0x1cfc7b60304f70bad3b82f7675407b0938f960fc9573e9c99e5fa2c94e10e6c8",
+      "revertData": "0x35be3ac8",
+      "expectedSelector": "0x35be3ac8",
+      "scaleTier": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854",
+      "attemptedAcknowledgement": {
+        "feeNodeBps": 1900,
+        "feeIssuerBps": 1100,
+        "taxNodeBps": 2000,
+        "taxIssuerBps": 1000
+      },
+      "expectedTierVersion": 3,
+      "deadline": 1787384508
     }
   },
   "graduationPermissions": {

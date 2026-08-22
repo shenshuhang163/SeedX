@@ -61,6 +61,19 @@ function run(command, args, cwd = ROOT) {
   });
 }
 
+function runWithRetries(command, args, attempts, cwd = ROOT) {
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      run(command, args, cwd);
+      return;
+    } catch (error) {
+      if (attempt === attempts) throw error;
+      console.warn(`Read-only chain verification failed (attempt ${attempt}/${attempts}); retrying`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, attempt * 1_000);
+    }
+  }
+}
+
 function copy(output, source, destination = source) {
   const from = path.join(ROOT, source);
   if (!fs.existsSync(from)) throw new Error(`Missing handoff source: ${source}`);
@@ -242,13 +255,13 @@ function main() {
   run(process.execPath, [hardhat, "compile"]);
   run(process.execPath, [hardhat, "test"]);
   run(process.execPath, [path.join(ROOT, "scripts", "check-release.js")]);
-  run(process.execPath, [
+  runWithRetries(process.execPath, [
     hardhat,
     "run",
     "scripts/verify-sepolia.js",
     "--network",
     "sepolia"
-  ]);
+  ], 3);
 
   fs.mkdirSync(output, { recursive: true });
   fs.mkdirSync(path.dirname(zipPath), { recursive: true });

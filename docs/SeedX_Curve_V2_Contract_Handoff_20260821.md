@@ -1,14 +1,14 @@
-# SeedX Curve V2 合约交接说明（PREDEPLOYMENT UPDATE）
+# SeedX Curve V2 合约交接说明（VERIFIED LIVE）
 
-> 状态：**PREDEPLOYMENT / 2026-08-22 REVENUE DISTRIBUTION UPDATE**
+> 状态：**VERIFIED LIVE / ETHEREUM SEPOLIA**
 > 日期：2026-08-22
 > 适用范围：Curve V2 合约源码、Tier 四向分配策略、Project 分配治理与前后端对接。
-> 新版 manifest、protocol version、deployment start block、source bundle hash 与合约地址：**待部署后由同一 source bundle 生成，不使用占位值**。
-> `seedx_sepolia_20260821_22d71686` 及其地址仅为上一版已验证基线，不证明本次改动已部署。
+> 权威 manifest：`deployments/sepolia.json`；protocol version：`seedx_sepolia_20260822_d2e90b84`；deployment start block：`11541453`。
+> source bundle hash：`0xd2e90b847b9edeee7322eef2e9a84958ae14ff39e11b63acf00757328e5c067f`。
 
 ## 1. 最终业务口径
 
-本交接以以下规则为本次预部署口径。部署完成后，只有新版 manifest、同一 source bundle 生成的 ABI 与最终更新后的本表可作为对接依据。
+本交接以以下规则为唯一口径。其他文档、ABI、地址或 verifier 结果与本表冲突时，以本次 manifest、同一 source bundle 生成的 ABI 和本表为准。
 
 | 项目 | Curve V2 规则 |
 | --- | --- |
@@ -147,7 +147,7 @@ setTierEconomicPolicy(
 
 若该 Tier 尚未写入显式 policy，`tierEconomicPolicy(scaleTier)` 返回默认 `30000 / 50000 / 200000`（分母 `1e6`，对应 3% / 5% / 20%）。更新 policy 会递增 `scaleTierVersion` 并发出 `TierEconomicPolicyUpdated` 与 `ScaleTierVersionUpdated`。
 
-Project 创建时复制并永久固化当时的 Tier policy；管理员后续修改只影响之后创建的 Project，不追溯修改存量 Project。前后端必须读取 policy 和最新 `scaleTierVersion`，不能把默认值当作永不变化的全局常量。
+Project 创建时复制并永久固化当时的 Tier policy；管理员后续修改只影响之后创建的 Project，不追溯修改存量 Project。前后端必须读取 policy 和最新 `scaleTierVersion`，不能把默认值当作永不变化的全局常量。当前 Sepolia Tier 为 version `3`：scale 配置后为 `1`，economic policy 后为 `2`，distribution policy 后为 `3`。
 
 ### 5.2 fee/tax 四向分配
 
@@ -266,58 +266,57 @@ Project 外部函数 selector 在本次增量中保持；但 `createProposal`/`e
 ### 7.4 Curve、地址与索引起点
 
 - Curve 函数 selector 大体保持，但当前 CurveTable 地址、runtime code、`paramsHash`、`pointsHash` 和点表必须整体按本次 manifest 校验，不能与其他部署混用。
-- 本次预部署 revision 尚无新地址或新 `deploymentStartBlock`；不得把上一版 `11535261` 当成本次索引起点。
-- 部署完成后，所有合约地址、Project 地址、起始区块与外部 AMM 地址必须从新版 manifest/integration config 读取，不能与上一版状态混合。
-- 根 `abi/` 必须在最终编译后由同一 source bundle 重新导出；前后端覆盖旧 ABI 后重新生成类型绑定。
+- 所有合约地址、Project 地址、`deploymentStartBlock=11541453` 与外部 AMM 地址必须从本次 manifest/integration config 读取，不能与上一版状态混合。
+- 索引器必须从 `11541453` 开始。
+- 根 `abi/` 已由同一 source bundle 重新导出；前后端覆盖旧 ABI 后重新生成类型绑定。
 
-## 8. 上一版 VERIFIED LIVE manifest（仅基线）
-
-下表全部属于 `seedx_sepolia_20260821_22d71686`，不含本次 distribution policy 与治理修改。新版部署完成前没有可交付的新地址。
+## 8. VERIFIED LIVE manifest
 
 | 字段 | 已验证值 |
 | --- | --- |
 | network / chainId | `Ethereum Sepolia / 11155111` |
-| protocol version | `seedx_sepolia_20260821_22d71686` |
-| deployed at | `2026-08-21T10:12:33.139Z` |
-| source bundle hash | `0x22d7168618d2674546aeae149eaec03055cb3fdfa13830ddafacd3a03f8c2a92` |
-| deployment start block | `11535261` |
+| protocol version | `seedx_sepolia_20260822_d2e90b84` |
+| deployed at | `2026-08-22T07:23:09.475Z` |
+| source bundle hash | `0xd2e90b847b9edeee7322eef2e9a84958ae14ff39e11b63acf00757328e5c067f` |
+| deployment start block | `11541453` |
 | Curve params hash | `0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a` |
 | Curve points hash | `0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62` |
-| USDGTest | `0xF3132573De630EB84F4f7C3939AC8Bd08Fd97a89` |
-| CurveTableRegistry | `0x1Fb6159cce1fa86CE20e2e19B13c8f8239677817` |
-| CurveTable | `0x09dD927bCc5D3100EcB3C5c7F8d5239F18C471fe` |
-| SeedXProjectRules | `0xF7ac2f9F69c18568635186CD98a74d8Aa6B8ca8e` |
-| SeedXProject implementation | `0x1E7E7124bf46b5e74f8E0A2E90254EA0769DbD82` |
-| PlatformMultisig | `0x0fC7f12fC5aFCe2C0663dbBE6FE80FAFFA64D16B` |
-| SeedXPlatform | `0x633a8B7668370dC2444162435C58C1534E488943` |
-| Uniswap V4 graduation adapter | `0x315F2BbabF85C4eaE0DD70275f95F35738d4F025` |
-| SeedX Uniswap V4 hook | `0x71409d176a73CED181B4ef2668ea727ca615A200` |
+| USDGTest | `0x8f2E997840c5B9D2a81441497551a15514EC7223` |
+| CurveTableRegistry | `0x314D97828C0d17859412160DE226F3060D44C82f` |
+| CurveTable | `0xf56e9E67730E46b4C61A464e63f47F24e8d1889F` |
+| SeedXProjectRules | `0x7afF83Cc4C796944C1bFA70510069e1eC9d5083D` |
+| SeedXProject implementation | `0x7151d7b6B61930D98E64593DE1FBdb14ED307448` |
+| PlatformMultisig | `0x0e3Ea5C6002c4f12B76542031c3dc96B4e28877c` |
+| SeedXPlatform | `0x996693F9EFD6AD6852A21E9D32fA5fc53cacB71c` |
+| Uniswap V4 graduation adapter | `0x0092dD2Ee00ba9CbFd46d69c8748C87176f59b0B` |
+| SeedX Uniswap V4 hook | `0x2234e364480d8a45324531f940F89064C07cE200` |
 | Official V4 PoolManager | `0xE03A1074c86CFeDd5C142C4F04F1a1536e203543` |
 | Official V4 PositionManager | `0x429ba70129df741B2Ca2a85BC3A2a3328e5c09b4` |
 | Permit2 / UniversalRouter | `0x000000000022D473030F116dDEE9F6B43aC78BA3` / `0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b` |
-| Demo node-sale Project (SXSN) | `0x4f52CBA7293f087a9adF378F2B9f9651aE26a467` |
-| Demo graduated Project (SXSG) | `0xC0f7aC63A151A52A8b27a91432Dc0287c8e9EDd5` |
-| Demo revenue Project (SXSR) | `0x848e477e28C5fb5165a3F6B74F70499aa8d4Dde3` |
-| verifier evidence | `npm run verify:sepolia` passed; 53 critical transaction receipts verified |
+| Demo node-sale Project (SXSN) | `0x3Bc809887c1a208F7E7D507dfAc119519d3E0821` |
+| Demo graduated Project (SXSG) | `0x411561Fe78C567AF8F8C6f812bc94C66dD9e86dB` |
+| Demo revenue Project (SXSR) | `0x24d21599235BFD1b823ae908409294771dc4B4A8` |
+| Tier version | `3` (`scale=1`, `economic=2`, `distribution=3`) |
+| verifier evidence | `npm run verify:sepolia` passed; 54 critical transaction receipts verified |
 
-上一版 manifest 状态为 `liveAcceptanceVerified=true`、`curveV2AcceptanceVerified=true`、`economicPolicyVerified=true`、`graduationVerified=true`、`graduationTestedAgainstOfficialUniswapV4=true`。这些标志不得沿用为本次 revision 的验收结论。
+manifest 状态为 `liveAcceptanceVerified=true`、`curveV2AcceptanceVerified=true`、`economicPolicyVerified=true`、`distributionPolicyVerified=true`、`graduationVerified=true` 和 `graduationTestedAgainstOfficialUniswapV4=true`。测试网稳定币为 6 位 Mock `USDGTest`，且启用测试网加速时间配置；生产不得直接复用测试稳定币地址或加速时长。
 
-## 9. 本次待完成的部署与验收
+## 9. 已完成的部署与验收
 
-以下项目在新 manifest 标记 live 前必须全部完成；当前状态为 **PREDEPLOYMENT**：
+本次 VERIFIED LIVE 发布已完成：
 
 1. 使用仓库要求的 Node.js 版本（当前发布基线为 Node `20.20.2`）从干净依赖执行全量测试、编译与 release check。
 2. 生成 canonical V2 513 点表，部署、finalize、Registry 登记，并由 manifest 记录最终 commitments 与 runtime codehash。
 3. 部署新的 Rules、Project implementation、Platform、PlatformMultisig、Adapter/Hook；旧 clone 不可升级获得 V2 行为。
-4. 配置 Tier、Tier economic policy 与 Tier distribution policy，确认任一 policy 更新都导致 Tier version 递增。
-5. 验证 distribution fallback `6000/2000/1000/1000`、管理员自定义四向值、fee/tax `0/0` acknowledgement、非零匹配/不匹配路径，以及新 Project 同值初始化 fee/tax、存量 Project 不变。
+4. 配置 Tier、Tier economic policy 与 Tier distribution policy，最终 version 为 `3`；三次版本分别对应 scale `1`、economic `2`、distribution `3`。
+5. SXSN 以 fee/tax `0/0` acknowledgement 创建，SXSG/SXSR 以 `2000/1000` 精确匹配创建；三个 Project 的 fee/tax 均固化为 `6000/2000/1000/1000`。非管理员调用 economic/distribution setter 均以 `Unauthorized` 拒绝；即使调用者同时是 issuer/platformAdmin，创建字段试图覆盖 Tier distribution 也以 `InvalidConfig` 拒绝。
 6. 在真实 Project 上验证 `floorAllocationBps=3482`、`ratchetThresholdBps=200`、全供应量/债权不变式、完整解除质押、sell reconciliation 的 I2/I3 前置证明、`FloorPoolReconciled` 事件与提交态 `floorPool <= reserveCash`、无单笔交易百分比上限、30,000 节点等式与 `maxNodesPerAddress`；`FloorRatchet` success/skip 的强制边界由本 source bundle 的本地合约测试验证，测试 Harness 不部署到测试网，也不作为前后端 ABI。
-7. 实际验证治理白名单：4-12 合法路径、1-3 与非法 id 拒绝路径；4-9 同时验证目标 share 与派生 node 的 20% 边界。
-8. 实际验证默认 LP `5000/2500/2500`、AMM 双向 swap、第三方 LP、collect/distribute 与领取会计。
-9. 用**本次 Curve V2 source bundle 内的** `npm run verify:sepolia` 对 manifest、source hash、runtime code、curve commitments、manifest 列出的全部关键交易回执/事件和最终状态完成独立只读验证。
-10. 从最终产物构建 keyless handoff ZIP，并在干净解压目录复验 ABI、manifest、文档、源码与校验和。
+7. 本 source bundle 的合约测试验证治理 `4-9`、node remainder、目标和派生 node 双重 20% 边界与执行时重校验；`1-3` 继续拒绝，`10-12` 行为不变。
+8. SXSG 已毕业至官方 Uniswap V4：`projectState=4`，迁移 `93,656.041427 USDGTest`，毕业价 `0.001775`，质押供应/债务清零，协议 NFT 归 Adapter；双向 swap、第三方 LP add/remove、零临时 allowance 均通过。LP 收入精确分配 `2640` 最小单位为 node/creator/platform=`1320/660/660`，随后节点领取成功。
+9. PlatformMultisig 一次聚合领取 SXSG/SXSR 两个 Project 平台手续费，请求 2 项、成功 2 项、失败 0 项，到账 `2,256,704,775` 个稳定币最小单位。
+10. 用**本次 Curve V2 source bundle 内的** `npm run verify:sepolia` 对 manifest、source hash、runtime code、curve commitments、54 笔关键交易回执/事件和最终状态完成独立只读验证。
 
-只有部署后生成的新 protocol version、source bundle 与 verifier 结果可作为本轮验收证据；上一版 verifier 或仅覆盖 V2 curve、`3482`、全供应量/债权不变式、2% ratchet 的结果不能替代 distribution policy/治理验收。
+只有本次 protocol version、source bundle 与 verifier 结果可作为本轮验收证据。交付 ZIP 的 SHA-256 以最终 handoff 构建输出为准，不是 protocol manifest 字段。
 
 ## 10. 前后端接包验收
 

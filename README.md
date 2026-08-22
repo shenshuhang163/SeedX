@@ -1,42 +1,41 @@
 # SeedX Curve V2
 
-This source tree is the **PREDEPLOYMENT** Curve V2 revenue-distribution update.
-It adds administrator-controlled Tier distribution policy and restores Project
-governance over the four fee/profit-tax shares. No Sepolia address, deployment
-start block, source bundle hash, or live-acceptance result is assigned to this
-source revision yet. The previous verified release
-`seedx_sepolia_20260821_22d71686` is only the deployment baseline and must not be
-presented as the deployment record for this revision.
+This source tree is the **VERIFIED LIVE** Curve V2 revenue-distribution release
+deployed to Ethereum Sepolia. The canonical release is
+`seedx_sepolia_20260822_d2e90b84`, deployment start block `11541453`, source
+bundle hash
+`0xd2e90b847b9edeee7322eef2e9a84958ae14ff39e11b63acf00757328e5c067f`.
+[`deployments/sepolia.json`](deployments/sepolia.json) is the authoritative
+deployment and acceptance record.
 
 The authoritative contract handoff is
 [`docs/SeedX_Curve_V2_Contract_Handoff_20260821.md`](docs/SeedX_Curve_V2_Contract_Handoff_20260821.md).
 
-## Previous verified Sepolia baseline
-
-The following addresses belong to the previous `20260821` release. They remain
-listed only for baseline comparison and are superseded as integration targets
-as soon as this predeployment revision is released.
+## Verified Sepolia deployment
 
 | Contract | Address |
 | --- | --- |
-| USDGTest (6 decimals) | `0xF3132573De630EB84F4f7C3939AC8Bd08Fd97a89` |
-| CurveTableRegistry | `0x1Fb6159cce1fa86CE20e2e19B13c8f8239677817` |
-| CurveTable | `0x09dD927bCc5D3100EcB3C5c7F8d5239F18C471fe` |
-| SeedXProjectRules | `0xF7ac2f9F69c18568635186CD98a74d8Aa6B8ca8e` |
-| SeedXProject implementation | `0x1E7E7124bf46b5e74f8E0A2E90254EA0769DbD82` |
-| PlatformMultisig | `0x0fC7f12fC5aFCe2C0663dbBE6FE80FAFFA64D16B` |
-| SeedXPlatform | `0x633a8B7668370dC2444162435C58C1534E488943` |
-| Uniswap V4 graduation adapter | `0x315F2BbabF85C4eaE0DD70275f95F35738d4F025` |
-| SeedX Uniswap V4 hook | `0x71409d176a73CED181B4ef2668ea727ca615A200` |
+| USDGTest (6 decimals) | `0x8f2E997840c5B9D2a81441497551a15514EC7223` |
+| CurveTableRegistry | `0x314D97828C0d17859412160DE226F3060D44C82f` |
+| CurveTable | `0xf56e9E67730E46b4C61A464e63f47F24e8d1889F` |
+| SeedXProjectRules | `0x7afF83Cc4C796944C1bFA70510069e1eC9d5083D` |
+| SeedXProject implementation | `0x7151d7b6B61930D98E64593DE1FBdb14ED307448` |
+| PlatformMultisig | `0x0e3Ea5C6002c4f12B76542031c3dc96B4e28877c` |
+| SeedXPlatform | `0x996693F9EFD6AD6852A21E9D32fA5fc53cacB71c` |
+| Uniswap V4 graduation adapter | `0x0092dD2Ee00ba9CbFd46d69c8748C87176f59b0B` |
+| SeedX Uniswap V4 hook | `0x2234e364480d8a45324531f940F89064C07cE200` |
+| Demo node-sale Project (SXSN) | `0x3Bc809887c1a208F7E7D507dfAc119519d3E0821` |
+| Demo graduated Project (SXSG) | `0x411561Fe78C567AF8F8C6f812bc94C66dD9e86dB` |
+| Demo revenue Project (SXSR) | `0x24d21599235BFD1b823ae908409294771dc4B4A8` |
 
 Curve commitments for this 6-decimal stable-token deployment are
 `paramsHash=0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a`
 and
 `pointsHash=0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62`.
 The repository verifier passed all source/runtime/curve/state checks and
-verified 53 critical transaction receipts. Live Curve V2, economic-policy, and
-official-Uniswap-V4 graduation acceptance are all recorded as verified in the
-manifest.
+verified 54 critical transaction receipts. The manifest records Curve V2,
+economic policy, distribution policy, official-Uniswap-V4 graduation, LP, and
+aggregated platform-revenue acceptance as live and verified.
 
 ## Curve V2 release boundary
 
@@ -80,7 +79,8 @@ separate from the fee and profit-tax split, whose default Tier floor share is
 Both setters increment the Tier version and affect only Projects created
 afterwards. Existing Projects keep the values copied at creation. The same Tier
 distribution is copied into the new Project's initial fee split and initial
-profit-tax split.
+profit-tax split. The live Tier is version `3`: scale configuration `1`,
+economic policy `2`, and distribution policy `3`.
 
 The legacy public constants named `FIXED_FLOOR_BPS` and `FIXED_PLATFORM_BPS`
 remain for ABI compatibility. They now describe only the fallback defaults;
@@ -144,8 +144,9 @@ npm run build
 node scripts/check-release.js
 ```
 
-Before this revision can be marked live, run the deployment, lifecycle,
-independent verifier, and handoff commands from this same source bundle:
+Deployment, lifecycle, and independent verification completed from this source
+bundle. Build the final handoff from the same revision after documentation is
+finalized:
 
 ```bash
 npm run deploy:sepolia
@@ -153,15 +154,13 @@ npm run verify:sepolia
 npm run handoff:sepolia
 ```
 
-Do not carry the previous verifier result into this revision. The new verifier
-must pass against the new public manifest and all critical receipts recorded in
-it. A delivered handoff ZIP must still be checked against the SHA-256 printed by
-its own build output; that package checksum is not a protocol manifest field.
+`npm run verify:sepolia` passed against the public manifest and 54 critical
+transaction receipts. It also checked that non-admin economic/distribution
+updates and a mismatched issuer distribution acknowledgement revert. A
+delivered handoff ZIP must still be checked against the SHA-256 printed by its
+own build output; that checksum is not a protocol manifest field.
 
 ## Integration source
 
-This revision is predeployment. Do not use the previous address table as the
-integration target for the new distribution behavior. After deployment, use
-only the new manifest, generated integration config, exported ABI, and handoff
-from the same source bundle; archived packages are not current address or ABI
-sources.
+Use only this release's manifest, generated integration config, exported ABI,
+and handoff. Archived packages are not current address or ABI sources.

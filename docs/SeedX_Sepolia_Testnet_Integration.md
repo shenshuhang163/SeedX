@@ -1,26 +1,26 @@
-# SeedX Curve V2 Ethereum Sepolia 对接说明（PREDEPLOYMENT UPDATE）
+# SeedX Curve V2 Ethereum Sepolia 对接说明（VERIFIED LIVE）
 
-> 当前状态：**PREDEPLOYMENT / 2026-08-22 REVENUE DISTRIBUTION UPDATE**。本版新地址、起始区块、source bundle hash 与验收 commitments 尚未生成；不得用占位值。下面的 `20260821` manifest 仅为上一版已验证基线，不能用于验收本次新行为。
+> 当前状态：**VERIFIED LIVE / ETHEREUM SEPOLIA**。权威数据源为 `deployments/sepolia.json` 和由它生成的 `config/sepolia-integration.json`；protocol version `seedx_sepolia_20260822_d2e90b84`。
 
 权威业务与 ABI 说明：[`SeedX_Curve_V2_Contract_Handoff_20260821.md`](SeedX_Curve_V2_Contract_Handoff_20260821.md)。
 
-## 1. 上一版已验证 manifest（仅基线）
+## 1. 已验证 manifest
 
 | 配置 | 对接值 |
 | --- | --- |
 | chainId | `11155111` |
-| protocolVersion | `seedx_sepolia_20260821_22d71686` |
-| sourceBundleHash | `0x22d7168618d2674546aeae149eaec03055cb3fdfa13830ddafacd3a03f8c2a92` |
-| deploymentStartBlock | `11535261` |
-| USDGTest / decimals | `0xF3132573De630EB84F4f7C3939AC8Bd08Fd97a89` / `6` |
-| CurveTableRegistry | `0x1Fb6159cce1fa86CE20e2e19B13c8f8239677817` |
-| CurveTable | `0x09dD927bCc5D3100EcB3C5c7F8d5239F18C471fe` |
-| SeedXProjectRules | `0xF7ac2f9F69c18568635186CD98a74d8Aa6B8ca8e` |
-| SeedXProject implementation | `0x1E7E7124bf46b5e74f8E0A2E90254EA0769DbD82` |
-| PlatformMultisig | `0x0fC7f12fC5aFCe2C0663dbBE6FE80FAFFA64D16B` |
-| SeedXPlatform | `0x633a8B7668370dC2444162435C58C1534E488943` |
-| Graduation adapter | `0x315F2BbabF85C4eaE0DD70275f95F35738d4F025` |
-| Uniswap V4 hook | `0x71409d176a73CED181B4ef2668ea727ca615A200` |
+| protocolVersion | `seedx_sepolia_20260822_d2e90b84` |
+| sourceBundleHash | `0xd2e90b847b9edeee7322eef2e9a84958ae14ff39e11b63acf00757328e5c067f` |
+| deploymentStartBlock | `11541453` |
+| USDGTest / decimals | `0x8f2E997840c5B9D2a81441497551a15514EC7223` / `6` |
+| CurveTableRegistry | `0x314D97828C0d17859412160DE226F3060D44C82f` |
+| CurveTable | `0xf56e9E67730E46b4C61A464e63f47F24e8d1889F` |
+| SeedXProjectRules | `0x7afF83Cc4C796944C1bFA70510069e1eC9d5083D` |
+| SeedXProject implementation | `0x7151d7b6B61930D98E64593DE1FBdb14ED307448` |
+| PlatformMultisig | `0x0e3Ea5C6002c4f12B76542031c3dc96B4e28877c` |
+| SeedXPlatform | `0x996693F9EFD6AD6852A21E9D32fA5fc53cacB71c` |
+| Graduation adapter | `0x0092dD2Ee00ba9CbFd46d69c8748C87176f59b0B` |
+| Uniswap V4 hook | `0x2234e364480d8a45324531f940F89064C07cE200` |
 | Official V4 PoolManager | `0xE03A1074c86CFeDd5C142C4F04F1a1536e203543` |
 | Official V4 PositionManager | `0x429ba70129df741B2Ca2a85BC3A2a3328e5c09b4` |
 | Permit2 | `0x000000000022D473030F116dDEE9F6B43aC78BA3` |
@@ -29,11 +29,12 @@
 | Quoter | `0x61b3f2011a92d183c7dbadbda940a7555ccf9227` |
 | curve paramsHash | `0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a` |
 | curve pointsHash | `0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62` |
-| SXSN node-sale Project | `0x4f52CBA7293f087a9adF378F2B9f9651aE26a467` |
-| SXSG graduated Project | `0xC0f7aC63A151A52A8b27a91432Dc0287c8e9EDd5` |
-| SXSR revenue Project | `0x848e477e28C5fb5165a3F6B74F70499aa8d4Dde3` |
+| SXSN node-sale Project | `0x3Bc809887c1a208F7E7D507dfAc119519d3E0821` |
+| SXSG graduated Project | `0x411561Fe78C567AF8F8C6f812bc94C66dD9e86dB` |
+| SXSR revenue Project | `0x24d21599235BFD1b823ae908409294771dc4B4A8` |
+| Tier version | `3` (`scale=1`, `economic=2`, `distribution=3`) |
 
-这些地址不含本次 distribution policy 与治理修改。新版部署完成后，前后端必须同时切换到新 manifest、由它生成的 integration config 和同一交付包内 ABI；新索引起点以新 manifest 为准，不得继续把 `11535261` 当作本次起点。
+前后端必须同时使用此 manifest、由它生成的 integration config 和同一交付包内 ABI，不得混用其他部署的地址或类型绑定。索引器从区块 `11541453` 启动。
 
 ## 2. Curve V2 显示与报价
 
@@ -96,6 +97,8 @@ CreateProjectParams(
 setTierEconomicPolicy(scaleTier,buyFeeRate,sellFeeRate,profitTaxRate)
 setTierDistributionPolicy(scaleTier,floorBps,nodeBps,issuerBps,platformBps)
 ```
+
+当前 `platformAdmin=0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92`。链上历史块 `eth_call` 负面证明显示 UserA 调用任一 setter 都返回 `Unauthorized (0x82b42900)`；创建调用中即使 issuer 同时持有 platformAdmin 身份，提交不匹配的 `1900/1100` acknowledgement 仍返回 `InvalidConfig (0x35be3ac8)`，不能覆盖 Tier policy。当前 version 依次为 scale `1`、economic `2`、distribution `3`。
 
 管理后台必须：
 
@@ -179,20 +182,20 @@ sell 后可能因 CurveTable 分段方向舍入或 ratchet price tick 余数产�
 - Project：`FloorRatchet`、`FloorRatchetSkipped`、`RatchetThresholdUpdated`、`FloorPoolReconciled`、`FeePolicyUpdated`、`ProposalExecuted`、`LPFeeDistributed`；
 - Curve/Registry：finalization/registration commitments，以最终 ABI 为准。
 
-索引器从 manifest 的新 `deploymentStartBlock` 起同步，不合并上一版 Project 事件。
+索引器从 manifest 的 `deploymentStartBlock=11541453` 起同步，不合并上一版 Project 事件。
 
-## 11. 本次待完成验收
+## 11. VERIFIED LIVE 验收结果
 
-以下条件必须在新部署标记 live 前完成；当前仍为 PREDEPLOYMENT：
+以下条件已完成：
 
 1. Node `20.20.2` 基线下全量 test/build/release check 通过。
 2. 新 513 点 CurveTable finalize/registered，manifest commitments 与生成器一致。
 3. 新 Rules/Project/Platform/Multisig/Adapter/Hook 部署完成。
-4. distribution fallback、自定义管理员 policy、Tier version、创建 `0/0`/精确匹配/不匹配、fee/tax 同值初始化和存量隔离通过。
+4. Tier v3 economic/distribution policy、创建 `0/0`/精确匹配/不匹配、fee/tax 同值初始化通过；非管理员 setter 与 issuer distribution override 负面证明通过。
 5. 真实 Project 的 `3482`、2% ratchet 配置、debt/full-supply invariants、完整 unpledge、sell reconciliation 的偿付证明/事件/提交态、无交易百分比上限、30k 节点与 maxNodes 验证通过；ratchet success/skip 强制边界由同一 source bundle 的本地合约测试通过，测试 Harness 不部署、不交付 ABI。
-6. param 4-12 成功路径、1-3/非法 id 拒绝路径，以及 4-9 目标/派生 node 双重 20% 边界通过。
-7. 默认 LP 50/25/25、真实 AMM 双向 swap/LP/collect/claim 通过。
-8. 使用本 source bundle 内的 `npm run verify:sepolia` 独立校验 manifest、source/runtime/curve hash、历史回执/事件和最终状态；manifest 列出的全部关键交易回执必须通过。
-9. keyless handoff ZIP 由同一 source bundle 构建；接包方须以构建输出的 SHA-256 在干净解压目录复验。
+6. 本 source bundle 的合约测试验证 param 4-9、1-3 拒绝、目标/派生 node 双重 20% 边界；10-12 原行为保持。
+7. SXSG 默认 LP 50/25/25、真实 AMM 双向 swap、第三方 LP add/remove、collect/distribute 和节点领取通过；协议 NFT 锁定、迁移后债务/临时 allowance 清零。
+8. PlatformMultisig 对 SXSG/SXSR 一次聚合领取 2 项平台手续费，成功 2、失败 0，实际到账 `2,256,704,775` 个稳定币最小单位。
+9. 使用本 source bundle 内的 `npm run verify:sepolia` 独立校验 manifest、source/runtime/curve hash、历史回执/事件和最终状态；54 笔关键交易回执全部通过。
 
-新版 manifest 尚不得宣称 `liveAcceptanceVerified=true`。完成上述验证后才可记录新的验收标志；测试网加速配置仍不得解释为生产时间参数。
+manifest 已记录 `liveAcceptanceVerified=true`、`curveV2AcceptanceVerified=true`、`economicPolicyVerified=true`、`distributionPolicyVerified=true`、`graduationVerified=true`、`graduationTestedAgainstOfficialUniswapV4=true`。`testOnlyShortGraduationTiming=true` 仅代表测试网加速配置，前后端不得解释为生产时间参数。

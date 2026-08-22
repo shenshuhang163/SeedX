@@ -1387,9 +1387,13 @@ async function verifyContractFixes({
     () => project.connect(userA).claimTaxes()
   );
   const taxesClaimed = parseEvent(claimTaxes.receipt, project, "TaxesClaimed");
-  const taxClaimableAfter = await project.claimableTaxes(userA.address);
-  const taxStableAfter = await stable.balanceOf(userA.address);
-  const projectStableAfterTaxClaim = await stable.balanceOf(project.target);
+  // Re-read the post-claim state at the immutable receipt block. Later graduation/LP steps
+  // legitimately change both balances, so using latest state would make a resumed verifier
+  // reject an already proven and checkpointed claim.
+  const claimBlock = { blockTag: claimTaxes.blockNumber };
+  const taxClaimableAfter = await project.claimableTaxes(userA.address, claimBlock);
+  const taxStableAfter = await stable.balanceOf(userA.address, claimBlock);
+  const projectStableAfterTaxClaim = await stable.balanceOf(project.target, claimBlock);
   if (
     ethers.getAddress(taxesClaimed.args.user) !== ethers.getAddress(userA.address) ||
     taxesClaimed.args.amount !== BigInt(taxClaimPlan.claimableTaxes) ||
