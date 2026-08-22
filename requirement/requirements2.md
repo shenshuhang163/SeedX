@@ -1,6 +1,6 @@
 # Requirements Document
 
-> Revenue-distribution revision: **2026-08-22 VERIFIED LIVE**. 前后端应使用 Ethereum Sepolia protocol `seedx_sepolia_20260822_d2e90b84`、起始区块 `11541453`、source bundle `0xd2e90b847b9edeee7322eef2e9a84958ae14ff39e11b63acf00757328e5c067f`、curve commitments `paramsHash=0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a` / `pointsHash=0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62` 对应的 manifest、integration config 与 ABI；manifest-backed verifier 已验证 54 笔关键交易回执。
+> Revenue-distribution revision: **2026-08-22 VERIFIED LIVE**. 前后端应使用 Ethereum Sepolia protocol `seedx_sepolia_20260822_b833ddc6`、起始区块 `11542947`、source bundle `0xb833ddc6cfc296fd432d2e4998a13720fdc31f579a6cf07e115fd5633b07fb44`、curve commitments `paramsHash=0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a` / `pointsHash=0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62` 对应的 manifest、integration config 与 ABI；manifest-backed verifier 已验证 54 笔关键交易回执。
 
 ## Introduction
 
@@ -50,7 +50,7 @@
 
 #### Acceptance Criteria
 
-1. WHEN 用户填写项目创建页面，THE Platform SHALL 展示只读 `tierEconomicPolicy(scaleTier)` 与 `tierDistributionPolicy(scaleTier)`；未显式配置时分别为 3%/5%/20% 和 `floor/node/issuer/platform=6000/2000/1000/1000`。创建者不得编辑四向分配。fee/tax 各自的 legacy `nodeBps/issuerBps` 字段只用于确认当前 Tier policy：`0/0` 表示直接接受，非零值必须与当前 Tier node/issuer 完全一致。附带锁仓 `alt_token_address/alt_token_per_node`、节点参数与风险预览继续保留。
+1. WHEN 用户填写项目创建页面，THE Platform SHALL 展示只读 `tierEconomicPolicy(scaleTier)` 与 `tierDistributionPolicy(scaleTier)`；未显式配置时分别为 3%/5%/20% 和 `floor/node/issuer/platform=6000/2000/1000/1000`。创建者不得编辑 fee/tax 的 floor 与 platform 初值，但 SHALL 可分别编辑 fee 与 tax 的 node/issuer 组合；每组必须合计 `3000 bps`，传 `0/0` 则使用当前 Tier 默认 node/issuer。fee 组合还必须通过毕业 LP 安全预检（归一化 creator+platform 至少 10%）；tax 组合只校验 3000 合计。附带锁仓 `alt_token_address/alt_token_per_node`、节点参数与风险预览继续保留。
 2. WHEN 用户提交创建请求，THE Platform SHALL 校验：(a) 用户钱包余额 ≥ 100 USDC + Gas 费用；(b) Token 符号在全平台未被任何已创建且未废弃的项目占用；(c) `msg.sender` 必须为 EOA（普通钱包地址，code.length == 0）。
 3. IF 创建请求任一校验失败，THEN THE Platform SHALL 拒绝提交并返回指示具体失败原因的错误，且不部署任何合约、不扣除任何 USDC。
 4. WHEN 创建请求通过校验，THE Platform SHALL 发起一笔原子交易：(a) 从用户钱包转 100 USDC 到 Platform_Multisig；(b) 调用 Token 模板的 `createProject()` 接口（该接口内部部署 Token 项目合约实例并将 issuer 地址永久固化为 `msg.sender`，参见 token-template Requirement 1）；(c) 触发 Token 项目合约进入 `node_sale` 状态。
@@ -59,7 +59,7 @@
 7. THE Project_Creation_Fee 初始值为 100 USDC，由 Platform_Multisig 通过多签流程调整（发起 → 收集签名 → 阈值满足后生效）；调整后的新费用对后续所有项目创建立即生效，已创建的项目不受影响。
 8. THE Platform SHALL 不限制单一地址的项目创建数量，同一地址可创建多个项目。
 9. WHEN 用户签名 `createProject()` 交易，THE Platform SHALL 在 calldata 中包含用户接受的 `maxCreationFee`、签名时读取的 `expectedTierVersion` 和 `deadline`；IF 实际创建费高于上限、Tier version 已变化或交易已过期，THEN SHALL 回滚。`setScaleTier()`、`setTierEconomicPolicy()` 与 `setTierDistributionPolicy()` 每次成功均递增该 Tier version，因此管理员 policy 更新可使尚未提交的创建请求失效，但不会改变已创建 Project。
-10. 前后端 SHALL 严格按最终 ABI 编码 `CreateProjectParams`：`tokenName, tokenSymbol, scaleTier, nodeCount, nodePrice, maxNodesPerAddress, altToken, altTokenPerNode, minSingleBuy, feeNodeBps, feeIssuerBps, taxNodeBps, taxIssuerBps, maxCreationFee, expectedTierVersion, deadline`。本次相对 `20260821` 保持 tuple 与 `createProject` selector 不变；四个 split 字段的语义由“用户配置”改为“policy 确认”。Platform 新增接口/事件且治理允许列表改变，因此仍必须使用本次最终 ABI，不能只替换地址。
+10. 前后端 SHALL 严格按最终 ABI 编码 `CreateProjectParams`：`tokenName, tokenSymbol, scaleTier, nodeCount, nodePrice, maxNodesPerAddress, altToken, altTokenPerNode, minSingleBuy, feeNodeBps, feeIssuerBps, taxNodeBps, taxIssuerBps, maxCreationFee, expectedTierVersion, deadline`。相对紧邻上一版，本次 tuple、selector 和完整 ABI schema 均不变；四个 split 字段恢复为创建者可选参数并使用 Criterion 1 的新校验。已接入上一版 ABI 的系统无需重新生成类型，但 SHALL 替换本次合约地址/config 并更新表单与后端校验语义；最终交付包 ABI 仍为权威副本。
 
 ### Requirement 3：项目目录与详情
 
@@ -140,8 +140,8 @@
 
 1. THE Platform SHALL 维护以下平台级可调参数，分为两类管理方式：
    - **多签管理（涉及资金流向）**：`项目创建费`（初始 100 USDC），由 Platform_Multisig 通过多签流程调整。
-   - **platformAdmin 链上管理（不直接转移资金）**：`Scale_Tier` 的曲线、节点数量/价格范围和时间参数由 `setScaleTier()` 配置；该 Tier 的买入费率、卖出费率、盈利税率由 `setTierEconomicPolicy()` 配置；手续费/盈利税共用的初始 floor/node/issuer/platform 四向值由 `setTierDistributionPolicy()` 配置。fallback 分别为 3%/5%/20% 与 `6000/2000/1000/1000`，仅影响之后创建的 Project。单地址节点认购上限仍由 issuer 提交 `maxNodesPerAddress`。
-2. WHEN 项目创建时，THE Platform SHALL 从链上 Tier 读取当前曲线、时间、economic policy 和 distribution policy 并复制到新 Project 固化；同一 distribution 同时初始化 fee/tax。校验 `1≤maxNodesPerAddress≤nodeCount` 与 `nodeCount×nodePrice=30,000×stableUnit`。后续 Tier/policy 修改不得追溯影响存量 Project；存量 Project 仅可通过自身治理修改 split。
+   - **platformAdmin 链上管理（不直接转移资金）**：`Scale_Tier` 的曲线、节点数量/价格范围和时间参数由 `setScaleTier()` 配置；该 Tier 的买入费率、卖出费率、盈利税率由 `setTierEconomicPolicy()` 配置；fee/tax 共用的 floor/platform 初值和 node/issuer 默认值由 `setTierDistributionPolicy()` 配置，且须满足 floor+platform=`7000`、node+issuer=`3000`。fallback 分别为 3%/5%/20% 与 `6000/2000/1000/1000`，仅影响之后创建的 Project。单地址节点认购上限仍由 issuer 提交 `maxNodesPerAddress`。
+2. WHEN 项目创建时，THE Platform SHALL 从链上 Tier 读取当前曲线、时间、economic policy 和 distribution policy；fee/tax 的 floor/platform 使用 policy 值，node/issuer 则分别使用创建者所选合计 3000 的组合，或在该组为 `0/0` 时使用 policy 默认值。校验 `1≤maxNodesPerAddress≤nodeCount` 与 `nodeCount×nodePrice=30,000×stableUnit`。后续 Tier/policy 修改不得追溯影响存量 Project；存量 Project 仅可通过自身治理修改 split。
 3. WHEN Platform_Multisig 调整项目创建费，THE Platform SHALL 发出 `CreationFeeUpdated(oldFee,newFee)`；实际生效时间由事件区块时间确定。
 4. WHEN platformAdmin 变更档位时 SHALL 发出 `ScaleTierUpdated`；变更 economic policy 时 SHALL 发出 `TierEconomicPolicyUpdated`；变更 distribution policy 时 SHALL 发出 `TierDistributionPolicyUpdated`；三者都 SHALL 发出/对应新的 `ScaleTierVersionUpdated`，后端以事件作为审计日志并刷新创建缓存。
 5. 为保持 ABI 向后兼容，Platform MAY 保留命名为 `FIXED_FLOOR_BPS()` / `FIXED_PLATFORM_BPS()` 的 legacy constant getter；它们在本版只表示未配置 Tier 的 fallback 默认 `6000/1000`，不表示当前 Tier policy 固定。前后端 SHALL 以 `tierDistributionPolicy(scaleTier)` 为实际配置来源。

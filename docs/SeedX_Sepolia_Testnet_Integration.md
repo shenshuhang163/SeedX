@@ -1,6 +1,6 @@
 # SeedX Curve V2 Ethereum Sepolia 对接说明（VERIFIED LIVE）
 
-> 当前状态：**VERIFIED LIVE / ETHEREUM SEPOLIA**。权威数据源为 `deployments/sepolia.json` 和由它生成的 `config/sepolia-integration.json`；protocol version `seedx_sepolia_20260822_d2e90b84`。
+> 当前状态：**VERIFIED LIVE / ETHEREUM SEPOLIA**。权威数据源为 `deployments/sepolia.json` 和由它生成的 `config/sepolia-integration.json`；protocol version `seedx_sepolia_20260822_b833ddc6`。
 
 权威业务与 ABI 说明：[`SeedX_Curve_V2_Contract_Handoff_20260821.md`](SeedX_Curve_V2_Contract_Handoff_20260821.md)。
 
@@ -9,18 +9,18 @@
 | 配置 | 对接值 |
 | --- | --- |
 | chainId | `11155111` |
-| protocolVersion | `seedx_sepolia_20260822_d2e90b84` |
-| sourceBundleHash | `0xd2e90b847b9edeee7322eef2e9a84958ae14ff39e11b63acf00757328e5c067f` |
-| deploymentStartBlock | `11541453` |
-| USDGTest / decimals | `0x8f2E997840c5B9D2a81441497551a15514EC7223` / `6` |
-| CurveTableRegistry | `0x314D97828C0d17859412160DE226F3060D44C82f` |
-| CurveTable | `0xf56e9E67730E46b4C61A464e63f47F24e8d1889F` |
-| SeedXProjectRules | `0x7afF83Cc4C796944C1bFA70510069e1eC9d5083D` |
-| SeedXProject implementation | `0x7151d7b6B61930D98E64593DE1FBdb14ED307448` |
-| PlatformMultisig | `0x0e3Ea5C6002c4f12B76542031c3dc96B4e28877c` |
-| SeedXPlatform | `0x996693F9EFD6AD6852A21E9D32fA5fc53cacB71c` |
-| Graduation adapter | `0x0092dD2Ee00ba9CbFd46d69c8748C87176f59b0B` |
-| Uniswap V4 hook | `0x2234e364480d8a45324531f940F89064C07cE200` |
+| protocolVersion | `seedx_sepolia_20260822_b833ddc6` |
+| sourceBundleHash | `0xb833ddc6cfc296fd432d2e4998a13720fdc31f579a6cf07e115fd5633b07fb44` |
+| deploymentStartBlock | `11542947` |
+| USDGTest / decimals | `0x657C6BDb1490A8dC539b2fE84654D3909349C5fb` / `6` |
+| CurveTableRegistry | `0xFC77777992194FCDD6451b5FA86768F996F7F32E` |
+| CurveTable | `0x620770Db8337a4c1C28207a34B2D7b1B5B9ABfF7` |
+| SeedXProjectRules | `0xBbB006Fd612123462C5FcA23332Fa4aA86E859DE` |
+| SeedXProject implementation | `0xEd433736C100885B17190ee8f05D688881e676cD` |
+| PlatformMultisig | `0x2D3CB06C1F2eaEE4DA392c5556B24a14aC369EfD` |
+| SeedXPlatform | `0x97582fA475D443D5aB3235CEE362506c131c46dd` |
+| Graduation adapter | `0xc2576A8f90EF9beD3F5D799Af352dCB6682d493E` |
+| Uniswap V4 hook | `0x0329be267e9Cda55E98Bf693A2A6689ab6eb6200` |
 | Official V4 PoolManager | `0xE03A1074c86CFeDd5C142C4F04F1a1536e203543` |
 | Official V4 PositionManager | `0x429ba70129df741B2Ca2a85BC3A2a3328e5c09b4` |
 | Permit2 | `0x000000000022D473030F116dDEE9F6B43aC78BA3` |
@@ -29,12 +29,12 @@
 | Quoter | `0x61b3f2011a92d183c7dbadbda940a7555ccf9227` |
 | curve paramsHash | `0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a` |
 | curve pointsHash | `0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62` |
-| SXSN node-sale Project | `0x3Bc809887c1a208F7E7D507dfAc119519d3E0821` |
-| SXSG graduated Project | `0x411561Fe78C567AF8F8C6f812bc94C66dD9e86dB` |
-| SXSR revenue Project | `0x24d21599235BFD1b823ae908409294771dc4B4A8` |
+| SXSN node-sale Project | `0x42E367BD0Ec6ace060d7C3ACC89CD7eb8794b03E` |
+| SXSG graduated Project | `0x124F5154c8428428777498A97404cC2DCC3B814c` |
+| SXSR revenue Project | `0x61d7FecBED6E34fbFB95BF0fB6E03D7Fe65657Bd` |
 | Tier version | `3` (`scale=1`, `economic=2`, `distribution=3`) |
 
-前后端必须同时使用此 manifest、由它生成的 integration config 和同一交付包内 ABI，不得混用其他部署的地址或类型绑定。索引器从区块 `11541453` 启动。
+前后端必须同时使用此 manifest、由它生成的 integration config 和同一交付包内 ABI，不得混用其他部署的地址或类型绑定。索引器从区块 `11542947` 启动。
 
 ## 2. Curve V2 显示与报价
 
@@ -79,13 +79,13 @@ CreateProjectParams(
 
 删除旧字段：`buyFeeRate`、`sellFeeRate`、`profitTaxRate`、`feeFloorBps`、`feePlatformBps`、`taxFloorBps`、`taxPlatformBps`。
 
-相对 `20260821`，该 16-field tuple 与 `createProject` selector 保持不变；但四个 split 字段语义已经变化。Platform 还新增 setter/getter/event，Project 治理允许列表也已变化，因此“只替换合约地址、不更新 ABI/治理配置”不能完成本次集成。
+相对紧邻上一版，该 16-field tuple、`createProject` selector 和完整 ABI schema 均不变；已接入上一版 ABI 的系统无需重新生成类型。仍必须替换全部合约地址与生成 config，并更新四个 split 字段的创建表单/后端校验语义；交付包 ABI 是一致性核对的权威副本。
 
 ### 3.2 表单规则
 
 - 读取 `tierEconomicPolicy(scaleTier)` 展示当前买/卖/盈利税率；fallback 3%/5%/20%，只读，不允许 issuer 编辑。
-- 读取 `tierDistributionPolicy(scaleTier)` 展示当前 floor/node/issuer/platform；fallback `6000/2000/1000/1000`，只读，不允许 issuer 编辑。
-- fee/tax 的 legacy node/issuer 字段仅作 acknowledgement：每组 `0/0` 接受当前 Tier policy；非零值必须与当前 Tier node/issuer 完全一致。
+- 读取 `tierDistributionPolicy(scaleTier)` 展示当前 floor/node/issuer/platform 默认值；floor/platform 只读，不允许 issuer 编辑。
+- fee/tax 的 node/issuer 可分别编辑：每组 `0/0` 使用当前 Tier 默认值；否则 node+issuer 必须等于 `3000`。fee 还需预检归一化 LP creator+platform 至少 10%；tax 只校验合计。
 - 管理员 policy 更新会递增 `scaleTierVersion`；提交前重新读 version，避免 `ScaleTierChanged`。
 - 严格校验 `nodeCount*nodePrice==30,000*stableUnit` 和 `1<=maxNodesPerAddress<=nodeCount`；Tier min/default/max 继续生效。
 
@@ -98,14 +98,14 @@ setTierEconomicPolicy(scaleTier,buyFeeRate,sellFeeRate,profitTaxRate)
 setTierDistributionPolicy(scaleTier,floorBps,nodeBps,issuerBps,platformBps)
 ```
 
-当前 `platformAdmin=0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92`。链上历史块 `eth_call` 负面证明显示 UserA 调用任一 setter 都返回 `Unauthorized (0x82b42900)`；创建调用中即使 issuer 同时持有 platformAdmin 身份，提交不匹配的 `1900/1100` acknowledgement 仍返回 `InvalidConfig (0x35be3ac8)`，不能覆盖 Tier policy。当前 version 依次为 scale `1`、economic `2`、distribution `3`。
+当前 `platformAdmin=0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92`。链上历史块 `eth_call` 负面证明显示 UserA 调用任一 setter 都返回 `Unauthorized (0x82b42900)`；创建调用提交 fee `1600/1500=3100` 返回 `InvalidConfig (0x35be3ac8)`。当前 version 依次为 scale `1`、economic `2`、distribution `3`。
 
 管理后台必须：
 
 - 显示“仅影响之后创建的新 Project”；
 - 提交前确认 Tier 已 enabled；
 - 使用 1e6 rate denominator 和 0.01% 步长；
-- distribution 使用 10000 bps 分母，四项精确合计 10000，并先在调用前预检毕业 LP 可派生；
+- distribution 使用 10000 bps 分母，要求 floor+platform=`7000`、node+issuer=`3000`，并先在调用前预检毕业 LP 可派生；
 - 索引 `TierEconomicPolicyUpdated`、`TierDistributionPolicyUpdated` 与 `ScaleTierVersionUpdated`；
 - 更新成功后刷新 Tier cache 和未提交创建页；
 - 不尝试批量改写存量 Project 的费率或分配。
@@ -182,7 +182,7 @@ sell 后可能因 CurveTable 分段方向舍入或 ratchet price tick 余数产�
 - Project：`FloorRatchet`、`FloorRatchetSkipped`、`RatchetThresholdUpdated`、`FloorPoolReconciled`、`FeePolicyUpdated`、`ProposalExecuted`、`LPFeeDistributed`；
 - Curve/Registry：finalization/registration commitments，以最终 ABI 为准。
 
-索引器从 manifest 的 `deploymentStartBlock=11541453` 起同步，不合并上一版 Project 事件。
+索引器从 manifest 的 `deploymentStartBlock=11542947` 起同步，不合并上一版 Project 事件。
 
 ## 11. VERIFIED LIVE 验收结果
 
@@ -191,7 +191,7 @@ sell 后可能因 CurveTable 分段方向舍入或 ratchet price tick 余数产�
 1. Node `20.20.2` 基线下全量 test/build/release check 通过。
 2. 新 513 点 CurveTable finalize/registered，manifest commitments 与生成器一致。
 3. 新 Rules/Project/Platform/Multisig/Adapter/Hook 部署完成。
-4. Tier v3 economic/distribution policy、创建 `0/0`/精确匹配/不匹配、fee/tax 同值初始化通过；非管理员 setter 与 issuer distribution override 负面证明通过。
+4. Tier v3 economic/distribution policy、SXSN 自选 fee `1500/1500` 与 tax `2500/500`、SXSG `0/0` 默认、SXSR 显式默认、3100 非法合计回滚均通过；非管理员 setter 负面证明通过。
 5. 真实 Project 的 `3482`、2% ratchet 配置、debt/full-supply invariants、完整 unpledge、sell reconciliation 的偿付证明/事件/提交态、无交易百分比上限、30k 节点与 maxNodes 验证通过；ratchet success/skip 强制边界由同一 source bundle 的本地合约测试通过，测试 Harness 不部署、不交付 ABI。
 6. 本 source bundle 的合约测试验证 param 4-9、1-3 拒绝、目标/派生 node 双重 20% 边界；10-12 原行为保持。
 7. SXSG 默认 LP 50/25/25、真实 AMM 双向 swap、第三方 LP add/remove、collect/distribute 和节点领取通过；协议 NFT 锁定、迁移后债务/临时 allowance 清零。

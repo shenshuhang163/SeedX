@@ -1,6 +1,6 @@
 # SeedX 合约 Sepolia Verified Handoff（2026-08-18）
 
-> **历史版本警告**：本文仅为 2026-08-18 Curve V1 Sepolia 发布的历史交付证据；其地址、hash、曲线参数、46 笔回执和旧 `verify:sepolia` 结论不得用于当前 Curve V2。当前 `VERIFIED LIVE` 发布的唯一对接口径是 [`SeedX_Curve_V2_Contract_Handoff_20260821.md`](SeedX_Curve_V2_Contract_Handoff_20260821.md) 与 [`deployments/sepolia.json`](../deployments/sepolia.json) 中的 `seedx_sepolia_20260822_d2e90b84` / source bundle `0xd2e90b847b9edeee7322eef2e9a84958ae14ff39e11b63acf00757328e5c067f`。
+> **历史版本警告**：本文仅为 2026-08-18 Curve V1 Sepolia 发布的历史交付证据；其地址、hash、曲线参数、46 笔回执和旧 `verify:sepolia` 结论不得用于当前 Curve V2。当前 `VERIFIED LIVE` 发布的唯一对接口径是 [`SeedX_Curve_V2_Contract_Handoff_20260821.md`](SeedX_Curve_V2_Contract_Handoff_20260821.md) 与 [`deployments/sepolia.json`](../deployments/sepolia.json) 中的 `seedx_sepolia_20260822_b833ddc6` / source bundle `0xb833ddc6cfc296fd432d2e4998a13720fdc31f579a6cf07e115fd5633b07fb44`。
 
 ## 状态与范围
 
