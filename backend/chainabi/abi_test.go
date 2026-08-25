@@ -2,7 +2,7 @@ package chainabi
 
 import "testing"
 
-func TestSeedX20260821ABIShape(t *testing.T) {
+func TestSeedX20260822ABIShape(t *testing.T) {
 	platform, err := Platform()
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +35,7 @@ func TestSeedX20260821ABIShape(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"tierEconomicPolicy", "setTierEconomicPolicy"} {
+	for _, name := range []string{"tierEconomicPolicy", "setTierEconomicPolicy", "tierDistributionPolicy", "setTierDistributionPolicy"} {
 		if _, ok := platform.Methods[name]; !ok {
 			t.Fatalf("platform method %s missing", name)
 		}
@@ -45,6 +45,9 @@ func TestSeedX20260821ABIShape(t *testing.T) {
 	}
 	if _, ok := platform.Events["ScaleTierVersionUpdated"]; !ok {
 		t.Fatal("ScaleTierVersionUpdated event missing")
+	}
+	if _, ok := platform.Events["TierDistributionPolicyUpdated"]; !ok {
+		t.Fatal("TierDistributionPolicyUpdated event missing")
 	}
 	for _, name := range []string{"curveRegistry", "trustedGraduationAdapter", "trustedGraduationAdapterCodeHash", "curveCodeHashByTier"} {
 		if _, ok := platform.Methods[name]; !ok {

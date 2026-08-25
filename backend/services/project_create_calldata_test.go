@@ -36,6 +36,10 @@ func TestBuildCreateProjectCalldataAcceptsDisabledAltToken(t *testing.T) {
 				NodePrice:          "300",
 				MaxNodesPerAddress: 25,
 				MinSingleBuy:       "1",
+				FeeNodeBps:         2003,
+				FeeIssuerBps:       997,
+				TaxNodeBps:         2000,
+				TaxIssuerBps:       1000,
 				AltTokenAddress:    tc.address,
 				AltTokenPerNode:    tc.amount,
 			}}
@@ -87,9 +91,9 @@ func TestBuildCreateProjectCalldataAcceptsDisabledAltToken(t *testing.T) {
 			if !ok || maxNodesPerAddress.String() != "25" {
 				t.Fatalf("maxNodesPerAddress = %v, want 25", maxNodesPerAddress)
 			}
-			for _, field := range []string{"FeeNodeBps", "FeeIssuerBps", "TaxNodeBps", "TaxIssuerBps"} {
-				if value := params.FieldByName(field).Uint(); value != 0 {
-					t.Fatalf("%s = %d, want 0 to select immutable contract defaults", field, value)
+			for field, want := range map[string]uint64{"FeeNodeBps": 2003, "FeeIssuerBps": 997, "TaxNodeBps": 2000, "TaxIssuerBps": 1000} {
+				if value := params.FieldByName(field).Uint(); value != want {
+					t.Fatalf("%s = %d, want %d", field, value, want)
 				}
 			}
 			maxCreationFee, ok := params.FieldByName("MaxCreationFee").Interface().(*big.Int)

@@ -178,6 +178,18 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 		return nil, errors.New("scaleTier must be an enabled on-chain bytes32 tier")
 	}
 	tier.TierName = canonicalScaleTierName(req.ScaleTier)
+	feeNodeBps, feeIssuerBps, err := resolveProjectCreationSplit(
+		req.FeeNodeBps, req.FeeIssuerBps, tier.FeeNodeBps, tier.FeeIssuerBps, tier.FeePlatformBps, true,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("invalid fee distribution: %w", err)
+	}
+	taxNodeBps, taxIssuerBps, err := resolveProjectCreationSplit(
+		req.TaxNodeBps, req.TaxIssuerBps, tier.TaxNodeBps, tier.TaxIssuerBps, tier.TaxPlatformBps, false,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("invalid tax distribution: %w", err)
+	}
 	nodeCount := req.NodeCount
 	if nodeCount == 0 {
 		nodeCount, _ = strconv.ParseInt(tier.DefaultNodeCount, 10, 64)
@@ -304,10 +316,11 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 			NodeCount: nodeCount, NodePrice: formatDecimalUnits(nodePrice, protocolStableDecimals()), MaxNodesPerAddress: req.MaxNodesPerAddress,
 			BuyFeeRatePPM: tier.BuyFeeRatePPM, SellFeeRatePPM: tier.SellFeeRatePPM, ProfitTaxRatePPM: tier.ProfitTaxRatePPM,
 			MinSingleBuy: formatDecimalUnits(minSingleBuy, protocolStableDecimals()),
-			FeeFloorBps:  tier.FeeFloorBps, FeeNodeBps: tier.FeeNodeBps, FeeIssuerBps: tier.FeeIssuerBps, FeePlatformBps: tier.FeePlatformBps,
-			TaxFloorBps: tier.TaxFloorBps, TaxNodeBps: tier.TaxNodeBps, TaxIssuerBps: tier.TaxIssuerBps, TaxPlatformBps: tier.TaxPlatformBps,
-			EconomicRatesMutable: false, FloorShareMutable: false, PlatformShareMutable: false,
-			AllowedGovernanceParamIDs: []int{5, 8, 10, 11, 12},
+			FeeFloorBps:  tier.FeeFloorBps, FeeNodeBps: feeNodeBps, FeeIssuerBps: feeIssuerBps, FeePlatformBps: tier.FeePlatformBps,
+			TaxFloorBps: tier.TaxFloorBps, TaxNodeBps: taxNodeBps, TaxIssuerBps: taxIssuerBps, TaxPlatformBps: tier.TaxPlatformBps,
+			EconomicRatesMutable: false, EconomicPolicyMutable: true, EconomicPolicyScope: "future_projects", FloorShareMutable: true, PlatformShareMutable: true,
+			DistributionPolicyMutable: true, DistributionPolicyScope: "future_projects",
+			AllowedGovernanceParamIDs: []int{4, 5, 6, 7, 8, 9, 10, 11, 12},
 			AltToken:                  altTokenSnapshot,
 		},
 		ScaleTierSnapshot: models.ScaleTierSnapshot{
@@ -325,8 +338,9 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 			BuyFeeRatePPM: tier.BuyFeeRatePPM, SellFeeRatePPM: tier.SellFeeRatePPM, ProfitTaxRatePPM: tier.ProfitTaxRatePPM,
 			FeeFloorBps: tier.FeeFloorBps, FeeNodeBps: tier.FeeNodeBps, FeeIssuerBps: tier.FeeIssuerBps, FeePlatformBps: tier.FeePlatformBps,
 			TaxFloorBps: tier.TaxFloorBps, TaxNodeBps: tier.TaxNodeBps, TaxIssuerBps: tier.TaxIssuerBps, TaxPlatformBps: tier.TaxPlatformBps,
-			EconomicRatesMutable: false, FloorShareMutable: false, PlatformShareMutable: false,
-			AllowedGovernanceParamIDs:   []int{5, 8, 10, 11, 12},
+			EconomicRatesMutable: false, EconomicPolicyMutable: true, EconomicPolicyScope: "future_projects", FloorShareMutable: true, PlatformShareMutable: true,
+			DistributionPolicyMutable: true, DistributionPolicyScope: "future_projects",
+			AllowedGovernanceParamIDs:   []int{4, 5, 6, 7, 8, 9, 10, 11, 12},
 			DependencyIntegrityVerified: tier.DependencyIntegrityVerified, IntegritySnapshotBlock: tier.IntegritySnapshotBlock, Enabled: tier.Enabled,
 		},
 		Projection: models.ProjectionSummary{
@@ -1163,9 +1177,53 @@ func validateGovernanceProposalValue(state models.OnChainProjectState, paramID u
 		return parsed, nil
 	}
 	switch paramID {
-	case 5, 8:
-		if newValue.Cmp(big.NewInt(3_000)) > 0 {
-			return errors.New("issuer share must be between 0 and 3000 bps; node share is derived as 3000 minus issuer share")
+	case 4, 5, 6, 7, 8, 9:
+		isTax := paramID >= 7
+		floorRaw, nodeRaw, issuerRaw, platformRaw := state.FeeFloorBps, state.FeeNodeBps, state.FeeIssuerBps, state.FeePlatformBps
+		if isTax {
+			floorRaw, nodeRaw, issuerRaw, platformRaw = state.TaxFloorBps, state.TaxNodeBps, state.TaxIssuerBps, state.TaxPlatformBps
+		}
+		floor, err := value(floorRaw, "floorBps")
+		if err != nil {
+			return err
+		}
+		oldNode, err := value(nodeRaw, "nodeBps")
+		if err != nil {
+			return err
+		}
+		issuer, err := value(issuerRaw, "issuerBps")
+		if err != nil {
+			return err
+		}
+		platform, err := value(platformRaw, "platformBps")
+		if err != nil {
+			return err
+		}
+		switch paramID {
+		case 4, 7:
+			floor = newValue
+		case 5, 8:
+			issuer = newValue
+		case 6, 9:
+			platform = newValue
+		}
+		fixed := new(big.Int).Add(new(big.Int).Add(new(big.Int).Set(floor), issuer), platform)
+		if fixed.Cmp(big.NewInt(10_000)) > 0 {
+			return errors.New("distribution floor, issuer and platform shares exceed 10000 bps")
+		}
+		derivedNode := new(big.Int).Sub(big.NewInt(10_000), fixed)
+		if !isTax {
+			nonFloor := new(big.Int).Add(new(big.Int).Add(new(big.Int).Set(derivedNode), issuer), platform)
+			if nonFloor.Sign() <= 0 {
+				return errors.New("fee distribution non-floor share must be positive")
+			}
+			lpNode := new(big.Int).Quo(new(big.Int).Mul(new(big.Int).Set(derivedNode), big.NewInt(10_000)), nonFloor)
+			if new(big.Int).Sub(big.NewInt(10_000), lpNode).Cmp(big.NewInt(1_000)) < 0 {
+				return errors.New("derived creator and platform LP share must total at least 1000 bps")
+			}
+		}
+		if err := validateGovernanceAdjustment(oldNode, derivedNode, big.NewInt(10_000)); err != nil {
+			return fmt.Errorf("derived node share adjustment exceeds contract limit: %w", err)
 		}
 	case 10, 11:
 		creator, err := value(state.LPFeeCreatorBps, "lpFeeCreatorBps")
@@ -1191,6 +1249,10 @@ func validateGovernanceProposalValue(state models.OnChainProjectState, paramID u
 		}
 	}
 
+	return validateGovernanceAdjustment(current, newValue, hardCap)
+}
+
+func validateGovernanceAdjustment(current, newValue, hardCap *big.Int) error {
 	maxChange := new(big.Int)
 	if current.Sign() == 0 {
 		maxChange.Quo(new(big.Int).Set(hardCap), big.NewInt(100))
@@ -1200,7 +1262,7 @@ func validateGovernanceProposalValue(state models.OnChainProjectState, paramID u
 	delta := new(big.Int).Sub(new(big.Int).Set(newValue), current)
 	delta.Abs(delta)
 	if delta.Cmp(maxChange) > 0 {
-		return fmt.Errorf("newValue adjustment exceeds contract limit: current=%s maxChange=%s", current.String(), maxChange.String())
+		return fmt.Errorf("current=%s maxChange=%s", current.String(), maxChange.String())
 	}
 	return nil
 }
@@ -1208,10 +1270,10 @@ func validateGovernanceProposalValue(state models.OnChainProjectState, paramID u
 func governanceParamIDsForState(state string) ([]uint8, []uint8) {
 	switch strings.ToLower(strings.TrimSpace(state)) {
 	case "trading":
-		allowed := []uint8{5, 8, 12}
+		allowed := []uint8{4, 5, 6, 7, 8, 9, 12}
 		return allowed, append([]uint8{}, allowed...)
 	case "graduated":
-		return []uint8{5, 8, 10, 11, 12}, []uint8{10, 11}
+		return []uint8{4, 5, 6, 7, 8, 9, 10, 11, 12}, []uint8{10, 11}
 	default:
 		return []uint8{}, []uint8{}
 	}
@@ -1230,10 +1292,18 @@ func governanceParamCurrentAndCap(state models.OnChainProjectState, paramID uint
 	var raw string
 	var capValue int64
 	switch paramID {
+	case 4:
+		raw, capValue = state.FeeFloorBps, 10_000
 	case 5:
-		raw, capValue = state.FeeIssuerBps, 3_000
+		raw, capValue = state.FeeIssuerBps, 10_000
+	case 6:
+		raw, capValue = state.FeePlatformBps, 10_000
+	case 7:
+		raw, capValue = state.TaxFloorBps, 10_000
 	case 8:
-		raw, capValue = state.TaxIssuerBps, 3_000
+		raw, capValue = state.TaxIssuerBps, 10_000
+	case 9:
+		raw, capValue = state.TaxPlatformBps, 10_000
 	case 10:
 		raw, capValue = state.LPFeeCreatorBps, 10_000
 	case 11:
@@ -1241,7 +1311,7 @@ func governanceParamCurrentAndCap(state models.OnChainProjectState, paramID uint
 	case 12:
 		raw, capValue = state.RatchetThresholdBps, 2_000
 	default:
-		return nil, nil, errors.New("paramId must be one of 5, 8, 10, 11, or 12")
+		return nil, nil, errors.New("paramId must be between 4 and 12")
 	}
 	current, ok := new(big.Int).SetString(strings.TrimSpace(raw), 10)
 	if !ok || current.Sign() < 0 {
@@ -1865,8 +1935,9 @@ func (s *ProjectService) getScaleTierSnapshot(scaleTier string) models.ScaleTier
 		BuyFeeRatePPM: cfg.BuyFeeRatePPM, SellFeeRatePPM: cfg.SellFeeRatePPM, ProfitTaxRatePPM: cfg.ProfitTaxRatePPM,
 		FeeFloorBps: cfg.FeeFloorBps, FeeNodeBps: cfg.FeeNodeBps, FeeIssuerBps: cfg.FeeIssuerBps, FeePlatformBps: cfg.FeePlatformBps,
 		TaxFloorBps: cfg.TaxFloorBps, TaxNodeBps: cfg.TaxNodeBps, TaxIssuerBps: cfg.TaxIssuerBps, TaxPlatformBps: cfg.TaxPlatformBps,
-		EconomicRatesMutable: false, FloorShareMutable: false, PlatformShareMutable: false,
-		AllowedGovernanceParamIDs:   []int{5, 8, 10, 11, 12},
+		EconomicRatesMutable: false, EconomicPolicyMutable: true, EconomicPolicyScope: "future_projects", FloorShareMutable: true, PlatformShareMutable: true,
+		DistributionPolicyMutable: true, DistributionPolicyScope: "future_projects",
+		AllowedGovernanceParamIDs:   []int{4, 5, 6, 7, 8, 9, 10, 11, 12},
 		DependencyIntegrityVerified: cfg.DependencyIntegrityVerified, IntegritySnapshotBlock: cfg.IntegritySnapshotBlock, Enabled: cfg.Enabled,
 	}
 }
@@ -1892,6 +1963,12 @@ func buildCreateProjectCalldata(req models.CreateTxParamsRequest, maxCreationFee
 	}
 	if maxCreationFee == nil || maxCreationFee.Sign() < 0 || expectedTierVersion == 0 || deadline == 0 {
 		return "", errors.New("invalid createProject chain guards")
+	}
+	if err := validateRawProjectCreationSplit(req.FeeNodeBps, req.FeeIssuerBps); err != nil {
+		return "", fmt.Errorf("invalid fee distribution: %w", err)
+	}
+	if err := validateRawProjectCreationSplit(req.TaxNodeBps, req.TaxIssuerBps); err != nil {
+		return "", fmt.Errorf("invalid tax distribution: %w", err)
 	}
 	nodePriceText := strings.TrimSpace(req.NodePrice)
 	if nodePriceText == "" {
@@ -1946,20 +2023,19 @@ func buildCreateProjectCalldata(req models.CreateTxParamsRequest, maxCreationFee
 	copy(scaleTierBytes[:], common.HexToHash(scaleTierHex).Bytes())
 
 	payload, err := parsedABI.Pack("createProject", createProjectABIParams{
-		TokenName:          strings.TrimSpace(req.TokenName),
-		TokenSymbol:        normalizeTokenSymbol(req.TokenSymbol),
-		ScaleTier:          scaleTierBytes,
-		NodeCount:          big.NewInt(req.NodeCount),
-		NodePrice:          nodePrice,
-		MaxNodesPerAddress: big.NewInt(req.MaxNodesPerAddress),
-		AltToken:           altToken,
-		AltTokenPerNode:    altTokenPerNode,
-		MinSingleBuy:       minBuy,
-		// 0/0 selects the contract's immutable 20% node / 10% issuer defaults.
-		FeeNodeBps:          0,
-		FeeIssuerBps:        0,
-		TaxNodeBps:          0,
-		TaxIssuerBps:        0,
+		TokenName:           strings.TrimSpace(req.TokenName),
+		TokenSymbol:         normalizeTokenSymbol(req.TokenSymbol),
+		ScaleTier:           scaleTierBytes,
+		NodeCount:           big.NewInt(req.NodeCount),
+		NodePrice:           nodePrice,
+		MaxNodesPerAddress:  big.NewInt(req.MaxNodesPerAddress),
+		AltToken:            altToken,
+		AltTokenPerNode:     altTokenPerNode,
+		MinSingleBuy:        minBuy,
+		FeeNodeBps:          req.FeeNodeBps,
+		FeeIssuerBps:        req.FeeIssuerBps,
+		TaxNodeBps:          req.TaxNodeBps,
+		TaxIssuerBps:        req.TaxIssuerBps,
 		MaxCreationFee:      new(big.Int).Set(maxCreationFee),
 		ExpectedTierVersion: expectedTierVersion,
 		Deadline:            new(big.Int).SetUint64(deadline),
@@ -1968,6 +2044,38 @@ func buildCreateProjectCalldata(req models.CreateTxParamsRequest, maxCreationFee
 		return "", err
 	}
 	return "0x" + common.Bytes2Hex(payload), nil
+}
+
+func validateRawProjectCreationSplit(nodeBps, issuerBps uint16) error {
+	if nodeBps == 0 && issuerBps == 0 {
+		return nil
+	}
+	if uint32(nodeBps)+uint32(issuerBps) != 3_000 {
+		return errors.New("nodeBps and issuerBps must both be 0 to use Tier defaults, or total 3000 bps")
+	}
+	return nil
+}
+
+func resolveProjectCreationSplit(nodeBps, issuerBps, defaultNodeBps, defaultIssuerBps, platformBps uint16, enforceLPSafety bool) (uint16, uint16, error) {
+	if nodeBps == 0 && issuerBps == 0 {
+		nodeBps, issuerBps = defaultNodeBps, defaultIssuerBps
+	} else if uint32(nodeBps)+uint32(issuerBps) != 3_000 {
+		return 0, 0, errors.New("nodeBps and issuerBps must both be 0 to use Tier defaults, or total 3000 bps")
+	}
+	if uint32(nodeBps)+uint32(issuerBps) != 3_000 {
+		return 0, 0, errors.New("resolved nodeBps and issuerBps must total 3000 bps")
+	}
+	if enforceLPSafety {
+		nonFloorBps := uint32(nodeBps) + uint32(issuerBps) + uint32(platformBps)
+		if nonFloorBps == 0 {
+			return 0, 0, errors.New("non-floor distribution must be positive")
+		}
+		lpNodeBps := uint32(nodeBps) * 10_000 / nonFloorBps
+		if 10_000-lpNodeBps < 1_000 {
+			return 0, 0, errors.New("derived creator and platform LP share must total at least 1000 bps")
+		}
+	}
+	return nodeBps, issuerBps, nil
 }
 
 func validateCommunityURL(raw, field string) error {

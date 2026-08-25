@@ -53,6 +53,10 @@ type ProjectPreviewRequest struct {
 	NodePrice          string `json:"nodePrice"`
 	MaxNodesPerAddress int64  `json:"maxNodesPerAddress"`
 	MinSingleBuy       string `json:"minSingleBuy"`
+	FeeNodeBps         uint16 `json:"feeNodeBps"`
+	FeeIssuerBps       uint16 `json:"feeIssuerBps"`
+	TaxNodeBps         uint16 `json:"taxNodeBps"`
+	TaxIssuerBps       uint16 `json:"taxIssuerBps"`
 	AltTokenAddress    string `json:"altTokenAddress"`
 	AltTokenPerNode    string `json:"altTokenPerNode"`
 }
@@ -104,8 +108,12 @@ type ScaleTierSnapshot struct {
 	TaxIssuerBps                 uint16 `json:"taxIssuerBps"`
 	TaxPlatformBps               uint16 `json:"taxPlatformBps"`
 	EconomicRatesMutable         bool   `json:"economicRatesMutable"`
+	EconomicPolicyMutable        bool   `json:"economicPolicyMutable"`
+	EconomicPolicyScope          string `json:"economicPolicyScope"`
 	FloorShareMutable            bool   `json:"floorShareMutable"`
 	PlatformShareMutable         bool   `json:"platformShareMutable"`
+	DistributionPolicyMutable    bool   `json:"distributionPolicyMutable"`
+	DistributionPolicyScope      string `json:"distributionPolicyScope"`
 	AllowedGovernanceParamIDs    []int  `json:"allowedGovernanceParamIds"`
 	DependencyIntegrityVerified  bool   `json:"dependencyIntegrityVerified"`
 	IntegritySnapshotBlock       uint64 `json:"integritySnapshotBlock"`
@@ -171,8 +179,12 @@ type NormalizedProjectConfig struct {
 	TaxIssuerBps              uint16                 `json:"taxIssuerBps"`
 	TaxPlatformBps            uint16                 `json:"taxPlatformBps"`
 	EconomicRatesMutable      bool                   `json:"economicRatesMutable"`
+	EconomicPolicyMutable     bool                   `json:"economicPolicyMutable"`
+	EconomicPolicyScope       string                 `json:"economicPolicyScope"`
 	FloorShareMutable         bool                   `json:"floorShareMutable"`
 	PlatformShareMutable      bool                   `json:"platformShareMutable"`
+	DistributionPolicyMutable bool                   `json:"distributionPolicyMutable"`
+	DistributionPolicyScope   string                 `json:"distributionPolicyScope"`
 	AllowedGovernanceParamIDs []int                  `json:"allowedGovernanceParamIds"`
 	AltToken                  AltTokenConfigSnapshot `json:"altToken"`
 }

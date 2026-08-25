@@ -95,6 +95,17 @@ type SeedXDeployment struct {
 			DefaultNodeBps   uint16 `json:"defaultNodeBps"`
 			DefaultIssuerBps uint16 `json:"defaultIssuerBps"`
 		} `json:"economicPolicy"`
+		DistributionPolicy struct {
+			FloorBps    uint16 `json:"floorBps"`
+			NodeBps     uint16 `json:"nodeBps"`
+			IssuerBps   uint16 `json:"issuerBps"`
+			PlatformBps uint16 `json:"platformBps"`
+		} `json:"distributionPolicy"`
+		TierVersions struct {
+			ScaleTier          uint64 `json:"scaleTier"`
+			EconomicPolicy     uint64 `json:"economicPolicy"`
+			DistributionPolicy uint64 `json:"distributionPolicy"`
+		} `json:"tierVersions"`
 		FOpen              string `json:"fOpen"`
 		NodeCount          uint64 `json:"nodeCount"`
 		NodePrice          string `json:"nodePrice"`

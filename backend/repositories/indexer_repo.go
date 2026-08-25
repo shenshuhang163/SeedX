@@ -404,15 +404,34 @@ func (r *IndexerRepository) UpsertProjectFromCreatedEvent(event models.IndexedCh
 	if payload.ProjectAddress == "" {
 		payload.ProjectAddress = event.ProjectAddress
 	}
-	resolveSplit := func(node, issuer uint16) (uint16, uint16) {
-		if node == 0 && issuer == 0 {
-			return 2_000, 1_000
-		}
-		return node, issuer
+	feeFloorBps, feeNodeBps, feeIssuerBps, feePlatformBps := uint16(6_000), uint16(2_000), uint16(1_000), uint16(1_000)
+	var buyFeeRatePPM, sellFeeRatePPM, profitTaxRatePPM uint64 = 30_000, 50_000, 200_000
+	queryErr := r.store.DB().QueryRow(`
+		SELECT buy_fee_rate_ppm, sell_fee_rate_ppm, profit_tax_rate_ppm,
+			distribution_floor_bps, distribution_node_bps, distribution_issuer_bps, distribution_platform_bps
+		FROM scale_tier_configs
+		WHERE tier_id = ? AND effective_block <= ?
+		ORDER BY version DESC, effective_block DESC LIMIT 1
+	`, strings.ToLower(payload.ScaleTier), event.BlockNumber).Scan(
+		&buyFeeRatePPM, &sellFeeRatePPM, &profitTaxRatePPM,
+		&feeFloorBps, &feeNodeBps, &feeIssuerBps, &feePlatformBps,
+	)
+	if queryErr != nil && !errors.Is(queryErr, sql.ErrNoRows) {
+		return fmt.Errorf("resolve project tier policies: %w", queryErr)
 	}
-	feeNodeBps, feeIssuerBps := resolveSplit(payload.CreateParams.FeeNodeBps, payload.CreateParams.FeeIssuerBps)
-	taxNodeBps, taxIssuerBps := resolveSplit(payload.CreateParams.TaxNodeBps, payload.CreateParams.TaxIssuerBps)
-	_, err := r.store.DB().Exec(`
+	effectiveFeeNodeBps, effectiveFeeIssuerBps, err := resolveIndexedProjectSplit(
+		payload.CreateParams.FeeNodeBps, payload.CreateParams.FeeIssuerBps, feeNodeBps, feeIssuerBps,
+	)
+	if err != nil {
+		return fmt.Errorf("resolve ProjectCreated fee distribution: %w", err)
+	}
+	effectiveTaxNodeBps, effectiveTaxIssuerBps, err := resolveIndexedProjectSplit(
+		payload.CreateParams.TaxNodeBps, payload.CreateParams.TaxIssuerBps, feeNodeBps, feeIssuerBps,
+	)
+	if err != nil {
+		return fmt.Errorf("resolve ProjectCreated tax distribution: %w", err)
+	}
+	_, err = r.store.DB().Exec(`
 		INSERT INTO projects (
 			project_address, protocol_version, token_name, token_symbol, issuer_address, scale_tier, state,
 			platform_payout_addr, alt_token_address, alt_token_per_node_wei,
@@ -439,18 +458,32 @@ func (r *IndexerRepository) UpsertProjectFromCreatedEvent(event models.IndexedCh
 			created_tx_hash = COALESCE(created_tx_hash, VALUES(created_tx_hash)),
 			created_block = COALESCE(created_block, VALUES(created_block)),
 			updated_at = CURRENT_TIMESTAMP(3)
-	`, strings.ToLower(payload.ProjectAddress), web.AppConfig.DefaultString("protocol_version", "seedx_sepolia_20260821_22d71686"), payload.TokenName, strings.ToUpper(payload.TokenSymbol),
+	`, strings.ToLower(payload.ProjectAddress), web.AppConfig.DefaultString("protocol_version", "seedx_sepolia_20260822_b833ddc6"), payload.TokenName, strings.ToUpper(payload.TokenSymbol),
 		strings.ToLower(payload.Issuer), payload.ScaleTier, nullableAddress(payload.CreateParams.AltToken), defaultStringRepo(payload.CreateParams.AltTokenPerNode, "0"),
 		defaultStringRepo(payload.CreateParams.NodeCount, "0"), decimalFromStableString(payload.CreateParams.NodePrice), defaultStringRepo(payload.CreateParams.MaxNodesPerAddress, "0"),
-		"0.030000", "0.050000", "0.200000",
-		6_000, feeNodeBps, feeIssuerBps, 1_000,
-		6_000, taxNodeBps, taxIssuerBps, 1_000,
+		formatPPMRate(buyFeeRatePPM), formatPPMRate(sellFeeRatePPM), formatPPMRate(profitTaxRatePPM),
+		feeFloorBps, effectiveFeeNodeBps, effectiveFeeIssuerBps, feePlatformBps,
+		feeFloorBps, effectiveTaxNodeBps, effectiveTaxIssuerBps, feePlatformBps,
 		decimalFromStableString(payload.CreateParams.MinSingleBuy),
 		event.TxHash, event.BlockNumber, event.BlockTime)
 	if err != nil {
 		return fmt.Errorf("upsert project from ProjectCreated: %w", err)
 	}
 	return r.applyPendingProjectMetadata(strings.ToLower(payload.ProjectAddress), strings.ToLower(payload.Issuer), strings.ToUpper(payload.TokenSymbol), event.TxHash)
+}
+
+func resolveIndexedProjectSplit(nodeBps, issuerBps, defaultNodeBps, defaultIssuerBps uint16) (uint16, uint16, error) {
+	if nodeBps == 0 && issuerBps == 0 {
+		return defaultNodeBps, defaultIssuerBps, nil
+	}
+	if uint32(nodeBps)+uint32(issuerBps) != 3_000 {
+		return 0, 0, errors.New("node and issuer shares must total 3000 bps")
+	}
+	return nodeBps, issuerBps, nil
+}
+
+func formatPPMRate(value uint64) string {
+	return fmt.Sprintf("%d.%06d", value/1_000_000, value%1_000_000)
 }
 
 func (r *IndexerRepository) applyPendingProjectMetadata(projectAddress string, issuerAddress string, tokenSymbol string, txHash string) error {
@@ -986,6 +1019,8 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		return r.applyScaleTierVersionFromEvent(event)
 	case "TierEconomicPolicyUpdated":
 		return r.insertTierEconomicPolicyAudit(event)
+	case "TierDistributionPolicyUpdated":
+		return r.insertTierDistributionPolicyAudit(event)
 	case "CreationFeeUpdated":
 		return r.insertChainConfigAudit(event, "creation_fee")
 	case "TransactionSubmitted", "TransactionApproved", "TransactionExecuted":
@@ -2374,6 +2409,10 @@ func (r *IndexerRepository) upsertScaleTierFromEvent(event models.IndexedChainEv
 	if err != nil || version == 0 {
 		return errors.New("ScaleTierUpdated missing matching chain version")
 	}
+	buyFeeRate, sellFeeRate, profitTaxRate, floorBps, nodeBps, issuerBps, platformBps, err := r.latestTierPolicies(tierID)
+	if err != nil {
+		return err
+	}
 	tierName := tierID
 	switch tierID {
 	case "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854":
@@ -2431,7 +2470,32 @@ func (r *IndexerRepository) upsertScaleTierFromEvent(event models.IndexedChainEv
 		boolFromPayload(event.RawJSON, "curveFactoryCreated"), boolFromPayload(event.RawJSON, "curveRegistered"), boolFromPayload(event.RawJSON, "curveProductionTable"),
 		boolFromPayload(event.RawJSON, "dependencyIntegrityVerified"), event.BlockNumber, boolFromPayload(event.RawJSON, "enabled"),
 		version, event.BlockNumber, strings.ToLower(event.TxHash), event.LogIndex, event.BlockTime)
+	if err != nil {
+		return err
+	}
+	_, err = r.store.DB().Exec(`
+		UPDATE scale_tier_configs
+		SET buy_fee_rate_ppm = ?, sell_fee_rate_ppm = ?, profit_tax_rate_ppm = ?,
+			distribution_floor_bps = ?, distribution_node_bps = ?,
+			distribution_issuer_bps = ?, distribution_platform_bps = ?
+		WHERE tier_id = ? AND version = ?
+	`, buyFeeRate, sellFeeRate, profitTaxRate, floorBps, nodeBps, issuerBps, platformBps, tierID, version)
 	return err
+}
+
+func (r *IndexerRepository) latestTierPolicies(tierID string) (string, string, string, string, string, string, string, error) {
+	values := []string{"30000", "50000", "200000", "6000", "2000", "1000", "1000"}
+	err := r.store.DB().QueryRow(`
+		SELECT CAST(buy_fee_rate_ppm AS CHAR), CAST(sell_fee_rate_ppm AS CHAR),
+			CAST(profit_tax_rate_ppm AS CHAR), CAST(distribution_floor_bps AS CHAR),
+			CAST(distribution_node_bps AS CHAR), CAST(distribution_issuer_bps AS CHAR),
+			CAST(distribution_platform_bps AS CHAR)
+		FROM scale_tier_configs WHERE tier_id = ? ORDER BY version DESC LIMIT 1
+	`, tierID).Scan(&values[0], &values[1], &values[2], &values[3], &values[4], &values[5], &values[6])
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return values[0], values[1], values[2], values[3], values[4], values[5], values[6], err
 }
 
 func (r *IndexerRepository) applyScaleTierVersionFromEvent(event models.IndexedChainEvent) error {
@@ -2507,6 +2571,8 @@ func (r *IndexerRepository) insertTierEconomicPolicyAudit(event models.IndexedCh
 			tier_id, tier_name, curve_table_address, graduation_adapter, f_open,
 			min_node_count, default_node_count, max_node_count,
 			min_node_price, default_node_price, max_node_price,
+			buy_fee_rate_ppm, sell_fee_rate_ppm, profit_tax_rate_ppm,
+			distribution_floor_bps, distribution_node_bps, distribution_issuer_bps, distribution_platform_bps,
 			node_sale_duration, node_vesting_cliff_duration, node_vesting_total_duration,
 			governance_voting_period, governance_timelock, graduation_min_trading_duration,
 			graduation_notice, graduation_volume_window, curve_params_hash, curve_points_hash,
@@ -2517,6 +2583,8 @@ func (r *IndexerRepository) insertTierEconomicPolicyAudit(event models.IndexedCh
 		SELECT tier_id, tier_name, curve_table_address, graduation_adapter, f_open,
 			min_node_count, default_node_count, max_node_count,
 			min_node_price, default_node_price, max_node_price,
+			buy_fee_rate_ppm, sell_fee_rate_ppm, profit_tax_rate_ppm,
+			distribution_floor_bps, distribution_node_bps, distribution_issuer_bps, distribution_platform_bps,
 			node_sale_duration, node_vesting_cliff_duration, node_vesting_total_duration,
 			governance_voting_period, governance_timelock, graduation_min_trading_duration,
 			graduation_notice, graduation_volume_window, curve_params_hash, curve_points_hash,
@@ -2548,6 +2616,84 @@ func (r *IndexerRepository) insertTierEconomicPolicyAudit(event models.IndexedCh
 		}
 		if exists == 0 {
 			return errors.New("TierEconomicPolicyUpdated has no prior ScaleTierUpdated projection")
+		}
+	}
+	_, err = r.store.DB().Exec(`
+		UPDATE scale_tier_configs
+		SET buy_fee_rate_ppm = ?, sell_fee_rate_ppm = ?, profit_tax_rate_ppm = ?
+		WHERE tier_id = ? AND version = ?
+	`, stringFromPayload(event.RawJSON, "buyFeeRate"), stringFromPayload(event.RawJSON, "sellFeeRate"), stringFromPayload(event.RawJSON, "profitTaxRate"), tierID, version)
+	return err
+}
+
+func (r *IndexerRepository) insertTierDistributionPolicyAudit(event models.IndexedChainEvent) error {
+	tierID := strings.ToLower(stringFromPayload(event.RawJSON, "scaleTier"))
+	versionText := stringFromPayload(event.RawJSON, "version")
+	version, parseErr := strconv.ParseUint(versionText, 10, 64)
+	floorBps := stringFromPayload(event.RawJSON, "floorBps")
+	nodeBps := stringFromPayload(event.RawJSON, "nodeBps")
+	issuerBps := stringFromPayload(event.RawJSON, "issuerBps")
+	platformBps := stringFromPayload(event.RawJSON, "platformBps")
+	if tierID == "" || parseErr != nil || version == 0 || floorBps == "" || nodeBps == "" || issuerBps == "" || platformBps == "" {
+		return errors.New("TierDistributionPolicyUpdated has invalid payload")
+	}
+	value, err := json.Marshal(map[string]string{
+		"scaleTier": tierID, "floorBps": floorBps, "nodeBps": nodeBps,
+		"issuerBps": issuerBps, "platformBps": platformBps, "version": versionText,
+	})
+	if err != nil {
+		return err
+	}
+	if _, err = r.store.DB().Exec(`
+		INSERT INTO config_audit_logs (param_key, old_value, new_value, operator_address, source, tx_hash, log_index)
+		VALUES ('tier_distribution_policy', NULL, ?, ?, 'chain-indexer', ?, ?)
+		ON DUPLICATE KEY UPDATE new_value = VALUES(new_value), operator_address = VALUES(operator_address)
+	`, string(value), strings.ToLower(event.ContractAddress), strings.ToLower(event.TxHash), event.LogIndex); err != nil {
+		return err
+	}
+
+	result, err := r.store.DB().Exec(`
+		INSERT INTO scale_tier_configs (
+			tier_id, tier_name, curve_table_address, graduation_adapter, f_open,
+			min_node_count, default_node_count, max_node_count, min_node_price, default_node_price, max_node_price,
+			buy_fee_rate_ppm, sell_fee_rate_ppm, profit_tax_rate_ppm,
+			distribution_floor_bps, distribution_node_bps, distribution_issuer_bps, distribution_platform_bps,
+			node_sale_duration, node_vesting_cliff_duration, node_vesting_total_duration,
+			governance_voting_period, governance_timelock, graduation_min_trading_duration,
+			graduation_notice, graduation_volume_window, curve_params_hash, curve_points_hash,
+			curve_code_hash, curve_runtime_code_hash, curve_factory_created, curve_registered,
+			curve_production_table, dependency_integrity_verified, integrity_snapshot_block,
+			enabled, version, effective_block, tx_hash, log_index, effective_at, created_by
+		)
+		SELECT tier_id, tier_name, curve_table_address, graduation_adapter, f_open,
+			min_node_count, default_node_count, max_node_count, min_node_price, default_node_price, max_node_price,
+			buy_fee_rate_ppm, sell_fee_rate_ppm, profit_tax_rate_ppm, ?, ?, ?, ?,
+			node_sale_duration, node_vesting_cliff_duration, node_vesting_total_duration,
+			governance_voting_period, governance_timelock, graduation_min_trading_duration,
+			graduation_notice, graduation_volume_window, curve_params_hash, curve_points_hash,
+			curve_code_hash, curve_runtime_code_hash, curve_factory_created, curve_registered,
+			curve_production_table, dependency_integrity_verified, integrity_snapshot_block,
+			enabled, ?, ?, ?, ?, ?, 'chain-indexer'
+		FROM scale_tier_configs WHERE tier_id = ? ORDER BY version DESC LIMIT 1
+		ON DUPLICATE KEY UPDATE distribution_floor_bps = VALUES(distribution_floor_bps),
+			distribution_node_bps = VALUES(distribution_node_bps), distribution_issuer_bps = VALUES(distribution_issuer_bps),
+			distribution_platform_bps = VALUES(distribution_platform_bps), effective_block = VALUES(effective_block),
+			tx_hash = VALUES(tx_hash), log_index = VALUES(log_index), effective_at = VALUES(effective_at)
+	`, floorBps, nodeBps, issuerBps, platformBps, version, event.BlockNumber, strings.ToLower(event.TxHash), event.LogIndex, event.BlockTime, tierID)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		var exists int
+		if err := r.store.DB().QueryRow(`SELECT COUNT(1) FROM scale_tier_configs WHERE tier_id = ? AND version = ?`, tierID, version).Scan(&exists); err != nil {
+			return err
+		}
+		if exists == 0 {
+			return errors.New("TierDistributionPolicyUpdated has no prior tier projection")
 		}
 	}
 	return nil
@@ -2731,8 +2877,8 @@ func (r *IndexerRepository) applyExecutedGovernancePolicy(event models.IndexedCh
 	newValue := defaultStringRepo(stringFromPayload(event.RawJSON, "newValue"), "0")
 	project := strings.ToLower(event.ProjectAddress)
 	switch paramID {
-	case 1, 2, 3, 4, 6, 7, 9:
-		return fmt.Errorf("unsupported governance paramId %d for the 20260821 protocol", paramID)
+	case 1, 2, 3:
+		return fmt.Errorf("unsupported governance paramId %d for the 20260822 protocol", paramID)
 	}
 	var feeFloor, feeIssuer, feePlatform, taxFloor, taxIssuer, taxPlatform, lpCreator, lpPlatform uint64
 	if err := r.store.DB().QueryRow(`
@@ -2743,10 +2889,18 @@ func (r *IndexerRepository) applyExecutedGovernancePolicy(event models.IndexedCh
 	}
 	value, _ := strconv.ParseUint(newValue, 10, 64)
 	switch paramID {
+	case 4:
+		feeFloor = value
 	case 5:
 		feeIssuer = value
+	case 6:
+		feePlatform = value
+	case 7:
+		taxFloor = value
 	case 8:
 		taxIssuer = value
+	case 9:
+		taxPlatform = value
 	case 10:
 		lpCreator = value
 	case 11:
@@ -2757,8 +2911,11 @@ func (r *IndexerRepository) applyExecutedGovernancePolicy(event models.IndexedCh
 	default:
 		return nil
 	}
-	feeNode := uint64(3000) - feeIssuer
-	taxNode := uint64(3000) - taxIssuer
+	if feeFloor+feeIssuer+feePlatform > 10000 || taxFloor+taxIssuer+taxPlatform > 10000 || lpCreator+lpPlatform > 10000 {
+		return errors.New("executed governance policy produced an invalid distribution split")
+	}
+	feeNode := uint64(10000) - feeFloor - feeIssuer - feePlatform
+	taxNode := uint64(10000) - taxFloor - taxIssuer - taxPlatform
 	lpNode := uint64(10000) - lpCreator - lpPlatform
 	_, err := r.store.DB().Exec(`
 		UPDATE projects SET fee_floor_bps = ?, fee_node_bps = ?, fee_issuer_bps = ?, fee_platform_bps = ?,

@@ -497,10 +497,9 @@ func (r *RPCProjectChainReader) readUserPositionAtBlock(projectAddress string, u
 	if values := views["stableToken"]; len(values) > 0 {
 		stableTokenDecimals = r.readTokenDecimals(ctx, valueAsAddress(values[0]), new(big.Int).SetUint64(blockNumber))
 	}
-	progress := "0.000000"
-	if totalLocked.Sign() > 0 {
-		progress = formatPercentRatio(claimed, totalLocked, 6)
-	}
+	// `claimed` only tracks tokens already transferred to the wallet. Include
+	// claimableUnlocked so the progress reflects vesting before the user claims.
+	progress := nodeReleaseProgressPercent(totalLocked, claimed, claimableUnlocked)
 	return &models.UserPosition{
 		Address: userAddress, TokenBalance: formatWeiDecimal(mustRead("balanceOf"), 18, 18), ZeroCostBalance: formatWeiDecimal(mustRead("zeroCostBalance"), 18, 18),
 		CostBasisStable: formatWeiDecimal(mustRead("costBasis"), int(stableTokenDecimals), int(stableTokenDecimals)), NodeTokenAmount: formatWeiDecimal(unreleased, 18, 18),
@@ -517,6 +516,24 @@ func (r *RPCProjectChainReader) readUserPositionAtBlock(projectAddress string, u
 		NodeCostBasisClaimed: formatWeiDecimal(mustRead("nodeCostBasisClaimed"), int(stableTokenDecimals), int(stableTokenDecimals)),
 		Points:               "0",
 	}, nil
+}
+
+func nodeReleaseProgressPercent(totalLocked, claimed, claimableUnlocked *big.Int) string {
+	if totalLocked == nil || totalLocked.Sign() <= 0 {
+		return "0.000000"
+	}
+	vested := new(big.Int)
+	if claimed != nil {
+		vested.Set(claimed)
+	}
+	if claimableUnlocked != nil {
+		vested.Add(vested, claimableUnlocked)
+	}
+	// A defensive cap keeps a malformed upstream response from exposing >100%.
+	if vested.Cmp(totalLocked) > 0 {
+		vested.Set(totalLocked)
+	}
+	return formatPercentRatio(vested, totalLocked, 6)
 }
 
 func effectiveNodeLockStart(nodeLockStart *big.Int, presaleNode bool, presaleLockStart *big.Int) *big.Int {

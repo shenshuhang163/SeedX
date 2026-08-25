@@ -161,3 +161,113 @@ func (s *AdminService) BuildCreationFeeTxParams(userAddress string, req models.C
 		NestedTarget: platform, NestedCalldata: "0x" + common.Bytes2Hex(inner), SnapshotBlock: currentRPCBlock(), Preflight: preflight,
 	}, nil
 }
+
+func (s *AdminService) BuildTierEconomicPolicyTxParams(userAddress string, req models.TierEconomicPolicyTxParamsRequest) (*models.PlatformTxParamsResponse, error) {
+	deployment, err := loadCanonicalDeployment()
+	if err != nil {
+		return nil, err
+	}
+	userAddress = strings.ToLower(strings.TrimSpace(userAddress))
+	expectedCaller := strings.ToLower(deployment.Roles.PlatformAdmin)
+	if !strings.EqualFold(userAddress, expectedCaller) {
+		return nil, errors.New("authenticated wallet is not platformAdmin")
+	}
+	if !regexp.MustCompile(`^0x[0-9a-fA-F]{64}$`).MatchString(req.ScaleTier) || common.HexToHash(req.ScaleTier) == (common.Hash{}) {
+		return nil, errors.New("invalid scaleTier")
+	}
+	if err := validateTierEconomicPolicyValues(req.BuyFeeRatePpm, req.SellFeeRatePpm, req.ProfitTaxRatePpm); err != nil {
+		return nil, err
+	}
+	ab, err := chainabi.Platform()
+	if err != nil {
+		return nil, err
+	}
+	var tierID [32]byte
+	copy(tierID[:], common.HexToHash(req.ScaleTier).Bytes())
+	data, err := ab.Pack("setTierEconomicPolicy", tierID, new(big.Int).SetUint64(req.BuyFeeRatePpm), new(big.Int).SetUint64(req.SellFeeRatePpm), new(big.Int).SetUint64(req.ProfitTaxRatePpm))
+	if err != nil {
+		return nil, err
+	}
+	target := strings.ToLower(deployment.Contracts.SeedXPlatform)
+	calldata := "0x" + common.Bytes2Hex(data)
+	preflight, err := evaluateTxPreflight(userAddress, target, calldata, false, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &models.PlatformTxParamsResponse{
+		Target: target, Method: "setTierEconomicPolicy", Value: "0", ChainID: chainID(), Calldata: calldata,
+		Args: map[string]string{
+			"scaleTier": strings.ToLower(req.ScaleTier), "buyFeeRatePpm": strconv.FormatUint(req.BuyFeeRatePpm, 10),
+			"sellFeeRatePpm": strconv.FormatUint(req.SellFeeRatePpm, 10), "profitTaxRatePpm": strconv.FormatUint(req.ProfitTaxRatePpm, 10),
+			"scope": "future_projects",
+		},
+		ExpectedCaller: expectedCaller, SnapshotBlock: currentRPCBlock(), Preflight: preflight,
+	}, nil
+}
+
+func validateTierEconomicPolicyValues(buyFeeRatePpm, sellFeeRatePpm, profitTaxRatePpm uint64) error {
+	if buyFeeRatePpm < 100 || buyFeeRatePpm > 50_000 || buyFeeRatePpm%100 != 0 ||
+		sellFeeRatePpm < 100 || sellFeeRatePpm > 50_000 || sellFeeRatePpm%100 != 0 ||
+		profitTaxRatePpm > 300_000 || profitTaxRatePpm%100 != 0 {
+		return errors.New("economic policy violates contract bounds: buy/sell must be 100-50000 ppm and profit tax 0-300000 ppm, all in steps of 100")
+	}
+	return nil
+}
+
+func (s *AdminService) BuildTierDistributionPolicyTxParams(userAddress string, req models.TierDistributionPolicyTxParamsRequest) (*models.PlatformTxParamsResponse, error) {
+	deployment, err := loadCanonicalDeployment()
+	if err != nil {
+		return nil, err
+	}
+	userAddress = strings.ToLower(strings.TrimSpace(userAddress))
+	expectedCaller := strings.ToLower(deployment.Roles.PlatformAdmin)
+	if !strings.EqualFold(userAddress, expectedCaller) {
+		return nil, errors.New("authenticated wallet is not platformAdmin")
+	}
+	if !regexp.MustCompile(`^0x[0-9a-fA-F]{64}$`).MatchString(req.ScaleTier) || common.HexToHash(req.ScaleTier) == (common.Hash{}) {
+		return nil, errors.New("invalid scaleTier")
+	}
+	if err := validateTierDistributionPolicyValues(req.FloorBps, req.NodeBps, req.IssuerBps, req.PlatformBps); err != nil {
+		return nil, err
+	}
+	ab, err := chainabi.Platform()
+	if err != nil {
+		return nil, err
+	}
+	var tierID [32]byte
+	copy(tierID[:], common.HexToHash(req.ScaleTier).Bytes())
+	data, err := ab.Pack("setTierDistributionPolicy", tierID, req.FloorBps, req.NodeBps, req.IssuerBps, req.PlatformBps)
+	if err != nil {
+		return nil, err
+	}
+	target := strings.ToLower(deployment.Contracts.SeedXPlatform)
+	calldata := "0x" + common.Bytes2Hex(data)
+	preflight, err := evaluateTxPreflight(userAddress, target, calldata, false, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &models.PlatformTxParamsResponse{
+		Target: target, Method: "setTierDistributionPolicy", Value: "0", ChainID: chainID(), Calldata: calldata,
+		Args: map[string]string{
+			"scaleTier": strings.ToLower(req.ScaleTier), "floorBps": strconv.FormatUint(uint64(req.FloorBps), 10),
+			"nodeBps": strconv.FormatUint(uint64(req.NodeBps), 10), "issuerBps": strconv.FormatUint(uint64(req.IssuerBps), 10),
+			"platformBps": strconv.FormatUint(uint64(req.PlatformBps), 10), "scope": "future_projects",
+		},
+		ExpectedCaller: expectedCaller, SnapshotBlock: currentRPCBlock(), Preflight: preflight,
+	}, nil
+}
+
+func validateTierDistributionPolicyValues(floorBps, nodeBps, issuerBps, platformBps uint16) error {
+	if uint32(floorBps)+uint32(platformBps) != 7_000 {
+		return errors.New("floorBps and platformBps must total 7000 bps")
+	}
+	if uint32(nodeBps)+uint32(issuerBps) != 3_000 {
+		return errors.New("nodeBps and issuerBps must total 3000 bps")
+	}
+	nonFloor := uint32(nodeBps) + uint32(issuerBps) + uint32(platformBps)
+	lpNodeBps := uint32(nodeBps) * 10_000 / nonFloor
+	if 10_000-lpNodeBps < 1_000 {
+		return errors.New("derived creator and platform LP share must total at least 1000 bps")
+	}
+	return nil
+}

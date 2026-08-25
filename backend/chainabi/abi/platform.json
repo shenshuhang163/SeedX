@@ -429,6 +429,49 @@
       },
       {
         "indexed": false,
+        "internalType": "uint16",
+        "name": "floorBps",
+        "type": "uint16"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint16",
+        "name": "nodeBps",
+        "type": "uint16"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint16",
+        "name": "issuerBps",
+        "type": "uint16"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint16",
+        "name": "platformBps",
+        "type": "uint16"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint64",
+        "name": "version",
+        "type": "uint64"
+      }
+    ],
+    "name": "TierDistributionPolicyUpdated",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "bytes32",
+        "name": "scaleTier",
+        "type": "bytes32"
+      },
+      {
+        "indexed": false,
         "internalType": "uint256",
         "name": "buyFeeRate",
         "type": "uint256"
@@ -1140,6 +1183,39 @@
         "type": "bytes32"
       },
       {
+        "internalType": "uint16",
+        "name": "floorBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "nodeBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "issuerBps",
+        "type": "uint16"
+      },
+      {
+        "internalType": "uint16",
+        "name": "platformBps",
+        "type": "uint16"
+      }
+    ],
+    "name": "setTierDistributionPolicy",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "scaleTier",
+        "type": "bytes32"
+      },
+      {
         "internalType": "uint256",
         "name": "buyFeeRate",
         "type": "uint256"
@@ -1194,6 +1270,47 @@
         "internalType": "uint256",
         "name": "",
         "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "scaleTier",
+        "type": "bytes32"
+      }
+    ],
+    "name": "tierDistributionPolicy",
+    "outputs": [
+      {
+        "components": [
+          {
+            "internalType": "uint16",
+            "name": "floorBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "nodeBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "issuerBps",
+            "type": "uint16"
+          },
+          {
+            "internalType": "uint16",
+            "name": "platformBps",
+            "type": "uint16"
+          }
+        ],
+        "internalType": "struct SeedXPlatform.TierDistributionPolicy",
+        "name": "policy",
+        "type": "tuple"
       }
     ],
     "stateMutability": "view",

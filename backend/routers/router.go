@@ -47,6 +47,8 @@ func Init() {
 	web.Router("/api/admin/configs", &controllers.AdminController{}, "get:ListConfigs;post:UpsertConfig")
 	web.Router("/api/admin/platform", &controllers.AdminController{}, "get:ChainPlatformConfig")
 	web.Router("/api/admin/platform/scale-tier-tx-params", &controllers.AdminController{}, "post:ScaleTierTxParams")
+	web.Router("/api/admin/platform/tier-economic-policy-tx-params", &controllers.AdminController{}, "post:TierEconomicPolicyTxParams")
+	web.Router("/api/admin/platform/tier-distribution-policy-tx-params", &controllers.AdminController{}, "post:TierDistributionPolicyTxParams")
 	web.Router("/api/admin/platform/creation-fee-tx-params", &controllers.AdminController{}, "post:CreationFeeTxParams")
 	web.Router("/api/admin/diagnostics", &controllers.AdminController{}, "get:Diagnostics")
 	web.Router("/api/admin/multisig", &controllers.AdminController{}, "get:Multisig")

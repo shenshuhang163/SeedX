@@ -31,6 +31,13 @@ type tierEconomicPolicyABI struct {
 	ProfitTaxRate *big.Int
 }
 
+type tierDistributionPolicyABI struct {
+	FloorBps    uint16
+	NodeBps     uint16
+	IssuerBps   uint16
+	PlatformBps uint16
+}
+
 var scaleTierConfigFlight singleflight.Group
 
 func loadScaleTierConfig(tierID string) (scaleTierConfig, bool) {
@@ -86,6 +93,10 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 	if err != nil {
 		return scaleTierConfig{}, false
 	}
+	distributionCallData, err := parsedABI.Pack("tierDistributionPolicy", tier)
+	if err != nil {
+		return scaleTierConfig{}, false
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	client, err := chain.GetSharedClient(chainRPCURL(), chainID())
@@ -102,8 +113,9 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 		{Target: target, Data: versionCallData},
 		{Target: target, Data: codeHashCallData},
 		{Target: target, Data: policyCallData},
+		{Target: target, Data: distributionCallData},
 	})
-	if err != nil || len(results) != 4 || results[0].Err != nil || results[1].Err != nil || results[2].Err != nil || results[3].Err != nil {
+	if err != nil || len(results) != 5 || results[0].Err != nil || results[1].Err != nil || results[2].Err != nil || results[3].Err != nil || results[4].Err != nil {
 		return scaleTierConfig{}, false
 	}
 	values, err := parsedABI.Unpack("scaleTiers", results[0].Data)
@@ -125,6 +137,17 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 	policy := abi.ConvertType(policyValues[0], new(tierEconomicPolicyABI)).(*tierEconomicPolicyABI)
 	if policy == nil || policy.BuyFeeRate == nil || policy.SellFeeRate == nil || policy.ProfitTaxRate == nil ||
 		!policy.BuyFeeRate.IsUint64() || !policy.SellFeeRate.IsUint64() || !policy.ProfitTaxRate.IsUint64() {
+		return scaleTierConfig{}, false
+	}
+	if validateTierEconomicPolicyValues(policy.BuyFeeRate.Uint64(), policy.SellFeeRate.Uint64(), policy.ProfitTaxRate.Uint64()) != nil {
+		return scaleTierConfig{}, false
+	}
+	distributionValues, err := parsedABI.Unpack("tierDistributionPolicy", results[4].Data)
+	if err != nil || len(distributionValues) != 1 {
+		return scaleTierConfig{}, false
+	}
+	distribution := abi.ConvertType(distributionValues[0], new(tierDistributionPolicyABI)).(*tierDistributionPolicyABI)
+	if distribution == nil || uint32(distribution.FloorBps)+uint32(distribution.NodeBps)+uint32(distribution.IssuerBps)+uint32(distribution.PlatformBps) != 10000 {
 		return scaleTierConfig{}, false
 	}
 	version, okVersion := versionValues[0].(uint64)
@@ -266,12 +289,6 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 		!okDirectParams || directParamsHash != curveHash || !okDirectPoints || directPointsHash != curvePointsHash {
 		return scaleTierConfig{}, false
 	}
-	if policy.BuyFeeRate.Uint64() != deployment.Params.EconomicPolicy.BuyFeeRate ||
-		policy.SellFeeRate.Uint64() != deployment.Params.EconomicPolicy.SellFeeRate ||
-		policy.ProfitTaxRate.Uint64() != deployment.Params.EconomicPolicy.ProfitTaxRate {
-		return scaleTierConfig{}, false
-	}
-
 	return scaleTierConfig{
 		ScaleTier:                    tierID,
 		Version:                      version,
@@ -309,14 +326,14 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 		BuyFeeRatePPM:                policy.BuyFeeRate.Uint64(),
 		SellFeeRatePPM:               policy.SellFeeRate.Uint64(),
 		ProfitTaxRatePPM:             policy.ProfitTaxRate.Uint64(),
-		FeeFloorBps:                  deployment.Params.EconomicPolicy.FloorBps,
-		FeeNodeBps:                   deployment.Params.EconomicPolicy.DefaultNodeBps,
-		FeeIssuerBps:                 deployment.Params.EconomicPolicy.DefaultIssuerBps,
-		FeePlatformBps:               deployment.Params.EconomicPolicy.PlatformBps,
-		TaxFloorBps:                  deployment.Params.EconomicPolicy.FloorBps,
-		TaxNodeBps:                   deployment.Params.EconomicPolicy.DefaultNodeBps,
-		TaxIssuerBps:                 deployment.Params.EconomicPolicy.DefaultIssuerBps,
-		TaxPlatformBps:               deployment.Params.EconomicPolicy.PlatformBps,
+		FeeFloorBps:                  distribution.FloorBps,
+		FeeNodeBps:                   distribution.NodeBps,
+		FeeIssuerBps:                 distribution.IssuerBps,
+		FeePlatformBps:               distribution.PlatformBps,
+		TaxFloorBps:                  distribution.FloorBps,
+		TaxNodeBps:                   distribution.NodeBps,
+		TaxIssuerBps:                 distribution.IssuerBps,
+		TaxPlatformBps:               distribution.PlatformBps,
 		DependencyIntegrityVerified:  true,
 		IntegritySnapshotBlock:       blockNumber,
 		Enabled:                      enabled,

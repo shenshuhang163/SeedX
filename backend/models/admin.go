@@ -253,6 +253,21 @@ type CreationFeeTxParamsRequest struct {
 	NewCreationFee string `json:"newCreationFee"`
 }
 
+type TierEconomicPolicyTxParamsRequest struct {
+	ScaleTier        string `json:"scaleTier"`
+	BuyFeeRatePpm    uint64 `json:"buyFeeRatePpm"`
+	SellFeeRatePpm   uint64 `json:"sellFeeRatePpm"`
+	ProfitTaxRatePpm uint64 `json:"profitTaxRatePpm"`
+}
+
+type TierDistributionPolicyTxParamsRequest struct {
+	ScaleTier   string `json:"scaleTier"`
+	FloorBps    uint16 `json:"floorBps"`
+	NodeBps     uint16 `json:"nodeBps"`
+	IssuerBps   uint16 `json:"issuerBps"`
+	PlatformBps uint16 `json:"platformBps"`
+}
+
 type PlatformTxParamsResponse struct {
 	Target         string            `json:"target"`
 	Method         string            `json:"method"`

@@ -1,6 +1,8 @@
 package controllers
 
 import (
+	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -22,7 +24,7 @@ func (c *ProjectController) Prepare() {
 func (c *ProjectController) Preview() {
 	var req models.ProjectPreviewRequest
 	if err := c.DecodeJSON(&req); err != nil {
-		c.JSONError(20001, "invalid request body")
+		c.JSONError(20001, projectCreateRequestDecodeMessage(err))
 		return
 	}
 	resp, err := c.projectService.Preview(req)
@@ -40,7 +42,7 @@ func (c *ProjectController) CreateTxParams() {
 	}
 	var req models.CreateTxParamsRequest
 	if err := c.DecodeJSON(&req); err != nil {
-		c.JSONError(20003, "invalid request body")
+		c.JSONError(20003, projectCreateRequestDecodeMessage(err))
 		return
 	}
 	resp, err := c.projectService.BuildCreateTxParamsForUser(address, req)
@@ -49,6 +51,23 @@ func (c *ProjectController) CreateTxParams() {
 		return
 	}
 	c.JSONOK(resp)
+}
+
+var unknownJSONFieldPattern = regexp.MustCompile(`^json: unknown field "([^"]+)"$`)
+
+func projectCreateRequestDecodeMessage(err error) string {
+	if err == nil {
+		return "invalid request body"
+	}
+	matches := unknownJSONFieldPattern.FindStringSubmatch(err.Error())
+	if len(matches) != 2 {
+		return "invalid request body"
+	}
+	field := matches[1]
+	switch field {
+	default:
+		return fmt.Sprintf("unsupported request field: %s", field)
+	}
 }
 
 func (c *ProjectController) ActionTxParams() {

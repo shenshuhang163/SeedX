@@ -65,3 +65,25 @@ func TestEffectiveNodeLockStartUsesProjectPresaleStart(t *testing.T) {
 		t.Fatalf("zero lock start formatted as %q, want empty", got)
 	}
 }
+
+func TestNodeReleaseProgressIncludesClaimableUnlocked(t *testing.T) {
+	total := big.NewInt(10_000_000)
+	tests := []struct {
+		name      string
+		claimed   int64
+		claimable int64
+		want      string
+	}{
+		{name: "partially vested but not claimed", claimed: 0, claimable: 7_111_111, want: "71.111110"},
+		{name: "fully vested but not claimed", claimed: 0, claimable: 10_000_000, want: "100.000000"},
+		{name: "fully claimed", claimed: 10_000_000, claimable: 0, want: "100.000000"},
+		{name: "defensively caps malformed total", claimed: 9_000_000, claimable: 9_000_000, want: "100.000000"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := nodeReleaseProgressPercent(total, big.NewInt(tt.claimed), big.NewInt(tt.claimable)); got != tt.want {
+				t.Fatalf("nodeReleaseProgressPercent() = %s, want %s", got, tt.want)
+			}
+		})
+	}
+}

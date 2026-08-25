@@ -89,6 +89,42 @@ func (c *AdminController) CreationFeeTxParams() {
 	c.JSONOK(resp)
 }
 
+func (c *AdminController) TierDistributionPolicyTxParams() {
+	address, ok := c.RequireAdminPermission("admin.write")
+	if !ok {
+		return
+	}
+	var req models.TierDistributionPolicyTxParamsRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(60030, "invalid request body")
+		return
+	}
+	resp, err := c.adminService.BuildTierDistributionPolicyTxParams(address, req)
+	if err != nil {
+		c.JSONError(60031, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *AdminController) TierEconomicPolicyTxParams() {
+	address, ok := c.RequireAdminPermission("admin.write")
+	if !ok {
+		return
+	}
+	var req models.TierEconomicPolicyTxParamsRequest
+	if err := c.DecodeJSON(&req); err != nil {
+		c.JSONError(60032, "invalid request body")
+		return
+	}
+	resp, err := c.adminService.BuildTierEconomicPolicyTxParams(address, req)
+	if err != nil {
+		c.JSONError(60033, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
 func (c *AdminController) UpsertConfig() {
 	address, ok := c.RequireAdminPermission("admin.write")
 	if !ok {

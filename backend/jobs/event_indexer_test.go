@@ -36,6 +36,18 @@ func TestConfiguredEventConfirmationsUsesConfig(t *testing.T) {
 	}
 }
 
+func TestConfiguredEventConfirmationsAllowsZeroForImmediateTestnetIndexing(t *testing.T) {
+	restore := web.AppConfig.DefaultString("chain_event_confirmations", "")
+	t.Cleanup(func() {
+		_ = web.AppConfig.Set("chain_event_confirmations", restore)
+	})
+
+	_ = web.AppConfig.Set("chain_event_confirmations", "0")
+	if got := configuredEventConfirmations(); got != 0 {
+		t.Fatalf("confirmations = %d, want 0", got)
+	}
+}
+
 func TestConfiguredEventConfirmationsDefaultsOnInvalidConfig(t *testing.T) {
 	restore := web.AppConfig.DefaultString("chain_event_confirmations", "")
 	t.Cleanup(func() {
