@@ -135,7 +135,12 @@ func (r *PointRepository) ListProjectPointMultipliers(query models.AdminProjectP
 		}
 	}
 	return &models.AdminProjectPointMultiplierListResponse{
-		Items: items, Total: total, Limit: limit, Offset: offset, DefaultMultiplier: "1",
+		Items:             items,
+		Total:             total,
+		Limit:             limit,
+		Offset:            offset,
+		PaginationMeta:    models.NewPaginationMeta(total, limit, offset),
+		DefaultMultiplier: "1",
 	}, nil
 }
 

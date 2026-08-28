@@ -38,10 +38,11 @@ func (s *UserTransactionService) GetUserTransactions(address string, query model
 		offset = 0
 	}
 	return &models.UserTransactionHistoryResponse{
-		Items:  []models.UserTransactionItem{},
-		Total:  0,
-		Limit:  limit,
-		Offset: offset,
+		Items:          []models.UserTransactionItem{},
+		Total:          0,
+		Limit:          limit,
+		Offset:         offset,
+		PaginationMeta: models.NewPaginationMeta(0, limit, offset),
 	}, nil
 }
 

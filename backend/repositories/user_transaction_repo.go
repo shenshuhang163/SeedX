@@ -44,24 +44,12 @@ func (r *UserTransactionRepository) ListUserTransactions(address string, query m
 		LEFT JOIN projects p ON p.project_address = ut.project_address
 		WHERE ut.address = ?`
 	args := []interface{}{address}
-
-	if projectAddr := strings.TrimSpace(query.ProjectAddress); projectAddr != "" {
-		where += " AND ut.project_address = ?"
-		args = append(args, strings.ToLower(projectAddr))
+	where, args = appendUserTransactionFilters(where, args, query, "ut.")
+	order := "DESC"
+	if strings.EqualFold(strings.TrimSpace(query.SortOrder), "asc") {
+		order = "ASC"
 	}
-	if txType := strings.TrimSpace(query.TxType); txType != "" && txType != "all" {
-		where += " AND ut.tx_type = ?"
-		args = append(args, txType)
-	}
-	if query.StartBlock > 0 {
-		where += " AND ut.block_number >= ?"
-		args = append(args, query.StartBlock)
-	}
-	if query.EndBlock > 0 {
-		where += " AND ut.block_number <= ?"
-		args = append(args, query.EndBlock)
-	}
-	where += " ORDER BY ut.block_number DESC, ut.id DESC LIMIT ? OFFSET ?"
+	where += " ORDER BY ut.block_number " + order + ", ut.id " + order + " LIMIT ? OFFSET ?"
 	args = append(args, limit, offset)
 
 	rows, err := r.store.DB().Query(where, args...)
@@ -104,32 +92,62 @@ func (r *UserTransactionRepository) ListUserTransactions(address string, query m
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	// 统计总数
+	// Count uses exactly the same filters as the page query.
 	var total sql.NullInt64
 	countSQL := `SELECT COUNT(1) FROM user_transactions WHERE address = ?`
 	countArgs := []interface{}{address}
-	if projectAddr := strings.TrimSpace(query.ProjectAddress); projectAddr != "" {
-		countSQL += " AND project_address = ?"
-		countArgs = append(countArgs, strings.ToLower(projectAddr))
+	countSQL, countArgs = appendUserTransactionFilters(countSQL, countArgs, query, "")
+	if err := r.store.DB().QueryRow(countSQL, countArgs...).Scan(&total); err != nil {
+		return nil, err
 	}
-	if txType := strings.TrimSpace(query.TxType); txType != "" && txType != "all" {
-		countSQL += " AND tx_type = ?"
-		countArgs = append(countArgs, txType)
-	}
-	if query.StartBlock > 0 {
-		countSQL += " AND block_number >= ?"
-		countArgs = append(countArgs, query.StartBlock)
-	}
-	if query.EndBlock > 0 {
-		countSQL += " AND block_number <= ?"
-		countArgs = append(countArgs, query.EndBlock)
-	}
-	_ = r.store.DB().QueryRow(countSQL, countArgs...).Scan(&total)
 	if total.Valid {
 		resp.Total = uint64(total.Int64)
 	}
+	resp.PaginationMeta = models.NewPaginationMeta(resp.Total, resp.Limit, resp.Offset)
 
 	return resp, nil
+}
+
+func appendUserTransactionFilters(where string, args []interface{}, query models.UserTransactionQuery, prefix string) (string, []interface{}) {
+	if projectAddr := strings.TrimSpace(query.ProjectAddress); projectAddr != "" {
+		where += " AND " + prefix + "project_address = ?"
+		args = append(args, strings.ToLower(projectAddr))
+	}
+	types := query.TxTypes
+	if len(types) == 0 {
+		if txType := strings.ToLower(strings.TrimSpace(query.TxType)); txType != "" && txType != "all" {
+			types = []string{txType}
+		}
+	}
+	if len(types) > 0 {
+		placeholders := make([]string, 0, len(types))
+		for _, txType := range types {
+			placeholders = append(placeholders, "?")
+			args = append(args, txType)
+		}
+		where += " AND " + prefix + "tx_type IN (" + strings.Join(placeholders, ", ") + ")"
+	}
+	if counterparty := strings.TrimSpace(query.Counterparty); counterparty != "" {
+		where += " AND " + prefix + "counterparty = ?"
+		args = append(args, strings.ToLower(counterparty))
+	}
+	if query.StartBlock > 0 {
+		where += " AND " + prefix + "block_number >= ?"
+		args = append(args, query.StartBlock)
+	}
+	if query.EndBlock > 0 {
+		where += " AND " + prefix + "block_number <= ?"
+		args = append(args, query.EndBlock)
+	}
+	if query.StartTime != "" {
+		where += " AND " + prefix + "block_time >= ?"
+		args = append(args, query.StartTime)
+	}
+	if query.EndTime != "" {
+		where += " AND " + prefix + "block_time <= ?"
+		args = append(args, query.EndTime)
+	}
+	return where, args
 }
 
 // InsertUserTransaction 写入用户交易记录（由事件索引器调用）

@@ -15,12 +15,30 @@ func (c *MarketController) Prepare() {
 }
 
 func (c *MarketController) ProjectFeeLedger() {
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 50)
+	incomeTypeValues := c.Ctx.Request.URL.Query()["incomeType"]
+	if len(incomeTypeValues) == 0 && c.GetString("incomeType") != "" {
+		incomeTypeValues = []string{c.GetString("incomeType")}
+	}
+	incomeTypes, err := models.ParseLedgerTypes(incomeTypeValues, "incomeType")
+	if err != nil {
+		c.JSONError(84002, err.Error())
+		return
+	}
+	startTime, endTime, err := parseRFC3339TimeRange(c.GetString("from"), c.GetString("to"))
+	if err != nil {
+		c.JSONError(84002, err.Error())
+		return
+	}
 	items, err := c.service.FeeIncomeLedger(models.FeeIncomeLedgerQuery{
 		ProjectAddress:   c.Ctx.Input.Param(":address"),
 		RecipientAddress: c.GetString("recipientAddress"),
-		IncomeType:       c.GetString("incomeType"),
-		Limit:            parseLimit(c.GetString("limit"), 50),
-		Offset:           parseOffset(c.GetString("offset")),
+		IncomeTypes:      incomeTypes,
+		StartTime:        startTime,
+		EndTime:          endTime,
+		SortOrder:        normalizeTimeSortOrder(c.GetString("sortOrder")),
+		Limit:            limit,
+		Offset:           parsePageOffset(c.GetString("page"), c.GetString("offset"), limit),
 	})
 	if err != nil {
 		c.JSONError(84002, err.Error())
@@ -30,13 +48,31 @@ func (c *MarketController) ProjectFeeLedger() {
 }
 
 func (c *MarketController) UserOperationLedger() {
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 50)
+	actionValues := c.Ctx.Request.URL.Query()["action"]
+	if len(actionValues) == 0 && c.GetString("action") != "" {
+		actionValues = []string{c.GetString("action")}
+	}
+	actions, err := models.ParseLedgerTypes(actionValues, "action")
+	if err != nil {
+		c.JSONError(84003, err.Error())
+		return
+	}
+	startTime, endTime, err := parseRFC3339TimeRange(c.GetString("from"), c.GetString("to"))
+	if err != nil {
+		c.JSONError(84003, err.Error())
+		return
+	}
 	items, err := c.service.OperationLedger(models.OperationLedgerQuery{
 		ActorAddress:   c.Ctx.Input.Param(":address"),
 		ProjectAddress: c.GetString("projectAddress"),
 		Source:         c.GetString("source"),
-		Action:         c.GetString("action"),
-		Limit:          parseLimit(c.GetString("limit"), 50),
-		Offset:         parseOffset(c.GetString("offset")),
+		Actions:        actions,
+		StartTime:      startTime,
+		EndTime:        endTime,
+		SortOrder:      normalizeTimeSortOrder(c.GetString("sortOrder")),
+		Limit:          limit,
+		Offset:         parsePageOffset(c.GetString("page"), c.GetString("offset"), limit),
 	})
 	if err != nil {
 		c.JSONError(84003, err.Error())
@@ -62,13 +98,31 @@ func (c *MarketController) AdminOperationLedger() {
 	if _, ok := c.RequireAdminPermission("audit.read"); !ok {
 		return
 	}
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 50)
+	actionValues := c.Ctx.Request.URL.Query()["action"]
+	if len(actionValues) == 0 && c.GetString("action") != "" {
+		actionValues = []string{c.GetString("action")}
+	}
+	actions, err := models.ParseLedgerTypes(actionValues, "action")
+	if err != nil {
+		c.JSONError(84010, err.Error())
+		return
+	}
+	startTime, endTime, err := parseRFC3339TimeRange(c.GetString("from"), c.GetString("to"))
+	if err != nil {
+		c.JSONError(84010, err.Error())
+		return
+	}
 	items, err := c.service.OperationLedger(models.OperationLedgerQuery{
 		ActorAddress:   c.GetString("actorAddress"),
 		ProjectAddress: c.GetString("projectAddress"),
 		Source:         c.GetString("source"),
-		Action:         c.GetString("action"),
-		Limit:          parseLimit(c.GetString("limit"), 50),
-		Offset:         parseOffset(c.GetString("offset")),
+		Actions:        actions,
+		StartTime:      startTime,
+		EndTime:        endTime,
+		SortOrder:      normalizeTimeSortOrder(c.GetString("sortOrder")),
+		Limit:          limit,
+		Offset:         parsePageOffset(c.GetString("page"), c.GetString("offset"), limit),
 	})
 	if err != nil {
 		c.JSONError(84010, err.Error())
@@ -81,12 +135,30 @@ func (c *MarketController) AdminFeeIncomeLedger() {
 	if _, ok := c.RequireAdminPermission("treasury.read"); !ok {
 		return
 	}
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 50)
+	incomeTypeValues := c.Ctx.Request.URL.Query()["incomeType"]
+	if len(incomeTypeValues) == 0 && c.GetString("incomeType") != "" {
+		incomeTypeValues = []string{c.GetString("incomeType")}
+	}
+	incomeTypes, err := models.ParseLedgerTypes(incomeTypeValues, "incomeType")
+	if err != nil {
+		c.JSONError(84011, err.Error())
+		return
+	}
+	startTime, endTime, err := parseRFC3339TimeRange(c.GetString("from"), c.GetString("to"))
+	if err != nil {
+		c.JSONError(84011, err.Error())
+		return
+	}
 	items, err := c.service.FeeIncomeLedger(models.FeeIncomeLedgerQuery{
 		ProjectAddress:   c.GetString("projectAddress"),
 		RecipientAddress: c.GetString("recipientAddress"),
-		IncomeType:       c.GetString("incomeType"),
-		Limit:            parseLimit(c.GetString("limit"), 50),
-		Offset:           parseOffset(c.GetString("offset")),
+		IncomeTypes:      incomeTypes,
+		StartTime:        startTime,
+		EndTime:          endTime,
+		SortOrder:        normalizeTimeSortOrder(c.GetString("sortOrder")),
+		Limit:            limit,
+		Offset:           parsePageOffset(c.GetString("page"), c.GetString("offset"), limit),
 	})
 	if err != nil {
 		c.JSONError(84011, err.Error())
@@ -108,6 +180,7 @@ func (c *MarketController) AdminProjectMarketCatalog() {
 }
 
 func (c *MarketController) marketQueryFromRequest() models.ProjectMarketQuery {
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
 	return models.ProjectMarketQuery{
 		Keyword:      c.GetString("keyword"),
 		Tab:          c.GetString("tab"),
@@ -119,7 +192,7 @@ func (c *MarketController) marketQueryFromRequest() models.ProjectMarketQuery {
 		MaxMarketCap: c.GetString("maxMarketCap"),
 		MinVolume24h: c.GetString("minVolume24h"),
 		Verified:     c.GetString("verified"),
-		Limit:        parseLimit(c.GetString("limit"), 30),
-		Offset:       parseOffset(c.GetString("offset")),
+		Limit:        limit,
+		Offset:       parsePageOffset(c.GetString("page"), c.GetString("offset"), limit),
 	}
 }

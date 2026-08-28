@@ -69,7 +69,8 @@ func (c *PointController) DirectReferrals() {
 	if _, ok := c.RequireSessionAddress(address); !ok {
 		return
 	}
-	resp, err := c.pointService.ListDirectReferrals(address, parseLimit(c.GetString("limit"), 30), parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
+	resp, err := c.pointService.ListDirectReferrals(address, limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(40003, err.Error())
 		return
@@ -108,10 +109,11 @@ func (c *PointController) TeamContributions() {
 	if _, ok := c.RequireSessionAddress(address); !ok {
 		return
 	}
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
 	query := models.PointLedgerQuery{
 		ProjectAddress: c.GetString("projectAddress"), SourceUserAddress: c.GetString("sourceUserAddress"),
 		StartTime: c.GetString("startTime"), EndTime: c.GetString("endTime"),
-		Limit: parseLimit(c.GetString("limit"), 30), Offset: parseOffset(c.GetString("offset")),
+		Limit: limit, Offset: parsePageOffset(c.GetString("page"), c.GetString("offset"), limit),
 	}
 	resp, err := c.pointService.TeamContributions(address, query)
 	if err != nil {
@@ -126,7 +128,8 @@ func (c *PointController) LevelHistory() {
 	if _, ok := c.RequireSessionAddress(address); !ok {
 		return
 	}
-	resp, err := c.pointService.LevelHistory(address, parseLimit(c.GetString("limit"), 30), parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
+	resp, err := c.pointService.LevelHistory(address, limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(40007, err.Error())
 		return
@@ -150,8 +153,9 @@ func (c *PointController) AdminUsers() {
 	if _, ok := c.RequireAdminPermission("points.read"); !ok {
 		return
 	}
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
 	resp, err := c.pointService.AdminUsers(c.GetString("keyword"), c.GetString("personalLevel"),
-		parseLimit(c.GetString("limit"), 30), parseOffset(c.GetString("offset")))
+		limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(84002, err.Error())
 		return
@@ -191,7 +195,8 @@ func (c *PointController) AdminTeams() {
 	if _, ok := c.RequireAdminPermission("points.read"); !ok {
 		return
 	}
-	resp, err := c.pointService.AdminTeams(parseLimit(c.GetString("limit"), 30), parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
+	resp, err := c.pointService.AdminTeams(limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(84005, err.Error())
 		return
@@ -215,7 +220,8 @@ func (c *PointController) AdminLevelHistory() {
 	if _, ok := c.RequireAdminPermission("points.read"); !ok {
 		return
 	}
-	resp, err := c.pointService.AdminLevelHistory(c.GetString("address"), parseLimit(c.GetString("limit"), 30), parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
+	resp, err := c.pointService.AdminLevelHistory(c.GetString("address"), limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(84007, err.Error())
 		return
@@ -227,7 +233,8 @@ func (c *PointController) AdminRewardRateHistory() {
 	if _, ok := c.RequireAdminPermission("points.read"); !ok {
 		return
 	}
-	resp, err := c.pointService.AdminRewardRateHistory(c.GetString("teamLeaderAddress"), parseLimit(c.GetString("limit"), 30), parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
+	resp, err := c.pointService.AdminRewardRateHistory(c.GetString("teamLeaderAddress"), limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(84008, err.Error())
 		return
@@ -239,11 +246,12 @@ func (c *PointController) AdminProjectMultipliers() {
 	if _, ok := c.RequireAdminPermission("points.read"); !ok {
 		return
 	}
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
 	resp, err := c.pointService.AdminProjectMultipliers(models.AdminProjectPointMultiplierQuery{
 		Keyword: c.GetString("keyword"), ProjectAddress: c.GetString("projectAddress"),
 		State: c.GetString("state"), ScaleTier: c.GetString("scaleTier"),
 		ConfiguredOnly: c.GetString("configuredOnly") == "true",
-		Limit:          parseLimit(c.GetString("limit"), 30), Offset: parseOffset(c.GetString("offset")),
+		Limit:          limit, Offset: parsePageOffset(c.GetString("page"), c.GetString("offset"), limit),
 	})
 	if err != nil {
 		c.JSONError(84010, err.Error())
@@ -295,18 +303,20 @@ func (c *PointController) AdminReconciliation() {
 }
 
 func (c *PointController) ledgerQuery() models.PointLedgerQuery {
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
 	return models.PointLedgerQuery{
 		ProjectAddress: c.GetString("projectAddress"), SourceType: c.GetString("sourceType"),
 		TxHash: c.GetString("txHash"), StartTime: c.GetString("startTime"), EndTime: c.GetString("endTime"),
-		Limit: parseLimit(c.GetString("limit"), 30), Offset: parseOffset(c.GetString("offset")),
+		Limit: limit, Offset: parsePageOffset(c.GetString("page"), c.GetString("offset"), limit),
 	}
 }
 
 func (c *PointController) teamMemberQuery() models.TeamMemberQuery {
 	depth, _ := strconv.Atoi(c.GetString("depth"))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
 	return models.TeamMemberQuery{
 		Keyword: c.GetString("keyword"), PersonalLevel: c.GetString("personalLevel"),
 		MinBasePoints: c.GetString("minBasePoints"), MaxBasePoints: c.GetString("maxBasePoints"), Depth: depth,
-		Limit: parseLimit(c.GetString("limit"), 30), Offset: parseOffset(c.GetString("offset")),
+		Limit: limit, Offset: parsePageOffset(c.GetString("page"), c.GetString("offset"), limit),
 	}
 }

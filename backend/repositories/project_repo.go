@@ -250,7 +250,13 @@ func (r *ProjectRepository) ListProjectsPage(keyword string, status string, limi
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return &models.ProjectListResponse{Items: items, Total: total, Limit: limit, Offset: offset}, nil
+	return &models.ProjectListResponse{
+		Items:          items,
+		Total:          total,
+		Limit:          limit,
+		Offset:         offset,
+		PaginationMeta: models.NewPaginationMeta(total, limit, offset),
+	}, nil
 }
 
 func (r *ProjectRepository) IsSymbolAvailable(symbol string) (bool, error) {
@@ -273,7 +279,7 @@ func (r *ProjectRepository) SavePendingCreateMetadata(issuerAddress string, req 
 	issuerAddress = strings.ToLower(strings.TrimSpace(issuerAddress))
 	tokenSymbol := strings.ToUpper(strings.TrimSpace(req.TokenSymbol))
 	tokenName := strings.TrimSpace(req.TokenName)
-	logoURL := strings.TrimSpace(req.LogoURL)
+	logoURL := models.NormalizeManagedLogoURL(req.LogoURL)
 	website := strings.TrimSpace(req.Website)
 	twitter := strings.TrimSpace(req.Twitter)
 	telegram := strings.TrimSpace(req.Telegram)
@@ -755,15 +761,24 @@ func (r *ProjectRepository) GetUserPortfolio(address string) (*models.UserPortfo
 	return summary, rows.Err()
 }
 
-func (r *ProjectRepository) GetCreatedProjects(address string) (*models.CreatedProjectsSummary, error) {
+func (r *ProjectRepository) GetCreatedProjects(address string, limit int, offset int) (*models.CreatedProjectsSummary, error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
 
 	address = strings.ToLower(strings.TrimSpace(address))
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	if offset < 0 {
+		offset = 0
+	}
 	summary := &models.CreatedProjectsSummary{
 		Address: address,
 		Items:   []models.CreatedProjectItem{},
+	}
+	if err := r.store.DB().QueryRow(`SELECT COUNT(1) FROM projects WHERE issuer_address = ?`, address).Scan(&summary.Total); err != nil {
+		return nil, err
 	}
 
 	var totalClaimableFee, totalClaimableTax, totalClaimedFee, totalClaimedTax, totalCreatorLP sql.NullString
@@ -870,7 +885,8 @@ func (r *ProjectRepository) GetCreatedProjects(address string) (*models.CreatedP
 		) lp ON lp.project_address = p.project_address
 		WHERE p.issuer_address = ?
 		ORDER BY p.created_at DESC, p.project_address ASC
-	`, address, address)
+		LIMIT ? OFFSET ?
+	`, address, address, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -919,39 +935,59 @@ func (r *ProjectRepository) GetCreatedProjects(address string) (*models.CreatedP
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	summary.ProjectCount = len(summary.Items)
-	summary.Total = uint64(len(summary.Items))
-	summary.Limit = len(summary.Items)
-	summary.Offset = 0
+	summary.ProjectCount = int(summary.Total)
+	summary.Limit = limit
+	summary.Offset = offset
+	summary.PaginationMeta = models.NewPaginationMeta(summary.Total, summary.Limit, summary.Offset)
 	return summary, nil
 }
 
-func (r *ProjectRepository) GetProjectHistory(projectAddress string, limit int, offset int) (*models.PagedResponse[models.ProjectHistoryItem], error) {
+// ListCreatedProjectAddresses supports issuer-wide live aggregate refreshes
+// while GetCreatedProjects returns only the requested detail page.
+func (r *ProjectRepository) ListCreatedProjectAddresses(address string) ([]string, error) {
+	if !r.IsAvailable() {
+		return nil, errors.New("mysql store unavailable")
+	}
+	rows, err := r.store.DB().Query(`
+		SELECT project_address
+		FROM projects
+		WHERE issuer_address = ?
+		ORDER BY created_at DESC, project_address ASC
+	`, strings.ToLower(strings.TrimSpace(address)))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	addresses := make([]string, 0)
+	for rows.Next() {
+		var projectAddress string
+		if err := rows.Scan(&projectAddress); err != nil {
+			return nil, err
+		}
+		addresses = append(addresses, strings.ToLower(projectAddress))
+	}
+	return addresses, rows.Err()
+}
+
+func (r *ProjectRepository) GetProjectHistory(projectAddress string, query models.ProjectHistoryQuery) (*models.PagedResponse[models.ProjectHistoryItem], error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")
 	}
 	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
-	if limit <= 0 || limit > 100 {
-		limit = 50
+	if query.Limit <= 0 || query.Limit > 100 {
+		query.Limit = 50
 	}
-	if offset < 0 {
-		offset = 0
+	if query.Offset < 0 {
+		query.Offset = 0
 	}
+	countSQL, countArgs := buildProjectHistoryCountQuery(projectAddress, query)
 	var total uint64
-	if err := r.store.DB().QueryRow(`
-		SELECT COUNT(1)
-		FROM chain_events
-		WHERE project_address = ?
-	`, projectAddress).Scan(&total); err != nil {
+	if err := r.store.DB().QueryRow(countSQL, countArgs...).Scan(&total); err != nil {
 		return nil, err
 	}
-	rows, err := r.store.DB().Query(`
-		SELECT event_name, tx_hash, block_number, block_time, COALESCE(user_address, ''), CAST(raw_json AS CHAR)
-		FROM chain_events
-		WHERE project_address = ?
-		ORDER BY block_number DESC, log_index DESC
-		LIMIT ? OFFSET ?
-	`, projectAddress, limit, offset)
+	historySQL, args := buildProjectHistoryQuery(projectAddress, query)
+	rows, err := r.store.DB().Query(historySQL, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -983,7 +1019,7 @@ func (r *ProjectRepository) GetProjectHistory(projectAddress string, limit int, 
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return models.NewPagedResponse(items, total, limit, offset), nil
+	return models.NewPagedResponse(items, total, query.Limit, query.Offset), nil
 }
 
 func (r *ProjectRepository) GetUserPledgeHistory(projectAddress string, address string, query models.PledgeHistoryQuery) (*models.PagedResponse[models.PledgeHistoryItem], error) {
@@ -1171,6 +1207,7 @@ func (r *ProjectRepository) GetProjectGovernance(projectAddress string, limit in
 	resp.Total = total
 	resp.Limit = limit
 	resp.Offset = offset
+	resp.PaginationMeta = models.NewPaginationMeta(total, limit, offset)
 	return resp, nil
 }
 
@@ -1504,6 +1541,55 @@ func (r *ProjectRepository) getScaleTierSnapshot(scaleTier string) models.ScaleT
 
 const timeLayout = "2006-01-02T15:04:05-07:00"
 
+func buildProjectHistoryQuery(projectAddress string, query models.ProjectHistoryQuery) (string, []interface{}) {
+	args := []interface{}{projectAddress}
+	where := `
+		SELECT event_name, tx_hash, block_number, block_time, COALESCE(user_address, ''), CAST(raw_json AS CHAR)
+		FROM chain_events
+		WHERE project_address = ?`
+	where, args = appendProjectHistoryFilters(where, args, query)
+	order := "DESC"
+	if strings.EqualFold(strings.TrimSpace(query.SortOrder), "asc") {
+		order = "ASC"
+	}
+	where += " ORDER BY block_number " + order + ", log_index " + order + " LIMIT ? OFFSET ?"
+	args = append(args, query.Limit, query.Offset)
+	return where, args
+}
+
+func buildProjectHistoryCountQuery(projectAddress string, query models.ProjectHistoryQuery) (string, []interface{}) {
+	args := []interface{}{projectAddress}
+	where := `
+		SELECT COUNT(1)
+		FROM chain_events
+		WHERE project_address = ?`
+	return appendProjectHistoryFilters(where, args, query)
+}
+
+func appendProjectHistoryFilters(where string, args []interface{}, query models.ProjectHistoryQuery) (string, []interface{}) {
+	if len(query.EventTypes) > 0 {
+		placeholders := make([]string, 0, len(query.EventTypes))
+		for _, eventType := range query.EventTypes {
+			placeholders = append(placeholders, "?")
+			args = append(args, eventType)
+		}
+		where += " AND event_name IN (" + strings.Join(placeholders, ", ") + ")"
+	}
+	if actorAddress := strings.TrimSpace(query.ActorAddress); actorAddress != "" {
+		where += " AND user_address = ?"
+		args = append(args, strings.ToLower(actorAddress))
+	}
+	if query.StartTime != "" {
+		where += " AND block_time >= ?"
+		args = append(args, query.StartTime)
+	}
+	if query.EndTime != "" {
+		where += " AND block_time <= ?"
+		args = append(args, query.EndTime)
+	}
+	return where, args
+}
+
 func buildPledgeHistoryQuery(projectAddress, address string, query models.PledgeHistoryQuery, limit int) (string, []interface{}) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
@@ -1514,10 +1600,7 @@ func buildPledgeHistoryQuery(projectAddress, address string, query models.Pledge
 		FROM chain_events
 		WHERE project_address = ?
 		  AND user_address = ?`
-	if et := strings.TrimSpace(query.EventType); et != "" && et != "all" {
-		where += " AND event_name = ?"
-		args = append(args, et)
-	}
+	where, args = appendPledgeHistoryFilters(where, args, query)
 	if query.StartBlock > 0 {
 		where += " AND block_number >= ?"
 		args = append(args, query.StartBlock)
@@ -1527,7 +1610,11 @@ func buildPledgeHistoryQuery(projectAddress, address string, query models.Pledge
 		args = append(args, query.EndBlock)
 	}
 	where += " AND event_name IN ('PledgeCreated', 'Unpledged')"
-	where += " ORDER BY block_number DESC, log_index DESC LIMIT ? OFFSET ?"
+	order := "DESC"
+	if strings.EqualFold(strings.TrimSpace(query.SortOrder), "asc") {
+		order = "ASC"
+	}
+	where += " ORDER BY block_number " + order + ", log_index " + order + " LIMIT ? OFFSET ?"
 	args = append(args, limit, query.Offset)
 	return where, args
 }
@@ -1539,10 +1626,7 @@ func buildPledgeHistoryCountQuery(projectAddress, address string, query models.P
 		FROM chain_events
 		WHERE project_address = ?
 		  AND user_address = ?`
-	if et := strings.TrimSpace(query.EventType); et != "" && et != "all" {
-		where += " AND event_name = ?"
-		args = append(args, et)
-	}
+	where, args = appendPledgeHistoryFilters(where, args, query)
 	if query.StartBlock > 0 {
 		where += " AND block_number >= ?"
 		args = append(args, query.StartBlock)
@@ -1552,6 +1636,32 @@ func buildPledgeHistoryCountQuery(projectAddress, address string, query models.P
 		args = append(args, query.EndBlock)
 	}
 	where += " AND event_name IN ('PledgeCreated', 'Unpledged')"
+	return where, args
+}
+
+func appendPledgeHistoryFilters(where string, args []interface{}, query models.PledgeHistoryQuery) (string, []interface{}) {
+	types := query.EventTypes
+	if len(types) == 0 {
+		if eventType := strings.TrimSpace(query.EventType); eventType != "" && eventType != "all" {
+			types = []string{eventType}
+		}
+	}
+	if len(types) > 0 {
+		placeholders := make([]string, 0, len(types))
+		for _, eventType := range types {
+			placeholders = append(placeholders, "?")
+			args = append(args, eventType)
+		}
+		where += " AND event_name IN (" + strings.Join(placeholders, ", ") + ")"
+	}
+	if query.StartTime != "" {
+		where += " AND block_time >= ?"
+		args = append(args, query.StartTime)
+	}
+	if query.EndTime != "" {
+		where += " AND block_time <= ?"
+		args = append(args, query.EndTime)
+	}
 	return where, args
 }
 

@@ -1,5 +1,10 @@
 package models
 
+import (
+	"errors"
+	"strings"
+)
+
 type OperationLedgerItem struct {
 	ID             uint64 `json:"id"`
 	ActorAddress   string `json:"actorAddress"`
@@ -27,6 +32,10 @@ type OperationLedgerQuery struct {
 	ProjectAddress string
 	Source         string
 	Action         string
+	Actions        []string
+	StartTime      string
+	EndTime        string
+	SortOrder      string
 	Limit          int
 	Offset         int
 }
@@ -53,8 +62,48 @@ type FeeIncomeLedgerQuery struct {
 	ProjectAddress   string
 	RecipientAddress string
 	IncomeType       string
+	IncomeTypes      []string
+	StartTime        string
+	EndTime          string
+	SortOrder        string
 	Limit            int
 	Offset           int
+}
+
+// ParseLedgerTypes accepts repeatable and comma-separated machine values used
+// by ledger filters. Values are bound SQL parameters after validation.
+func ParseLedgerTypes(rawValues []string, field string) ([]string, error) {
+	values := make([]string, 0, len(rawValues))
+	seen := make(map[string]struct{})
+	all := false
+	for _, raw := range rawValues {
+		for _, value := range strings.Split(raw, ",") {
+			value = strings.ToLower(strings.TrimSpace(value))
+			if value == "" {
+				continue
+			}
+			if value == "all" {
+				all = true
+				continue
+			}
+			for _, char := range value {
+				if !(char >= 'a' && char <= 'z' || char >= '0' && char <= '9' || char == '_') {
+					return nil, errors.New("invalid " + field)
+				}
+			}
+			if _, exists := seen[value]; !exists {
+				seen[value] = struct{}{}
+				values = append(values, value)
+			}
+		}
+	}
+	if all {
+		if len(values) > 0 {
+			return nil, errors.New(field + " all cannot be combined with specific values")
+		}
+		return nil, nil
+	}
+	return values, nil
 }
 
 type FeeSummary struct {
@@ -157,12 +206,13 @@ type ProjectMarketSummary struct {
 }
 
 type ProjectMarketResponse struct {
-	Query       ProjectMarketQuery   `json:"query"`
-	Summary     ProjectMarketSummary `json:"summary"`
-	Facets      ProjectMarketFacets  `json:"facets"`
-	Items       []ProjectMarketItem  `json:"items"`
-	Total       uint64               `json:"total"`
-	Limit       int                  `json:"limit"`
-	Offset      int                  `json:"offset"`
-	GeneratedAt string               `json:"generatedAt"`
+	Query   ProjectMarketQuery   `json:"query"`
+	Summary ProjectMarketSummary `json:"summary"`
+	Facets  ProjectMarketFacets  `json:"facets"`
+	Items   []ProjectMarketItem  `json:"items"`
+	Total   uint64               `json:"total"`
+	Limit   int                  `json:"limit"`
+	Offset  int                  `json:"offset"`
+	PaginationMeta
+	GeneratedAt string `json:"generatedAt"`
 }

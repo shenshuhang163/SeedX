@@ -93,7 +93,7 @@ func (s *TestnetService) Overview() (*models.TestnetOverviewResponse, error) {
 		if value, err := s.projectService.GetProjectIndexingStatus(deployment.LatestProjectAddress); err == nil && value != nil {
 			indexing = *value
 		}
-		if value, err := s.projectService.GetProjectHistory(deployment.LatestProjectAddress, 12, 0); err == nil && value != nil {
+		if value, err := s.projectService.GetProjectHistory(deployment.LatestProjectAddress, models.ProjectHistoryQuery{Limit: 12}); err == nil && value != nil {
 			if len(value.Items) > 12 {
 				recentEvents = value.Items[:12]
 			} else {
@@ -147,7 +147,7 @@ func (s *TestnetService) ProjectRuntime(projectAddress string, userAddress strin
 	pool, _ := s.ProjectPool(projectAddress)
 	governance, _ := s.ProjectGovernanceSummary(projectAddress, userAddress)
 	events := []models.ProjectHistoryItem{}
-	if page, err := s.projectService.GetProjectHistory(projectAddress, 20, 0); err == nil && page != nil {
+	if page, err := s.projectService.GetProjectHistory(projectAddress, models.ProjectHistoryQuery{Limit: 20}); err == nil && page != nil {
 		events = page.Items
 	}
 	if len(events) > 20 {
@@ -214,7 +214,7 @@ func (s *TestnetService) ProjectPool(projectAddress string) (*models.ProjectPool
 		uniswapV4Position, _ = graylistRepo.GetExternalPoolPosition(projectAddress)
 	}
 	events := []models.ProjectHistoryItem{}
-	if page, err := s.projectService.GetProjectHistory(projectAddress, 20, 0); err == nil && page != nil {
+	if page, err := s.projectService.GetProjectHistory(projectAddress, models.ProjectHistoryQuery{Limit: 20}); err == nil && page != nil {
 		events = page.Items
 	}
 	poolEvents := make([]models.ProjectHistoryItem, 0, 8)
@@ -511,7 +511,7 @@ func (s *TestnetService) ProjectReconcile(projectAddress string) (*models.Projec
 		out.IndexedState["treasury.incomeRecordCount"] = strconv.FormatUint(incomeRecords.Total, 10)
 	}
 	poolEvents := 0
-	if events, err := s.projectService.GetProjectHistory(projectAddress, 200, 0); err == nil && events != nil {
+	if events, err := s.projectService.GetProjectHistory(projectAddress, models.ProjectHistoryQuery{Limit: 100}); err == nil && events != nil {
 		for _, event := range events.Items {
 			if event.EventType == "LPFeeDistributed" {
 				poolEvents++

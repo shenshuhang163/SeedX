@@ -66,10 +66,7 @@ func (r *MarketRepository) ListOperationLedger(query models.OperationLedgerQuery
 		where = append(where, "source = ?")
 		args = append(args, value)
 	}
-	if value := strings.TrimSpace(query.Action); value != "" {
-		where = append(where, "action = ?")
-		args = append(args, value)
-	}
+	where, args = appendOperationLedgerFilters(where, args, query)
 	var total uint64
 	if err := r.store.DB().QueryRow(`
 		SELECT COUNT(1)
@@ -77,6 +74,10 @@ func (r *MarketRepository) ListOperationLedger(query models.OperationLedgerQuery
 		WHERE `+strings.Join(where, " AND ")+`
 	`, args...).Scan(&total); err != nil {
 		return nil, err
+	}
+	order := "DESC"
+	if strings.EqualFold(strings.TrimSpace(query.SortOrder), "asc") {
+		order = "ASC"
 	}
 	pageArgs := append(append([]any{}, args...), limit, offset)
 	rows, err := r.store.DB().Query(`
@@ -87,7 +88,7 @@ func (r *MarketRepository) ListOperationLedger(query models.OperationLedgerQuery
 		       CAST(COALESCE(metadata_json, '{}') AS CHAR), created_at
 		FROM operation_ledger
 		WHERE `+strings.Join(where, " AND ")+`
-		ORDER BY COALESCE(block_number, 0) DESC, id DESC
+		ORDER BY COALESCE(block_time, created_at) `+order+`, id `+order+`
 		LIMIT ? OFFSET ?
 	`, pageArgs...)
 	if err != nil {
@@ -116,6 +117,32 @@ func (r *MarketRepository) ListOperationLedger(query models.OperationLedgerQuery
 		return nil, err
 	}
 	return models.NewPagedResponse(items, total, limit, offset), nil
+}
+
+func appendOperationLedgerFilters(where []string, args []any, query models.OperationLedgerQuery) ([]string, []any) {
+	actions := query.Actions
+	if len(actions) == 0 {
+		if value := strings.TrimSpace(query.Action); value != "" && !strings.EqualFold(value, "all") {
+			actions = []string{strings.ToLower(value)}
+		}
+	}
+	if len(actions) > 0 {
+		placeholders := make([]string, 0, len(actions))
+		for _, action := range actions {
+			placeholders = append(placeholders, "?")
+			args = append(args, action)
+		}
+		where = append(where, "action IN ("+strings.Join(placeholders, ", ")+")")
+	}
+	if query.StartTime != "" {
+		where = append(where, "COALESCE(block_time, created_at) >= ?")
+		args = append(args, query.StartTime)
+	}
+	if query.EndTime != "" {
+		where = append(where, "COALESCE(block_time, created_at) <= ?")
+		args = append(args, query.EndTime)
+	}
+	return where, args
 }
 
 func scanOperationLedgerRows(rows *sql.Rows) ([]models.OperationLedgerItem, error) {
@@ -176,10 +203,7 @@ func (r *MarketRepository) ListFeeIncomeLedger(query models.FeeIncomeLedgerQuery
 		where = append(where, "recipient_address = ?")
 		args = append(args, value)
 	}
-	if value := strings.TrimSpace(query.IncomeType); value != "" {
-		where = append(where, "income_type = ?")
-		args = append(args, value)
-	}
+	where, args = appendFeeIncomeLedgerFilters(where, args, query)
 	var total uint64
 	if err := r.store.DB().QueryRow(`
 		SELECT COUNT(1)
@@ -187,6 +211,10 @@ func (r *MarketRepository) ListFeeIncomeLedger(query models.FeeIncomeLedgerQuery
 		WHERE `+strings.Join(where, " AND ")+`
 	`, args...).Scan(&total); err != nil {
 		return nil, err
+	}
+	order := "DESC"
+	if strings.EqualFold(strings.TrimSpace(query.SortOrder), "asc") {
+		order = "ASC"
 	}
 	pageArgs := append(append([]any{}, args...), limit, offset)
 	rows, err := r.store.DB().Query(`
@@ -196,7 +224,7 @@ func (r *MarketRepository) ListFeeIncomeLedger(query models.FeeIncomeLedgerQuery
 		       CAST(COALESCE(metadata_json, '{}') AS CHAR), created_at
 		FROM fee_income_ledger
 		WHERE `+strings.Join(where, " AND ")+`
-		ORDER BY COALESCE(block_number, 0) DESC, id DESC
+		ORDER BY COALESCE(block_time, created_at) `+order+`, id `+order+`
 		LIMIT ? OFFSET ?
 	`, pageArgs...)
 	if err != nil {
@@ -224,6 +252,32 @@ func (r *MarketRepository) ListFeeIncomeLedger(query models.FeeIncomeLedgerQuery
 		return nil, err
 	}
 	return models.NewPagedResponse(items, total, limit, offset), nil
+}
+
+func appendFeeIncomeLedgerFilters(where []string, args []any, query models.FeeIncomeLedgerQuery) ([]string, []any) {
+	incomeTypes := query.IncomeTypes
+	if len(incomeTypes) == 0 {
+		if value := strings.TrimSpace(query.IncomeType); value != "" && !strings.EqualFold(value, "all") {
+			incomeTypes = []string{strings.ToLower(value)}
+		}
+	}
+	if len(incomeTypes) > 0 {
+		placeholders := make([]string, 0, len(incomeTypes))
+		for _, incomeType := range incomeTypes {
+			placeholders = append(placeholders, "?")
+			args = append(args, incomeType)
+		}
+		where = append(where, "income_type IN ("+strings.Join(placeholders, ", ")+")")
+	}
+	if query.StartTime != "" {
+		where = append(where, "COALESCE(block_time, created_at) >= ?")
+		args = append(args, query.StartTime)
+	}
+	if query.EndTime != "" {
+		where = append(where, "COALESCE(block_time, created_at) <= ?")
+		args = append(args, query.EndTime)
+	}
+	return where, args
 }
 
 func (r *MarketRepository) OperationStats(projectAddress string) (models.OperationStats, error) {
@@ -465,6 +519,7 @@ func (r *MarketRepository) ProjectMarketCatalog(query models.ProjectMarketQuery)
 		end = len(filtered)
 	}
 	resp.Items = filtered[start:end]
+	resp.PaginationMeta = models.NewPaginationMeta(resp.Total, resp.Limit, resp.Offset)
 	return resp, nil
 }
 

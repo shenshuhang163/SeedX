@@ -85,8 +85,13 @@ func (s *AdminService) GetMultisigOverview(limit int, offset int) (*models.Admin
 		}
 	}
 	return &models.AdminMultisigResponse{
-		Policy: models.MultisigPolicy{ContractAddress: contract, Signers: signers, Threshold: threshold, ConfigVersion: configVersion},
-		Items:  page.Items, Total: page.Total, Limit: page.Limit, Offset: page.Offset, SnapshotBlock: block,
+		Policy:         models.MultisigPolicy{ContractAddress: contract, Signers: signers, Threshold: threshold, ConfigVersion: configVersion},
+		Items:          page.Items,
+		Total:          page.Total,
+		Limit:          page.Limit,
+		Offset:         page.Offset,
+		PaginationMeta: models.NewPaginationMeta(page.Total, page.Limit, page.Offset),
+		SnapshotBlock:  block,
 	}, nil
 }
 

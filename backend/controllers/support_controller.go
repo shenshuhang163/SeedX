@@ -39,7 +39,8 @@ func (c *SupportController) ListConversations() {
 	if !ok {
 		return
 	}
-	resp, err := c.supportService.ListUserConversations(address, parseLimit(c.GetString("limit"), 30), parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
+	resp, err := c.supportService.ListUserConversations(address, limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(82003, err.Error())
 		return

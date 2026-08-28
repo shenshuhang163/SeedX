@@ -458,7 +458,7 @@ func (r *IndexerRepository) UpsertProjectFromCreatedEvent(event models.IndexedCh
 			created_tx_hash = COALESCE(created_tx_hash, VALUES(created_tx_hash)),
 			created_block = COALESCE(created_block, VALUES(created_block)),
 			updated_at = CURRENT_TIMESTAMP(3)
-	`, strings.ToLower(payload.ProjectAddress), web.AppConfig.DefaultString("protocol_version", "seedx_sepolia_20260822_b833ddc6"), payload.TokenName, strings.ToUpper(payload.TokenSymbol),
+	`, strings.ToLower(payload.ProjectAddress), web.AppConfig.DefaultString("protocol_version", "seedx_sepolia_20260827_bb16375e"), payload.TokenName, strings.ToUpper(payload.TokenSymbol),
 		strings.ToLower(payload.Issuer), payload.ScaleTier, nullableAddress(payload.CreateParams.AltToken), defaultStringRepo(payload.CreateParams.AltTokenPerNode, "0"),
 		defaultStringRepo(payload.CreateParams.NodeCount, "0"), decimalFromStableString(payload.CreateParams.NodePrice), defaultStringRepo(payload.CreateParams.MaxNodesPerAddress, "0"),
 		formatPPMRate(buyFeeRatePPM), formatPPMRate(sellFeeRatePPM), formatPPMRate(profitTaxRatePPM),
@@ -2878,7 +2878,7 @@ func (r *IndexerRepository) applyExecutedGovernancePolicy(event models.IndexedCh
 	project := strings.ToLower(event.ProjectAddress)
 	switch paramID {
 	case 1, 2, 3:
-		return fmt.Errorf("unsupported governance paramId %d for the 20260822 protocol", paramID)
+		return fmt.Errorf("unsupported governance paramId %d for the 20260827 protocol", paramID)
 	}
 	var feeFloor, feeIssuer, feePlatform, taxFloor, taxIssuer, taxPlatform, lpCreator, lpPlatform uint64
 	if err := r.store.DB().QueryRow(`

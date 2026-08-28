@@ -1,7 +1,10 @@
 package controllers
 
 import (
+	"fmt"
 	"strconv"
+	"strings"
+	"time"
 
 	"seedx-launchpad/backend/models"
 	"seedx-launchpad/backend/services"
@@ -91,8 +94,8 @@ func (c *MemberController) Activity() {
 	if !ok {
 		return
 	}
-	limit := parseLimit(c.GetString("limit"), 30)
-	resp, err := c.memberService.Activity(address, limit, parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
+	resp, err := c.memberService.Activity(address, limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(81005, err.Error())
 		return
@@ -105,8 +108,8 @@ func (c *MemberController) Notifications() {
 	if !ok {
 		return
 	}
-	limit := parseLimit(c.GetString("limit"), 30)
-	resp, err := c.memberService.Notifications(address, limit, parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
+	resp, err := c.memberService.Notifications(address, limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(81006, err.Error())
 		return
@@ -137,4 +140,81 @@ func parseOffset(raw string) int {
 		return 0
 	}
 	return offset
+}
+
+// parseListLimit accepts pageSize as the page-oriented alias of limit.
+func parseListLimit(limitRaw, pageSizeRaw string, fallback int) int {
+	return parseListLimitMax(limitRaw, pageSizeRaw, fallback, 200)
+}
+
+func parseListLimitMax(limitRaw, pageSizeRaw string, fallback, maximum int) int {
+	if limitRaw == "" {
+		limitRaw = pageSizeRaw
+	}
+	if limitRaw == "" {
+		return fallback
+	}
+	limit, err := strconv.Atoi(limitRaw)
+	if err != nil || limit <= 0 {
+		return fallback
+	}
+	if maximum > 0 && limit > maximum {
+		return maximum
+	}
+	return limit
+}
+
+// parsePageOffset gives page priority when both page and offset are supplied.
+// Page numbers start at one; offset remains supported for legacy clients.
+func parsePageOffset(pageRaw, offsetRaw string, limit int) int {
+	page, err := strconv.Atoi(pageRaw)
+	if err == nil && page > 0 && limit > 0 {
+		maxInt := int(^uint(0) >> 1)
+		if page-1 <= maxInt/limit {
+			return (page - 1) * limit
+		}
+		return 0
+	}
+	return parseOffset(offsetRaw)
+}
+
+// parseRFC3339TimeRange validates user-facing time filters before they reach
+// a database query and normalizes them to UTC for consistent comparisons.
+func parseRFC3339TimeRange(fromRaw, toRaw string) (string, string, error) {
+	parse := func(raw, field string) (time.Time, error) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return time.Time{}, nil
+		}
+		value, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("%s must be RFC3339", field)
+		}
+		return value.UTC(), nil
+	}
+	from, err := parse(fromRaw, "from")
+	if err != nil {
+		return "", "", err
+	}
+	to, err := parse(toRaw, "to")
+	if err != nil {
+		return "", "", err
+	}
+	if !from.IsZero() && !to.IsZero() && from.After(to) {
+		return "", "", fmt.Errorf("from must not be after to")
+	}
+	format := func(value time.Time) string {
+		if value.IsZero() {
+			return ""
+		}
+		return value.Format(time.RFC3339Nano)
+	}
+	return format(from), format(to), nil
+}
+
+func normalizeTimeSortOrder(raw string) string {
+	if strings.EqualFold(strings.TrimSpace(raw), "asc") {
+		return "asc"
+	}
+	return "desc"
 }

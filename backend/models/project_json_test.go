@@ -18,3 +18,17 @@ func TestScaleTierConfigAllowedGovernanceParamIDsMarshalAsArray(t *testing.T) {
 		t.Fatalf("allowed governance params must be a JSON integer array: %s", payload)
 	}
 }
+
+func TestNormalizeManagedLogoURL(t *testing.T) {
+	cases := map[string]string{
+		"https://47.236.43.234/uploads/logos/logo.png": "/uploads/logos/logo.png",
+		"http://47.236.43.234/uploads/logos/logo.png":  "/uploads/logos/logo.png",
+		"https://seedx.cc/uploads/logos/logo.png":      "/uploads/logos/logo.png",
+		"https://cdn.example/logo.png":                 "https://cdn.example/logo.png",
+	}
+	for input, want := range cases {
+		if got := NormalizeManagedLogoURL(input); got != want {
+			t.Fatalf("NormalizeManagedLogoURL(%q) = %q, want %q", input, got, want)
+		}
+	}
+}

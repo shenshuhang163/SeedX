@@ -59,8 +59,8 @@ func (c *TestnetController) SmokeRuns() {
 	if _, ok := c.RequireAdminPermission("admin.read"); !ok {
 		return
 	}
-	limit := parseLimit(c.GetString("limit"), 20)
-	resp, err := c.testnetService.ListSmokeRuns(limit, parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 20)
+	resp, err := c.testnetService.ListSmokeRuns(limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(70005, err.Error())
 		return
@@ -88,8 +88,8 @@ func (c *TestnetController) IndexerRuns() {
 	if _, ok := c.RequireAdminPermission("admin.read"); !ok {
 		return
 	}
-	limit := parseLimit(c.GetString("limit"), 30)
-	resp, err := c.testnetService.ListWorkerRuns(limit, parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
+	resp, err := c.testnetService.ListWorkerRuns(limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(70008, err.Error())
 		return

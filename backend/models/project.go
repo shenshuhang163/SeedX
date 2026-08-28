@@ -7,6 +7,23 @@ import (
 	"strings"
 )
 
+// NormalizeManagedLogoURL keeps locally uploaded logos portable across domain changes.
+func NormalizeManagedLogoURL(value string) string {
+	value = strings.TrimSpace(value)
+	for _, origin := range []string{
+		"https://seedx.cc",
+		"https://www.seedx.cc",
+		"https://47.236.43.234",
+		"http://47.236.43.234",
+	} {
+		prefix := origin + "/uploads/logos/"
+		if strings.HasPrefix(value, prefix) {
+			return "/uploads/logos/" + strings.TrimPrefix(value, prefix)
+		}
+	}
+	return value
+}
+
 type FlexibleUint64 uint64
 
 func (v *FlexibleUint64) UnmarshalJSON(data []byte) error {
@@ -351,6 +368,7 @@ type ProjectListResponse struct {
 	Total  uint64            `json:"total"`
 	Limit  int               `json:"limit"`
 	Offset int               `json:"offset"`
+	PaginationMeta
 }
 
 type ProjectDetail struct {
@@ -508,6 +526,7 @@ type CreatedProjectsSummary struct {
 	Total                              uint64               `json:"total"`
 	Limit                              int                  `json:"limit"`
 	Offset                             int                  `json:"offset"`
+	PaginationMeta
 }
 
 type UserBusinessSummary struct {
@@ -562,6 +581,78 @@ type ProjectHistoryItem struct {
 	PriceSource  string `json:"priceSource,omitempty"`
 }
 
+// ProjectHistoryQuery is applied identically to both the history count and
+// the page query, keeping filtered pagination metadata accurate.
+type ProjectHistoryQuery struct {
+	EventTypes   []string
+	ActorAddress string
+	StartTime    string
+	EndTime      string
+	SortOrder    string
+	Limit        int
+	Offset       int
+}
+
+var projectHistoryEventTypes = []string{
+	"AltTokenClaimed", "Approval", "Buy", "CostBasisUpdated", "CreationFeeUpdated",
+	"CurveTableCommitmentRegistered", "CurveTableRegistered", "ExternalPoolMigrationCreated",
+	"FeePolicyUpdated", "FeesClaimed", "FloorPoolReconciled", "FloorRatchet",
+	"FloorRatchetSkipped", "RatchetThresholdUpdated", "GraduationAnnounced", "GraduationExecuted",
+	"LaunchFailed", "LPFeeDistributed", "NativeReceived", "NodeLocked", "NodeSubscribed",
+	"PlatformIncomeRecorded", "PledgeCreated", "ProductionCurveCreated", "ProfitTaxCharged",
+	"ProjectCreated", "ProposalCreated", "ProposalExecuted", "ProposalTallied", "RefundClaimed",
+	"ScaleTierUpdated", "ScaleTierVersionUpdated", "TierEconomicPolicyUpdated",
+	"TierDistributionPolicyUpdated", "Sell", "SignerAdded", "SignerRemoved", "SignerReplaced",
+	"TaxesClaimed", "ThresholdUpdated", "TradingStarted", "TransactionApproved",
+	"TransactionExecuted", "TransactionSubmitted", "Transfer", "PlatformRevenueClaimProcessed",
+	"PlatformRevenueBatchCompleted", "UniswapV4Graduated", "UnlockedClaimed", "Unpledged", "VoteCast",
+}
+
+// ParseProjectHistoryTypes accepts repeated or comma-separated type values.
+// Empty or all means the complete raw event ledger; other values must be a
+// known chain event type and are matched case-insensitively for client use.
+func ParseProjectHistoryTypes(rawValues []string) ([]string, error) {
+	values := make([]string, 0, len(rawValues))
+	for _, raw := range rawValues {
+		values = append(values, strings.Split(raw, ",")...)
+	}
+
+	types := make([]string, 0, len(values))
+	seen := make(map[string]struct{})
+	all := false
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if strings.EqualFold(value, "all") {
+			all = true
+			continue
+		}
+		canonical := ""
+		for _, candidate := range projectHistoryEventTypes {
+			if strings.EqualFold(value, candidate) {
+				canonical = candidate
+				break
+			}
+		}
+		if canonical == "" {
+			return nil, errors.New("invalid type; use a ProjectHistoryItem eventType or all")
+		}
+		if _, exists := seen[canonical]; !exists {
+			seen[canonical] = struct{}{}
+			types = append(types, canonical)
+		}
+	}
+	if all {
+		if len(types) > 0 {
+			return nil, errors.New("type all cannot be combined with specific event types")
+		}
+		return nil, nil
+	}
+	return types, nil
+}
+
 type PledgeHistoryItem struct {
 	EventType        string `json:"eventType"`
 	TxHash           string `json:"txHash"`
@@ -579,10 +670,27 @@ type PledgeHistoryItem struct {
 
 type PledgeHistoryQuery struct {
 	EventType  string
+	EventTypes []string
 	StartBlock uint64
 	EndBlock   uint64
+	StartTime  string
+	EndTime    string
+	SortOrder  string
 	Limit      int
 	Offset     int
+}
+
+func ParsePledgeHistoryTypes(rawValues []string) ([]string, error) {
+	types, err := ParseProjectHistoryTypes(rawValues)
+	if err != nil {
+		return nil, err
+	}
+	for _, eventType := range types {
+		if eventType != "PledgeCreated" && eventType != "Unpledged" {
+			return nil, errors.New("eventType must be PledgeCreated or Unpledged")
+		}
+	}
+	return types, nil
 }
 
 type GovernanceProposalItem struct {
@@ -630,16 +738,17 @@ type GovernanceVoteItem struct {
 }
 
 type ProjectGovernanceResponse struct {
-	ProjectAddress      string                   `json:"projectAddress"`
-	ProposalCount       int                      `json:"proposalCount"`
-	Items               []GovernanceProposalItem `json:"items"`
-	Total               uint64                   `json:"total"`
-	Limit               int                      `json:"limit"`
-	Offset              int                      `json:"offset"`
-	NodeTokenUnit       string                   `json:"nodeTokenUnit"`
-	AllowedParamIDs     []uint8                  `json:"allowedParamIds"`
-	RecommendedParamIDs []uint8                  `json:"recommendedParamIds"`
-	UnavailableParamIDs []uint8                  `json:"unavailableParamIds"`
+	ProjectAddress string                   `json:"projectAddress"`
+	ProposalCount  int                      `json:"proposalCount"`
+	Items          []GovernanceProposalItem `json:"items"`
+	Total          uint64                   `json:"total"`
+	Limit          int                      `json:"limit"`
+	Offset         int                      `json:"offset"`
+	PaginationMeta
+	NodeTokenUnit       string  `json:"nodeTokenUnit"`
+	AllowedParamIDs     []uint8 `json:"allowedParamIds"`
+	RecommendedParamIDs []uint8 `json:"recommendedParamIds"`
+	UnavailableParamIDs []uint8 `json:"unavailableParamIds"`
 }
 
 type ProjectIndexingStatus struct {

@@ -3,7 +3,9 @@ package models
 // SeedXDeployment mirrors the active handoff deployment record. It intentionally
 // excludes test-account private keys: backend integration only needs public protocol data.
 type SeedXDeployment struct {
-	Network struct {
+	SchemaVersion int    `json:"schemaVersion"`
+	ReleaseType   string `json:"releaseType"`
+	Network       struct {
 		Name     string `json:"name"`
 		ChainID  int64  `json:"chainId"`
 		RPC      string `json:"rpc"`
@@ -15,6 +17,10 @@ type SeedXDeployment struct {
 		SourceBundleHash string `json:"sourceBundleHash"`
 	} `json:"build"`
 	Status struct {
+		DeploymentComplete         bool   `json:"deploymentComplete"`
+		GraduationsComplete        bool   `json:"graduationsComplete"`
+		Live                       bool   `json:"live"`
+		Note                       string `json:"note"`
 		StableTokenMode            string `json:"stableTokenMode"`
 		OfficialUniswapV4OnTestnet bool   `json:"officialUniswapV4OnTestnet"`
 		GraduationVerified         bool   `json:"graduationVerified"`
@@ -126,11 +132,19 @@ type SeedXDeployment struct {
 		} `json:"timeConfig"`
 	} `json:"params"`
 	DependencyIntegrity struct {
-		TrustedGraduationAdapterCodeHash string `json:"trustedGraduationAdapterCodeHash"`
-		PositionManagerCodeHash          string `json:"positionManagerCodeHash"`
-		PoolManagerCodeHash              string `json:"poolManagerCodeHash"`
-		Permit2CodeHash                  string `json:"permit2CodeHash"`
+		SeedXPlatformCodeHash              string `json:"seedXPlatformCodeHash"`
+		UniswapV4GraduationAdapterCodeHash string `json:"uniswapV4GraduationAdapterCodeHash"`
+		SeedXUniswapV4HookCodeHash         string `json:"seedXUniswapV4HookCodeHash"`
+		TrustedGraduationAdapterCodeHash   string `json:"trustedGraduationAdapterCodeHash"`
+		PositionManagerCodeHash            string `json:"positionManagerCodeHash"`
+		PoolManagerCodeHash                string `json:"poolManagerCodeHash"`
+		Permit2CodeHash                    string `json:"permit2CodeHash"`
 	} `json:"dependencyIntegrity"`
+	Projects []struct {
+		Symbol  string `json:"symbol"`
+		Name    string `json:"name"`
+		Address string `json:"address"`
+	} `json:"projects"`
 	ProtocolVersion      string `json:"protocolVersion"`
 	LatestProject        string `json:"latestProject"`
 	LatestProjectSymbol  string `json:"latestProjectSymbol"`

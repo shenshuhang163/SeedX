@@ -1,6 +1,8 @@
 package controllers
 
 import (
+	"strconv"
+
 	"seedx-launchpad/backend/models"
 	"seedx-launchpad/backend/services"
 )
@@ -20,8 +22,8 @@ func (c *MessageController) List() {
 	}
 	projectAddress := c.GetString("projectAddress")
 	messageType := c.GetString("messageType")
-	limit := c.GetString("limit")
-	resp, err := c.messageService.ListMessages(projectAddress, messageType, limit, parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
+	resp, err := c.messageService.ListMessages(projectAddress, messageType, strconv.Itoa(limit), parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(50001, err.Error())
 		return

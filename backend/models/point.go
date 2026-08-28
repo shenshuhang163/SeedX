@@ -258,11 +258,12 @@ type AdminProjectPointMultiplierItem struct {
 }
 
 type AdminProjectPointMultiplierListResponse struct {
-	Items             []AdminProjectPointMultiplierItem `json:"items"`
-	Total             uint64                            `json:"total"`
-	Limit             int                               `json:"limit"`
-	Offset            int                               `json:"offset"`
-	DefaultMultiplier string                            `json:"defaultMultiplier"`
+	Items  []AdminProjectPointMultiplierItem `json:"items"`
+	Total  uint64                            `json:"total"`
+	Limit  int                               `json:"limit"`
+	Offset int                               `json:"offset"`
+	PaginationMeta
+	DefaultMultiplier string `json:"defaultMultiplier"`
 }
 
 type UpsertProjectPointMultiplierRequest struct {

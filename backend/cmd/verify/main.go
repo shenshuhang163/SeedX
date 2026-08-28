@@ -25,8 +25,8 @@ import (
 )
 
 const (
-	expectedProtocolVersion  = "seedx_sepolia_20260822_b833ddc6"
-	expectedSourceBundleHash = "0xb833ddc6cfc296fd432d2e4998a13720fdc31f579a6cf07e115fd5633b07fb44"
+	expectedProtocolVersion  = "seedx_sepolia_20260827_bb16375e"
+	expectedSourceBundleHash = "0xbb16375e2ae3b15487b5002389c91a8a1a07a85a67be6a1c09421744a3eefdff"
 )
 
 type deploymentRecord struct {
@@ -208,7 +208,7 @@ func main() {
 	}
 	storage, _ := health["storage"].(string)
 	if !strings.EqualFold(storage, "mysql") {
-		logger.Fatalf("health check failed: SeedX Sepolia 20260822 verification requires mysql storage, got %s", storage)
+		logger.Fatalf("health check failed: SeedX Sepolia 20260827 verification requires mysql storage, got %s", storage)
 	}
 	checks = append(checks, checkResult{name: "health", ok: true, note: fmt.Sprintf("storage=%s", storage)})
 
@@ -217,6 +217,7 @@ func main() {
 		logger.Fatalf("public config check failed: %v", err)
 	}
 	configOK := publicConfig.ProtocolVersion == expectedProtocolVersion &&
+		publicConfig.ReleaseType == "graduation-adapter-patch" && publicConfig.DeploymentComplete && publicConfig.ReleaseLive &&
 		strings.EqualFold(publicConfig.SourceBundleHash, expectedSourceBundleHash) &&
 		strings.EqualFold(publicConfig.PlatformAddress, deployment.SeedXPlatform) &&
 		strings.EqualFold(publicConfig.StableTokenAddress, deployment.StableToken) &&
@@ -227,7 +228,9 @@ func main() {
 		configOK = configOK && tier.Enabled && tier.NodeSaleDuration > 0 && tier.CurveParamsHash != "" && tier.CurvePointsHash != "" &&
 			tier.CurveFactoryCreated && tier.CurveRegistered && tier.DependencyIntegrityVerified && strings.EqualFold(tier.CurveCodeHash, tier.CurveRuntimeCodeHash)
 	}
-	configOK = configOK && publicConfig.DependencyIntegrity.Verified && publicConfig.DependencyIntegrity.AdapterDependencies.Verified
+	configOK = configOK && publicConfig.DependencyIntegrity.Verified && publicConfig.DependencyIntegrity.AdapterDependencies.Verified &&
+		strings.EqualFold(publicConfig.DependencyIntegrity.PlatformCodeHash, publicConfig.DependencyIntegrity.PlatformRuntimeCodeHash) &&
+		strings.EqualFold(publicConfig.DependencyIntegrity.HookCodeHash, publicConfig.DependencyIntegrity.HookRuntimeCodeHash)
 	checks = append(checks, checkResult{name: "public-config", ok: configOK, note: fmt.Sprintf("protocol=%s tiers=%d start=%d", publicConfig.ProtocolVersion, len(publicConfig.ScaleTiers), publicConfig.DeploymentStartBlock)})
 
 	bridgeConfig, err := getJSON[models.BridgeConfigResponse](client, *baseURL, "/api/bridge/config")
@@ -574,14 +577,20 @@ func loadDeployment(path string) (*deploymentRecord, error) {
 	if err := json.Unmarshal(raw, &deployment); err != nil {
 		return nil, err
 	}
+	latestProject := strings.TrimSpace(deployment.LatestProject)
+	latestProjectSymbol := strings.TrimSpace(deployment.LatestProjectSymbol)
+	if latestProject == "" && len(deployment.Projects) > 0 {
+		latestProject = strings.TrimSpace(deployment.Projects[0].Address)
+		latestProjectSymbol = strings.TrimSpace(deployment.Projects[0].Symbol)
+	}
 	return &deploymentRecord{
 		Network: deployment.Network.Name, ChainID: deployment.Network.ChainID,
 		Deployer: deployment.Roles.PlatformAdmin, StableToken: deployment.Contracts.USDGTest,
 		SeedXPlatform: deployment.Contracts.SeedXPlatform, PlatformPayout: deployment.Roles.PlatformPayout,
-		CreationFee: deployment.Params.CreationFee, LatestProject: deployment.LatestProject,
+		CreationFee: deployment.Params.CreationFee, LatestProject: latestProject,
 		ProjectRules: deployment.Contracts.SeedXProjectRules, SourceBundleHash: deployment.Build.SourceBundleHash,
 		DeploymentStartBlock: deployment.DeploymentStartBlock,
-		LatestProjectSym:     deployment.LatestProjectSymbol, User: deployment.Roles.PlatformAdmin,
+		LatestProjectSym:     latestProjectSymbol, User: deployment.Roles.PlatformAdmin,
 	}, nil
 }
 

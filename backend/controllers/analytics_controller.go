@@ -105,6 +105,7 @@ func (c *AnalyticsController) UpsertTargetMetadata() {
 }
 
 func (c *AnalyticsController) queryFromRequest() models.AnalyticsListQuery {
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
 	return models.AnalyticsListQuery{
 		Keyword:        c.GetString("keyword"),
 		Status:         c.GetString("status"),
@@ -116,7 +117,7 @@ func (c *AnalyticsController) queryFromRequest() models.AnalyticsListQuery {
 		DateTo:         c.GetString("dateTo"),
 		SortBy:         c.GetString("sortBy", c.GetString("sort")),
 		SortOrder:      c.GetString("sortOrder", c.GetString("direction")),
-		Limit:          parseLimit(c.GetString("limit"), 30),
-		Offset:         parseOffset(c.GetString("offset")),
+		Limit:          limit,
+		Offset:         parsePageOffset(c.GetString("page"), c.GetString("offset"), limit),
 	}
 }

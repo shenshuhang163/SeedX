@@ -42,8 +42,8 @@ func (c *AdminOpsController) Projects() {
 	if _, ok := c.RequireAdminPermission("project.read"); !ok {
 		return
 	}
-	limit := parseLimit(c.GetString("limit"), 30)
-	resp, err := c.projectService.ListProjectsPage(c.GetString("keyword"), c.GetString("status"), limit, parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
+	resp, err := c.projectService.ListProjectsPage(c.GetString("keyword"), c.GetString("status"), limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(83002, err.Error())
 		return
@@ -92,7 +92,8 @@ func (c *AdminOpsController) TreasuryIncomeRecords() {
 	if _, ok := c.RequireAdminPermission("treasury.read"); !ok {
 		return
 	}
-	resp, err := c.testnetService.TreasuryIncomeRecords(c.GetString("projectAddress"), c.GetString("source"), parseLimit(c.GetString("limit"), 50), parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 50)
+	resp, err := c.testnetService.TreasuryIncomeRecords(c.GetString("projectAddress"), c.GetString("source"), limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(83026, err.Error())
 		return
@@ -104,7 +105,8 @@ func (c *AdminOpsController) Members() {
 	if _, ok := c.RequireAdminPermission("member.read"); !ok {
 		return
 	}
-	resp, err := c.memberService.AdminList(c.GetString("keyword"), c.GetString("status"), parseLimit(c.GetString("limit"), 30), parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
+	resp, err := c.memberService.AdminList(c.GetString("keyword"), c.GetString("status"), limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(83004, err.Error())
 		return
@@ -128,6 +130,7 @@ func (c *AdminOpsController) SupportConversations() {
 	if _, ok := c.RequireAdminPermission("support.read"); !ok {
 		return
 	}
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
 	resp, err := c.supportService.AdminList(models.SupportConversationQuery{
 		Status:        c.GetString("status"),
 		Category:      c.GetString("category"),
@@ -135,8 +138,8 @@ func (c *AdminOpsController) SupportConversations() {
 		AssignedAdmin: c.GetString("assignedAdmin"),
 		UserAddress:   c.GetString("userAddress"),
 		Keyword:       c.GetString("keyword"),
-		Limit:         parseLimit(c.GetString("limit"), 30),
-		Offset:        parseOffset(c.GetString("offset")),
+		Limit:         limit,
+		Offset:        parsePageOffset(c.GetString("page"), c.GetString("offset"), limit),
 	})
 	if err != nil {
 		c.JSONError(83006, err.Error())
@@ -246,7 +249,8 @@ func (c *AdminOpsController) CannedReplies() {
 		return
 	}
 	includeInactive := c.GetString("includeInactive") == "true"
-	resp, err := c.supportService.ListCannedReplies(c.GetString("category"), includeInactive, parseLimit(c.GetString("limit"), 30), parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
+	resp, err := c.supportService.ListCannedReplies(c.GetString("category"), includeInactive, limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(83019, err.Error())
 		return

@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ethereum/go-ethereum/common"
+
 	"seedx-launchpad/backend/models"
 	"seedx-launchpad/backend/services"
 )
@@ -20,9 +22,32 @@ func (c *UserTransactionController) Prepare() {
 // List 用户交易历史列表
 func (c *UserTransactionController) List() {
 	address := c.Ctx.Input.Param(":address")
+	txTypeValues := c.Ctx.Request.URL.Query()["txType"]
+	if len(txTypeValues) == 0 && c.GetString("txType") != "" {
+		txTypeValues = []string{c.GetString("txType")}
+	}
+	txTypes, err := models.ParseUserTransactionTypes(txTypeValues)
+	if err != nil {
+		c.JSONError(60001, err.Error())
+		return
+	}
+	startTime, endTime, err := parseRFC3339TimeRange(c.GetString("from"), c.GetString("to"))
+	if err != nil {
+		c.JSONError(60001, err.Error())
+		return
+	}
+	counterparty := strings.TrimSpace(c.GetString("counterparty"))
+	if counterparty != "" && !common.IsHexAddress(counterparty) {
+		c.JSONError(60001, "invalid counterparty")
+		return
+	}
 	query := models.UserTransactionQuery{
 		ProjectAddress: c.GetString("projectAddress"),
-		TxType:         c.GetString("txType", "all"),
+		TxTypes:        txTypes,
+		Counterparty:   counterparty,
+		StartTime:      startTime,
+		EndTime:        endTime,
+		SortOrder:      normalizeTimeSortOrder(c.GetString("sortOrder")),
 	}
 	if start := c.GetString("startBlock"); start != "" {
 		if v, err := strconv.ParseUint(strings.TrimSpace(start), 10, 64); err == nil {
@@ -34,16 +59,8 @@ func (c *UserTransactionController) List() {
 			query.EndBlock = v
 		}
 	}
-	if limit := c.GetString("limit"); limit != "" {
-		if v, err := strconv.Atoi(strings.TrimSpace(limit)); err == nil {
-			query.Limit = v
-		}
-	}
-	if offset := c.GetString("offset"); offset != "" {
-		if v, err := strconv.Atoi(strings.TrimSpace(offset)); err == nil {
-			query.Offset = v
-		}
-	}
+	query.Limit = parseListLimitMax(c.GetString("limit"), c.GetString("pageSize"), 50, 100)
+	query.Offset = parsePageOffset(c.GetString("page"), c.GetString("offset"), query.Limit)
 
 	resp, err := c.txService.GetUserTransactions(address, query)
 	if err != nil {

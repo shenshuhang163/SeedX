@@ -1513,7 +1513,7 @@ func (s *ProjectService) GetUserPortfolio(address string) (*models.UserPortfolio
 	return nil, s.unavailableWithoutPersistentStore()
 }
 
-func (s *ProjectService) GetCreatedProjects(address string) (*models.CreatedProjectsSummary, error) {
+func (s *ProjectService) GetCreatedProjects(address string, limit int, offset int) (*models.CreatedProjectsSummary, error) {
 	address = strings.ToLower(strings.TrimSpace(address))
 	if !isLikelyAddress(address) {
 		return nil, errors.New("invalid wallet address")
@@ -1521,7 +1521,7 @@ func (s *ProjectService) GetCreatedProjects(address string) (*models.CreatedProj
 
 	repo := s.repo()
 	if repo.IsAvailable() {
-		result, err := repo.GetCreatedProjects(address)
+		result, err := repo.GetCreatedProjects(address, limit, offset)
 		if err != nil || result == nil || !chainEnabled() {
 			return result, err
 		}
@@ -1535,23 +1535,32 @@ func (s *ProjectService) GetCreatedProjects(address string) (*models.CreatedProj
 		if blockErr != nil {
 			return nil, blockErr
 		}
+		projectAddresses, err := repo.ListCreatedProjectAddresses(address)
+		if err != nil {
+			return nil, err
+		}
+		pageItems := make(map[string]*models.CreatedProjectItem, len(result.Items))
+		for i := range result.Items {
+			pageItems[strings.ToLower(result.Items[i].ProjectAddress)] = &result.Items[i]
+		}
 		result.TotalClaimableFeeStable = "0"
 		result.TotalClaimableTaxStable = "0"
-		for i := range result.Items {
-			live, readErr := reader.GetUserPositionAtBlock(result.Items[i].ProjectAddress, address, snapshotBlock)
+		for _, projectAddress := range projectAddresses {
+			live, readErr := reader.GetUserPositionAtBlock(projectAddress, address, snapshotBlock)
 			if readErr != nil {
-				return nil, fmt.Errorf("refresh issuer claimables for %s: %w", result.Items[i].ProjectAddress, readErr)
+				return nil, fmt.Errorf("refresh issuer claimables for %s: %w", projectAddress, readErr)
 			}
-			item := &result.Items[i]
-			item.ClaimableFeeStable = live.ClaimableFeeStable
-			item.ClaimableTaxStable = live.ClaimableTaxStable
-			item.ClaimableTotalStable = decimalAdd(item.ClaimableFeeStable, item.ClaimableTaxStable)
-			item.TotalEarnedFeeStable = decimalAdd(item.ClaimableFeeStable, item.ClaimedFeeStable)
-			item.TotalEarnedTaxStable = decimalAdd(item.ClaimableTaxStable, item.ClaimedTaxStable)
-			item.TotalEarnedStable = decimalAdd(item.TotalEarnedFeeStable, item.TotalEarnedTaxStable)
-			result.TotalClaimableFeeStable = decimalAdd(result.TotalClaimableFeeStable, item.ClaimableFeeStable)
-			result.TotalClaimableTaxStable = decimalAdd(result.TotalClaimableTaxStable, item.ClaimableTaxStable)
-			_ = repo.CacheUserClaimables(item.ProjectAddress, address, live.ClaimableFeeStable, live.ClaimableTaxStable, live.ClaimableUnlockedToken, live.ClaimableAltToken, live.PledgeCostBasisStable)
+			if item := pageItems[projectAddress]; item != nil {
+				item.ClaimableFeeStable = live.ClaimableFeeStable
+				item.ClaimableTaxStable = live.ClaimableTaxStable
+				item.ClaimableTotalStable = decimalAdd(item.ClaimableFeeStable, item.ClaimableTaxStable)
+				item.TotalEarnedFeeStable = decimalAdd(item.ClaimableFeeStable, item.ClaimedFeeStable)
+				item.TotalEarnedTaxStable = decimalAdd(item.ClaimableTaxStable, item.ClaimedTaxStable)
+				item.TotalEarnedStable = decimalAdd(item.TotalEarnedFeeStable, item.TotalEarnedTaxStable)
+			}
+			result.TotalClaimableFeeStable = decimalAdd(result.TotalClaimableFeeStable, live.ClaimableFeeStable)
+			result.TotalClaimableTaxStable = decimalAdd(result.TotalClaimableTaxStable, live.ClaimableTaxStable)
+			_ = repo.CacheUserClaimables(projectAddress, address, live.ClaimableFeeStable, live.ClaimableTaxStable, live.ClaimableUnlockedToken, live.ClaimableAltToken, live.PledgeCostBasisStable)
 		}
 		result.TotalClaimableStable = decimalAdd(result.TotalClaimableFeeStable, result.TotalClaimableTaxStable)
 		result.TotalEarnedFeeStable = decimalAdd(result.TotalClaimableFeeStable, result.TotalClaimedFeeStable)
@@ -1608,10 +1617,10 @@ func recalculatePortfolioClaimables(portfolio *models.UserPortfolioSummary) {
 	portfolio.TotalClaimable = decimalAdd(portfolio.TotalClaimableFeesStable, portfolio.TotalClaimableTaxesStable)
 }
 
-func (s *ProjectService) GetProjectHistory(projectAddress string, limit int, offset int) (*models.PagedResponse[models.ProjectHistoryItem], error) {
+func (s *ProjectService) GetProjectHistory(projectAddress string, query models.ProjectHistoryQuery) (*models.PagedResponse[models.ProjectHistoryItem], error) {
 	repo := s.repo()
 	if repo.IsAvailable() {
-		return repo.GetProjectHistory(projectAddress, limit, offset)
+		return repo.GetProjectHistory(projectAddress, query)
 	}
 	return nil, s.unavailableWithoutPersistentStore()
 }
@@ -2806,6 +2815,7 @@ func (s *ProjectService) UpdateProjectMetadata(projectAddress, issuerAddress str
 	if strings.ToLower(dbIssuer) != issuerAddress {
 		return nil, errors.New("only issuer can update project metadata")
 	}
+	req.LogoURL = models.NormalizeManagedLogoURL(req.LogoURL)
 
 	_, err = store.DB().Exec(`
 		UPDATE projects SET

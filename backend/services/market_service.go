@@ -105,12 +105,25 @@ func (s *MarketService) OperationStats(projectAddress string) models.OperationSt
 
 func (s *MarketService) ProjectMarketCatalog(query models.ProjectMarketQuery) (*models.ProjectMarketResponse, error) {
 	if !s.repo().IsAvailable() {
+		limit, offset := query.Limit, query.Offset
+		if limit <= 0 {
+			limit = 30
+		}
+		if limit > 200 {
+			limit = 200
+		}
+		if offset < 0 {
+			offset = 0
+		}
 		return &models.ProjectMarketResponse{
-			Query:       query,
-			Items:       []models.ProjectMarketItem{},
-			Facets:      models.ProjectMarketFacets{States: map[string]uint64{}, ScaleTiers: map[string]uint64{}, Verified: map[string]uint64{}},
-			Summary:     models.ProjectMarketSummary{DataSource: "unavailable"},
-			GeneratedAt: time.Now().Format(time.RFC3339),
+			Query:          query,
+			Items:          []models.ProjectMarketItem{},
+			Facets:         models.ProjectMarketFacets{States: map[string]uint64{}, ScaleTiers: map[string]uint64{}, Verified: map[string]uint64{}},
+			Summary:        models.ProjectMarketSummary{DataSource: "unavailable"},
+			Limit:          limit,
+			Offset:         offset,
+			PaginationMeta: models.NewPaginationMeta(0, limit, offset),
+			GeneratedAt:    time.Now().Format(time.RFC3339),
 		}, nil
 	}
 	return s.repo().ProjectMarketCatalog(query)

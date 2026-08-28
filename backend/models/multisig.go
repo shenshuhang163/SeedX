@@ -21,12 +21,13 @@ type MultisigTransactionItem struct {
 }
 
 type AdminMultisigResponse struct {
-	Policy        MultisigPolicy            `json:"policy"`
-	Items         []MultisigTransactionItem `json:"items"`
-	Total         uint64                    `json:"total"`
-	Limit         int                       `json:"limit"`
-	Offset        int                       `json:"offset"`
-	SnapshotBlock uint64                    `json:"snapshotBlock"`
+	Policy MultisigPolicy            `json:"policy"`
+	Items  []MultisigTransactionItem `json:"items"`
+	Total  uint64                    `json:"total"`
+	Limit  int                       `json:"limit"`
+	Offset int                       `json:"offset"`
+	PaginationMeta
+	SnapshotBlock uint64 `json:"snapshotBlock"`
 }
 
 type MultisigTxParamsRequest struct {

@@ -96,6 +96,7 @@ func (r *AnalyticsRepository) QueryProjects(query models.AnalyticsListQuery) (*m
 	where, args := projectQueryWhere(query)
 	countSQL := `SELECT COUNT(1) FROM projects p LEFT JOIN admin_target_metadata atm ON atm.target_type = 'project' AND atm.target_id = LOWER(p.project_address) WHERE ` + strings.Join(where, " AND ")
 	_ = r.store.DB().QueryRow(countSQL, args...).Scan(&resp.Total)
+	resp.PaginationMeta = models.NewPaginationMeta(resp.Total, resp.Limit, resp.Offset)
 	order := projectOrderSQL(resp.Sort)
 	args = append(args, query.Limit, query.Offset)
 	rows, err := r.store.DB().Query(`
@@ -157,6 +158,7 @@ func (r *AnalyticsRepository) QueryUsers(query models.AnalyticsListQuery) (*mode
 	resp.Limit, resp.Offset = query.Limit, query.Offset
 	where, args := userQueryWhere(query)
 	_ = r.store.DB().QueryRow(`SELECT COUNT(1) FROM member_profiles mp LEFT JOIN admin_target_metadata atm ON atm.target_type = 'user' AND atm.target_id = LOWER(mp.address) WHERE `+strings.Join(where, " AND "), args...).Scan(&resp.Total)
+	resp.PaginationMeta = models.NewPaginationMeta(resp.Total, resp.Limit, resp.Offset)
 	args = append(args, query.Limit, query.Offset)
 	rows, err := r.store.DB().Query(`
 		SELECT mp.address, COALESCE(mp.display_name, ''), mp.member_level, mp.status,
@@ -220,6 +222,7 @@ func (r *AnalyticsRepository) QueryTransactions(query models.AnalyticsListQuery)
 	resp.Limit, resp.Offset = query.Limit, query.Offset
 	where, args := transactionQueryWhere(query)
 	_ = r.store.DB().QueryRow(`SELECT COUNT(1) FROM user_transactions ut WHERE `+strings.Join(where, " AND "), args...).Scan(&resp.Total)
+	resp.PaginationMeta = models.NewPaginationMeta(resp.Total, resp.Limit, resp.Offset)
 	args = append(args, query.Limit, query.Offset)
 	rows, err := r.store.DB().Query(`
 		SELECT id, address, project_address, tx_hash, tx_type, COALESCE(CAST(amount_stable AS CHAR), ''),
@@ -326,12 +329,13 @@ func (r *AnalyticsRepository) GetTargetMetadata(targetType, targetID string) (*m
 func newAnalyticsListResponse[T any](query models.AnalyticsListQuery) *models.AnalyticsListResponse[T] {
 	query = normalizeAnalyticsQuery(query, 30, 200)
 	return &models.AnalyticsListResponse[T]{
-		Items:      []T{},
-		Limit:      query.Limit,
-		Offset:     query.Offset,
-		Filters:    query,
-		Sort:       models.AnalyticsSort{SortBy: query.SortBy, SortOrder: sortOrder(query.SortOrder)},
-		DataSource: "mysql",
+		Items:          []T{},
+		Limit:          query.Limit,
+		Offset:         query.Offset,
+		PaginationMeta: models.NewPaginationMeta(0, query.Limit, query.Offset),
+		Filters:        query,
+		Sort:           models.AnalyticsSort{SortBy: query.SortBy, SortOrder: sortOrder(query.SortOrder)},
+		DataSource:     "mysql",
 	}
 }
 

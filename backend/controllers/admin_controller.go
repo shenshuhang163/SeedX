@@ -1,8 +1,6 @@
 package controllers
 
 import (
-	"strconv"
-
 	"seedx-launchpad/backend/models"
 	"seedx-launchpad/backend/services"
 )
@@ -182,7 +180,8 @@ func (c *AdminController) Multisig() {
 	if _, ok := c.RequireAdminPermission("admin.read"); !ok {
 		return
 	}
-	resp, err := c.adminService.GetMultisigOverview(parseLimit(c.GetString("limit"), 30), parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
+	resp, err := c.adminService.GetMultisigOverview(limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(60007, err.Error())
 		return
@@ -212,7 +211,8 @@ func (c *AdminController) PlatformRevenueClaimables() {
 	if _, ok := c.RequireAdminPermission("treasury.read"); !ok {
 		return
 	}
-	resp, err := c.adminService.GetPlatformRevenueClaimables(parseLimit(c.GetString("limit"), 30), parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
+	resp, err := c.adminService.GetPlatformRevenueClaimables(limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(60022, err.Error())
 		return
@@ -238,7 +238,8 @@ func (c *AdminController) Graylist() {
 		return
 	}
 	level := c.GetString("level", "")
-	resp, err := c.adminService.ListGraylist(level, parseLimit(c.GetString("limit"), 50), parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 50)
+	resp, err := c.adminService.ListGraylist(level, limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(60010, err.Error())
 		return
@@ -296,9 +297,8 @@ func (c *AdminController) ConfigAuditLogs() {
 		return
 	}
 	paramKey := c.GetString("paramKey", "")
-	limitStr := c.GetString("limit", "50")
-	limit, _ := strconv.Atoi(limitStr)
-	resp, err := c.adminService.ListConfigAuditLogs(paramKey, limit, parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 50)
+	resp, err := c.adminService.ListConfigAuditLogs(paramKey, limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(60017, err.Error())
 		return
@@ -310,7 +310,8 @@ func (c *AdminController) AdminActionAuditLogs() {
 	if _, ok := c.RequireAdminPermission("audit.read"); !ok {
 		return
 	}
-	resp, err := c.adminService.ListAdminActionAuditLogs(c.GetString("actionType"), c.GetString("actor"), parseLimit(c.GetString("limit"), 50), parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 50)
+	resp, err := c.adminService.ListAdminActionAuditLogs(c.GetString("actionType"), c.GetString("actor"), limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(60022, err.Error())
 		return
@@ -342,7 +343,8 @@ func (c *AdminController) AdminRoles() {
 	if _, ok := c.RequireAdminPermission("admin.read"); !ok {
 		return
 	}
-	resp, err := c.adminService.ListAdminRoles(parseLimit(c.GetString("limit"), 50), parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 50)
+	resp, err := c.adminService.ListAdminRoles(limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(60023, err.Error())
 		return
@@ -354,7 +356,8 @@ func (c *AdminController) AdminRoleBindings() {
 	if _, ok := c.RequireAdminPermission("admin.read"); !ok {
 		return
 	}
-	resp, err := c.adminService.ListAdminRoleBindings(c.GetString("address"), parseLimit(c.GetString("limit"), 50), parseOffset(c.GetString("offset")))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 50)
+	resp, err := c.adminService.ListAdminRoleBindings(c.GetString("address"), limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(60024, err.Error())
 		return

@@ -2,6 +2,11 @@ package models
 
 type PublicConfigResponse struct {
 	ProtocolVersion          string                      `json:"protocolVersion"`
+	ReleaseType              string                      `json:"releaseType"`
+	DeploymentComplete       bool                        `json:"deploymentComplete"`
+	GraduationsComplete      bool                        `json:"graduationsComplete"`
+	ReleaseLive              bool                        `json:"releaseLive"`
+	ReleaseNote              string                      `json:"releaseNote,omitempty"`
 	ChainID                  int64                       `json:"chainId"`
 	ChainName                string                      `json:"chainName"`
 	RPCURL                   string                      `json:"rpcUrl"`
@@ -38,6 +43,11 @@ type PublicConfigResponse struct {
 type DependencyIntegritySnapshot struct {
 	Verified                                bool                               `json:"verified"`
 	SnapshotBlock                           uint64                             `json:"snapshotBlock"`
+	PlatformCodeHash                        string                             `json:"platformCodeHash"`
+	PlatformRuntimeCodeHash                 string                             `json:"platformRuntimeCodeHash"`
+	HookAddress                             string                             `json:"hookAddress"`
+	HookCodeHash                            string                             `json:"hookCodeHash"`
+	HookRuntimeCodeHash                     string                             `json:"hookRuntimeCodeHash"`
 	CurveRegistry                           string                             `json:"curveRegistry"`
 	TrustedGraduationAdapter                string                             `json:"trustedGraduationAdapter"`
 	TrustedGraduationAdapterCodeHash        string                             `json:"trustedGraduationAdapterCodeHash"`

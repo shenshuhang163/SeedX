@@ -74,11 +74,12 @@ func (c *BridgeController) Orders() {
 	if !ok {
 		return
 	}
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
 	resp, err := c.service.ListOrders(models.BridgeOrderQuery{
 		UserAddress: address,
 		Status:      c.GetString("status"),
-		Limit:       parseLimit(c.GetString("limit"), 30),
-		Offset:      parseOffset(c.GetString("offset")),
+		Limit:       limit,
+		Offset:      parsePageOffset(c.GetString("page"), c.GetString("offset"), limit),
 	})
 	if err != nil {
 		c.JSONError(86004, err.Error())
@@ -109,11 +110,12 @@ func (c *BridgeController) AdminOrders() {
 	if _, ok := c.RequireAdminPermission("audit.read"); !ok {
 		return
 	}
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 30)
 	resp, err := c.service.ListOrders(models.BridgeOrderQuery{
 		UserAddress: c.GetString("userAddress"),
 		Status:      c.GetString("status"),
-		Limit:       parseLimit(c.GetString("limit"), 30),
-		Offset:      parseOffset(c.GetString("offset")),
+		Limit:       limit,
+		Offset:      parsePageOffset(c.GetString("page"), c.GetString("offset"), limit),
 	})
 	if err != nil {
 		c.JSONErrorStatus(http.StatusServiceUnavailable, 86007, err.Error())

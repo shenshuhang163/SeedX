@@ -16,10 +16,11 @@ type AnalyticsListQuery struct {
 }
 
 type AnalyticsListResponse[T any] struct {
-	Items      []T                `json:"items"`
-	Total      uint64             `json:"total"`
-	Limit      int                `json:"limit"`
-	Offset     int                `json:"offset"`
+	Items  []T    `json:"items"`
+	Total  uint64 `json:"total"`
+	Limit  int    `json:"limit"`
+	Offset int    `json:"offset"`
+	PaginationMeta
 	Filters    AnalyticsListQuery `json:"filters"`
 	Sort       AnalyticsSort      `json:"sort"`
 	DataSource string             `json:"dataSource"`

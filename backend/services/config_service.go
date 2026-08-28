@@ -16,9 +16,9 @@ import (
 type ConfigService struct{}
 
 const (
-	canonicalProtocolVersion             = "seedx_sepolia_20260822_b833ddc6"
-	canonicalSourceBundleHash            = "0xb833ddc6cfc296fd432d2e4998a13720fdc31f579a6cf07e115fd5633b07fb44"
-	canonicalDeploymentStartBlock uint64 = 11542947
+	canonicalProtocolVersion             = "seedx_sepolia_20260827_bb16375e"
+	canonicalSourceBundleHash            = "0xbb16375e2ae3b15487b5002389c91a8a1a07a85a67be6a1c09421744a3eefdff"
+	canonicalDeploymentStartBlock uint64 = 11578393
 	canonicalDeploymentFile              = "sepolia.json"
 )
 
@@ -55,7 +55,9 @@ func (s *ConfigService) GetPublicConfig() (*models.PublicConfigResponse, error) 
 	}
 	return &models.PublicConfigResponse{
 		ProtocolVersion: deployment.ProtocolVersion, ChainID: deployment.Network.ChainID, ChainName: deployment.Network.Name,
-		RPCURL: strings.TrimSpace(deployment.Network.RPC), ExplorerURL: deployment.Network.Explorer,
+		ReleaseType: deployment.ReleaseType, DeploymentComplete: deployment.Status.DeploymentComplete,
+		GraduationsComplete: deployment.Status.GraduationsComplete, ReleaseLive: deployment.Status.Live, ReleaseNote: deployment.Status.Note,
+		RPCURL: chainRPCURL(), ExplorerURL: deployment.Network.Explorer,
 		StableTokenAddress: strings.ToLower(deployment.Contracts.USDGTest), StableTokenSymbol: "USDGTest", StableTokenDecimals: deployment.Params.StableDecimals,
 		PlatformAddress: strings.ToLower(deployment.Contracts.SeedXPlatform), PlatformMultisig: strings.ToLower(deployment.Contracts.PlatformMultisig),
 		PlatformPayout: strings.ToLower(deployment.Roles.PlatformPayout), PlatformAdmin: strings.ToLower(deployment.Roles.PlatformAdmin), CreationFeeAdmin: strings.ToLower(deployment.Roles.CreationFeeAdmin),
@@ -106,13 +108,14 @@ func loadCanonicalDeployment() (*models.SeedXDeployment, error) {
 	deployment.Contracts.UniswapV4PoolManager = deployment.OfficialUniswapV4.PoolManager
 	deployment.Contracts.UniswapV4Permit2 = deployment.OfficialUniswapV4.Permit2
 	if !matchesCanonicalSepoliaDeployment(&deployment) {
-		return nil, errors.New("canonical deployment does not exactly match the SeedX Sepolia 20260822 handoff")
+		return nil, errors.New("canonical deployment does not exactly match the SeedX Sepolia 20260827 graduation patch")
 	}
 	return &deployment, nil
 }
 
 func matchesCanonicalSepoliaDeployment(deployment *models.SeedXDeployment) bool {
-	if deployment == nil || deployment.Network.ChainID != 11155111 || deployment.Params.StableDecimals != 6 ||
+	if deployment == nil || deployment.SchemaVersion != 1 || deployment.ReleaseType != "graduation-adapter-patch" ||
+		!deployment.Status.DeploymentComplete || !deployment.Status.Live || deployment.Network.ChainID != 11155111 || deployment.Params.StableDecimals != 6 ||
 		deployment.Params.StableUnit != "1000000" || deployment.ProtocolVersion != canonicalProtocolVersion ||
 		deployment.DeploymentStartBlock != canonicalDeploymentStartBlock ||
 		!sameHash(deployment.Build.SourceBundleHash, canonicalSourceBundleHash) {
@@ -125,12 +128,9 @@ func matchesCanonicalSepoliaDeployment(deployment *models.SeedXDeployment) bool 
 		{deployment.Contracts.SeedXProjectRules, "0xBbB006Fd612123462C5FcA23332Fa4aA86E859DE"},
 		{deployment.Contracts.SeedXProjectImplementation, "0xEd433736C100885B17190ee8f05D688881e676cD"},
 		{deployment.Contracts.PlatformMultisig, "0x2D3CB06C1F2eaEE4DA392c5556B24a14aC369EfD"},
-		{deployment.Contracts.SeedXPlatform, "0x97582fA475D443D5aB3235CEE362506c131c46dd"},
-		{deployment.Contracts.UniswapV4GraduationAdapter, "0xc2576A8f90EF9beD3F5D799Af352dCB6682d493E"},
-		{deployment.Contracts.SeedXUniswapV4Hook, "0x0329be267e9Cda55E98Bf693A2A6689ab6eb6200"},
-		{deployment.Contracts.DemoNodeSaleProjectSXSN, "0x42E367BD0Ec6ace060d7C3ACC89CD7eb8794b03E"},
-		{deployment.Contracts.DemoGraduationProjectSXSG, "0x124F5154c8428428777498A97404cC2DCC3B814c"},
-		{deployment.Contracts.DemoTradingRevenueProjectSXSR, "0x61d7FecBED6E34fbFB95BF0fB6E03D7Fe65657Bd"},
+		{deployment.Contracts.SeedXPlatform, "0xa1A812E1a2BB7Cf6B1D06480ED59031C943bd2a6"},
+		{deployment.Contracts.UniswapV4GraduationAdapter, "0x384b0925eA922d4298CE32Ed7378eCFa4dE42956"},
+		{deployment.Contracts.SeedXUniswapV4Hook, "0x76e9fA87A8Af4fdE3ED62eBE632deD96181CA200"},
 		{deployment.OfficialUniswapV4.PoolManager, "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543"},
 		{deployment.OfficialUniswapV4.PositionManager, "0x429ba70129df741B2Ca2a85BC3A2a3328e5c09b4"},
 		{deployment.OfficialUniswapV4.Permit2, "0x000000000022D473030F116dDEE9F6B43aC78BA3"},
@@ -148,7 +148,7 @@ func matchesCanonicalSepoliaDeployment(deployment *models.SeedXDeployment) bool 
 		deployment.Params.TimeConfig.NodeSaleDuration == 604_800 &&
 		deployment.Params.TimeConfig.NodeVestingCliffDuration == 120 &&
 		deployment.Params.TimeConfig.NodeVestingTotalDuration == 1_200 &&
-		deployment.Status.OfficialUniswapV4OnTestnet && deployment.Status.GraduationVerified &&
+		matchesCanonicalPatchProjects(deployment) &&
 		deployment.Params.CurveModel == "seedx-derived-endpoint-normalized-tanh-v2" && deployment.Params.CurvePointCount == 513 &&
 		deployment.Params.CurveProductionTable && deployment.Params.CurveShoulderIntervals == 510 &&
 		deployment.Params.CurveParameters.X1 == "30000000000000000000000000" && deployment.Params.CurveParameters.X2 == "45470513165870116091000250" &&
@@ -163,10 +163,31 @@ func matchesCanonicalSepoliaDeployment(deployment *models.SeedXDeployment) bool 
 		sameHash(deployment.Params.ScaleTier, "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854") &&
 		sameHash(deployment.Params.CurveParamsHash, "0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a") &&
 		sameHash(deployment.Params.CurvePointsHash, "0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62") &&
-		sameHash(deployment.DependencyIntegrity.TrustedGraduationAdapterCodeHash, "0xbc1f3a9aad6ca3de2f9d3f554474235fb27ca67c75214036b134990c2464e4d9") &&
+		sameHash(deployment.DependencyIntegrity.SeedXPlatformCodeHash, "0x7c7115c6b1bd2a0befb7e57439c90aed48476ff0fdcb8e6b291404bfd0ca04a1") &&
+		sameHash(deployment.DependencyIntegrity.UniswapV4GraduationAdapterCodeHash, "0x1db70d87f32581742de0566317864dd535988ba37beb39db6d2c6551f892156f") &&
+		sameHash(deployment.DependencyIntegrity.SeedXUniswapV4HookCodeHash, "0xf02244621c0e199d0ae0a0882d59986812401e5615e65c1c0b4bb705998bb722") &&
+		sameHash(deployment.DependencyIntegrity.TrustedGraduationAdapterCodeHash, "0x1db70d87f32581742de0566317864dd535988ba37beb39db6d2c6551f892156f") &&
 		sameHash(deployment.DependencyIntegrity.PositionManagerCodeHash, "0xcffd746f78c2b50aafd19076bbe9c48f14446e5248fc5d76b9b4896610e51aab") &&
 		sameHash(deployment.DependencyIntegrity.PoolManagerCodeHash, "0x09930125a49f5b95caf8052991cc14d1240dca8b43f42b899115b86867e4bce1") &&
 		sameHash(deployment.DependencyIntegrity.Permit2CodeHash, "0x96d9f5c3f0fb0423426b7f970186235b7347027f4e5c19c40c412b7d97fc3751")
+}
+
+func matchesCanonicalPatchProjects(deployment *models.SeedXDeployment) bool {
+	if deployment == nil || len(deployment.Projects) != 3 {
+		return false
+	}
+	expected := map[string]string{
+		"GMF1": "0xBd3adF7B4437e3eB7DeF462596c241bb7F107C6a",
+		"GMF2": "0xda6310590a8473380B731D6611CdDE37A14C2E02",
+		"GMF3": "0x35B049731a175b2E0588bFD6b901f2A4ad0eCfB4",
+	}
+	for _, project := range deployment.Projects {
+		address, ok := expected[strings.ToUpper(strings.TrimSpace(project.Symbol))]
+		if !ok || !sameAddress(project.Address, address) {
+			return false
+		}
+	}
+	return true
 }
 
 func sameAddress(actual, expected string) bool {

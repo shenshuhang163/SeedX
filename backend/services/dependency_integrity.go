@@ -153,6 +153,15 @@ func fetchDependencyIntegritySnapshot() (models.DependencyIntegritySnapshot, err
 	if err != nil {
 		return models.DependencyIntegritySnapshot{}, err
 	}
+	platformRuntimeHash, err := contractCodeHashAt(ctx, client, platform, block)
+	if err != nil {
+		return models.DependencyIntegritySnapshot{}, err
+	}
+	hook := common.HexToAddress(deployment.Contracts.SeedXUniswapV4Hook)
+	hookRuntimeHash, err := contractCodeHashAt(ctx, client, hook, block)
+	if err != nil {
+		return models.DependencyIntegritySnapshot{}, err
+	}
 	positionManagerRuntimeHash, err := contractCodeHashAt(ctx, client, positionManager, block)
 	if err != nil {
 		return models.DependencyIntegritySnapshot{}, err
@@ -169,6 +178,8 @@ func fetchDependencyIntegritySnapshot() (models.DependencyIntegritySnapshot, err
 	poolManagerExpected := common.BytesToHash(poolManagerCodeHash[:]).Hex()
 	permit2Expected := common.BytesToHash(permit2CodeHash[:]).Hex()
 	if !strings.EqualFold(adapterRuntimeHash, adapterCodeHash.Hex()) ||
+		!strings.EqualFold(platformRuntimeHash, deployment.DependencyIntegrity.SeedXPlatformCodeHash) ||
+		!strings.EqualFold(hookRuntimeHash, deployment.DependencyIntegrity.SeedXUniswapV4HookCodeHash) ||
 		!strings.EqualFold(positionManagerExpected, positionManagerRuntimeHash) ||
 		!strings.EqualFold(poolManagerExpected, poolManagerRuntimeHash) ||
 		!strings.EqualFold(permit2Expected, permit2RuntimeHash) ||
@@ -181,6 +192,11 @@ func fetchDependencyIntegritySnapshot() (models.DependencyIntegritySnapshot, err
 	return models.DependencyIntegritySnapshot{
 		Verified:                                true,
 		SnapshotBlock:                           blockNumber,
+		PlatformCodeHash:                        strings.ToLower(deployment.DependencyIntegrity.SeedXPlatformCodeHash),
+		PlatformRuntimeCodeHash:                 strings.ToLower(platformRuntimeHash),
+		HookAddress:                             strings.ToLower(hook.Hex()),
+		HookCodeHash:                            strings.ToLower(deployment.DependencyIntegrity.SeedXUniswapV4HookCodeHash),
+		HookRuntimeCodeHash:                     strings.ToLower(hookRuntimeHash),
 		CurveRegistry:                           strings.ToLower(registry.Hex()),
 		TrustedGraduationAdapter:                strings.ToLower(adapter.Hex()),
 		TrustedGraduationAdapterCodeHash:        strings.ToLower(adapterCodeHash.Hex()),

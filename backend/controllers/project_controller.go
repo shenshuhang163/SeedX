@@ -94,8 +94,8 @@ func (c *ProjectController) ActionTxParams() {
 }
 
 func (c *ProjectController) List() {
-	limit, _ := strconv.Atoi(c.GetString("limit", "100"))
-	offset, _ := strconv.Atoi(c.GetString("offset", "0"))
+	limit := parseListLimit(c.GetString("limit"), c.GetString("pageSize"), 100)
+	offset := parsePageOffset(c.GetString("page"), c.GetString("offset"), limit)
 	resp, err := c.projectService.ListProjectsPage(c.GetString("keyword"), c.GetString("status"), limit, offset)
 	if err != nil {
 		c.JSONError(20005, err.Error())
@@ -175,7 +175,9 @@ func (c *ProjectController) Portfolio() {
 
 func (c *ProjectController) CreatedProjects() {
 	address := c.Ctx.Input.Param(":address")
-	resp, err := c.projectService.GetCreatedProjects(address)
+	limit := parseListLimitMax(c.GetString("limit"), c.GetString("pageSize"), 30, 100)
+	offset := parsePageOffset(c.GetString("page"), c.GetString("offset"), limit)
+	resp, err := c.projectService.GetCreatedProjects(address, limit, offset)
 	if err != nil {
 		c.JSONError(20019, err.Error())
 		return
@@ -185,7 +187,35 @@ func (c *ProjectController) CreatedProjects() {
 
 func (c *ProjectController) History() {
 	projectAddress := c.Ctx.Input.Param(":address")
-	resp, err := c.projectService.GetProjectHistory(projectAddress, parseLimit(c.GetString("limit"), 50), parseOffset(c.GetString("offset")))
+	limit := parseListLimitMax(c.GetString("limit"), c.GetString("pageSize"), 50, 100)
+	typeValues := c.Ctx.Request.URL.Query()["type"]
+	if len(typeValues) == 0 && c.GetString("type") != "" {
+		typeValues = []string{c.GetString("type")}
+	}
+	eventTypes, err := models.ParseProjectHistoryTypes(typeValues)
+	if err != nil {
+		c.JSONError(20009, err.Error())
+		return
+	}
+	startTime, endTime, err := parseRFC3339TimeRange(c.GetString("from"), c.GetString("to"))
+	if err != nil {
+		c.JSONError(20009, err.Error())
+		return
+	}
+	actorAddress := strings.TrimSpace(c.GetString("actorAddress"))
+	if actorAddress != "" && !common.IsHexAddress(actorAddress) {
+		c.JSONError(20009, "invalid actorAddress")
+		return
+	}
+	resp, err := c.projectService.GetProjectHistory(projectAddress, models.ProjectHistoryQuery{
+		EventTypes:   eventTypes,
+		ActorAddress: actorAddress,
+		StartTime:    startTime,
+		EndTime:      endTime,
+		SortOrder:    normalizeTimeSortOrder(c.GetString("sortOrder")),
+		Limit:        limit,
+		Offset:       parsePageOffset(c.GetString("page"), c.GetString("offset"), limit),
+	})
 	if err != nil {
 		c.JSONError(20009, err.Error())
 		return
@@ -196,9 +226,21 @@ func (c *ProjectController) History() {
 func (c *ProjectController) PledgeHistory() {
 	projectAddress := c.Ctx.Input.Param(":address")
 	address := c.GetString("address")
-	query := models.PledgeHistoryQuery{
-		EventType: c.GetString("eventType", "all"),
+	eventTypeValues := c.Ctx.Request.URL.Query()["eventType"]
+	if len(eventTypeValues) == 0 && c.GetString("eventType") != "" {
+		eventTypeValues = []string{c.GetString("eventType")}
 	}
+	eventTypes, err := models.ParsePledgeHistoryTypes(eventTypeValues)
+	if err != nil {
+		c.JSONError(20015, err.Error())
+		return
+	}
+	startTime, endTime, err := parseRFC3339TimeRange(c.GetString("from"), c.GetString("to"))
+	if err != nil {
+		c.JSONError(20015, err.Error())
+		return
+	}
+	query := models.PledgeHistoryQuery{EventTypes: eventTypes, StartTime: startTime, EndTime: endTime, SortOrder: normalizeTimeSortOrder(c.GetString("sortOrder"))}
 	if start := c.GetString("startBlock"); start != "" {
 		if v, err := parseUint64QueryParam(start); err == nil {
 			query.StartBlock = v
@@ -209,16 +251,8 @@ func (c *ProjectController) PledgeHistory() {
 			query.EndBlock = v
 		}
 	}
-	if limit := c.GetString("limit"); limit != "" {
-		if v, err := parseIntQueryParam(limit); err == nil {
-			query.Limit = v
-		}
-	}
-	if offset := c.GetString("offset"); offset != "" {
-		if v, err := parseIntQueryParam(offset); err == nil {
-			query.Offset = v
-		}
-	}
+	query.Limit = parseListLimitMax(c.GetString("limit"), c.GetString("pageSize"), 50, 100)
+	query.Offset = parsePageOffset(c.GetString("page"), c.GetString("offset"), query.Limit)
 	resp, err := c.projectService.GetUserPledgeHistory(projectAddress, address, query)
 	if err != nil {
 		c.JSONError(20015, err.Error())
@@ -229,13 +263,8 @@ func (c *ProjectController) PledgeHistory() {
 
 func (c *ProjectController) Governance() {
 	projectAddress := c.Ctx.Input.Param(":address")
-	limit := 50
-	if rawLimit := c.GetString("limit"); rawLimit != "" {
-		if v, err := parseIntQueryParam(rawLimit); err == nil {
-			limit = v
-		}
-	}
-	resp, err := c.projectService.GetProjectGovernance(projectAddress, limit, parseOffset(c.GetString("offset")))
+	limit := parseListLimitMax(c.GetString("limit"), c.GetString("pageSize"), 50, 100)
+	resp, err := c.projectService.GetProjectGovernance(projectAddress, limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
 	if err != nil {
 		c.JSONError(20019, err.Error())
 		return
