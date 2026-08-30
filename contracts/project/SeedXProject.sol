@@ -653,7 +653,7 @@ contract SeedXProject is SeedXERC20 {
         NodeInfo storage info = nodes[user];
         if (info.totalLocked == 0 || altTokenLocked[user] == 0) return 0;
         uint256 vested = _vestedNodeAmount(user);
-        uint256 cumulative = altTokenLocked[user] * vested / info.totalLocked;
+        uint256 cumulative = altTokenLocked[user].mulDiv(vested, info.totalLocked);
         if (cumulative <= altTokenClaimed[user]) return 0;
         return cumulative - altTokenClaimed[user];
     }
