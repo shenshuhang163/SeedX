@@ -217,7 +217,13 @@ async function main() {
 
   const multisigSigners = [owner.address, userA.address, userB.address];
   const multisigThreshold = 2;
-  const multisig = await deployContract("PlatformMultisig", owner, [multisigSigners, multisigThreshold], overrides);
+  const revenueRecipient = userD.address;
+  const multisig = await deployContract(
+    "PlatformMultisig",
+    owner,
+    [multisigSigners, multisigThreshold, revenueRecipient],
+    overrides
+  );
 
   const creationFee = units("100");
   const platform = await deployContract(
@@ -470,6 +476,7 @@ async function main() {
     deployer: {
       owner: owner.address,
       platformPayout: multisig.address,
+      initialRevenueRecipient: revenueRecipient,
       platformAdmin: owner.address,
       creationFeeAdmin: multisig.address
     },

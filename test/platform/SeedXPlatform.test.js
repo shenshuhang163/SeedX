@@ -113,9 +113,10 @@ async function deployPlatformFixture(overrides = {}) {
   const projectImplementation = overrides.projectImplementation ?? deployedProjectImplementation;
 
   const Platform = await ethers.getContractFactory("SeedXPlatform");
+  const platformPayoutAddress = overrides.platformPayoutAddress ?? platformPayout.address;
   const platform = await Platform.deploy(
     await usdt.getAddress(),
-    platformPayout.address,
+    platformPayoutAddress,
     platformAdmin.address,
     creationFeeAdmin.address,
     await projectImplementation.getAddress(),
@@ -168,6 +169,7 @@ async function deployPlatformFixture(overrides = {}) {
     curve,
     adapter,
     platformPayout,
+    platformPayoutAddress,
     platformAdmin,
     creationFeeAdmin,
     issuer,
@@ -310,6 +312,59 @@ describe("SeedXPlatform", function () {
     expect(await project.taxPolicy()).to.deep.equal([6000n, 2000n, 1000n, 1000n]);
     const creationBlock = await ethers.provider.getBlock(receipt.blockNumber);
     expect(await project.nodeSaleDeadline()).to.equal(BigInt(creationBlock.timestamp + 7 * DAY));
+  });
+
+  it("sends the creation fee to the multisig's current revenue recipient", async function () {
+    const [alice, bob, carol, , , treasury, nextTreasury] = await ethers.getSigners();
+    const Multisig = await ethers.getContractFactory("PlatformMultisig");
+    const multisig = await Multisig.deploy(
+      [alice.address, bob.address, carol.address],
+      2,
+      treasury.address
+    );
+    const fixture = await deployPlatformFixture({
+      platformPayoutAddress: await multisig.getAddress()
+    });
+    const { platform, usdt, issuer, scaleTier } = fixture;
+    const treasuryBefore = await usdt.balanceOf(treasury.address);
+    const multisigBefore = await usdt.balanceOf(await multisig.getAddress());
+
+    const tx = await platform.connect(issuer).createProject(projectParams({ scaleTier }));
+    const projectAddress = await platform.projectBySymbol(
+      ethers.keccak256(ethers.toUtf8Bytes("SDX"))
+    );
+
+    await expect(tx)
+      .to.emit(platform, "PlatformIncomeRecorded")
+      .withArgs(0, projectAddress, issuer.address, units("100"), treasury.address);
+    expect(await usdt.balanceOf(treasury.address)).to.equal(treasuryBefore + units("100"));
+    expect(await usdt.balanceOf(await multisig.getAddress())).to.equal(multisigBefore);
+
+    const project = await ethers.getContractAt("SeedXProject", projectAddress);
+    expect(await project.platformPayout()).to.equal(await multisig.getAddress());
+
+    const updateData = multisig.interface.encodeFunctionData(
+      "updateRevenueRecipient",
+      [nextTreasury.address]
+    );
+    await multisig.connect(alice).submit(await multisig.getAddress(), 0, updateData);
+    await multisig.connect(bob).approve(0);
+    const treasuryAfterFirstProject = await usdt.balanceOf(treasury.address);
+    const nextTreasuryBefore = await usdt.balanceOf(nextTreasury.address);
+
+    const secondTx = await platform.connect(issuer).createProject(projectParams({
+      tokenName: "SeedX Demo Two",
+      tokenSymbol: "SDX2",
+      scaleTier
+    }));
+    const secondProjectAddress = await platform.projectBySymbol(
+      ethers.keccak256(ethers.toUtf8Bytes("SDX2"))
+    );
+    await expect(secondTx)
+      .to.emit(platform, "PlatformIncomeRecorded")
+      .withArgs(0, secondProjectAddress, issuer.address, units("100"), nextTreasury.address);
+    expect(await usdt.balanceOf(treasury.address)).to.equal(treasuryAfterFirstProject);
+    expect(await usdt.balanceOf(nextTreasury.address)).to.equal(nextTreasuryBefore + units("100"));
   });
 
   it("runs project creation and trading with six-decimal stable-token accounting", async function () {

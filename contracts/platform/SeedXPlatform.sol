@@ -6,6 +6,7 @@ import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IER
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ICurveTable} from "../interfaces/ICurveTable.sol";
+import {IPlatformRevenueRecipient} from "../interfaces/IPlatformRevenueRecipient.sol";
 import {CurveTableRegistry} from "../curve/CurveTableRegistry.sol";
 import {PancakeInfinityCLGraduationAdapter} from "../adapters/PancakeInfinityCLGraduationAdapter.sol";
 import {UniswapV4GraduationAdapter} from "../adapters/UniswapV4GraduationAdapter.sol";
@@ -533,16 +534,17 @@ contract SeedXPlatform {
         allProjects.push(project);
 
         if (creationFee > 0) {
+            address revenueRecipient = _platformRevenueRecipient();
             uint256 payerBefore = stableToken.balanceOf(msg.sender);
-            uint256 payoutBefore = stableToken.balanceOf(platformPayout);
-            stableToken.safeTransferFrom(msg.sender, platformPayout, creationFee);
+            uint256 payoutBefore = stableToken.balanceOf(revenueRecipient);
+            stableToken.safeTransferFrom(msg.sender, revenueRecipient, creationFee);
             uint256 payerAfter = stableToken.balanceOf(msg.sender);
-            uint256 payoutAfter = stableToken.balanceOf(platformPayout);
+            uint256 payoutAfter = stableToken.balanceOf(revenueRecipient);
             if (
                 payoutAfter < payoutBefore || payoutAfter - payoutBefore != creationFee || payerAfter > payerBefore
                     || payerBefore - payerAfter != creationFee
             ) revert StableTransferMismatch();
-            emit PlatformIncomeRecorded(0, project, msg.sender, creationFee, platformPayout);
+            emit PlatformIncomeRecorded(0, project, msg.sender, creationFee, revenueRecipient);
         }
 
         emit ProjectCreated(
@@ -553,6 +555,19 @@ contract SeedXPlatform {
             params.scaleTier,
             tier.curveParamsHash
         );
+    }
+
+    function _platformRevenueRecipient() internal view returns (address recipient) {
+        recipient = platformPayout;
+        (bool success, bytes memory result) = platformPayout.staticcall(
+            abi.encodeCall(IPlatformRevenueRecipient.revenueRecipient, ())
+        );
+        if (success && result.length >= 32) {
+            address configuredRecipient = abi.decode(result, (address));
+            if (configuredRecipient != address(0) && configuredRecipient != platformPayout) {
+                recipient = configuredRecipient;
+            }
+        }
     }
 
     function projectCount() external view returns (uint256) {

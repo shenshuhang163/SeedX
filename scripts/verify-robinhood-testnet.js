@@ -41,6 +41,11 @@ async function main() {
     deployment.contracts.seedXPlatform,
     provider
   );
+  const multisig = await ethers.getContractAt(
+    "PlatformMultisig",
+    deployment.contracts.platformMultisig,
+    provider
+  );
   const adapter = await ethers.getContractAt(
     "UniswapV4GraduationAdapter",
     deployment.contracts.uniswapV4GraduationAdapterTestOnly,
@@ -77,6 +82,24 @@ async function main() {
   const tier = await platform.scaleTiers(deployment.params.scaleTier);
   const tierPolicy = await platform.tierEconomicPolicy(deployment.params.scaleTier);
   const taxPolicy = await trading.taxPolicy();
+  const multisigDeployment = deployment.transactions.deployments.platformMultisig;
+  const multisigDeploymentReceipt = await provider.getTransactionReceipt(multisigDeployment.txHash);
+  if (
+    multisigDeploymentReceipt?.status !== 1 ||
+    ethers.getAddress(multisigDeploymentReceipt.contractAddress) !==
+      ethers.getAddress(deployment.contracts.platformMultisig)
+  ) {
+    throw new Error("Multisig deployment receipt mismatch");
+  }
+  const initialRecipientEvent = multisigDeploymentReceipt.logs
+    .map((log) => {
+      try {
+        return multisig.interface.parseLog(log);
+      } catch {
+        return null;
+      }
+    })
+    .find((event) => event?.name === "RevenueRecipientUpdated");
 
   const checks = {
     stableToken: await platform.stableToken(),
@@ -97,6 +120,13 @@ async function main() {
     ratchetThresholdBps: Number(await trading.ratchetThresholdBps())
   };
   if (checks.stableToken !== deployment.contracts.usdGTest) throw new Error("Stable token mismatch");
+  if (
+    initialRecipientEvent?.args.previousRecipient !== ethers.ZeroAddress ||
+    ethers.getAddress(initialRecipientEvent.args.newRecipient) !==
+      ethers.getAddress(deployment.roles.initialRevenueRecipient)
+  ) {
+    throw new Error("Initial revenue recipient mismatch");
+  }
   if (checks.stableDecimals !== 6 || checks.stableUnit !== "1000000") throw new Error("Stable decimals mismatch");
   if (checks.graduationVenue !== 1) throw new Error("Graduation venue mismatch");
   if (checks.trustedGraduationAdapter !== deployment.contracts.uniswapV4GraduationAdapterTestOnly) {

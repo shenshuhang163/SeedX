@@ -1490,9 +1490,14 @@ function validateDeploymentRecord(deployment, options = {}) {
     feesAfter.some((amount) => amount !== 0n) ||
     taxesAfter.length !== 2 ||
     taxesAfter.some((amount) => amount !== 0n) ||
+    !ethers.isAddress(deployment.roles?.initialRevenueRecipient || "") ||
+    !ethers.isAddress(deployment.roles?.revenueRecipientAtAcceptance || "") ||
+    !ethers.isAddress(revenue?.revenueRecipient || "") ||
+    !sameAddress(revenue.revenueRecipient, deployment.roles.revenueRecipientAtAcceptance) ||
     asBigInt(revenue?.expectedStableDelta) !== feesBefore[0] + feesBefore[1] ||
     asBigInt(revenue?.actualStableDelta) !== asBigInt(revenue?.expectedStableDelta) ||
-    asBigInt(revenue?.multisigStableAfter) - asBigInt(revenue?.multisigStableBefore) !==
+    asBigInt(revenue?.multisigStableAfter) !== asBigInt(revenue?.multisigStableBefore) ||
+    asBigInt(revenue?.recipientStableAfter) - asBigInt(revenue?.recipientStableBefore) !==
       asBigInt(revenue?.expectedStableDelta) ||
     Number(revenue?.requestedClaims) !== 2 ||
     Number(revenue?.successfulClaims) !== 2 ||

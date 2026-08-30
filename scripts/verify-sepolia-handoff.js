@@ -23,10 +23,8 @@ const REQUIRED_FILES = Object.freeze([
   "package.json",
   "config/sepolia-integration.json",
   "deployments/sepolia.json",
-  "docs/SeedX_Caller_Neutral_Contract_Release_20260830.md",
   "docs/SeedX_Curve_V2_Contract_Handoff_20260821.md",
   "docs/SeedX_Sepolia_Contract_Changes_20260812.md",
-  "docs/SeedX_Sepolia_Testnet_Integration.md",
   "requirement/requirements1.md",
   "requirement/requirements2.md",
   "scripts/build-sepolia-handoff.js",
@@ -68,6 +66,8 @@ const FORBIDDEN_PATHS = Object.freeze([
   "deployments/sepolia-v2-progress.json",
   "deployments/sepolia-test-accounts.json",
   "docs/SeedX_Contract_Handoff_20260818.md",
+  "docs/SeedX_Caller_Neutral_Contract_Release_20260830.md",
+  "docs/SeedX_Sepolia_Testnet_Integration.md",
   "handoff/builds",
   "handoff/packages"
 ]);
@@ -203,6 +203,10 @@ function verifyPackagedAbis(root) {
     [
       "SeedXProject",
       "artifacts/contracts/project/SeedXProject.sol/SeedXProject.json"
+    ],
+    [
+      "PlatformMultisig",
+      "artifacts/contracts/platform/PlatformMultisig.sol/PlatformMultisig.json"
     ]
   ];
   for (const [contractName, artifactRelative] of contracts) {

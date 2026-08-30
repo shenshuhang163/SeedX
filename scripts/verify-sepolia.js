@@ -324,6 +324,16 @@ async function main() {
     actualCodeHashes[label] = await requireCode(label, address);
   }
   const projectRuntimeChecks = {
+    platformMultisig: await verifyRuntime(
+      "platformMultisig",
+      deployment.contracts.platformMultisig,
+      "PlatformMultisig"
+    ),
+    seedXPlatform: await verifyRuntime(
+      "seedXPlatform",
+      deployment.contracts.seedXPlatform,
+      "SeedXPlatform"
+    ),
     seedXProjectRules: await verifyRuntime(
       "seedXProjectRules",
       deployment.contracts.seedXProjectRules,
@@ -539,28 +549,33 @@ async function main() {
     deployment.transactions.liveAcceptance.platformRevenueBatch.approve.blockNumber
   );
   const revenueBeforeBlock = revenueApprovalBlock - 1;
+  const revenueRecipient = liveAcceptance.platformRevenueBatch.revenueRecipient;
   const [
     sxsgPlatformFeesBeforeBatch,
     sxsrPlatformFeesBeforeBatch,
     sxsgPlatformTaxesBeforeBatch,
     sxsrPlatformTaxesBeforeBatch,
     multisigStableBeforeBatch,
+    recipientStableBeforeBatch,
     sxsgPlatformFeesAfterBatch,
     sxsrPlatformFeesAfterBatch,
     sxsgPlatformTaxesAfterBatch,
     sxsrPlatformTaxesAfterBatch,
-    multisigStableAfterBatch
+    multisigStableAfterBatch,
+    recipientStableAfterBatch
   ] = await Promise.all([
     graduated.claimableFees(multisig.target, { blockTag: revenueBeforeBlock }),
     revenueProject.claimableFees(multisig.target, { blockTag: revenueBeforeBlock }),
     graduated.claimableTaxes(multisig.target, { blockTag: revenueBeforeBlock }),
     revenueProject.claimableTaxes(multisig.target, { blockTag: revenueBeforeBlock }),
     stable.balanceOf(multisig.target, { blockTag: revenueBeforeBlock }),
+    stable.balanceOf(revenueRecipient, { blockTag: revenueBeforeBlock }),
     graduated.claimableFees(multisig.target, { blockTag: revenueApprovalBlock }),
     revenueProject.claimableFees(multisig.target, { blockTag: revenueApprovalBlock }),
     graduated.claimableTaxes(multisig.target, { blockTag: revenueApprovalBlock }),
     revenueProject.claimableTaxes(multisig.target, { blockTag: revenueApprovalBlock }),
-    stable.balanceOf(multisig.target, { blockTag: revenueApprovalBlock })
+    stable.balanceOf(multisig.target, { blockTag: revenueApprovalBlock }),
+    stable.balanceOf(revenueRecipient, { blockTag: revenueApprovalBlock })
   ]);
   const thirdPartyTokenId =
     deployment.graduationVerification.thirdPartyLp.mint.tokenId;
@@ -679,6 +694,8 @@ async function main() {
     sxsrPlatformTaxesAfterBatch: sxsrPlatformTaxesAfterBatch.toString(),
     multisigStableBeforeBatch: multisigStableBeforeBatch.toString(),
     multisigStableAfterBatch: multisigStableAfterBatch.toString(),
+    recipientStableBeforeBatch: recipientStableBeforeBatch.toString(),
+    recipientStableAfterBatch: recipientStableAfterBatch.toString(),
     scaleTierEnabled: scaleTier.enabled,
     curveRegistered: await registry.isRegistered(
       curve.target,
@@ -900,7 +917,8 @@ async function main() {
     checks.sxsrPlatformFeesAfterBatch !== "0" ||
     checks.sxsgPlatformTaxesAfterBatch !== "0" ||
     checks.sxsrPlatformTaxesAfterBatch !== "0" ||
-    BigInt(checks.multisigStableAfterBatch) - BigInt(checks.multisigStableBeforeBatch) !==
+    checks.multisigStableAfterBatch !== checks.multisigStableBeforeBatch ||
+    BigInt(checks.recipientStableAfterBatch) - BigInt(checks.recipientStableBeforeBatch) !==
       BigInt(liveAcceptance.platformRevenueBatch.expectedStableDelta) ||
     checks.scaleTierEnabled !== true ||
     checks.curveRegistered !== true ||
@@ -1080,6 +1098,8 @@ async function main() {
     );
   }
   for (const [dottedPath, expectedAddress] of [
+    ["transactions.deployments.platformMultisig", deployment.contracts.platformMultisig],
+    ["transactions.deployments.seedXPlatform", deployment.contracts.seedXPlatform],
     ["transactions.deployments.seedXProjectRules", deployment.contracts.seedXProjectRules],
     [
       "transactions.deployments.seedXProjectImplementation",
@@ -1090,6 +1110,20 @@ async function main() {
     if (!deployedAddress || !sameAddress(deployedAddress, expectedAddress)) {
       fail(`${dottedPath} deployed address does not match the manifest`);
     }
+  }
+  const initialRecipientEvent = requireEvent(
+    criticalReceipts["transactions.deployments.platformMultisig"],
+    multisig,
+    "RevenueRecipientUpdated"
+  );
+  if (
+    initialRecipientEvent.args.previousRecipient !== ethers.ZeroAddress ||
+    !sameAddress(
+      initialRecipientEvent.args.newRecipient,
+      deployment.roles.initialRevenueRecipient
+    )
+  ) {
+    fail("PlatformMultisig initial revenue recipient evidence is invalid");
   }
   const projectCreationEvidence = [
     ["transactions.createNodeSaleProject.creation", "SXSN", nodeSale.target],
@@ -1393,6 +1427,12 @@ async function main() {
     multisig,
     "PlatformRevenueBatchCompleted"
   );
+  const forwardedEvents = requireEvents(
+    revenueApproveReceipt,
+    multisig,
+    "PlatformRevenueForwarded",
+    2
+  );
   const executedEvent = requireEvent(revenueApproveReceipt, multisig, "TransactionExecuted");
   const sxsgFeesClaimed = requireEvent(revenueApproveReceipt, graduated, "FeesClaimed");
   const sxsrFeesClaimed = requireEvent(revenueApproveReceipt, revenueProject, "FeesClaimed");
@@ -1409,6 +1449,13 @@ async function main() {
       event.args.revenueType !== 0n ||
       event.args.success !== true
     ) ||
+    forwardedEvents.some((event, index) =>
+      event.args.project.toLowerCase() !== revenueEvidence.claims[index].project.toLowerCase() ||
+      event.args.token.toLowerCase() !== stable.target.toLowerCase() ||
+      event.args.recipient.toLowerCase() !== revenueRecipient.toLowerCase() ||
+      event.args.revenueType !== 0n ||
+      event.args.amount !== BigInt(revenueEvidence.feesBefore[index])
+    ) ||
     completedEvent.args.requestedClaims !== 2n ||
     completedEvent.args.successfulClaims !== 2n ||
     completedEvent.args.failedClaims !== 0n ||
@@ -1423,7 +1470,9 @@ async function main() {
     multisigTransaction.approvalCount !== 2n ||
     multisigTransaction.executed !== true ||
     !(await multisig.approvedBy(transactionId, deployment.accounts.owner.address)) ||
-    !(await multisig.approvedBy(transactionId, deployment.accounts.users[0].address))
+    !(await multisig.approvedBy(transactionId, deployment.accounts.users[0].address)) ||
+    (await multisig.revenueRecipient({ blockTag: revenueApprovalBlock })).toLowerCase() !==
+      revenueRecipient.toLowerCase()
   ) {
     fail("Sepolia aggregated platform-revenue receipt/event evidence is invalid");
   }

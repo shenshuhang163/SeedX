@@ -2006,6 +2006,7 @@ async function claimPlatformRevenueBatch({ multisig, stable, owner, approver, pr
     }
     const block = await owner.provider.getBlock("latest");
     const transactionCountBeforeSubmit = await multisig.transactionCount();
+    const revenueRecipient = await multisig.revenueRecipient();
     const submitEstimate = await multisig.connect(owner).submit.estimateGas(multisig.target, 0, data);
     const submitGasLimit = dynamicGasLimit(submitEstimate, block.gasLimit);
     plan = {
@@ -2015,7 +2016,9 @@ async function claimPlatformRevenueBatch({ multisig, stable, owner, approver, pr
       calldataHash: ethers.keccak256(data),
       feesBefore: feesBefore.map(String),
       taxesBefore: taxesBefore.map(String),
+      revenueRecipient,
       multisigStableBefore: (await stable.balanceOf(multisig.target)).toString(),
+      recipientStableBefore: (await stable.balanceOf(revenueRecipient)).toString(),
       submitGasEstimate: submitEstimate.toString(),
       submitGasLimit: submitGasLimit.toString(),
       blockGasLimit: block.gasLimit.toString()
@@ -2097,6 +2100,7 @@ async function claimPlatformRevenueBatch({ multisig, stable, owner, approver, pr
   );
   const completed = parseEvent(approveReceipt, multisig, "PlatformRevenueBatchCompleted");
   const executedEvent = parseEvent(approveReceipt, multisig, "TransactionExecuted");
+  const forwarded = parseEvents(approveReceipt, multisig, "PlatformRevenueForwarded");
   const feesClaimed = projects.map((project) =>
     parseEvent(approveReceipt, project, "FeesClaimed")
   );
@@ -2106,7 +2110,8 @@ async function claimPlatformRevenueBatch({ multisig, stable, owner, approver, pr
     feesAfter.push(await project.claimableFees(multisig.target));
     taxesAfter.push(await project.claimableTaxes(multisig.target));
   }
-  const stableAfter = await stable.balanceOf(multisig.target);
+  const multisigStableAfter = await stable.balanceOf(multisig.target);
+  const recipientStableAfter = await stable.balanceOf(plan.revenueRecipient);
   const expectedDelta = plan.feesBefore.reduce((sum, amount) => sum + BigInt(amount), 0n);
   if (
     !executed.executed ||
@@ -2124,13 +2129,23 @@ async function claimPlatformRevenueBatch({ multisig, stable, owner, approver, pr
     completed.args.successfulClaims !== BigInt(projects.length) ||
     completed.args.failedClaims !== 0n ||
     executedEvent.args.transactionId !== transactionId ||
+    (await multisig.revenueRecipient()).toLowerCase() !== plan.revenueRecipient.toLowerCase() ||
+    forwarded.length !== projects.length ||
+    forwarded.some((event, index) =>
+      event.args.project.toLowerCase() !== projects[index].target.toLowerCase() ||
+      event.args.token.toLowerCase() !== stable.target.toLowerCase() ||
+      event.args.recipient.toLowerCase() !== plan.revenueRecipient.toLowerCase() ||
+      event.args.revenueType !== 0n ||
+      event.args.amount !== BigInt(plan.feesBefore[index])
+    ) ||
     feesClaimed.some((event, index) =>
       event.args.user.toLowerCase() !== multisig.target.toLowerCase() ||
       event.args.amount !== BigInt(plan.feesBefore[index])
     ) ||
     feesAfter.some((amount) => amount !== 0n) ||
     taxesAfter.some((amount) => amount !== 0n) ||
-    stableAfter - BigInt(plan.multisigStableBefore) !== expectedDelta
+    multisigStableAfter !== BigInt(plan.multisigStableBefore) ||
+    recipientStableAfter - BigInt(plan.recipientStableBefore) !== expectedDelta
   ) {
     throw new Error("Aggregated platform revenue acceptance evidence is invalid");
   }
@@ -2146,10 +2161,13 @@ async function claimPlatformRevenueBatch({ multisig, stable, owner, approver, pr
     taxesBefore: plan.taxesBefore,
     feesAfter: feesAfter.map(String),
     taxesAfter: taxesAfter.map(String),
+    revenueRecipient: plan.revenueRecipient,
     multisigStableBefore: plan.multisigStableBefore,
-    multisigStableAfter: stableAfter.toString(),
+    multisigStableAfter: multisigStableAfter.toString(),
+    recipientStableBefore: plan.recipientStableBefore,
+    recipientStableAfter: recipientStableAfter.toString(),
     expectedStableDelta: expectedDelta.toString(),
-    actualStableDelta: (stableAfter - BigInt(plan.multisigStableBefore)).toString(),
+    actualStableDelta: (recipientStableAfter - BigInt(plan.recipientStableBefore)).toString(),
     requestedClaims: projects.length,
     successfulClaims: projects.length,
     failedClaims: 0,
@@ -2225,10 +2243,11 @@ async function main() {
     owner,
     { SeedXProjectRules: projectRules.address }
   );
+  const revenueRecipient = users[3].address;
   const multisig = await deployContract(
     "PlatformMultisig",
     owner,
-    [[owner.address, users[0].address, users[1].address], 2]
+    [[owner.address, users[0].address, users[1].address], 2, revenueRecipient]
   );
 
   const platformPlan = await restorePlatformPlan(owner, {
@@ -2872,6 +2891,8 @@ async function main() {
     },
     roles: {
       platformPayout: multisig.address,
+      initialRevenueRecipient: revenueRecipient,
+      revenueRecipientAtAcceptance: platformRevenueBatch.revenueRecipient,
       platformAdmin: owner.address,
       creationFeeAdmin: multisig.address,
       multisigSigners: [owner.address, users[0].address, users[1].address],
@@ -2880,6 +2901,7 @@ async function main() {
     deployer: {
       owner: owner.address,
       platformPayout: multisig.address,
+      initialRevenueRecipient: revenueRecipient,
       platformAdmin: owner.address,
       creationFeeAdmin: multisig.address
     },

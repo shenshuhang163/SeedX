@@ -322,9 +322,32 @@ async function main() {
   );
   const project = await ethers.getContractAt("SeedXProject", c.demoProjectSDXT, provider);
   const signers = await multisig.getSigners();
+  const multisigDeploymentReceipt = await provider.getTransactionReceipt(
+    deployment.transactions.deployments.platformMultisig
+  );
+  assert(
+    multisigDeploymentReceipt?.status === 1 &&
+      ethers.getAddress(multisigDeploymentReceipt.contractAddress) === ethers.getAddress(c.platformMultisig),
+    "Multisig deployment receipt mismatch"
+  );
+  const initialRecipientEvent = multisigDeploymentReceipt.logs
+    .map((log) => {
+      try {
+        return multisig.interface.parseLog(log);
+      } catch {
+        return null;
+      }
+    })
+    .find((event) => event?.name === "RevenueRecipientUpdated");
   assert(deployment.params.scaleTierName === STANDARD_SCALE_TIER_NAME, "Unexpected scale tier name");
   assert(BigInt(deployment.params.nodeRaiseTarget) === 30_000n * WAD, "Node raise target mismatch");
   assert(signers.length === 3 && await multisig.threshold() === 2n, "Multisig is not 2-of-3");
+  assert(
+    initialRecipientEvent?.args.previousRecipient === ethers.ZeroAddress &&
+      ethers.getAddress(initialRecipientEvent.args.newRecipient) ===
+        ethers.getAddress(deployment.deployer.initialRevenueRecipient),
+    "Multisig initial revenue recipient mismatch"
+  );
   assert(
     ethers.getAddress(await platform.projectImplementation()) === ethers.getAddress(c.seedXProjectImplementation),
     "Platform implementation mismatch"

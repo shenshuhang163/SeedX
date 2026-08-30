@@ -10,7 +10,11 @@ describe("PlatformMultisig", function () {
     const [alice, bob, carol, recipient, stranger] = await ethers.getSigners();
 
     const Multisig = await ethers.getContractFactory("PlatformMultisig");
-    const multisig = await Multisig.deploy([alice.address, bob.address, carol.address], 2);
+    const multisig = await Multisig.deploy(
+      [alice.address, bob.address, carol.address],
+      2,
+      recipient.address
+    );
 
     const USDT = await ethers.getContractFactory("MockUSDT");
     const usdt = await USDT.deploy();
@@ -47,6 +51,55 @@ describe("PlatformMultisig", function () {
       .and.to.emit(multisig, "TransactionExecuted");
 
     expect(await multisig.threshold()).to.equal(3);
+  });
+
+  it("updates the revenue recipient only through a quorum-approved self-call", async function () {
+    const { multisig, alice, bob, recipient, stranger } = await deployMultisigFixture();
+    const multisigAddress = await multisig.getAddress();
+    const data = multisig.interface.encodeFunctionData("updateRevenueRecipient", [stranger.address]);
+
+    expect(await multisig.revenueRecipient()).to.equal(recipient.address);
+    await expect(multisig.connect(alice).updateRevenueRecipient(stranger.address))
+      .to.be.revertedWithCustomError(multisig, "OnlySelf");
+
+    await multisig.connect(alice).submit(multisigAddress, 0, data);
+    await expect(multisig.connect(bob).approve(0))
+      .to.emit(multisig, "RevenueRecipientUpdated")
+      .withArgs(recipient.address, stranger.address)
+      .and.to.emit(multisig, "TransactionExecuted");
+
+    expect(await multisig.revenueRecipient()).to.equal(stranger.address);
+    expect(await multisig.configVersion()).to.equal(1n);
+  });
+
+  it("rejects invalid revenue recipients through the multisig path", async function () {
+    const { multisig, alice, bob, recipient } = await deployMultisigFixture();
+    const multisigAddress = await multisig.getAddress();
+    const invalidRecipients = [ethers.ZeroAddress, multisigAddress, recipient.address];
+
+    for (const invalidRecipient of invalidRecipients) {
+      const transactionId = await multisig.transactionCount();
+      const data = multisig.interface.encodeFunctionData("updateRevenueRecipient", [invalidRecipient]);
+      const innerError = multisig.interface.encodeErrorResult("InvalidRevenueRecipient");
+      await multisig.connect(alice).submit(multisigAddress, 0, data);
+      await expect(multisig.connect(bob).approve(transactionId))
+        .to.be.revertedWithCustomError(multisig, "CallFailed")
+        .withArgs(innerError);
+    }
+  });
+
+  it("invalidates pending transactions when the revenue recipient changes", async function () {
+    const { multisig, usdt, alice, bob, recipient, stranger } = await deployMultisigFixture();
+    const transferData = usdt.interface.encodeFunctionData("transfer", [recipient.address, units("1")]);
+    await multisig.connect(alice).submit(await usdt.getAddress(), 0, transferData);
+
+    const updateData = multisig.interface.encodeFunctionData("updateRevenueRecipient", [stranger.address]);
+    await multisig.connect(alice).submit(await multisig.getAddress(), 0, updateData);
+    await multisig.connect(bob).approve(1);
+
+    await expect(multisig.connect(bob).approve(0))
+      .to.be.revertedWithCustomError(multisig, "StaleTransaction");
+    expect(await usdt.balanceOf(recipient.address)).to.equal(0n);
   });
 
   it("claims fee and tax revenue from multiple projects through one approved self-call", async function () {
@@ -116,6 +169,85 @@ describe("PlatformMultisig", function () {
     expect(await projectB.feeClaimCount()).to.equal(1n);
     expect(await projectB.taxClaimCount()).to.equal(1n);
     expect((await multisig.transactions(0)).executed).to.equal(true);
+  });
+
+  it("keeps malformed stable-token discovery isolated within its claim", async function () {
+    const { multisig, alice, bob } = await deployMultisigFixture();
+    const MalformedTarget = await ethers.getContractFactory("MockMalformedStableTokenTarget");
+    const malformed = await MalformedTarget.deploy();
+    const Target = await ethers.getContractFactory("MockMultisigTarget");
+    const project = await Target.deploy();
+    const malformedAddress = await malformed.getAddress();
+    const projectAddress = await project.getAddress();
+    const multisigAddress = await multisig.getAddress();
+    const claims = [
+      { project: malformedAddress, claimFees: true, claimTaxes: true },
+      { project: projectAddress, claimFees: true, claimTaxes: false }
+    ];
+    const data = multisig.interface.encodeFunctionData("batchClaimPlatformRevenue", [claims]);
+    const feeFailure = malformed.interface.encodeErrorResult("ForcedFeeRevert");
+
+    await multisig.connect(alice).submit(multisigAddress, 0, data);
+    await expect(multisig.connect(bob).approve(0))
+      .to.emit(multisig, "PlatformRevenueClaimProcessed")
+      .withArgs(0, malformedAddress, 0, false, feeFailure)
+      .and.to.emit(multisig, "PlatformRevenueBatchCompleted")
+      .withArgs(3, 2, 1)
+      .and.to.emit(multisig, "TransactionExecuted");
+
+    expect(await malformed.taxClaimCount()).to.equal(1n);
+    expect(await project.feeClaimCount()).to.equal(1n);
+  });
+
+  it("rejects invalid direct revenue-routing helper requests", async function () {
+    const { multisig, alice, bob } = await deployMultisigFixture();
+    const Target = await ethers.getContractFactory("MockMultisigTarget");
+    const target = await Target.deploy();
+    const multisigAddress = await multisig.getAddress();
+    const invalidSelectorData = multisig.interface.encodeFunctionData(
+      "executePlatformRevenueClaim",
+      [await target.getAddress(), "0xdeadbeef"]
+    );
+
+    await multisig.connect(alice).submit(multisigAddress, 0, invalidSelectorData);
+    await expect(multisig.connect(bob).approve(0))
+      .to.be.revertedWithCustomError(multisig, "CallFailed")
+      .withArgs(multisig.interface.encodeErrorResult("InvalidRevenueSelector"));
+
+    const claimSelector = ethers.id("claimFees()").slice(0, 10);
+    const missingTokenData = multisig.interface.encodeFunctionData(
+      "executePlatformRevenueClaim",
+      [await target.getAddress(), claimSelector]
+    );
+    await multisig.connect(alice).submit(multisigAddress, 0, missingTokenData);
+    await expect(multisig.connect(bob).approve(1))
+      .to.be.revertedWithCustomError(multisig, "CallFailed")
+      .withArgs(multisig.interface.encodeErrorResult("InvalidRevenueToken"));
+  });
+
+  it("rolls back a non-exact recipient transfer and records only that claim as failed", async function () {
+    const { multisig, alice, bob, recipient } = await deployMultisigFixture();
+    const Token = await ethers.getContractFactory("MockTaxToken");
+    const token = await Token.deploy(100, false);
+    const RevenueProject = await ethers.getContractFactory("MockRevenueClaimProject");
+    const claimAmount = units("100");
+    const project = await RevenueProject.deploy(await token.getAddress(), claimAmount);
+    const projectAddress = await project.getAddress();
+    await token.mint(projectAddress, claimAmount);
+
+    const claims = [{ project: projectAddress, claimFees: true, claimTaxes: false }];
+    const data = multisig.interface.encodeFunctionData("batchClaimPlatformRevenue", [claims]);
+    const mismatch = multisig.interface.encodeErrorResult("RevenueTransferMismatch");
+    await multisig.connect(alice).submit(await multisig.getAddress(), 0, data);
+    await expect(multisig.connect(bob).approve(0))
+      .to.emit(multisig, "PlatformRevenueClaimProcessed")
+      .withArgs(0, projectAddress, 0, false, mismatch)
+      .and.to.emit(multisig, "PlatformRevenueBatchCompleted")
+      .withArgs(1, 0, 1);
+
+    expect(await token.balanceOf(projectAddress)).to.equal(claimAmount);
+    expect(await token.balanceOf(await multisig.getAddress())).to.equal(0n);
+    expect(await token.balanceOf(recipient.address)).to.equal(0n);
   });
 
   it("validates the complete revenue batch before calling any project", async function () {
@@ -196,10 +328,15 @@ describe("PlatformMultisig", function () {
     const [alice, bob, carol, dave] = await ethers.getSigners();
     const Multisig = await ethers.getContractFactory("PlatformMultisig");
 
-    await expect(Multisig.deploy([alice.address, bob.address], 2)).to.be.reverted;
-    await expect(Multisig.deploy([alice.address, bob.address, carol.address], 1)).to.be.reverted;
+    await expect(Multisig.deploy([alice.address, bob.address], 2, dave.address)).to.be.reverted;
+    await expect(Multisig.deploy([alice.address, bob.address, carol.address], 1, dave.address)).to.be.reverted;
+    await expect(Multisig.deploy(
+      [alice.address, bob.address, carol.address],
+      2,
+      ethers.ZeroAddress
+    )).to.be.revertedWithCustomError(Multisig, "ZeroAddress");
 
-    const multisig = await Multisig.deploy([alice.address, bob.address, carol.address], 2);
+    const multisig = await Multisig.deploy([alice.address, bob.address, carol.address], 2, dave.address);
     const lowThreshold = multisig.interface.encodeFunctionData("updateThreshold", [1]);
     await multisig.connect(alice).submit(await multisig.getAddress(), 0, lowThreshold);
     await expect(multisig.connect(bob).approve(0)).to.be.revertedWithCustomError(multisig, "CallFailed");

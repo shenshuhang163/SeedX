@@ -7,7 +7,7 @@ const { computeSourceBundleHash } = require("./lib/source-bundle");
 
 const ROOT = path.join(__dirname, "..");
 const HANDOFF_ROOT = path.join(ROOT, "handoff");
-const DATE = "20260830";
+const DATE = "20260831";
 
 const ROOT_FILES = Object.freeze([
   ".npmrc",
@@ -39,10 +39,8 @@ const SCRIPT_FILES = Object.freeze([
   "scripts/lib/uniswap-v4-hook.js"
 ]);
 const DOC_FILES = Object.freeze([
-  "docs/SeedX_Caller_Neutral_Contract_Release_20260830.md",
   "docs/SeedX_Curve_V2_Contract_Handoff_20260821.md",
-  "docs/SeedX_Sepolia_Contract_Changes_20260812.md",
-  "docs/SeedX_Sepolia_Testnet_Integration.md"
+  "docs/SeedX_Sepolia_Contract_Changes_20260812.md"
 ]);
 
 function run(command, args, cwd = ROOT) {
@@ -111,6 +109,8 @@ function renderReadme(manifest) {
 
 This is a source and ABI handoff for the next SeedX deployment. It is **not** a live-chain deployment package and contains no contract addresses, transaction hashes, private keys or deployment credentials.
 
+The dated documents in \`docs/\` are historical release evidence. This README, the packaged \`requirement/\` files, ABI files and manifest define the current release.
+
 ## Release identity
 
 - Status: \`${manifest.status}\`
@@ -124,7 +124,7 @@ This is a source and ABI handoff for the next SeedX deployment. It is **not** a 
 2. \`tokensForCash\` traverses the 513-point table once and only binary-searches the final segment, keeping full-range transactions below the EIP-7825 per-transaction gas ceiling in the included tests.
 3. Every Project node sale must satisfy \`nodeCount * nodePrice = 30,000\` stable-token units.
 4. \`maxNodesPerAddress\` is supplied at Project creation, must be in \`[1, nodeCount]\`, and is frozen in the Project.
-5. Platform revenue can be collected from up to 32 Projects in one existing-multisig proposal by self-calling \`batchClaimPlatformRevenue(...)\`.
+5. Platform revenue can be collected from up to 32 Projects in one existing-multisig proposal by self-calling \`batchClaimPlatformRevenue(...)\`. Each successful claim forwards only the newly received stable-token amount to the current \`revenueRecipient\`; a quorum-approved self-call can change that recipient without sweeping pre-existing Multisig balances.
 6. The canonical V2 curve is the exact 513-point derived-endpoint model; Projects derive \`floorAllocationBps=3482\` and default \`ratchetThresholdBps=200\` from the frozen release rules.
 7. The Platform admin owns each Tier's \`3% / 5% / 20%\` buy-fee, sell-fee and profit-tax policy and its four-way fee/tax distribution. The default distribution is floor \`60%\`, node \`20%\`, issuer \`10%\`, platform \`10%\`; admin updates must keep \`floor + platform = 70%\` and \`node + issuer = 30%\`. For each fee/tax pair, creator node/issuer tuple fields may be \`0/0\` to use Tier defaults or an explicit pair totaling 30%; floor/platform always come from the Tier policy. An explicit fee pair must also keep normalized graduation-LP creator+platform at least 10%; tax has no LP-derived constraint. For example, when Tier platform is 0, fee requires node at most 2700 bps and issuer at least 300 bps.
 8. The floor ratchet skips an unaffordable candidate without reverting the trade. Pledge debt is included in the accounted floor pool and full unpledge converts debt back to cash neutrally.
@@ -133,13 +133,13 @@ This is a source and ABI handoff for the next SeedX deployment. It is **not** a 
 11. Contract entry points no longer reject callers by \`tx.origin\`, code length or account type. EOA, EIP-7702 delegated accounts and contract accounts use the same on-chain path, and protocol identity remains the exact \`msg.sender\`.
 12. \`subscribeNode\` has a function-local reentrancy mutex so an Alt Token callback cannot create a nested subscription before the first one completes. The mutex is caller-neutral, rolls back on failure and permits completed sequential calls.
 
-Relative to the immediately preceding Sepolia release, Platform and Project ABI schemas are unchanged: \`createProject\` remains \`0xb64640a7\`, the distribution setter/getter/event schemas are identical, and Project selectors are unchanged. The legacy \`ContractCaller()\` error remains in the ABI for compatibility but is no longer used as a caller-type rejection. The release changes caller policy, creator-parameter semantics, deployment addresses, source hash and generated config; consumers should still use the packaged ABI and must not mix artifacts from different releases.
+Relative to the immediately preceding Sepolia release, \`SeedXPlatform\` and \`SeedXProject\` ABI schemas are unchanged: \`createProject\` remains \`0xb64640a7\`, the distribution setter/getter/event schemas are identical, and Project selectors are unchanged. \`PlatformMultisig\` changes by adding its initial recipient constructor argument, \`revenueRecipient()\`, \`updateRevenueRecipient(address)\`, and forwarding events. The legacy \`ContractCaller()\` error remains in the Platform ABI for compatibility but is no longer used as a caller-type rejection. Consumers must use the packaged Multisig ABI and fresh deployment addresses/config.
 
 The contracts do not promise application-level support for every smart-wallet signing flow. Frontend and backend integrations must not recreate the removed code-length or \`tx.origin\` restriction, and contract-account message signatures require their own ERC-1271-aware application integration where applicable.
 
 ## Deployment boundary
 
-This behavior/source release requires fresh deployments of the Registry/production CurveTable, SeedXProjectRules, SeedXProject implementation, PlatformMultisig and SeedXPlatform despite the unchanged ABI. The Platform constructor also creates the matching Adapter/Hook. Existing Projects remain bound to their old implementation, curve and payout multisig.
+This behavior/source release requires a fresh PlatformMultisig and SeedXPlatform deployment. The Platform constructor also creates the matching Adapter/Hook. Existing Projects remain bound to their old implementation, curve and payout multisig; the Project implementation and rules are unchanged by this revenue-routing change.
 
 Do not reuse the historical \`deployments/sepolia.json\` as evidence for this source bundle. After deployment, regenerate the deployment manifest, integration config and live-chain handoff, then run the chain verifier.
 
@@ -190,6 +190,14 @@ function main() {
     stableDecimals: "deployment-specific in [6,18]; regenerate curve pointsHash for the production stable token",
     nodeRaiseTargetStableUnits: 30_000,
     maxProjectsPerRevenueBatch: 32,
+    platformRevenueRouting: {
+      initialRecipientConstructorArgument: "initialRevenueRecipient",
+      recipientGetter: "revenueRecipient()",
+      recipientUpdate: "updateRevenueRecipient(address) through an approved self-call",
+      automaticSources: ["SeedXPlatform creation fee", "SeedXProject claimFees", "SeedXProject claimTaxes"],
+      claimedTokenDiscovery: "SeedXProject.stableToken()",
+      preExistingMultisigBalancesSwept: false
+    },
     curveModel: "seedx-derived-endpoint-normalized-tanh-v2",
     curvePointCount: 513,
     floorAllocationBps: 3_482,
@@ -248,10 +256,6 @@ function main() {
     },
     removedLimits: ["maxSingleTradeBps", "maxSingleBuy"],
     requiredFreshDeployments: [
-      "CurveTableRegistry",
-      "ChunkedCurveTable",
-      "SeedXProjectRules",
-      "SeedXProject implementation",
       "PlatformMultisig",
       "SeedXPlatform",
       "graduation Adapter/Hook created by SeedXPlatform"

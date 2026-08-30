@@ -18,8 +18,8 @@
 
 ## Glossary
 
-- **Platform_Multisig**：平台多签合约（基于自研简化版多签），统一管理平台所有收入。Token 项目的"平台部分"分润、项目创建费、毕业 LP 手续费的"平台部分"均最终归集至此。
-- **Project_Creation_Fee**：项目创建费，初始值 100 USDC，由 Platform_Multisig 通过多签流程可调。任何地址连接钱包后调用 `createProject()` 必须支付当前生效的创建费，进入 Platform_Multisig，**无论后续节点预售是否成功，创建费均不退**。
+- **Platform_Multisig**：平台多签合约（基于自研简化版多签），统一管理平台收入领取权限和最终收款地址。项目创建费直接进入当前 `revenueRecipient`；Token 项目的"平台部分"分润和毕业 LP 手续费的"平台部分"仍先记账给 Multisig，由 Multisig 领取后在同一交易内把本次新增稳定币转给当前 `revenueRecipient`。
+- **Project_Creation_Fee**：项目创建费，初始值 100 USDC，由 Platform_Multisig 通过多签流程可调。任何地址连接钱包后调用 `createProject()` 必须支付当前生效的创建费，并由 Platform 直接转给 Multisig 当前 `revenueRecipient`，**无论后续节点预售是否成功，创建费均不退**。
 - **Referral_Link**：推荐链接，URL 形式（前端附带 `?ref=<referrerAddress>` 参数）。新用户首次连接钱包时，如有 referrer 参数则永久绑定为该用户的推荐人。
 - **Referrer**：推荐人。被推荐用户每获得 1 积分，推荐人额外获得 0.1 积分（10% 单层返佣，无多级返佣）。
 - **Points**：积分，链下记账，无链上代币形态。普通买入按 `(USDC_in − fee) × 该项目 Scale_Tier 对应的积分倍率` 发放给 buyer；质押加仓按 `(user_pay − 加仓手续费) × 该项目 Scale_Tier 对应的积分倍率` 发放给 buyer。积分倍率由平台后端配置表维护（每个 Scale_Tier 对应一个倍率值），运营可随时调整。MVP 不设积分兑换路径，作为未来平台 Token 转换的种子记账。
@@ -125,12 +125,13 @@
 #### Acceptance Criteria
 
 1. THE Platform SHALL 在系统初始化时部署一个 `Platform_Multisig` 合约，基于自研简化版多签实现，至少 3 个签名成员，签名阈值 ≥ 2/3。
-2. THE Platform_Multisig SHALL 是所有 Token 项目合约中"平台部分"分润的唯一接收地址，以及项目创建费（100 USDC）的唯一接收地址。
-3. WHEN 平台产生稳定币收入，THE Platform/Project SHALL 通过事件集合记录来源、金额和关联项目：创建费使用 `PlatformIncomeRecorded`；交易手续费、盈利税和毕业 LP 收入使用 Project 发出的结算/领取事件，事件发出合约地址即关联项目。Platform_Multisig 无法感知裸 ERC-20 转账，后端 SHALL 按上述事件集合索引，不得宣称由多签自动识别来源。
+2. THE Platform_Multisig SHALL 是所有 Token 项目合约中"平台部分"分润的唯一记账与领取地址；项目创建费（100 USDC）的接收地址 SHALL 是 Multisig 当前 `revenueRecipient`。
+3. WHEN 平台产生稳定币收入，THE Platform/Project SHALL 通过事件集合记录来源、金额和关联项目：创建费使用 `PlatformIncomeRecorded`；交易手续费、盈利税和毕业 LP 收入使用 Project 发出的结算/领取事件及 Multisig 的 `PlatformRevenueForwarded`，事件发出合约地址即关联项目。Platform_Multisig 无法感知裸 ERC-20 转账，后端 SHALL 按上述事件集合索引，不得宣称由多签自动识别来源。
 4. THE Platform_Multisig 的成员变更、阈值调整、资金转出 SHALL 严格通过多签流程执行；成员数量始终至少为 3 且阈值始终不低于 2/3，并 SHALL 提供在仅剩当前合法 quorum 时可执行的原子 `replaceSigner(old,new)` 恢复路径。
 5. THE Platform SHALL 不允许任何单一地址（包括平台开发方）直接支配 Platform_Multisig 中的资金。
 6. THE Platform SHALL 在合约部署时固化成员初始名单，初始名单的修改也必须通过多签流程进行。
-7. THE Platform_Multisig SHALL 允许签名人通过标准多签提案 self-call `batchClaimPlatformRevenue(claims)`，在一次批准执行中从最多 32 个 Project 聚合领取平台手续费和/或盈利税；Project 仍以 Platform_Multisig 作为 `msg.sender` 和最终收款方，任一领取 action 失败不得回滚同批其他成功 action，并须发出逐项结果与批次汇总事件。
+7. THE Platform_Multisig SHALL 允许签名人通过标准多签提案 self-call `batchClaimPlatformRevenue(claims)`，在一次批准执行中从最多 32 个 Project 聚合领取平台手续费和/或盈利税；Project 仍以 Platform_Multisig 作为 `msg.sender` 和记账收款方，每个成功 action SHALL 仅把该 action 新收到的 Project `stableToken()` 在同一交易内转给当前 `revenueRecipient`。任一领取或转发 action 失败不得回滚同批其他成功 action，并须发出逐项结果、转发和批次汇总事件；不得自动扫走 Multisig 既有 Token 余额。
+8. THE Platform_Multisig 的 `revenueRecipient` SHALL 仅能通过达到当前阈值的 self-call 修改；零地址、Multisig 自身和重复设置 SHALL 被拒绝，并须发出 `RevenueRecipientUpdated(previousRecipient,newRecipient)`。
 
 ### Requirement 8：平台级可调参数
 
@@ -164,7 +165,7 @@
 
 1. THE Platform SHALL 不持有任何 Token 项目合约的管理员、Owner、Guardian 或紧急暂停权限。
 2. THE Platform SHALL 不持有任何 Token 项目合约中"修改 F、修改曲线参数、暂停交易、销毁用户 Token、修改成本价"等任何会改变协议状态的特权。
-3. THE Platform_Multisig 仅作为分润接收方与项目创建费收款方，对 Token 项目无特权；它可与其他地址一样调用公开的 `claim_fees()` / `claim_taxes()` 领取其已记账收入。
+3. THE Platform_Multisig 仅作为 Project 分润记账/领取方与最终收款地址管理方，对 Token 项目无特权；项目创建费由 Platform 直接发送给当前 `revenueRecipient`，Multisig 可与其他地址一样调用公开的 `claim_fees()` / `claim_taxes()` 领取其已记账收入并自动转发本次新增稳定币。
 4. THE Platform SHALL 不提供任何"项目下架"接口或功能；项目状态仅由 Token 项目合约自身按 token-template 的 Requirement 16（毕业触发）和 Requirement 3（节点预售失败）自动转换。
 5. IF 平台前端检测到某项目存在恶意行为或法律风险（仿盘、欺诈、合规问题），THE Platform SHALL 仅可通过前端的"灰名单/黑名单"标签影响其在项目目录中的展示顺序或附加风险提示，**不得**通过任何方式修改链上合约状态或资金流向。
 6. THE Platform SHALL 公开其前端"灰名单/黑名单"判定规则与 Platform_Multisig 的成员名单，确保社区可监督。

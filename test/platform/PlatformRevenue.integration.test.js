@@ -76,12 +76,17 @@ describe("PlatformMultisig platform revenue integration", function () {
   }
 
   async function deployFixture() {
-    const [alice, bob, carol, issuer, node, buyer, seller] = await ethers.getSigners();
+    const [alice, bob, carol, issuer, node, buyer, seller, treasury, nextTreasury] =
+      await ethers.getSigners();
 
     const Multisig = await ethers.getContractFactory("PlatformMultisig");
-    const multisig = await Multisig.deploy([alice.address, bob.address, carol.address], 2);
+    const multisig = await Multisig.deploy(
+      [alice.address, bob.address, carol.address],
+      2,
+      treasury.address
+    );
 
-    const Stable = await ethers.getContractFactory("MockUSDT");
+    const Stable = await ethers.getContractFactory("MockBlockableUSDT");
     const stable = await Stable.deploy();
 
     const curveParamsHash = ethers.keccak256(ethers.toUtf8Bytes("platform-revenue-integration"));
@@ -100,11 +105,20 @@ describe("PlatformMultisig platform revenue integration", function () {
     const projectA = await deployRevenueProject({ ...common, index: "A" });
     const projectB = await deployRevenueProject({ ...common, index: "B" });
 
-    return { multisig, stable, projectA, projectB, alice, bob };
+    return {
+      multisig,
+      stable,
+      projectA,
+      projectB,
+      alice,
+      bob,
+      treasury,
+      nextTreasury
+    };
   }
 
   it("collects fees and taxes from real projects and isolates a failed claim", async function () {
-    const { multisig, stable, projectA, projectB, alice, bob } = await deployFixture();
+    const { multisig, stable, projectA, projectB, alice, bob, treasury } = await deployFixture();
     const multisigAddress = await multisig.getAddress();
     const projectAAddress = await projectA.getAddress();
     const projectBAddress = await projectB.getAddress();
@@ -128,7 +142,8 @@ describe("PlatformMultisig platform revenue integration", function () {
     ];
     const data = multisig.interface.encodeFunctionData("batchClaimPlatformRevenue", [claims]);
     const nothingToClaim = projectA.interface.encodeErrorResult("NothingToClaim");
-    const balanceBefore = await stable.balanceOf(multisigAddress);
+    const multisigBalanceBefore = await stable.balanceOf(multisigAddress);
+    const treasuryBalanceBefore = await stable.balanceOf(treasury.address);
 
     await multisig.connect(alice).submit(multisigAddress, 0, data);
     await expect(multisig.connect(bob).approve(0))
@@ -142,17 +157,134 @@ describe("PlatformMultisig platform revenue integration", function () {
       .withArgs(2, projectBAddress, 0, true, "0x")
       .and.to.emit(multisig, "PlatformRevenueClaimProcessed")
       .withArgs(2, projectBAddress, 1, true, "0x")
+      .and.to.emit(multisig, "PlatformRevenueForwarded")
+      .withArgs(projectAAddress, await stable.getAddress(), treasury.address, 1, aTaxes)
       .and.to.emit(multisig, "PlatformRevenueBatchCompleted")
       .withArgs(5, 4, 1)
       .and.to.emit(multisig, "TransactionExecuted");
 
-    expect(await stable.balanceOf(multisigAddress)).to.equal(
-      balanceBefore + aFees + aTaxes + bFees + bTaxes
+    expect(await stable.balanceOf(multisigAddress)).to.equal(multisigBalanceBefore);
+    expect(await stable.balanceOf(treasury.address)).to.equal(
+      treasuryBalanceBefore + aFees + aTaxes + bFees + bTaxes
     );
     expect(await projectA.claimableFees(multisigAddress)).to.equal(0n);
     expect(await projectA.claimableTaxes(multisigAddress)).to.equal(0n);
     expect(await projectB.claimableFees(multisigAddress)).to.equal(0n);
     expect(await projectB.claimableTaxes(multisigAddress)).to.equal(0n);
     expect((await multisig.transactions(0)).executed).to.equal(true);
+  });
+
+  it("routes previously accrued revenue to the recipient current at claim time", async function () {
+    const {
+      multisig,
+      stable,
+      projectA,
+      alice,
+      bob,
+      treasury,
+      nextTreasury
+    } = await deployFixture();
+    const multisigAddress = await multisig.getAddress();
+    const projectAddress = await projectA.getAddress();
+    const fees = await projectA.claimableFees(multisigAddress);
+    const taxes = await projectA.claimableTaxes(multisigAddress);
+    const updateData = multisig.interface.encodeFunctionData(
+      "updateRevenueRecipient",
+      [nextTreasury.address]
+    );
+
+    await multisig.connect(alice).submit(multisigAddress, 0, updateData);
+    await multisig.connect(bob).approve(0);
+
+    const claims = [{ project: projectAddress, claimFees: true, claimTaxes: true }];
+    const claimData = multisig.interface.encodeFunctionData("batchClaimPlatformRevenue", [claims]);
+    const oldRecipientBefore = await stable.balanceOf(treasury.address);
+    const nextRecipientBefore = await stable.balanceOf(nextTreasury.address);
+    const multisigBefore = await stable.balanceOf(multisigAddress);
+
+    await multisig.connect(alice).submit(multisigAddress, 0, claimData);
+    await expect(multisig.connect(bob).approve(1))
+      .to.emit(multisig, "PlatformRevenueBatchCompleted")
+      .withArgs(2, 2, 0);
+
+    expect(await stable.balanceOf(treasury.address)).to.equal(oldRecipientBefore);
+    expect(await stable.balanceOf(nextTreasury.address)).to.equal(
+      nextRecipientBefore + fees + taxes
+    );
+    expect(await stable.balanceOf(multisigAddress)).to.equal(multisigBefore);
+  });
+
+  it("forwards a single generic multisig claim in the same transaction", async function () {
+    const { multisig, stable, projectA, alice, bob, treasury } = await deployFixture();
+    const multisigAddress = await multisig.getAddress();
+    const projectAddress = await projectA.getAddress();
+    const fees = await projectA.claimableFees(multisigAddress);
+    const claimData = projectA.interface.encodeFunctionData("claimFees");
+    await stable.mint(multisigAddress, units("7"));
+    const treasuryBefore = await stable.balanceOf(treasury.address);
+    const multisigBefore = await stable.balanceOf(multisigAddress);
+
+    await multisig.connect(alice).submit(projectAddress, 0, claimData);
+    await expect(multisig.connect(bob).approve(0))
+      .to.emit(multisig, "PlatformRevenueForwarded")
+      .withArgs(projectAddress, await stable.getAddress(), treasury.address, 0, fees)
+      .and.to.emit(multisig, "TransactionExecuted");
+
+    expect(await projectA.claimableFees(multisigAddress)).to.equal(0n);
+    expect(await stable.balanceOf(treasury.address)).to.equal(treasuryBefore + fees);
+    expect(await stable.balanceOf(multisigAddress)).to.equal(multisigBefore);
+  });
+
+  it("keeps a failed direct routing helper transaction retryable", async function () {
+    const { multisig, projectA, alice, bob } = await deployFixture();
+    const multisigAddress = await multisig.getAddress();
+    const projectAddress = await projectA.getAddress();
+    const claimSelector = projectA.interface.getFunction("claimFees").selector;
+    const claimData = projectA.interface.encodeFunctionData("claimFees");
+
+    await multisig.connect(alice).submit(projectAddress, 0, claimData);
+    await multisig.connect(bob).approve(0);
+
+    const helperData = multisig.interface.encodeFunctionData("executePlatformRevenueClaim", [
+      projectAddress,
+      claimSelector
+    ]);
+    const nothingToClaim = projectA.interface.encodeErrorResult("NothingToClaim");
+    await multisig.connect(alice).submit(multisigAddress, 0, helperData);
+    await expect(multisig.connect(bob).approve(1))
+      .to.be.revertedWithCustomError(multisig, "CallFailed")
+      .withArgs(nothingToClaim);
+
+    expect((await multisig.transactions(1)).executed).to.equal(false);
+    expect((await multisig.transactions(1)).approvalCount).to.equal(1n);
+  });
+
+  it("rolls a claim back when forwarding fails and allows a later retry", async function () {
+    const { multisig, stable, projectA, alice, bob, treasury } = await deployFixture();
+    const multisigAddress = await multisig.getAddress();
+    const projectAddress = await projectA.getAddress();
+    const fees = await projectA.claimableFees(multisigAddress);
+    const claims = [{ project: projectAddress, claimFees: true, claimTaxes: false }];
+    const claimData = multisig.interface.encodeFunctionData("batchClaimPlatformRevenue", [claims]);
+    const multisigBefore = await stable.balanceOf(multisigAddress);
+    const treasuryBefore = await stable.balanceOf(treasury.address);
+
+    await stable.setBlockedSender(multisigAddress);
+    await multisig.connect(alice).submit(multisigAddress, 0, claimData);
+    await expect(multisig.connect(bob).approve(0))
+      .to.emit(multisig, "PlatformRevenueBatchCompleted")
+      .withArgs(1, 0, 1);
+
+    expect(await projectA.claimableFees(multisigAddress)).to.equal(fees);
+    expect(await stable.balanceOf(multisigAddress)).to.equal(multisigBefore);
+    expect(await stable.balanceOf(treasury.address)).to.equal(treasuryBefore);
+
+    await stable.setBlockedSender(ethers.ZeroAddress);
+    await multisig.connect(alice).submit(multisigAddress, 0, claimData);
+    await expect(multisig.connect(bob).approve(1))
+      .to.emit(multisig, "PlatformRevenueBatchCompleted")
+      .withArgs(1, 1, 0);
+    expect(await projectA.claimableFees(multisigAddress)).to.equal(0n);
+    expect(await stable.balanceOf(treasury.address)).to.equal(treasuryBefore + fees);
   });
 });

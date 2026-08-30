@@ -98,11 +98,13 @@ function buildIntegrationConfig(deployment) {
     sourceBundleHash: deployment.build.sourceBundleHash,
     deploymentStartBlock: deployment.deploymentStartBlock,
     abiCompatibility: {
-      relativeToPreviousSepoliaRelease: "unchanged",
+      relativeToPreviousSepoliaRelease: "platformMultisig_changed",
       platformSchemaChanged: false,
+      platformMultisigSchemaChanged: true,
       projectSchemaChanged: false,
       createProjectSelector: "0xb64640a7",
       integrationChanges: [
+        "PlatformMultisig mutable revenue recipient and automatic stable-token forwarding",
         "caller-type restrictions removed on chain",
         "creator split parameter semantics",
         "contract addresses",
@@ -291,8 +293,14 @@ function buildIntegrationConfig(deployment) {
     platformRevenue: {
       batchMethod:
         "PlatformMultisig.batchClaimPlatformRevenue((address project,bool claimFees,bool claimTaxes)[])",
+      initialRevenueRecipient: deployment.roles.initialRevenueRecipient,
+      revenueRecipientAtAcceptance: deployment.roles.revenueRecipientAtAcceptance,
+      recipientGetter: "PlatformMultisig.revenueRecipient()",
+      recipientUpdate: "PlatformMultisig.updateRevenueRecipient(address) via an approved self-call",
       authorization:
         "Submit a PlatformMultisig self-call and reach the existing signer threshold; at most 32 projects per batch.",
+      routing:
+        "Creation fees and newly claimed Project platform fee/tax revenue are sent to the current revenueRecipient; pre-existing Multisig token balances are not swept.",
       liveAcceptance: {
         projects:
           deployment.verification.liveAcceptance.platformRevenueBatch.claims.map(
@@ -302,6 +310,8 @@ function buildIntegrationConfig(deployment) {
           deployment.verification.liveAcceptance.platformRevenueBatch.submit.txHash,
         approveAndExecuteTxHash:
           deployment.verification.liveAcceptance.platformRevenueBatch.approve.txHash,
+        stableDeltaAccount: "revenueRecipient",
+        multisigStableDelta: "0",
         stableDelta:
           deployment.verification.liveAcceptance.platformRevenueBatch.actualStableDelta
       }

@@ -279,10 +279,11 @@ async function main() {
     owner,
     { SeedXProjectRules: projectRules.address }
   );
+  const revenueRecipient = users[3].address;
   const multisig = await deployContract(
     "PlatformMultisig",
     owner,
-    [[owner.address, users[0].address, users[1].address], 2]
+    [[owner.address, users[0].address, users[1].address], 2, revenueRecipient]
   );
 
   const platformNonce = await provider.getTransactionCount(owner.address, "pending");
@@ -569,6 +570,7 @@ async function main() {
     },
     roles: {
       platformPayout: multisig.address,
+      initialRevenueRecipient: revenueRecipient,
       platformAdmin: owner.address,
       creationFeeAdmin: multisig.address,
       multisigSigners: [owner.address, users[0].address, users[1].address],

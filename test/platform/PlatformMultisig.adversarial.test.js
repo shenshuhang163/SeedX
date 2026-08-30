@@ -4,7 +4,7 @@ const { ethers } = require("hardhat");
 describe("PlatformMultisig adversarial", function () {
   async function deployMultisig(signers, threshold) {
     const Multisig = await ethers.getContractFactory("PlatformMultisig");
-    return Multisig.deploy(signers.map((signer) => signer.address), threshold);
+    return Multisig.deploy(signers.map((signer) => signer.address), threshold, signers[0].address);
   }
 
   async function deployDefaultFixture() {
@@ -47,22 +47,22 @@ describe("PlatformMultisig adversarial", function () {
     const [alice, bob, carol, dave] = await ethers.getSigners();
     const Multisig = await ethers.getContractFactory("PlatformMultisig");
 
-    await expect(Multisig.deploy([], 0))
+    await expect(Multisig.deploy([], 0, alice.address))
       .to.be.revertedWithCustomError(Multisig, "InvalidSignerSet");
-    await expect(Multisig.deploy([alice.address, bob.address], 2))
+    await expect(Multisig.deploy([alice.address, bob.address], 2, alice.address))
       .to.be.revertedWithCustomError(Multisig, "InvalidSignerSet");
-    await expect(Multisig.deploy([alice.address, bob.address, ethers.ZeroAddress], 2))
+    await expect(Multisig.deploy([alice.address, bob.address, ethers.ZeroAddress], 2, alice.address))
       .to.be.revertedWithCustomError(Multisig, "InvalidSignerSet");
-    await expect(Multisig.deploy([alice.address, bob.address, bob.address], 2))
+    await expect(Multisig.deploy([alice.address, bob.address, bob.address], 2, alice.address))
       .to.be.revertedWithCustomError(Multisig, "InvalidSignerSet");
 
-    await expect(Multisig.deploy([alice.address, bob.address, carol.address], 0))
+    await expect(Multisig.deploy([alice.address, bob.address, carol.address], 0, alice.address))
       .to.be.revertedWithCustomError(Multisig, "InvalidThreshold");
-    await expect(Multisig.deploy([alice.address, bob.address, carol.address], 1))
+    await expect(Multisig.deploy([alice.address, bob.address, carol.address], 1, alice.address))
       .to.be.revertedWithCustomError(Multisig, "InvalidThreshold");
-    await expect(Multisig.deploy([alice.address, bob.address, carol.address], 4))
+    await expect(Multisig.deploy([alice.address, bob.address, carol.address], 4, alice.address))
       .to.be.revertedWithCustomError(Multisig, "InvalidThreshold");
-    await expect(Multisig.deploy([alice.address, bob.address, carol.address, dave.address], 2))
+    await expect(Multisig.deploy([alice.address, bob.address, carol.address, dave.address], 2, alice.address))
       .to.be.revertedWithCustomError(Multisig, "InvalidThreshold");
   });
 
@@ -83,6 +83,10 @@ describe("PlatformMultisig adversarial", function () {
     await expect(multisig.connect(alice).replaceSigner(carol.address, dave.address))
       .to.be.revertedWithCustomError(multisig, "OnlySelf");
     await expect(multisig.connect(alice).updateThreshold(3))
+      .to.be.revertedWithCustomError(multisig, "OnlySelf");
+    await expect(multisig.connect(alice).updateRevenueRecipient(stranger.address))
+      .to.be.revertedWithCustomError(multisig, "OnlySelf");
+    await expect(multisig.connect(alice).executePlatformRevenueClaim(alice.address, "0x00000000"))
       .to.be.revertedWithCustomError(multisig, "OnlySelf");
 
     expect(await multisig.getSigners()).to.deep.equal([alice.address, bob.address, carol.address]);
@@ -374,15 +378,15 @@ describe("PlatformMultisig adversarial", function () {
     const signerAddresses = [alice.address, bob.address, carol.address, dave.address, eve.address];
     const Multisig = await ethers.getContractFactory("PlatformMultisig");
 
-    await expect(Multisig.deploy(signerAddresses, 3))
+    await expect(Multisig.deploy(signerAddresses, 3, recipient.address))
       .to.be.revertedWithCustomError(Multisig, "InvalidThreshold");
-    await expect(Multisig.deploy(signerAddresses, 6))
+    await expect(Multisig.deploy(signerAddresses, 6, recipient.address))
       .to.be.revertedWithCustomError(Multisig, "InvalidThreshold");
 
-    const fiveOfFive = await Multisig.deploy(signerAddresses, 5);
+    const fiveOfFive = await Multisig.deploy(signerAddresses, 5, recipient.address);
     expect(await fiveOfFive.threshold()).to.equal(5n);
 
-    const multisig = await Multisig.deploy(signerAddresses, 4);
+    const multisig = await Multisig.deploy(signerAddresses, 4, recipient.address);
     const USDT = await ethers.getContractFactory("MockUSDT");
     const usdt = await USDT.deploy();
     await usdt.mint(await multisig.getAddress(), 1n);
@@ -407,7 +411,11 @@ describe("PlatformMultisig adversarial", function () {
     const Target = await ethers.getContractFactory("MockMultisigTarget");
     const target = await Target.deploy();
     const Multisig = await ethers.getContractFactory("PlatformMultisig");
-    const multisig = await Multisig.deploy([alice.address, bob.address, await target.getAddress()], 2);
+    const multisig = await Multisig.deploy(
+      [alice.address, bob.address, await target.getAddress()],
+      2,
+      alice.address
+    );
     const multisigAddress = await multisig.getAddress();
     const transactionId = await multisig.transactionCount();
     const data = target.interface.encodeFunctionData("attemptReentry", [multisigAddress, transactionId]);

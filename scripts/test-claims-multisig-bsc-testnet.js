@@ -119,6 +119,8 @@ async function multisigClaim(
   const projectAddress = await project.getAddress();
   const data = project.interface.encodeFunctionData(method);
   const before = await claimSnapshot(project, stableToken, multisigAddress);
+  const revenueRecipient = await multisig.revenueRecipient();
+  const recipientBalanceBefore = await stableToken.balanceOf(revenueRecipient);
   const expectedAmount = before[totalKey];
   assert(expectedAmount > 0n, `PlatformMultisig has no ${kind} to claim`);
 
@@ -155,15 +157,23 @@ async function multisigClaim(
   assert(await multisig.approvedBy(transactionId, userA.address), "UserA approval missing");
 
   const after = await claimSnapshot(project, stableToken, multisigAddress);
+  const recipientBalanceAfter = await stableToken.balanceOf(revenueRecipient);
   assert(after[totalKey] === 0n, `PlatformMultisig ${kind} claimable amount was not cleared`);
   assert(
-    after.stableBalance - before.stableBalance === expectedAmount,
-    `PlatformMultisig ${kind} stable-token balance delta mismatch`
+    after.stableBalance === before.stableBalance,
+    `PlatformMultisig ${kind} stable-token balance must remain unchanged`
+  );
+  assert(
+    recipientBalanceAfter - recipientBalanceBefore === expectedAmount,
+    `Revenue recipient ${kind} stable-token balance delta mismatch`
   );
 
   return {
     transactionId: transactionId.toString(),
     expectedAmount: expectedAmount.toString(),
+    revenueRecipient,
+    recipientBalanceBefore: recipientBalanceBefore.toString(),
+    recipientBalanceAfter: recipientBalanceAfter.toString(),
     before: serializableSnapshot(before),
     after: serializableSnapshot(after),
     submit,
@@ -268,13 +278,14 @@ async function main() {
   const project = await ethers.getContractAt("SeedXProject", projectAddress, provider);
   const stableToken = await ethers.getContractAt("IERC20", stableTokenAddress, provider);
   const multisig = await ethers.getContractAt("PlatformMultisig", multisigAddress, provider);
-  const [state, issuer, platformPayout, projectStable, threshold, signers, nodeInfo] = await Promise.all([
+  const [state, issuer, platformPayout, projectStable, threshold, signers, revenueRecipient, nodeInfo] = await Promise.all([
     project.projectState(),
     project.issuer(),
     project.platformPayout(),
     project.stableToken(),
     multisig.threshold(),
     multisig.getSigners(),
+    multisig.revenueRecipient(),
     project.nodes(node.address)
   ]);
   assert(state === 2n, `Project is not Trading: state=${state}`);
@@ -282,6 +293,7 @@ async function main() {
   assert(ethers.getAddress(platformPayout) === multisigAddress, "Project platformPayout mismatch");
   assert(ethers.getAddress(projectStable) === stableTokenAddress, "Project stable token mismatch");
   assert(threshold === 2n && signers.length === 3, "PlatformMultisig is not 2-of-3");
+  assert(ethers.getAddress(revenueRecipient) !== multisigAddress, "Invalid current revenue recipient");
   assert(await multisig.isSigner(owner.address), "Owner is not a multisig signer");
   assert(await multisig.isSigner(userA.address), "UserA is not a multisig signer");
   assert(nodeInfo.totalLocked > nodeInfo.claimed, "Evidence wallet has no unreleased node position");

@@ -222,7 +222,7 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 9. THE Project SHALL 以 pull-over-push 模式分别为每个节点地址、发行人地址、平台地址维护以 USDC 计价的两类可领取余额：`claimable_fees`（手续费分润累积）与 `claimable_taxes`（盈利税分润累积），余额在每次分配后原子递增，且在领取成功后原子递减至 0。
 10. THE Project SHALL 提供 `claim_fees()` 接口供任意地址领取自己的 `claimable_fees` 余额；提供 `claim_taxes()` 接口供任意地址领取自己的 `claimable_taxes` 余额；两个接口对节点地址、发行人地址、平台地址通用，按调用方地址（msg.sender）查询对应余额。
 11. WHEN 地址调用 `claim_fees()` 或 `claim_taxes()` 且对应余额大于 0，THE Project SHALL 将该地址该类别的全部可领取余额以 USDC 转出至调用地址，并将该余额置为 0；IF 对应余额为 0 或 USDC 转账失败，THEN THE Project SHALL 拒绝本次领取、保持余额不变，并返回指示余额不足或转账失败的错误。
-12. THE Platform_Multisig SHALL 提供 `batchClaimPlatformRevenue(claims)` 聚合入口，使平台签名人通过现有多签提案把 `target` 设为 Multisig 自身，在一次批准执行中从最多 32 个 Project 领取平台手续费和/或盈利税。批次 SHALL 在执行外调前校验非空、长度不超过 32、每个 Project 有合约代码且至少选择一种收入；任一领取外调失败 SHALL 记录逐项失败事件但不得回滚同批其他 Project 的成功领取，批次结束 SHALL 记录请求、成功与失败项数。Project 的 `claim_fees()` / `claim_taxes()` 调用者仍必须是 Platform_Multisig，资金直接进入该平台收款地址，不经签名人 EOA。
+12. THE Platform_Multisig SHALL 提供 `batchClaimPlatformRevenue(claims)` 聚合入口，使平台签名人通过现有多签提案把 `target` 设为 Multisig 自身，在一次批准执行中从最多 32 个 Project 领取平台手续费和/或盈利税。批次 SHALL 在执行外调前校验非空、长度不超过 32、每个 Project 有合约代码且至少选择一种收入；任一领取或转发失败 SHALL 记录逐项失败事件但不得回滚同批其他 Project 的成功领取，批次结束 SHALL 记录请求、成功与失败项数。Project 的 `claim_fees()` / `claim_taxes()` 调用者仍必须是 Platform_Multisig；每个成功 action 仅将本次新收到的 Project `stableToken()` 数量在同一交易内自动转给当前 `revenueRecipient`，不得自动扫走 Multisig 的既有 Token 余额。`revenueRecipient` SHALL 仅能通过达到当前阈值的 Multisig self-call 修改，并发出 `RevenueRecipientUpdated`。
 
 ### Requirement 10：盈利税成本价记录
 

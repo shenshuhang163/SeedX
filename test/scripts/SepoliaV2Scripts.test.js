@@ -376,6 +376,23 @@ function buildDistributionEvidenceFixture() {
   };
 }
 
+function buildPlatformRevenueDeploymentFixture() {
+  const deployment = structuredClone(require("../../deployments/sepolia.json"));
+  const revenue = deployment.verification.liveAcceptance.platformRevenueBatch;
+  const recipient = deployment.accounts.users[3].address;
+  const recipientBefore = 123n;
+
+  deployment.roles.initialRevenueRecipient = recipient;
+  deployment.roles.revenueRecipientAtAcceptance = recipient;
+  revenue.revenueRecipient = recipient;
+  revenue.multisigStableAfter = revenue.multisigStableBefore;
+  revenue.recipientStableBefore = recipientBefore.toString();
+  revenue.recipientStableAfter = (
+    recipientBefore + BigInt(revenue.expectedStableDelta)
+  ).toString();
+  return deployment;
+}
+
 describe("Sepolia V2 release scripts", function () {
   it("accepts complete three-actor caller-compatibility evidence", function () {
     expect(() => validateCallerCompatibility(buildCallerCompatibilityFixture())).not.to.throw();
@@ -409,6 +426,40 @@ describe("Sepolia V2 release scripts", function () {
 
     expect(() => validateDeploymentRecord(deployment)).to.throw(
       "Sepolia deployment is not fully integration and graduation verified"
+    );
+  });
+
+  it("accepts exact platform-revenue forwarding evidence", function () {
+    expect(() => validateDeploymentRecord(buildPlatformRevenueDeploymentFixture())).not.to.throw();
+  });
+
+  it("rejects a platform-revenue recipient mismatch", function () {
+    const deployment = buildPlatformRevenueDeploymentFixture();
+    deployment.verification.liveAcceptance.platformRevenueBatch.revenueRecipient =
+      deployment.accounts.users[2].address;
+
+    expect(() => validateDeploymentRecord(deployment)).to.throw(
+      "Sepolia aggregated platform-revenue acceptance evidence is invalid"
+    );
+  });
+
+  it("rejects a platform-revenue balance retained by the multisig", function () {
+    const deployment = buildPlatformRevenueDeploymentFixture();
+    const revenue = deployment.verification.liveAcceptance.platformRevenueBatch;
+    revenue.multisigStableAfter = (BigInt(revenue.multisigStableBefore) + 1n).toString();
+
+    expect(() => validateDeploymentRecord(deployment)).to.throw(
+      "Sepolia aggregated platform-revenue acceptance evidence is invalid"
+    );
+  });
+
+  it("rejects an incorrect platform-revenue recipient delta", function () {
+    const deployment = buildPlatformRevenueDeploymentFixture();
+    const revenue = deployment.verification.liveAcceptance.platformRevenueBatch;
+    revenue.recipientStableAfter = (BigInt(revenue.recipientStableAfter) - 1n).toString();
+
+    expect(() => validateDeploymentRecord(deployment)).to.throw(
+      "Sepolia aggregated platform-revenue acceptance evidence is invalid"
     );
   });
 
@@ -712,7 +763,11 @@ describe("Sepolia V2 release scripts", function () {
         explorer: "https://explorer.example",
         faucet: "https://faucet.example"
       },
-      roles: { platformAdmin: address(90) },
+      roles: {
+        platformAdmin: address(90),
+        initialRevenueRecipient: address(94),
+        revenueRecipientAtAcceptance: address(95)
+      },
       accounts: { owner: { address: address(91) } },
       status: { callerCompatibilityVerified: true },
       contracts: {
@@ -820,6 +875,7 @@ describe("Sepolia V2 release scripts", function () {
             claims: [{ project: address(11) }],
             submit: { txHash: `0x${"31".repeat(32)}` },
             approve: { txHash: `0x${"32".repeat(32)}` },
+            revenueRecipient: address(95),
             actualStableDelta: "1"
           },
           thetaBuy: {
@@ -848,10 +904,20 @@ describe("Sepolia V2 release scripts", function () {
 
     const config = buildIntegrationConfig(deployment);
     expect(config.abiCompatibility).to.deep.include({
-      relativeToPreviousSepoliaRelease: "unchanged",
+      relativeToPreviousSepoliaRelease: "platformMultisig_changed",
       platformSchemaChanged: false,
+      platformMultisigSchemaChanged: true,
       projectSchemaChanged: false,
       createProjectSelector: "0xb64640a7"
+    });
+    expect(config.platformRevenue).to.deep.include({
+      initialRevenueRecipient: address(94),
+      revenueRecipientAtAcceptance: address(95),
+      recipientGetter: "PlatformMultisig.revenueRecipient()"
+    });
+    expect(config.platformRevenue.liveAcceptance).to.deep.include({
+      stableDeltaAccount: "revenueRecipient",
+      multisigStableDelta: "0"
     });
     expect(config.callerPolicy.checkedEntryPoints).to.deep.equal([
       {

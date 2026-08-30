@@ -82,7 +82,11 @@ async function main() {
     "PlatformMultisig",
     "contracts/platform/PlatformMultisig.sol:PlatformMultisig",
     c.platformMultisig,
-    [[deployment.deployer.owner, deployment.testAccounts[0].address, deployment.testAccounts[1].address], 2]
+    [
+      [deployment.deployer.owner, deployment.testAccounts[0].address, deployment.testAccounts[1].address],
+      2,
+      deployment.deployer.initialRevenueRecipient
+    ]
   );
   await verify(
     "SeedXPlatform",

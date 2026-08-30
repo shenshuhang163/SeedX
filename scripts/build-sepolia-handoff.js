@@ -47,10 +47,8 @@ const SCRIPT_FILES = Object.freeze([
   "scripts/lib/uniswap-v4-hook.js"
 ]);
 const DOC_FILES = Object.freeze([
-  "docs/SeedX_Caller_Neutral_Contract_Release_20260830.md",
   "docs/SeedX_Curve_V2_Contract_Handoff_20260821.md",
   "docs/SeedX_Sepolia_Contract_Changes_20260812.md",
-  "docs/SeedX_Sepolia_Testnet_Integration.md",
   "requirement/requirements1.md",
   "requirement/requirements2.md"
 ]);
@@ -141,6 +139,8 @@ function renderReadme(deployment) {
 
 This is a keyless, test-only Hardhat verification package for the SeedX contracts deployed on Ethereum Sepolia, including graduation migration to official Uniswap v4.
 
+The dated documents in \`docs/\` are historical release evidence. This README, the packaged \`requirement/\` files, ABI files, deployment manifest and generated integration config define the current release.
+
 ## Verified deployment
 
 - Chain ID: \`${deployment.network.chainId}\`
@@ -180,7 +180,7 @@ This deployment has one canonical \`production-v2\` curve table with exactly 513
 
 Every Project must raise exactly 30,000 stable-token units in its node sale: \`nodeCount * nodePrice = 30,000\`. The per-wallet node cap is frozen as \`maxNodesPerAddress\` at creation.
 
-Platform fee and tax revenue can be claimed across up to 32 Projects in one existing-multisig proposal by self-calling \`PlatformMultisig.batchClaimPlatformRevenue(...)\`.
+Platform fee and tax revenue can be claimed across up to 32 Projects in one existing-multisig proposal by self-calling \`PlatformMultisig.batchClaimPlatformRevenue(...)\`. Each successful claim forwards only the newly received stable-token amount to the current \`revenueRecipient\`; an approved self-call can update that recipient without sweeping any pre-existing Multisig token balance.
 
 The Platform admin owns both policies snapshotted by each new Project: buy fee \`3%\`, sell fee \`5%\`, profit tax \`20%\`, and the default fee/tax distribution \`floor 60% / node 20% / issuer 10% / platform 10%\`. The four Tier distribution values are admin-configurable for future Projects, with \`floor + platform = 70%\` and \`node + issuer = 30%\`. For each fee/tax pair, an issuer may submit \`0/0\` to use the Tier node/issuer defaults or an explicit node/issuer split totaling 30%; floor/platform always come from the Tier policy. An explicit fee pair must additionally keep normalized graduation-LP creator+platform at least 10%; tax only requires the 30% sum. If Tier platform is 0, for example, fee requires node at most 2700 bps and issuer at least 300 bps.
 
@@ -188,7 +188,7 @@ Project governance may later adjust fee floor/issuer/platform through param IDs 
 
 ## Integration impact
 
-Relative to the immediately preceding Sepolia release, the packaged Platform and Project ABI schemas are unchanged: \`createProject\` remains \`0xb64640a7\`, the distribution setter/getter/event schemas are identical, and ordinary Project selectors are unchanged. The legacy \`ContractCaller()\` error remains in the ABI for compatibility but no caller-type path throws it. This release changes caller policy, creator-parameter semantics, contract addresses, source hash and integration config, so consumers must still switch to the packaged addresses/config and should replace local ABI copies with the packaged ABI to avoid version mixing.
+Relative to the immediately preceding Sepolia release, the packaged \`SeedXPlatform\` and \`SeedXProject\` ABI schemas are unchanged: \`createProject\` remains \`0xb64640a7\`, the distribution setter/getter/event schemas are identical, and ordinary Project selectors are unchanged. \`PlatformMultisig\` changes by adding its initial recipient constructor argument, \`revenueRecipient()\`, \`updateRevenueRecipient(address)\`, and forwarding events. The legacy \`ContractCaller()\` error remains in the Platform ABI for compatibility but no caller-type path throws it. Consumers must use the packaged Multisig ABI and fresh deployment addresses/config.
 
 On chain, \`createProject\`, \`subscribeNode\`, \`buy\`, \`sell\`, \`pledgeBuy\` and \`lockNode\` do not filter callers by \`tx.origin\`, code length or account type. EOA, EIP-7702 delegated accounts and contract accounts use the same entry points, with identity and accounting keyed by the exact \`msg.sender\`. The contract release does not modify the SeedX frontend or backend; those layers must remove any independent caller-type preflight before the browser path can inherit this compatibility.
 
@@ -200,7 +200,7 @@ On chain, \`createProject\`, \`subscribeNode\`, \`buy\`, \`sell\`, \`pledgeBuy\`
 - SXSR is an explicit \`200 x 150\` Project; UserD completed its node sale as \`100 + 100\`.
 - SXSG and SXSR each have a confirmed ordinary \`1,000 USDGTest\` buy sent with an estimate-derived gas limit. The receipt gas usage and token/fee deltas are recorded in \`deployments/sepolia.json\`.
 - The greater-than-100% uncapped SXSG pledge-buy first passes \`staticCall\` with an explicit \`12,000,000\` gas limit. Its provider raw estimate, explicit limit, successful receipt usage, EIP-7825 cap and fallback reason are all recorded; the successful receipt below the cap is authoritative when Hardhat EDR reports a conservative over-cap estimate.
-- Owner submitted one PlatformMultisig self-call and UserA supplied the threshold approval. The same execution claimed both Projects' platform fees, cleared both fee claimables at that block, and increased the Multisig USDGTest balance by the exact claimed sum.
+- Owner submitted one PlatformMultisig self-call and UserA supplied the threshold approval. The same execution claimed both Projects' platform fees, cleared both fee claimables at that block, forwarded the exact claimed sum to \`${deployment.roles.revenueRecipientAtAcceptance}\`, and left the Multisig USDGTest balance unchanged.
 - A non-\`30,000\` node raise is recorded as a reproducible historical \`eth_call\` rejection; no reverting transaction was broadcast.
 - A non-admin Tier economic-policy update is recorded as a reproducible historical \`eth_call\` rejection; no reverting transaction was broadcast.
 - A non-admin Tier distribution-policy update and an issuer node/issuer pair whose sum is not 30% are each recorded as reproducible historical \`eth_call\` rejections; no reverting transaction was broadcast.
@@ -243,7 +243,7 @@ No private key, mnemonic, keystore or test-account credential file is included. 
 
 ## Scope
 
-This package validates the on-chain SeedX lifecycle, graduation and post-graduation Uniswap v4 behavior. The Relay testnet bridge is an application-layer feature, not a SeedX bridge contract; the Sepolia application profile may enable the Sepolia native ETH <-> Base Sepolia native ETH test route. See \`docs/SeedX_Sepolia_Testnet_Integration.md\`.
+This package validates the on-chain SeedX lifecycle, graduation and post-graduation Uniswap v4 behavior. The Relay testnet bridge is an application-layer feature, not a SeedX bridge contract.
 `;
 }
 
