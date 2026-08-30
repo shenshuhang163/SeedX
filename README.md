@@ -1,41 +1,44 @@
 # SeedX Curve V2
 
-This source tree is the **VERIFIED LIVE** Curve V2 revenue-distribution release
+This source tree is the **VERIFIED LIVE** caller-neutral Curve V2 release
 deployed to Ethereum Sepolia. The canonical release is
-`seedx_sepolia_20260822_b833ddc6`, deployment start block `11542947`, source
+`seedx_sepolia_20260830_ba689b51`, deployment start block `11596234`, source
 bundle hash
-`0xb833ddc6cfc296fd432d2e4998a13720fdc31f579a6cf07e115fd5633b07fb44`.
+`0xba689b51bb3ba62733b01c8a1c84012f810da325d42b822709e5b681b35754b7`.
 [`deployments/sepolia.json`](deployments/sepolia.json) is the authoritative
 deployment and acceptance record.
 
-The authoritative contract handoff is
-[`docs/SeedX_Curve_V2_Contract_Handoff_20260821.md`](docs/SeedX_Curve_V2_Contract_Handoff_20260821.md).
+The authoritative contract and integration handoff is
+[`docs/SeedX_Caller_Neutral_Contract_Release_20260830.md`](docs/SeedX_Caller_Neutral_Contract_Release_20260830.md).
 
 ## Verified Sepolia deployment
 
 | Contract | Address |
 | --- | --- |
-| USDGTest (6 decimals) | `0x657C6BDb1490A8dC539b2fE84654D3909349C5fb` |
-| CurveTableRegistry | `0xFC77777992194FCDD6451b5FA86768F996F7F32E` |
-| CurveTable | `0x620770Db8337a4c1C28207a34B2D7b1B5B9ABfF7` |
-| SeedXProjectRules | `0xBbB006Fd612123462C5FcA23332Fa4aA86E859DE` |
-| SeedXProject implementation | `0xEd433736C100885B17190ee8f05D688881e676cD` |
-| PlatformMultisig | `0x2D3CB06C1F2eaEE4DA392c5556B24a14aC369EfD` |
-| SeedXPlatform | `0x97582fA475D443D5aB3235CEE362506c131c46dd` |
-| Uniswap V4 graduation adapter | `0xc2576A8f90EF9beD3F5D799Af352dCB6682d493E` |
-| SeedX Uniswap V4 hook | `0x0329be267e9Cda55E98Bf693A2A6689ab6eb6200` |
-| Demo node-sale Project (SXSN) | `0x42E367BD0Ec6ace060d7C3ACC89CD7eb8794b03E` |
-| Demo graduated Project (SXSG) | `0x124F5154c8428428777498A97404cC2DCC3B814c` |
-| Demo revenue Project (SXSR) | `0x61d7FecBED6E34fbFB95BF0fB6E03D7Fe65657Bd` |
+| USDGTest (6 decimals) | `0xCC1BfB530bAD08Efd64EA7ccC12C44580D2090A9` |
+| CurveTableRegistry | `0x0AaCE833Af34453F2cF791e765b6DD2FB5d1A3fA` |
+| CurveTable | `0xe99f3BB3918b85220e340A798AF1fe2Bc0B79F95` |
+| SeedXProjectRules | `0x308CAf5a29c9064C7838F18D4Ffbf40Dd44653De` |
+| SeedXProject implementation | `0x4E09C1141D2fC7C217778Ea68bBc025c1Bc62907` |
+| PlatformMultisig | `0xEaF4aa2f3471A09D0d2Dc0C68f408D5e8df1c236` |
+| SeedXPlatform | `0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E` |
+| Uniswap V4 graduation adapter | `0xe566A403dA1baeaeE1e478627c1F99334136F17e` |
+| SeedX Uniswap V4 hook | `0xAa161c3a3Dba4637Be9f5B416F5B28B792B1e200` |
+| Demo node-sale Project (SXSN) | `0x9555226Cd06BA3E86211D1bDD4bB51249135f704` |
+| Demo graduated Project (SXSG) | `0xB26a85565d490A3ec07f07836b7160a25F30FdFc` |
+| Demo revenue Project (SXSR) | `0x5b2aa00eC015590359E000766085F8fF67964433` |
+| Graduated pool / protocol NFT | `0x93d8c72b7df3e76f4b4e86327359e8e7caeed8e4105b69ab70a63cab82f91186` / `38607` |
 
 Curve commitments for this 6-decimal stable-token deployment are
 `paramsHash=0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a`
 and
 `pointsHash=0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62`.
-The repository verifier passed all source/runtime/curve/state checks and
-verified 54 critical transaction receipts. The manifest records Curve V2,
-economic policy, distribution policy, official-Uniswap-V4 graduation, LP, and
-aggregated platform-revenue acceptance as live and verified.
+The repository verifier passed the source/runtime/curve/state checks. The
+manifest additionally records 18 confirmed business receipts covering
+`createProject`, `subscribeNode`, `buy`, `sell`, `pledgeBuy`, and `lockNode`
+for an ordinary EOA, an EIP-7702 delegated account, and a deployed contract.
+This is contract-layer evidence, not a claim that the SeedX application already
+supports Safe or every smart-wallet signing flow.
 
 ## Curve V2 release boundary
 
@@ -159,8 +162,9 @@ npm run verify:sepolia
 npm run handoff:sepolia
 ```
 
-`npm run verify:sepolia` passed against the public manifest and 54 critical
-transaction receipts. It also checked that non-admin economic/distribution
+`npm run verify:sepolia` passed against the public manifest. The separate
+caller-compatibility record verifies all 18 caller-neutral business receipts.
+The verifier also checked that non-admin economic/distribution
 updates and a creator split whose pair does not total 3000 bps revert. A
 delivered handoff ZIP must still be checked against the SHA-256 printed by its
 own build output; that checksum is not a protocol manifest field.

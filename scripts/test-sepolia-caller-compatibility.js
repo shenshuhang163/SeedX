@@ -944,10 +944,37 @@ async function tradeAsActor({ deployment, actor, project, stable, cashIn }) {
     const pledgeToken = balanceAfterSell / 10n;
     if (pledgeToken === 0n) fail(`${actor.kind} has too few tokens to pledge`);
     plan.pledgeToken = pledgeToken.toString();
-    plan.pledgeBuyToken = pledgeToken.toString();
+    plan.pledgeBuyToken = (pledgeToken * 5n).toString();
     setNested(deployment, actorPlanPath, plan);
     saveDeployment(deployment);
   }
+
+  const existingPledge = getNested(deployment, [
+    "transactions",
+    "callerCompatibility",
+    "actors",
+    actor.kind,
+    "pledgeBuy"
+  ]);
+  if (
+    existingPledge?.status !== "confirmed" &&
+    BigInt(plan.pledgeBuyToken) <= BigInt(plan.pledgeToken)
+  ) {
+    plan.pledgeBuyToken = (BigInt(plan.pledgeToken) * 5n).toString();
+    setNested(deployment, actorPlanPath, plan);
+    saveDeployment(deployment);
+  }
+
+  const pledgeData = project.interface.encodeFunctionData("pledgeBuy", [
+    plan.pledgeToken,
+    plan.pledgeBuyToken,
+    ethers.MaxUint256
+  ]);
+  await ethers.provider.call({
+    from: actor.address,
+    to: project.target,
+    data: pledgeData
+  });
 
   const pledge = await recordActorAction({
     deployment,
@@ -955,11 +982,7 @@ async function tradeAsActor({ deployment, actor, project, stable, cashIn }) {
     action: "pledgeBuy",
     label: `Execute ${actor.kind} caller-compatibility pledge-buy`,
     target: project.target,
-    data: project.interface.encodeFunctionData("pledgeBuy", [
-      plan.pledgeToken,
-      plan.pledgeBuyToken,
-      ethers.MaxUint256
-    ]),
+    data: pledgeData,
     eventContract: project,
     eventName: "PledgeCreated",
     eventActorField: "user",

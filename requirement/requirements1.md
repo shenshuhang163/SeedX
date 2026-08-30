@@ -1,6 +1,6 @@
 # Requirements Document
 
-> Revenue-distribution revision: **2026-08-22 VERIFIED LIVE**. Ethereum Sepolia protocol `seedx_sepolia_20260822_b833ddc6`，deployment start block `11542947`，source bundle `0xb833ddc6cfc296fd432d2e4998a13720fdc31f579a6cf07e115fd5633b07fb44`，curve commitments `paramsHash=0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a` / `pointsHash=0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62`。manifest-backed verifier 已验证 54 笔关键交易回执。
+> Caller-neutral revision: **2026-08-30 VERIFIED LIVE**. Ethereum Sepolia protocol `seedx_sepolia_20260830_ba689b51`，deployment start block `11596234`，source bundle `0xba689b51bb3ba62733b01c8a1c84012f810da325d42b822709e5b681b35754b7`，curve commitments `paramsHash=0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a` / `pointsHash=0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62`。权威 manifest 的 caller-compatibility 记录已验证三类 actor、六个入口共 18 笔业务交易；当前交接口径见 `docs/SeedX_Caller_Neutral_Contract_Release_20260830.md`。
 
 ## Introduction
 

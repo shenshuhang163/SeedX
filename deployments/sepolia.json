@@ -1,6 +1,4 @@
 {
-  "schemaVersion": 1,
-  "releaseType": "graduation-adapter-patch",
   "network": {
     "name": "Ethereum Sepolia",
     "chainId": 11155111,
@@ -18,78 +16,29 @@
     "evmVersion": "paris"
   },
   "build": {
-    "sourceBundleHash": "0xbb16375e2ae3b15487b5002389c91a8a1a07a85a67be6a1c09421744a3eefdff",
+    "sourceBundleHash": "0xba689b51bb3ba62733b01c8a1c84012f810da325d42b822709e5b681b35754b7",
     "nodeVersion": "v20.20.2"
   },
-  "protocolVersion": "seedx_sepolia_20260827_bb16375e",
-  "deploymentStartBlock": 11578393,
-  "deployedAt": "2026-08-27T14:21:48.000Z",
-  "generatedAt": "2026-08-27T14:27:03.553Z",
+  "protocolVersion": "seedx_sepolia_20260830_ba689b51",
+  "deploymentStartBlock": 11596234,
+  "deployedAt": "2026-08-30T03:53:28.958Z",
   "status": {
-    "deploymentComplete": true,
-    "graduationsComplete": false,
-    "live": true,
-    "note": "Patched Platform/Adapter/Hook deployed; three GMF graduation tests are pending."
-  },
-  "baseRelease": {
-    "manifestFile": "sepolia-base-20260822.json",
-    "manifestSha256": "0x1b527eeeeac7809deb819fcddfa7988f071c046341335f9653838c5ddb5aadb1",
-    "protocolVersion": "seedx_sepolia_20260822_b833ddc6",
-    "sourceBundleHash": "0xb833ddc6cfc296fd432d2e4998a13720fdc31f579a6cf07e115fd5633b07fb44",
-    "deploymentStartBlock": 11542947,
-    "platform": "0x97582fA475D443D5aB3235CEE362506c131c46dd",
-    "graduationAdapter": "0xc2576A8f90EF9beD3F5D799Af352dCB6682d493E",
-    "hook": "0x0329be267e9Cda55E98Bf693A2A6689ab6eb6200"
-  },
-  "reusedContracts": {
-    "usdGTest": {
-      "address": "0x657C6BDb1490A8dC539b2fE84654D3909349C5fb",
-      "codeHash": "0x5138afc1575cfc549f1896f195872b87784f59214986b1c798248c7785d72986"
-    },
-    "curveTableRegistry": {
-      "address": "0xFC77777992194FCDD6451b5FA86768F996F7F32E",
-      "codeHash": "0xfb6bf62b85eb85a664f4afa9ad8332796205c7b6a1f1ff7701fa25f349f10d66"
-    },
-    "curveTable": {
-      "address": "0x620770Db8337a4c1C28207a34B2D7b1B5B9ABfF7",
-      "codeHash": "0xf387193b6dcc72fb51502d5e3b48456f799b0d04a245b5e53852a678c6a0ec2e"
-    },
-    "seedXProjectRules": {
-      "address": "0xBbB006Fd612123462C5FcA23332Fa4aA86E859DE",
-      "codeHash": "0xe6e78a6ae7c0579207aaffb49f2fe2be98c0fdc8e8f8b4bcdabe870d3f81d7b0"
-    },
-    "seedXProjectImplementation": {
-      "address": "0xEd433736C100885B17190ee8f05D688881e676cD",
-      "codeHash": "0xcfbfe18fc36f22f42022c166e636a86ecc1effeb44518c18a02c184bf46c0577"
-    },
-    "platformMultisig": {
-      "address": "0x2D3CB06C1F2eaEE4DA392c5556B24a14aC369EfD",
-      "codeHash": "0x21d7ddde5dd867b57843525c5e9635d249116ac26cdca32e4ca2143a38f0a654"
-    }
-  },
-  "contracts": {
-    "usdGTest": "0x657C6BDb1490A8dC539b2fE84654D3909349C5fb",
-    "curveTableRegistry": "0xFC77777992194FCDD6451b5FA86768F996F7F32E",
-    "curveTable": "0x620770Db8337a4c1C28207a34B2D7b1B5B9ABfF7",
-    "seedXProjectRules": "0xBbB006Fd612123462C5FcA23332Fa4aA86E859DE",
-    "seedXProjectImplementation": "0xEd433736C100885B17190ee8f05D688881e676cD",
-    "platformMultisig": "0x2D3CB06C1F2eaEE4DA392c5556B24a14aC369EfD",
-    "seedXPlatform": "0xa1A812E1a2BB7Cf6B1D06480ED59031C943bd2a6",
-    "uniswapV4GraduationAdapter": "0x384b0925eA922d4298CE32Ed7378eCFa4dE42956",
-    "seedXUniswapV4Hook": "0x76e9fA87A8Af4fdE3ED62eBE632deD96181CA200"
-  },
-  "officialUniswapV4": {
-    "poolManager": "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543",
-    "positionManager": "0x429ba70129df741B2Ca2a85BC3A2a3328e5c09b4",
-    "permit2": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
-    "universalRouter": "0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b",
-    "stateView": "0xe1dd9c3fa50edb962e442f60dfbc432e24537e4c",
-    "quoter": "0x61b3f2011a92d183c7dbadbda940a7555ccf9227",
-    "poolSwapTest": "0x9B6b46e2c869aa39918Db7f52f5557FE577B6eEe",
-    "poolModifyLiquidityTest": "0x0C478023803a644c94c4CE1C1e7b9A087e411B0A"
+    "platformProjectTestnetReady": true,
+    "officialUsdGOnTestnet": false,
+    "stableTokenMode": "Mock USDG, symbol USDGTest, 6 decimals",
+    "officialUniswapV4OnTestnet": true,
+    "liveAcceptanceVerified": true,
+    "curveV2AcceptanceVerified": true,
+    "economicPolicyVerified": true,
+    "distributionPolicyVerified": true,
+    "graduationVerified": true,
+    "testOnlyShortGraduationTiming": true,
+    "note": "Live/fork closure passed with resumable checkpoints: exact graduation accounting and price, official PositionManager LP lock selector, third-party LP add/remove, bidirectional Universal Router swaps, zero temporary allowances, exact LP-fee allocation, and UserA node-fee claim were verified.",
+    "callerCompatibilityVerified": true,
+    "graduationTestedAgainstOfficialUniswapV4": true
   },
   "accounts": {
-    "warning": "TESTNET KEYS ONLY. Credentials are intentionally excluded.",
+    "warning": "TESTNET KEYS ONLY. Private keys are stored separately in deployments/sepolia-test-accounts.json.",
     "owner": {
       "label": "合约部署Owner",
       "address": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92"
@@ -111,12 +60,49 @@
         "label": "UserD",
         "address": "0x010d050AFacc1C175Be3B28dA436BaD2AEF317c2"
       }
+    ],
+    "balances": [
+      {
+        "label": "合约部署Owner",
+        "address": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+        "nativeWei": "136616689098868385",
+        "usdGTest": "999700000000",
+        "sxsg": "0"
+      },
+      {
+        "label": "UserA",
+        "address": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
+        "nativeWei": "655535920113111856",
+        "usdGTest": "970845150802",
+        "sxsg": "4000000000000000000000000"
+      },
+      {
+        "label": "UserB",
+        "address": "0x64321Ee59D40DC177d16481637a987539ed9B39D",
+        "nativeWei": "167197219114224128",
+        "usdGTest": "928288340870",
+        "sxsg": "42241347010067357449873737"
+      },
+      {
+        "label": "UserC",
+        "address": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+        "nativeWei": "445469426605063903",
+        "usdGTest": "322475026163",
+        "sxsg": "0"
+      },
+      {
+        "label": "UserD",
+        "address": "0x010d050AFacc1C175Be3B28dA436BaD2AEF317c2",
+        "nativeWei": "821961384016418159",
+        "usdGTest": "970000000000",
+        "sxsg": "0"
+      }
     ]
   },
   "roles": {
-    "platformPayout": "0x2D3CB06C1F2eaEE4DA392c5556B24a14aC369EfD",
+    "platformPayout": "0xEaF4aa2f3471A09D0d2Dc0C68f408D5e8df1c236",
     "platformAdmin": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
-    "creationFeeAdmin": "0x2D3CB06C1F2eaEE4DA392c5556B24a14aC369EfD",
+    "creationFeeAdmin": "0xEaF4aa2f3471A09D0d2Dc0C68f408D5e8df1c236",
     "multisigSigners": [
       "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
       "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
@@ -124,37 +110,56 @@
     ],
     "multisigThreshold": 2
   },
+  "deployer": {
+    "owner": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+    "platformPayout": "0xEaF4aa2f3471A09D0d2Dc0C68f408D5e8df1c236",
+    "platformAdmin": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+    "creationFeeAdmin": "0xEaF4aa2f3471A09D0d2Dc0C68f408D5e8df1c236"
+  },
+  "contracts": {
+    "usdGTest": "0xCC1BfB530bAD08Efd64EA7ccC12C44580D2090A9",
+    "curveTableRegistry": "0x0AaCE833Af34453F2cF791e765b6DD2FB5d1A3fA",
+    "curveTable": "0xe99f3BB3918b85220e340A798AF1fe2Bc0B79F95",
+    "seedXProjectRules": "0x308CAf5a29c9064C7838F18D4Ffbf40Dd44653De",
+    "seedXProjectImplementation": "0x4E09C1141D2fC7C217778Ea68bBc025c1Bc62907",
+    "platformMultisig": "0xEaF4aa2f3471A09D0d2Dc0C68f408D5e8df1c236",
+    "seedXPlatform": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+    "uniswapV4GraduationAdapter": "0xe566A403dA1baeaeE1e478627c1F99334136F17e",
+    "seedXUniswapV4Hook": "0xAa161c3a3Dba4637Be9f5B416F5B28B792B1e200",
+    "demoNodeSaleProjectSXSN": "0x9555226Cd06BA3E86211D1bDD4bB51249135f704",
+    "demoGraduationProjectSXSG": "0xB26a85565d490A3ec07f07836b7160a25F30FdFc",
+    "demoTradingRevenueProjectSXSR": "0x5b2aa00eC015590359E000766085F8fF67964433"
+  },
+  "officialUniswapV4": {
+    "poolManager": "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543",
+    "positionManager": "0x429ba70129df741B2Ca2a85BC3A2a3328e5c09b4",
+    "permit2": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+    "universalRouter": "0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b",
+    "stateView": "0xe1dd9c3fa50edb962e442f60dfbc432e24537e4c",
+    "quoter": "0x61b3f2011a92d183c7dbadbda940a7555ccf9227",
+    "poolSwapTest": "0x9B6b46e2c869aa39918Db7f52f5557FE577B6eEe",
+    "poolModifyLiquidityTest": "0x0C478023803a644c94c4CE1C1e7b9A087e411B0A"
+  },
+  "scaleTiers": [
+    {
+      "name": "sepolia-uniswap-v4-production-v2",
+      "id": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854"
+    }
+  ],
+  "latestProject": "0xB26a85565d490A3ec07f07836b7160a25F30FdFc",
+  "latestProjectSymbol": "SXSG",
   "params": {
-    "scaleTierName": "sepolia-uniswap-v4-production-v2",
-    "scaleTier": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854",
-    "tierVersion": 3,
-    "creationFee": "100000000",
     "stableDecimals": 6,
     "stableUnit": "1000000",
     "nodeRaiseTarget": "30000000000",
-    "nodeCount": 150,
-    "nodePrice": "200000000",
-    "maxNodesPerAddress": 150,
-    "poolFee": 3000,
-    "tickSpacing": 60,
-    "graduationVenue": 1,
-    "hookSalt": "0x0000000000000000000000000000000000000000000000000000000000002b48",
-    "hookFlags": "0x2200",
-    "timeConfig": {
-      "nodeSaleDuration": 604800,
-      "nodeVestingCliffDuration": 120,
-      "nodeVestingTotalDuration": 1200,
-      "governanceVotingPeriod": 60,
-      "governanceTimelock": 60,
-      "graduationMinTradingDuration": 1,
-      "graduationNotice": 1,
-      "graduationVolumeWindow": 30
-    },
+    "creationFee": "100000000",
+    "scaleTierName": "sepolia-uniswap-v4-production-v2",
+    "scaleTier": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854",
     "curveParamsHash": "0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a",
     "curvePointsHash": "0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62",
     "curveModel": "seedx-derived-endpoint-normalized-tanh-v2",
-    "curveProductionTable": true,
     "curvePointCount": 513,
+    "curveProductionTable": true,
     "curveShoulderIntervals": 510,
     "curveTokenUnit": "1000000000000000000",
     "curveStableUnit": "1000000",
@@ -180,6 +185,7 @@
     "floorAllocationBps": 3482,
     "ratchetThresholdBps": 200,
     "fOpen": "1000",
+    "tierVersion": 3,
     "tierVersions": {
       "scaleTier": 1,
       "economicPolicy": 2,
@@ -200,25 +206,59 @@
       "nodeBps": 2000,
       "issuerBps": 1000,
       "platformBps": 1000
-    }
+    },
+    "nodeCount": 150,
+    "nodePrice": "200000000",
+    "maxNodesPerAddress": 150,
+    "nodeSubscriber": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
+    "revenueNodeSubscriber": "0x010d050AFacc1C175Be3B28dA436BaD2AEF317c2",
+    "projectConfigs": {
+      "SXSN": {
+        "nodeCount": 100,
+        "nodePrice": "300000000",
+        "maxNodesPerAddress": 100,
+        "feeNodeBps": 1500,
+        "feeIssuerBps": 1500,
+        "taxNodeBps": 2500,
+        "taxIssuerBps": 500
+      },
+      "SXSG": {
+        "nodeCount": 150,
+        "nodePrice": "200000000",
+        "maxNodesPerAddress": 150,
+        "feeNodeBps": 0,
+        "feeIssuerBps": 0,
+        "taxNodeBps": 0,
+        "taxIssuerBps": 0
+      },
+      "SXSR": {
+        "nodeCount": 200,
+        "nodePrice": "150000000",
+        "maxNodesPerAddress": 200,
+        "feeNodeBps": 2000,
+        "feeIssuerBps": 1000,
+        "taxNodeBps": 2000,
+        "taxIssuerBps": 1000
+      }
+    },
+    "timeConfig": {
+      "nodeSaleDuration": 604800,
+      "nodeVestingCliffDuration": 120,
+      "nodeVestingTotalDuration": 1200,
+      "governanceVotingPeriod": 60,
+      "governanceTimelock": 60,
+      "graduationMinTradingDuration": 1,
+      "graduationNotice": 1,
+      "graduationVolumeWindow": 30
+    },
+    "graduationVenue": 1,
+    "poolFee": 3000,
+    "tickSpacing": 60,
+    "hookSalt": "0x00000000000000000000000000000000000000000000000000000000000003b5",
+    "hookFlags": "0x2200"
   },
   "dependencyIntegrity": {
-    "seedXPlatform": {
-      "address": "0xa1A812E1a2BB7Cf6B1D06480ED59031C943bd2a6",
-      "codeHash": "0x7c7115c6b1bd2a0befb7e57439c90aed48476ff0fdcb8e6b291404bfd0ca04a1"
-    },
-    "uniswapV4GraduationAdapter": {
-      "address": "0x384b0925eA922d4298CE32Ed7378eCFa4dE42956",
-      "codeHash": "0x1db70d87f32581742de0566317864dd535988ba37beb39db6d2c6551f892156f"
-    },
-    "seedXUniswapV4Hook": {
-      "address": "0x76e9fA87A8Af4fdE3ED62eBE632deD96181CA200",
-      "codeHash": "0xf02244621c0e199d0ae0a0882d59986812401e5615e65c1c0b4bb705998bb722"
-    },
-    "seedXPlatformCodeHash": "0x7c7115c6b1bd2a0befb7e57439c90aed48476ff0fdcb8e6b291404bfd0ca04a1",
-    "uniswapV4GraduationAdapterCodeHash": "0x1db70d87f32581742de0566317864dd535988ba37beb39db6d2c6551f892156f",
-    "seedXUniswapV4HookCodeHash": "0xf02244621c0e199d0ae0a0882d59986812401e5615e65c1c0b4bb705998bb722",
-    "trustedGraduationAdapterCodeHash": "0x1db70d87f32581742de0566317864dd535988ba37beb39db6d2c6551f892156f",
+    "trustedGraduationAdapterCodeHash": "0xd486f2472ba2d87461e9ea10d48fad5457afcb82a561ec401e68d060d4ea0672",
     "positionManagerCodeHash": "0xcffd746f78c2b50aafd19076bbe9c48f14446e5248fc5d76b9b4896610e51aab",
     "poolManagerCodeHash": "0x09930125a49f5b95caf8052991cc14d1240dca8b43f42b899115b86867e4bce1",
     "permit2CodeHash": "0x96d9f5c3f0fb0423426b7f970186235b7347027f4e5c19c40c412b7d97fc3751",
@@ -233,304 +273,3270 @@
       "poolModifyLiquidityTest": "0x899b7a14a5be96012801f5beab67c3b9ce76ac5f69dd6fa0bc305b5477f3bbfa"
     }
   },
-  "legacyProjects": {
-    "GMT1": {
-      "symbol": "GMT1",
-      "name": "gm test1",
-      "address": "0x29F23AB53d660bCcbF8a68324920140968Edb78A",
-      "platform": "0x97582fA475D443D5aB3235CEE362506c131c46dd",
-      "graduationAdapter": "0xc2576A8f90EF9beD3F5D799Af352dCB6682d493E",
-      "snapshotBefore": {
-        "blockNumber": 11578391,
-        "blockHash": "0x7362398472561733509feb57a79a2e81e203eeaeb169229f1e5a3c9fff10a3c6",
-        "name": "gm test1",
-        "symbol": "GMT1",
-        "graduationAdapter": "0xc2576A8f90EF9beD3F5D799Af352dCB6682d493E",
-        "projectState": 3,
-        "reserveCash": "444895753985",
-        "floorPool": "230486787935",
-        "totalSupply": "197767356313180863419413901",
-        "currentPrice": "3549",
-        "graduationAnnounceTime": "1787832144",
-        "graduatedPoolId": "0x0000000000000000000000000000000000000000000000000000000000000000",
-        "graduationHookOrLock": "0x0000000000000000000000000000000000000000"
+  "verification": {
+    "nodeSaleProjectState": 0,
+    "tradingProjectState": 2,
+    "revenueProjectState": 2,
+    "contractFixes": {
+      "unlimitedTrade": {
+        "plan": {
+          "supplyBefore": "30967694431241212499883158",
+          "requestedTokenBps": "15000",
+          "requestedTokenAmount": "46451541646861818749824737",
+          "pledgeToken": "483847215620606249941579",
+          "curveCost": "69122705262",
+          "fee": "2073681158",
+          "borrowed": "483847215",
+          "userPay": "70712539205"
+        },
+        "gas": {
+          "rawEstimate": "7175994",
+          "estimateError": null,
+          "staticCallSucceeded": true,
+          "staticCallGasLimit": "12000000",
+          "gasLimit": "12000000",
+          "transactionGasCap": "16777216",
+          "fallbackReason": "explicit 12,000,000 gas acceptance limit after successful staticCall"
+        },
+        "executed": {
+          "supplyAfter": "77419236078103031249707895",
+          "boughtToken": "46451541646861818749824737",
+          "pledgedToken": "483847215620606249941579",
+          "userPay": "70712539205",
+          "approvalTxHash": "0xdb4ea7edff92f20ea57d3acdd7d281cce49bc528a07da2e2bcf406d92796616e",
+          "txHash": "0xbe75bc7360777ece050b34ffb2a24daeddc524e8a13d2718084d36118be4177a",
+          "blockNumber": 11596379,
+          "rawGasEstimate": "7175994",
+          "gasLimit": "12000000",
+          "gasUsed": "6982351",
+          "transactionGasCap": "16777216",
+          "staticCallSucceeded": true,
+          "fallbackReason": "explicit 12,000,000 gas acceptance limit after successful staticCall",
+          "coreInvariants": {
+            "blockNumber": 11596379,
+            "totalSupply": "77419236078103031249707895",
+            "floorPool": "78197597557",
+            "totalPledgeDebt": "483847215",
+            "floorPrice": "1000",
+            "reserveCash": "100871066741",
+            "committedFloor": "77419236078",
+            "curveLiability": "100092704751",
+            "i2FloorCommitmentCovered": true,
+            "i3CurveLiabilityCovered": true,
+            "i4FloorPoolWithinReserve": true
+          }
+        }
       },
-      "snapshotAfter": {
-        "blockNumber": 11578403,
-        "blockHash": "0x30e6ee988af1f809864c5cb4d0729e90b807b0519cb7be69cb03dbfc25a8cd62",
-        "name": "gm test1",
-        "symbol": "GMT1",
-        "graduationAdapter": "0xc2576A8f90EF9beD3F5D799Af352dCB6682d493E",
-        "projectState": 3,
-        "reserveCash": "444895753985",
-        "floorPool": "230486787935",
-        "totalSupply": "197767356313180863419413901",
-        "currentPrice": "3549",
-        "graduationAnnounceTime": "1787832144",
-        "graduatedPoolId": "0x0000000000000000000000000000000000000000000000000000000000000000",
-        "graduationHookOrLock": "0x0000000000000000000000000000000000000000"
+      "profitTax": {
+        "plan": {
+          "transferAmount": "4693538886248242499976631",
+          "userCZeroCostBefore": "0",
+          "userCTokenBefore": "0"
+        },
+        "beforeSell": {
+          "nodeClaimableTaxes": "0",
+          "nodeStableBalance": "970000000000",
+          "projectStableBalance": "101709539205"
+        },
+        "sellGas": {
+          "rawEstimate": "7187799",
+          "estimateError": null,
+          "staticCallSucceeded": true,
+          "staticCallGasLimit": "12000000",
+          "gasLimit": "12000000",
+          "transactionGasCap": "16777216",
+          "fallbackReason": "explicit 12,000,000 gas acceptance limit after successful staticCall"
+        },
+        "beforeClaim": {
+          "claimableTaxes": "339530602",
+          "stableBalance": "970000000000",
+          "projectStableBalance": "95343340399",
+          "accruedBySell": "339530602"
+        },
+        "result": {
+          "transferTxHash": "0x68e6e924b930bedc02f025a7c58d84510f309e1e9b07671fee9e807d54d3095e",
+          "sellTxHash": "0x56fe43470590af6ec8bc19e625b413419c73562beb72ac346fdddeed3197333d",
+          "claimTxHash": "0xa54fef5f7f17003d837d38896da658f703e3f22f8302c7a3aa2d5bd35bdd1499",
+          "seller": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+          "gross": "8488265075",
+          "costBasisPortion": "0",
+          "profit": "8488265075",
+          "tax": "1697653015",
+          "nodePart": "339530603",
+          "nodeAccruedBySell": "339530602",
+          "nodeClaimed": "339530602",
+          "nodeClaimableAfter": "0",
+          "nodeStableAfter": "970339530602",
+          "projectStableAfterClaim": "95003809797",
+          "gas": {
+            "rawEstimate": "7187799",
+            "estimateError": null,
+            "staticCallSucceeded": true,
+            "staticCallGasLimit": "12000000",
+            "gasLimit": "12000000",
+            "transactionGasCap": "16777216",
+            "fallbackReason": "explicit 12,000,000 gas acceptance limit after successful staticCall",
+            "gasUsed": "6989263"
+          },
+          "floorPoolReconciliation": null,
+          "coreInvariantsAfterSell": {
+            "blockNumber": 11596382,
+            "totalSupply": "72725697191854788749731264",
+            "floorPool": "74777298431",
+            "totalPledgeDebt": "483847215",
+            "floorPrice": "1034",
+            "reserveCash": "93656041427",
+            "committedFloor": "75198370896",
+            "curveLiability": "92689106115",
+            "i2FloorCommitmentCovered": true,
+            "i3CurveLiabilityCovered": true,
+            "i4FloorPoolWithinReserve": true
+          }
+        }
       },
-      "unchanged": true
-    }
-  },
-  "projects": [
-    {
-      "symbol": "GMF1",
-      "name": "GM Graduation Fix 1",
-      "address": "0xBd3adF7B4437e3eB7DeF462596c241bb7F107C6a",
       "config": {
-        "scaleTier": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854",
-        "nodeCount": 150,
-        "nodePrice": "200000000",
-        "maxNodesPerAddress": 150,
-        "altToken": "0x0000000000000000000000000000000000000000",
-        "altTokenPerNode": "0",
-        "minSingleBuy": "1000000",
-        "feeNodeBps": 2000,
-        "feeIssuerBps": 1000,
-        "taxNodeBps": 2000,
-        "taxIssuerBps": 1000,
-        "maxCreationFee": "100000000",
-        "expectedTierVersion": 3
+        "maxNodesPerAddress": "150",
+        "nodeVestingCliffDuration": "120",
+        "nodeVestingTotalDuration": "1200"
       },
-      "creation": {
+      "vesting": {
+        "beforeCliff": {
+          "nodeSubscriber": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
+          "blockNumber": 11596274,
+          "blockTimestamp": 1788061560,
+          "lockStart": "1788061560",
+          "totalLocked": "30000000000000000000000000",
+          "claimableUnlocked": "0",
+          "cliffDuration": 120,
+          "totalDuration": 1200
+        },
+        "beforePartialClaim": {
+          "lockStart": "1788061560",
+          "totalLocked": "30000000000000000000000000",
+          "claimedBefore": "0",
+          "observedClaimable": "3000000000000000000000000",
+          "tokenBalanceBefore": "0",
+          "supplyNodeBefore": "30000000000000000000000000"
+        },
+        "partialClaim": {
+          "txHash": "0xd657ce0087223039a45a3f06d9f01ff52e288fa99c798a6a1450242f4d917a6f",
+          "blockNumber": 11596296,
+          "blockTimestamp": 1788061824,
+          "claimedAmount": "4000000000000000000000000",
+          "claimedAfter": "4000000000000000000000000",
+          "totalLocked": "30000000000000000000000000",
+          "tokenBalanceAfter": "4000000000000000000000000",
+          "supplyNodeAfter": "26000000000000000000000000"
+        }
+      }
+    },
+    "preGraduationTrade": {
+      "buyCashIn": "1000000000",
+      "userBTokenBalance": "967694431241212499883158"
+    },
+    "localTestEvidence": {
+      "ratchet": {
+        "mode": "local-contract-tests",
+        "testFile": "test/project/SeedXProject.ratchetSolvency.test.js",
+        "command": "npx hardhat test test/project/SeedXProject.ratchetSolvency.test.js",
+        "covers": [
+          "FloorRatchet success",
+          "FloorRatchetSkipped unaffordable candidate",
+          "retry after reserve coverage",
+          "FloorPoolReconciled guarded by I2/I3 with strict I4"
+        ]
+      },
+      "distributionGovernance": {
+        "mode": "local-contract-tests",
+        "testFile": "test/project/SeedXProject.governance.boundaries.test.js",
+        "command": "npx hardhat test test/project/SeedXProject.governance.boundaries.test.js",
+        "covers": [
+          "fee distribution governance paramIds 4/5/6",
+          "tax distribution governance paramIds 7/8/9",
+          "derived node share preserves 10000 bps",
+          "target and derived-node 20% adjustment bounds",
+          "execution-time revalidation after timelock"
+        ]
+      }
+    },
+    "liveAcceptance": {
+      "nonTargetNodeRaiseProof": {
+        "callType": "eth_call",
+        "transactionSent": false,
+        "from": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+        "to": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+        "blockNumber": 11596268,
+        "blockHash": "0x2c075a19bfb805d0e8d537a3f6af47af5dd39df7ccfdedc5814cc4a926a7e78c",
+        "calldata": "0xb64640a7000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000240265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d8540000000000000000000000000000000000000000000000000000000000000064000000000000000000000000000000000000000000000000000000000bebc20000000000000000000000000000000000000000000000000000000000000000640000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f424000000000000000000000000000000000000000000000000000000000000007d000000000000000000000000000000000000000000000000000000000000003e800000000000000000000000000000000000000000000000000000000000007d000000000000000000000000000000000000000000000000000000000000003e80000000000000000000000000000000000000000000000000000000005f5e1000000000000000000000000000000000000000000000000000000000000000003ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000019536565645820496e76616c69642052616973652050726f6f6600000000000000000000000000000000000000000000000000000000000000000000000000000653584233304b0000000000000000000000000000000000000000000000000000",
+        "calldataHash": "0x80e2f625784f0f2604d587aa870aeac015471a232e3c5efb640af287c99d889c",
+        "revertData": "0x35be3ac8",
+        "expectedSelector": "0x35be3ac8",
+        "nodeCount": 100,
+        "nodePrice": "200000000",
+        "attemptedRaise": "20000000000",
+        "requiredRaise": "30000000000",
+        "deadline": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+      },
+      "nonAdminEconomicPolicyProof": {
+        "callType": "eth_call",
+        "transactionSent": false,
+        "from": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
+        "to": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+        "blockNumber": 11596257,
+        "blockHash": "0x3950a687e81ca585bdf43adb3f7efa2dfcffeee1b0c40f47987040e28ce2e1b2",
+        "calldata": "0xa3c49e82265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d8540000000000000000000000000000000000000000000000000000000000007530000000000000000000000000000000000000000000000000000000000000c3500000000000000000000000000000000000000000000000000000000000030d40",
+        "calldataHash": "0x6fe59a338663a53e128dda88bcc2290e16c5369811b48840bff481522e055f1e",
+        "revertData": "0x82b42900",
+        "expectedSelector": "0x82b42900",
+        "scaleTier": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854",
+        "attemptedPolicy": {
+          "buyFeeRate": 30000,
+          "sellFeeRate": 50000,
+          "profitTaxRate": 200000
+        }
+      },
+      "nonAdminDistributionPolicyProof": {
+        "callType": "eth_call",
+        "transactionSent": false,
+        "from": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
+        "to": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+        "blockNumber": 11596257,
+        "blockHash": "0x3950a687e81ca585bdf43adb3f7efa2dfcffeee1b0c40f47987040e28ce2e1b2",
+        "calldata": "0x3d5ad431265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854000000000000000000000000000000000000000000000000000000000000177000000000000000000000000000000000000000000000000000000000000007d000000000000000000000000000000000000000000000000000000000000003e800000000000000000000000000000000000000000000000000000000000003e8",
+        "calldataHash": "0xf497f73298ab283a3b4f7ef9ca9e2d8336c117bc59f559d6ede62dcbae10bbd5",
+        "revertData": "0x82b42900",
+        "expectedSelector": "0x82b42900",
+        "scaleTier": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854",
+        "attemptedPolicy": {
+          "floorBps": 6000,
+          "nodeBps": 2000,
+          "issuerBps": 1000,
+          "platformBps": 1000
+        }
+      },
+      "issuerCustomSplitAcceptance": {
+        "symbol": "SXSN",
+        "project": "0x9555226Cd06BA3E86211D1bDD4bB51249135f704",
+        "creationTxHash": "0x4edc66d7297d3d4e8eb357345f5a2442c6287c1e7e18fb4e7a5e29d886431a59",
+        "creationBlockNumber": 11596265,
+        "requested": {
+          "feeNodeBps": 1500,
+          "feeIssuerBps": 1500,
+          "taxNodeBps": 2500,
+          "taxIssuerBps": 500
+        },
+        "snapshot": {
+          "buyFeeRate": 30000,
+          "sellFeeRate": 50000,
+          "profitTaxRate": 200000,
+          "floorAllocationBps": 3482,
+          "ratchetThresholdBps": 200,
+          "fee": {
+            "floorBps": 6000,
+            "nodeBps": 1500,
+            "issuerBps": 1500,
+            "platformBps": 1000
+          },
+          "tax": {
+            "floorBps": 6000,
+            "nodeBps": 2500,
+            "issuerBps": 500,
+            "platformBps": 1000
+          },
+          "requested": {
+            "feeNodeBps": 1500,
+            "feeIssuerBps": 1500,
+            "taxNodeBps": 2500,
+            "taxIssuerBps": 500
+          },
+          "defaulted": {
+            "fee": false,
+            "tax": false
+          }
+        }
+      },
+      "invalidIssuerSplitSumProof": {
+        "callType": "eth_call",
+        "transactionSent": false,
+        "from": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+        "to": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+        "blockNumber": 11596257,
+        "blockHash": "0x3950a687e81ca585bdf43adb3f7efa2dfcffeee1b0c40f47987040e28ce2e1b2",
+        "calldata": "0xb64640a7000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000240265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d8540000000000000000000000000000000000000000000000000000000000000096000000000000000000000000000000000000000000000000000000000bebc20000000000000000000000000000000000000000000000000000000000000000960000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f4240000000000000000000000000000000000000000000000000000000000000064000000000000000000000000000000000000000000000000000000000000005dc00000000000000000000000000000000000000000000000000000000000007d000000000000000000000000000000000000000000000000000000000000003e80000000000000000000000000000000000000000000000000000000005f5e1000000000000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000006a93ada8000000000000000000000000000000000000000000000000000000000000001d536565645820496e76616c69642053706c69742053756d2050726f6f6600000000000000000000000000000000000000000000000000000000000000000000055358425053000000000000000000000000000000000000000000000000000000",
+        "calldataHash": "0x00d016b160c7649d33d002bf3dce2eac1a228440d39d20be93e5d79d263da956",
+        "revertData": "0x35be3ac8",
+        "expectedSelector": "0x35be3ac8",
+        "scaleTier": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854",
+        "attemptedSplit": {
+          "feeNodeBps": 1600,
+          "feeIssuerBps": 1500,
+          "taxNodeBps": 2000,
+          "taxIssuerBps": 1000
+        },
+        "expectedTierVersion": 3,
+        "deadline": 1788063144
+      },
+      "thetaBuy": {
+        "project": "0x5b2aa00eC015590359E000766085F8fF67964433",
+        "buyer": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+        "nodeSubscriber": "0x010d050AFacc1C175Be3B28dA436BaD2AEF317c2",
+        "cashIn": "750000000000",
+        "supplyBefore": "30967694431241212499883158",
+        "floorPriceBefore": "1000",
+        "buyFeeRate": "30000",
+        "expectedFee": "22500000000",
+        "expectedNet": "727500000000",
+        "expectedTokenOut": "247783731040526718606724123",
+        "thetaBps": "3482",
+        "thetaAllocation": "253315500000",
+        "floorCommitment": "247783731040",
+        "tokenOut": "247783731040526718606724123",
+        "fee": "22500000000",
+        "net": "727500000000",
+        "floorAllocationBps": "3482",
+        "floorPoolBefore": "30985694431",
+        "floorPoolAfter": "297801194431",
+        "floorPoolDelta": "266815500000",
+        "reserveCashBefore": "30988000000",
+        "reserveCashAfter": "771988000000",
+        "floorFeePart": "13500000000",
+        "nodeFeePart": "4500000000",
+        "nodeClaimableBefore": "6000000",
+        "nodeClaimableAfter": "4506000000",
+        "feeSplit": {
+          "floorBps": 6000,
+          "nodeBps": 2000,
+          "issuerBps": 1000,
+          "platformBps": 1000
+        },
         "approval": {
-          "label": "Approve patched Platform project creation fees",
-          "txHash": "0x21593b83dec8ffbc3acf3ab278f1a3fbaaa79501be494daf41766b173d9a736f",
+          "label": "Approve V2 theta-buy",
           "status": "confirmed",
-          "blockNumber": 11578398,
+          "txHash": "0x521f48ac2a8d60d5b6e4e997227473cb42e46dbe7489a1052fc219ec5e70884b",
+          "blockNumber": 11596301,
           "gasUsed": "45945"
         },
         "transaction": {
-          "label": "Create GMF1",
-          "txHash": "0x5b7e325c42dc67f235d807b594684fec0ca94cd49fdac0dacc99a20dd3844f76",
+          "label": "Execute V2 theta-buy",
           "status": "confirmed",
-          "blockNumber": 11578400,
-          "gasUsed": "5312656"
+          "txHash": "0x7d576ca6e77979238425506b175355a55d8dd34479eda3d48670f67f6122ec85",
+          "blockNumber": 11596302,
+          "gasUsed": "9994721"
+        },
+        "gasEstimate": "10263964",
+        "gasEstimateError": null,
+        "gasLimit": "13393153",
+        "gasUsed": "9994721",
+        "staticCallSucceeded": false,
+        "staticCallGasLimit": null,
+        "fallbackReason": null,
+        "coreInvariants": {
+          "blockNumber": 11596302,
+          "totalSupply": "278751425471767931106607281",
+          "floorPool": "297801194431",
+          "totalPledgeDebt": "0",
+          "floorPrice": "1068",
+          "reserveCash": "771988000000",
+          "committedFloor": "297706522403",
+          "curveLiability": "760723067870",
+          "i2FloorCommitmentCovered": true,
+          "i3CurveLiabilityCovered": true,
+          "i4FloorPoolWithinReserve": true
         }
       },
-      "nodeSale": {
-        "subscriber": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
-        "mint": null,
-        "approval": {
-          "label": "GMF1 approve node sale and trades",
-          "txHash": "0x217fe5ff76b1ffc7ef5f7beb3d182595d3417e331d292732d57e2fabb8e707c7",
-          "status": "confirmed",
-          "blockNumber": 11578410,
-          "gasUsed": "45957"
+      "pledgeNeutrality": {
+        "project": "0x5b2aa00eC015590359E000766085F8fF67964433",
+        "user": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+        "nodeSubscriber": "0x010d050AFacc1C175Be3B28dA436BaD2AEF317c2",
+        "pledgeToken": "10000000000000000000000",
+        "buyToken": "50000000000000000000000",
+        "supplyBefore": "278751425471767931106607281",
+        "floorPrice": "1068",
+        "curveCost": "234925000",
+        "fee": "7047750",
+        "borrowed": "10680000",
+        "userPay": "231292750",
+        "floorRelease": "10680000",
+        "floorAllocationBps": "3482",
+        "curveAllocation": "81800885",
+        "floorPoolBefore": "297801194431",
+        "floorPoolAfterPledge": "297876543966",
+        "floorPoolDelta": "75349535",
+        "reserveBefore": "771988000000",
+        "reserveAfterPledge": "772216473650",
+        "totalPledgeDebtBefore": "0",
+        "totalPledgeDebtAfterPledge": "10680000",
+        "supplyPledgedBefore": "0",
+        "supplyPledgedAfterPledge": "10000000000000000000000",
+        "accountedPoolBefore": "297801194431",
+        "accountedPoolAfterPledge": "297887223966",
+        "floorFeePart": "4228650",
+        "nodeFeePart": "1409550",
+        "nodeClaimableBefore": "4506000000",
+        "nodeClaimableAfter": "4507409550",
+        "positionBeforeUnpledge": {
+          "amount": "10000000000000000000000",
+          "debt": "10680000",
+          "costBasis": "30190781"
         },
-        "subscriptions": [
-          {
-            "label": "GMF1 subscribe first 100 nodes",
-            "txHash": "0xef5af40e2f1e02b78c1225c941df2ff18c0fc6ade2a87183f3a69b40fbef245c",
+        "gas": {
+          "rawEstimate": "4986874",
+          "estimateError": null,
+          "staticCallSucceeded": true,
+          "staticCallGasLimit": "12000000",
+          "gasLimit": "12000000",
+          "transactionGasCap": "16777216",
+          "fallbackReason": "explicit 12,000,000 gas acceptance limit after successful staticCall",
+          "gasUsed": "4764233"
+        },
+        "fullUnpledge": {
+          "unlockCost": "10680000",
+          "floorPoolAfter": "297887223966",
+          "reserveCashAfter": "772227153650",
+          "totalPledgeDebtAfter": "0",
+          "supplyPledgedAfter": "0",
+          "positionAfter": {
+            "amount": "0",
+            "debt": "0",
+            "costBasis": "0"
+          },
+          "coreInvariants": {
+            "blockNumber": 11596307,
+            "totalSupply": "278801425471767931106607281",
+            "floorPool": "297887223966",
+            "totalPledgeDebt": "0",
+            "floorPrice": "1068",
+            "reserveCash": "772227153650",
+            "committedFloor": "297759922403",
+            "curveLiability": "760991908327",
+            "i2FloorCommitmentCovered": true,
+            "i3CurveLiabilityCovered": true,
+            "i4FloorPoolWithinReserve": true
+          },
+          "approval": {
+            "label": "Approve full V2 unpledge repayment",
             "status": "confirmed",
-            "blockNumber": 11578412,
-            "gasUsed": "247117"
+            "txHash": "0x789d9c131ba5e8a4d1fd1ba9aed89f65aac5231643e4fefa7cf9f284724d7eec",
+            "blockNumber": 11596306,
+            "gasUsed": "45933"
+          },
+          "transaction": {
+            "label": "Execute full V2 unpledge",
+            "status": "confirmed",
+            "txHash": "0xd7fa343e6c753a078bbf2ac5fd5b4715dc59969454c9aabb9ece7a0a14d79439",
+            "blockNumber": 11596307,
+            "gasUsed": "4441644"
+          }
+        },
+        "feeSplit": {
+          "floorBps": 6000,
+          "nodeBps": 2000,
+          "issuerBps": 1000,
+          "platformBps": 1000
+        },
+        "coreInvariants": {
+          "blockNumber": 11596304,
+          "totalSupply": "278801425471767931106607281",
+          "floorPool": "297876543966",
+          "totalPledgeDebt": "10680000",
+          "floorPrice": "1068",
+          "reserveCash": "772216473650",
+          "committedFloor": "297759922403",
+          "curveLiability": "760991908327",
+          "i2FloorCommitmentCovered": true,
+          "i3CurveLiabilityCovered": true,
+          "i4FloorPoolWithinReserve": true
+        },
+        "approval": {
+          "label": "Approve V2 pledge-buy",
+          "status": "confirmed",
+          "txHash": "0xac252aff81cfe17ec93856a59215b5d081f160a952ca38024b99e4ef1d13ee76",
+          "blockNumber": 11596303,
+          "gasUsed": "45945"
+        },
+        "transaction": {
+          "label": "Execute V2 pledge neutrality acceptance",
+          "status": "confirmed",
+          "txHash": "0x16cfbcd597b01445e42732c5cc1072089cf86e53bcab9107ef88e500c208be3f",
+          "blockNumber": 11596304,
+          "gasUsed": "4764233"
+        }
+      },
+      "projectPolicies": {
+        "SXSN": {
+          "buyFeeRate": 30000,
+          "sellFeeRate": 50000,
+          "profitTaxRate": 200000,
+          "floorAllocationBps": 3482,
+          "ratchetThresholdBps": 200,
+          "fee": {
+            "floorBps": 6000,
+            "nodeBps": 1500,
+            "issuerBps": 1500,
+            "platformBps": 1000
+          },
+          "tax": {
+            "floorBps": 6000,
+            "nodeBps": 2500,
+            "issuerBps": 500,
+            "platformBps": 1000
+          },
+          "requested": {
+            "feeNodeBps": 1500,
+            "feeIssuerBps": 1500,
+            "taxNodeBps": 2500,
+            "taxIssuerBps": 500
+          },
+          "defaulted": {
+            "fee": false,
+            "tax": false
+          }
+        },
+        "SXSG": {
+          "buyFeeRate": 30000,
+          "sellFeeRate": 50000,
+          "profitTaxRate": 200000,
+          "floorAllocationBps": 3482,
+          "ratchetThresholdBps": 200,
+          "fee": {
+            "floorBps": 6000,
+            "nodeBps": 2000,
+            "issuerBps": 1000,
+            "platformBps": 1000
+          },
+          "tax": {
+            "floorBps": 6000,
+            "nodeBps": 2000,
+            "issuerBps": 1000,
+            "platformBps": 1000
+          },
+          "requested": {
+            "feeNodeBps": 0,
+            "feeIssuerBps": 0,
+            "taxNodeBps": 0,
+            "taxIssuerBps": 0
+          },
+          "defaulted": {
+            "fee": true,
+            "tax": true
+          }
+        },
+        "SXSR": {
+          "buyFeeRate": 30000,
+          "sellFeeRate": 50000,
+          "profitTaxRate": 200000,
+          "floorAllocationBps": 3482,
+          "ratchetThresholdBps": 200,
+          "fee": {
+            "floorBps": 6000,
+            "nodeBps": 2000,
+            "issuerBps": 1000,
+            "platformBps": 1000
+          },
+          "tax": {
+            "floorBps": 6000,
+            "nodeBps": 2000,
+            "issuerBps": 1000,
+            "platformBps": 1000
+          },
+          "requested": {
+            "feeNodeBps": 2000,
+            "feeIssuerBps": 1000,
+            "taxNodeBps": 2000,
+            "taxIssuerBps": 1000
+          },
+          "defaulted": {
+            "fee": false,
+            "tax": false
+          }
+        }
+      },
+      "sxsgTrade": {
+        "project": "0xB26a85565d490A3ec07f07836b7160a25F30FdFc",
+        "buyer": "0x64321Ee59D40DC177d16481637a987539ed9B39D",
+        "cashIn": "1000000000",
+        "tokenOut": "967694431241212499883158",
+        "fee": "30000000",
+        "platformFeeIncrease": "3000000",
+        "supplyBefore": "30000000000000000000000000",
+        "supplyAfter": "30967694431241212499883158",
+        "platformClaimableBefore": "0",
+        "platformClaimableAfter": "3000000",
+        "gasEstimate": "1256518",
+        "gasEstimateError": null,
+        "gasLimit": "1683473",
+        "blockGasLimit": "59941408",
+        "transactionGasCap": "16777216",
+        "gasUsed": "1211287",
+        "staticCallSucceeded": false,
+        "staticCallGasLimit": null,
+        "fallbackReason": null,
+        "coreInvariants": {
+          "blockNumber": 11596298,
+          "totalSupply": "30967694431241212499883158",
+          "floorPool": "30985694431",
+          "totalPledgeDebt": "0",
+          "floorPrice": "1000",
+          "reserveCash": "30988000000",
+          "committedFloor": "30967694431",
+          "curveLiability": "30969999968",
+          "i2FloorCommitmentCovered": true,
+          "i3CurveLiabilityCovered": true,
+          "i4FloorPoolWithinReserve": true
+        },
+        "transaction": {
+          "label": "UserB buy 1000 USDGTest of SXSG",
+          "status": "confirmed",
+          "txHash": "0xe7f70536d10b735cf9642687f2ede8b9075a7c25becf88938cb950336b22d1c2",
+          "blockNumber": 11596298,
+          "gasUsed": "1211287"
+        }
+      },
+      "sxsrTrade": {
+        "project": "0x5b2aa00eC015590359E000766085F8fF67964433",
+        "buyer": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+        "cashIn": "1000000000",
+        "tokenOut": "967694431241212499883158",
+        "fee": "30000000",
+        "platformFeeIncrease": "3000000",
+        "supplyBefore": "30000000000000000000000000",
+        "supplyAfter": "30967694431241212499883158",
+        "platformClaimableBefore": "0",
+        "platformClaimableAfter": "3000000",
+        "gasEstimate": "1244529",
+        "gasEstimateError": null,
+        "gasLimit": "1667887",
+        "blockGasLimit": "59999943",
+        "transactionGasCap": "16777216",
+        "gasUsed": "1208487",
+        "staticCallSucceeded": false,
+        "staticCallGasLimit": null,
+        "fallbackReason": null,
+        "coreInvariants": {
+          "blockNumber": 11596300,
+          "totalSupply": "30967694431241212499883158",
+          "floorPool": "30985694431",
+          "totalPledgeDebt": "0",
+          "floorPrice": "1000",
+          "reserveCash": "30988000000",
+          "committedFloor": "30967694431",
+          "curveLiability": "30969999968",
+          "i2FloorCommitmentCovered": true,
+          "i3CurveLiabilityCovered": true,
+          "i4FloorPoolWithinReserve": true
+        },
+        "transaction": {
+          "label": "UserC buy 1000 USDGTest of SXSR",
+          "status": "confirmed",
+          "txHash": "0xfc5200f4731e7f0aba8d80278c64bcb8ea4bebeb60372ef41b112e1e7784ecf8",
+          "blockNumber": 11596300,
+          "gasUsed": "1208487"
+        }
+      },
+      "platformRevenueBatch": {
+        "transactionId": "0",
+        "proposer": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+        "approver": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
+        "claims": [
+          {
+            "project": "0xB26a85565d490A3ec07f07836b7160a25F30FdFc",
+            "claimFees": true,
+            "claimTaxes": false
           },
           {
-            "label": "GMF1 subscribe final 50 nodes",
-            "txHash": "0xb42bd49cb22bffd45fc6921eabadbe957bd5a8cb6996a1ffc3cfc3db50e38410",
-            "status": "confirmed",
-            "blockNumber": 11578413,
-            "gasUsed": "382983"
+            "project": "0x5b2aa00eC015590359E000766085F8fF67964433",
+            "claimFees": true,
+            "claimTaxes": false
           }
         ],
-        "nodeSold": "150",
-        "tradingStartedAt": "1787840760"
+        "calldata": "0x23cb1b1f00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000002000000000000000000000000b26a85565d490a3ec07f07836b7160a25f30fdfc000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000005b2aa00ec015590359e000766085f8ff6796443300000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+        "calldataHash": "0x7d658e4296acc8de4cac180a0485886146d82f079fd91190adbcf8fa9bde2c29",
+        "feesBefore": [
+          "3000000",
+          "2253704775"
+        ],
+        "taxesBefore": [
+          "0",
+          "0"
+        ],
+        "feesAfter": [
+          "0",
+          "0"
+        ],
+        "taxesAfter": [
+          "0",
+          "0"
+        ],
+        "multisigStableBefore": "300000000",
+        "multisigStableAfter": "2556704775",
+        "expectedStableDelta": "2256704775",
+        "actualStableDelta": "2256704775",
+        "requestedClaims": 2,
+        "successfulClaims": 2,
+        "failedClaims": 0,
+        "submitGasEstimate": "362449",
+        "submitGasLimit": "521183",
+        "approveGasEstimate": "271577",
+        "approveGasLimit": "403050",
+        "submit": {
+          "label": "Submit aggregated platform revenue claim",
+          "status": "confirmed",
+          "txHash": "0xd9ab32ad92cd1c8bf1c05a5822bb910b65c501c510abd49f15a941eff4d6abb5",
+          "blockNumber": 11596309,
+          "gasUsed": "358437"
+        },
+        "approve": {
+          "label": "UserA approve and execute aggregated platform revenue claim",
+          "status": "confirmed",
+          "txHash": "0xf024ca5763cce1b6d756d6a75238c6003057693dd249ab54f5e7ba55a0e10974",
+          "blockNumber": 11596310,
+          "gasUsed": "259423"
+        }
+      }
+    },
+    "callerCompatibility": {
+      "schemaVersion": 1,
+      "sourceBundleHash": "0xba689b51bb3ba62733b01c8a1c84012f810da325d42b822709e5b681b35754b7",
+      "chainId": 11155111,
+      "completed": true,
+      "startedAt": "2026-08-30T03:54:08.729Z",
+      "keyHandling": {
+        "temporaryEoaPrivateKeyPersisted": false,
+        "temporaryEoaPrivateKeyPrinted": false,
+        "derivation": "deterministic in-memory test-only derivation bound to the owner secret and release identity"
       },
-      "trades": [
-        {
-          "kind": "buy",
-          "actor": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
-          "amountIn": "1000000000",
-          "amountOut": "967694431241212499883158",
-          "transaction": {
-            "label": "GMF1 initial buy",
-            "txHash": "0x365e294938febbd8024d89b6a34267b773dbb2087eec1ca63e5d4df32dfdee34",
-            "status": "confirmed",
-            "blockNumber": 11578415,
-            "gasUsed": "1213452"
+      "actors": {
+        "eip7702": {
+          "label": "UserC",
+          "address": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+          "walletType": "eip7702",
+          "initialCode": {
+            "address": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+            "walletType": "eip7702",
+            "codeBytes": 23,
+            "codeHash": "0xb09ef517c48d2bf6eed05457ff56871b2596e3fc904fc6e9795882a870c2e993",
+            "delegationPrefix": "0xef0100",
+            "delegateTarget": "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B",
+            "blockNumber": 11596349,
+            "blockHash": "0x59e5a76e80d5812a6b2fefebe341e3f9f873b132bc3db048ba3c5fbf9066a70b"
+          },
+          "controller": null,
+          "actions": {
+            "createProject": {
+              "method": "createProject",
+              "businessTarget": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+              "callMode": "direct",
+              "txHash": "0x72e4650ab9fa93fe69ae2adcb14d507da9bf9d319ffe4a79bbb9dbbdb588331c",
+              "transactionType": 2,
+              "outerFrom": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+              "outerTo": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+              "blockNumber": 11596323,
+              "blockHash": "0x777f60f27c1c99685ceff649e760c8af4fd54de6be73bc12400247b342cde8f1",
+              "gasUsed": "5293192",
+              "event": {
+                "name": "ProjectCreated",
+                "emitter": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+                "actorField": "issuer",
+                "actor": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+                "project": "0x2EF070540D35023FA42B3721992C966461D037e8",
+                "tokenSymbol": "EBA689B51",
+                "scaleTier": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854"
+              },
+              "actorCode": {
+                "address": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+                "walletType": "eip7702",
+                "codeBytes": 23,
+                "codeHash": "0xb09ef517c48d2bf6eed05457ff56871b2596e3fc904fc6e9795882a870c2e993",
+                "delegationPrefix": "0xef0100",
+                "delegateTarget": "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B",
+                "blockNumber": 11596323,
+                "blockHash": "0x777f60f27c1c99685ceff649e760c8af4fd54de6be73bc12400247b342cde8f1"
+              },
+              "postState": {
+                "project": "0x2EF070540D35023FA42B3721992C966461D037e8",
+                "issuer": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+                "projectState": 0
+              }
+            },
+            "subscribeNode": {
+              "method": "subscribeNode",
+              "businessTarget": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+              "callMode": "direct",
+              "txHash": "0x98889115d08b8faf9594f1b0a5cbcdcd86911f6f81d1f195b75956617850d204",
+              "transactionType": 2,
+              "outerFrom": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+              "outerTo": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+              "blockNumber": 11596330,
+              "blockHash": "0xdce6590d50a3b4ee6832fa197b84bab9d5e4aa185e4276393692fc235fce8ee0",
+              "gasUsed": "551770",
+              "event": {
+                "name": "NodeSubscribed",
+                "emitter": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+                "actorField": "user",
+                "actor": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+                "nodes": "100",
+                "stablePaid": "30000000000",
+                "tokenAmount": "30000000000000000000000000"
+              },
+              "actorCode": {
+                "address": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+                "walletType": "eip7702",
+                "codeBytes": 23,
+                "codeHash": "0xb09ef517c48d2bf6eed05457ff56871b2596e3fc904fc6e9795882a870c2e993",
+                "delegationPrefix": "0xef0100",
+                "delegateTarget": "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B",
+                "blockNumber": 11596330,
+                "blockHash": "0xdce6590d50a3b4ee6832fa197b84bab9d5e4aa185e4276393692fc235fce8ee0"
+              },
+              "postState": {
+                "projectState": 2,
+                "nodeSold": "100",
+                "nodeSoldByActor": "100"
+              }
+            },
+            "buy": {
+              "method": "buy",
+              "businessTarget": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+              "callMode": "direct",
+              "txHash": "0xff4074ca42906b04510d9899333343e7aed49cf80777483c818046772a4d8da0",
+              "transactionType": 2,
+              "outerFrom": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+              "outerTo": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+              "blockNumber": 11596338,
+              "blockHash": "0x3730f1d5428aa7a88b75ec597c1660acac4aecd9854da300ae81d37734efd976",
+              "gasUsed": "1626775",
+              "event": {
+                "name": "Buy",
+                "emitter": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+                "actorField": "buyer",
+                "actor": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+                "cashIn": "2000000000",
+                "tokenOut": "1929222716843127458358098",
+                "fee": "60000000"
+              },
+              "actorCode": {
+                "address": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+                "walletType": "eip7702",
+                "codeBytes": 23,
+                "codeHash": "0xb09ef517c48d2bf6eed05457ff56871b2596e3fc904fc6e9795882a870c2e993",
+                "delegationPrefix": "0xef0100",
+                "delegateTarget": "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B",
+                "blockNumber": 11596338,
+                "blockHash": "0x3730f1d5428aa7a88b75ec597c1660acac4aecd9854da300ae81d37734efd976"
+              },
+              "postState": {
+                "tokenBalance": "1929222716843127458358098",
+                "projectState": 2
+              }
+            },
+            "sell": {
+              "method": "sell",
+              "businessTarget": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+              "callMode": "direct",
+              "txHash": "0xb0f68f0deb2a88a43956efd0b40dda52cdc2063399eae03db0208c489014ddb2",
+              "transactionType": 2,
+              "outerFrom": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+              "outerTo": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+              "blockNumber": 11596339,
+              "blockHash": "0xe99e2ee87d15474b242d2324c5700ad69da87330fa8fb2e182dd20fb32eb6f4a",
+              "gasUsed": "899287",
+              "event": {
+                "name": "Sell",
+                "emitter": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+                "actorField": "seller",
+                "actor": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+                "tokenIn": "192922271684312745835809",
+                "cashOut": "185499599",
+                "fee": "9763137",
+                "profitTax": "0"
+              },
+              "actorCode": {
+                "address": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+                "walletType": "eip7702",
+                "codeBytes": 23,
+                "codeHash": "0xb09ef517c48d2bf6eed05457ff56871b2596e3fc904fc6e9795882a870c2e993",
+                "delegationPrefix": "0xef0100",
+                "delegateTarget": "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B",
+                "blockNumber": 11596339,
+                "blockHash": "0xe99e2ee87d15474b242d2324c5700ad69da87330fa8fb2e182dd20fb32eb6f4a"
+              },
+              "postState": {
+                "tokenBalance": "1736300445158814712522289",
+                "stableBalance": "316843526849"
+              }
+            },
+            "pledgeBuy": {
+              "method": "pledgeBuy",
+              "businessTarget": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+              "callMode": "direct",
+              "txHash": "0xb55b7a834e6e1f3894b28520a74bafad6df94a8aa64573cdae769ec94f505e4b",
+              "transactionType": 2,
+              "outerFrom": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+              "outerTo": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+              "blockNumber": 11596356,
+              "blockHash": "0xbef12497eb96ef50ed8d01ad5e6db48ffb7ef7f98949f41184aff88ac758ab57",
+              "gasUsed": "1272094",
+              "event": {
+                "name": "PledgeCreated",
+                "emitter": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+                "actorField": "user",
+                "actor": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+                "pledgedToken": "173630044515881471252228",
+                "boughtToken": "868150222579407356261140",
+                "borrowed": "173630044",
+                "userPay": "734699492"
+              },
+              "actorCode": {
+                "address": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+                "walletType": "eip7702",
+                "codeBytes": 23,
+                "codeHash": "0xb09ef517c48d2bf6eed05457ff56871b2596e3fc904fc6e9795882a870c2e993",
+                "delegationPrefix": "0xef0100",
+                "delegateTarget": "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B",
+                "blockNumber": 11596356,
+                "blockHash": "0xbef12497eb96ef50ed8d01ad5e6db48ffb7ef7f98949f41184aff88ac758ab57"
+              },
+              "postState": {
+                "amount": "173630044515881471252228",
+                "debt": "173630044",
+                "costBasis": "180000000"
+              }
+            },
+            "lockNode": {
+              "method": "lockNode",
+              "businessTarget": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+              "callMode": "direct",
+              "txHash": "0xf0b6d02435d8f12426a5e8b1abd168c8a9300e6e80db4b344a0957b76e44b126",
+              "transactionType": 2,
+              "outerFrom": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+              "outerTo": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+              "blockNumber": 11596357,
+              "blockHash": "0xbfeae667e250d79733d4c8360cda6b728b6f8bf50d400b1df9cde93678cc31cd",
+              "gasUsed": "958915",
+              "event": {
+                "name": "NodeLocked",
+                "emitter": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+                "actorField": "user",
+                "actor": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+                "amount": "300000000000000000000000"
+              },
+              "actorCode": {
+                "address": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+                "walletType": "eip7702",
+                "codeBytes": 23,
+                "codeHash": "0xb09ef517c48d2bf6eed05457ff56871b2596e3fc904fc6e9795882a870c2e993",
+                "delegationPrefix": "0xef0100",
+                "delegateTarget": "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B",
+                "blockNumber": 11596357,
+                "blockHash": "0xbfeae667e250d79733d4c8360cda6b728b6f8bf50d400b1df9cde93678cc31cd"
+              },
+              "postState": {
+                "totalLocked": "300000000000000000000000",
+                "claimed": "0",
+                "isPresaleNode": false
+              }
+            }
+          },
+          "subscriptionProject": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+          "tradingProject": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+          "latestCode": {
+            "address": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+            "walletType": "eip7702",
+            "codeBytes": 23,
+            "codeHash": "0xb09ef517c48d2bf6eed05457ff56871b2596e3fc904fc6e9795882a870c2e993",
+            "delegationPrefix": "0xef0100",
+            "delegateTarget": "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B",
+            "blockNumber": 11596369,
+            "blockHash": "0xd17ab4e744fa54a5ae696bc0cc2e37118b78c45be68f7bd53eaf8a15d83ef962"
           }
         },
-        {
-          "kind": "sell",
-          "actor": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
-          "amountIn": "96769443124121249988315",
-          "amountOut": "92386457",
-          "transaction": {
-            "label": "GMF1 sell ten percent of bought tokens",
-            "txHash": "0x34d3d6a5dcee8663fa1d937230a7731eb32eed4b15524d13627a695e8662aec7",
-            "status": "confirmed",
-            "blockNumber": 11578416,
-            "gasUsed": "624197"
+        "eoa": {
+          "label": "temporary-eoa",
+          "address": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+          "walletType": "eoa",
+          "initialCode": {
+            "address": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+            "walletType": "eoa",
+            "codeBytes": 0,
+            "codeHash": "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+            "delegationPrefix": null,
+            "delegateTarget": null,
+            "blockNumber": 11596349,
+            "blockHash": "0x59e5a76e80d5812a6b2fefebe341e3f9f873b132bc3db048ba3c5fbf9066a70b"
+          },
+          "controller": null,
+          "actions": {
+            "createProject": {
+              "method": "createProject",
+              "businessTarget": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+              "callMode": "direct",
+              "txHash": "0x3d082b4daf8fa2c439bdd627fb8f099e9f8c7c203198464ed6c9df73c948e52b",
+              "transactionType": 2,
+              "outerFrom": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+              "outerTo": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+              "blockNumber": 11596325,
+              "blockHash": "0xc936ff32739af96c8f79eb4c7f0896589a704909f093e2ff986edf3e03d5685a",
+              "gasUsed": "5293144",
+              "event": {
+                "name": "ProjectCreated",
+                "emitter": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+                "actorField": "issuer",
+                "actor": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+                "project": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+                "tokenSymbol": "OBA689B51",
+                "scaleTier": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854"
+              },
+              "actorCode": {
+                "address": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+                "walletType": "eoa",
+                "codeBytes": 0,
+                "codeHash": "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+                "delegationPrefix": null,
+                "delegateTarget": null,
+                "blockNumber": 11596325,
+                "blockHash": "0xc936ff32739af96c8f79eb4c7f0896589a704909f093e2ff986edf3e03d5685a"
+              },
+              "postState": {
+                "project": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+                "issuer": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+                "projectState": 0
+              }
+            },
+            "subscribeNode": {
+              "method": "subscribeNode",
+              "businessTarget": "0x2EF070540D35023FA42B3721992C966461D037e8",
+              "callMode": "direct",
+              "txHash": "0x519b349b4d7a908d8e5fd3f6b662a369ce554b9bf6690c6cfc71177f419d75f3",
+              "transactionType": 2,
+              "outerFrom": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+              "outerTo": "0x2EF070540D35023FA42B3721992C966461D037e8",
+              "blockNumber": 11596332,
+              "blockHash": "0x3042148c7a222bd48b350f5bdfe46b9444f26b85ffafba7b0514b3f0cc4cf563",
+              "gasUsed": "551770",
+              "event": {
+                "name": "NodeSubscribed",
+                "emitter": "0x2EF070540D35023FA42B3721992C966461D037e8",
+                "actorField": "user",
+                "actor": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+                "nodes": "100",
+                "stablePaid": "30000000000",
+                "tokenAmount": "30000000000000000000000000"
+              },
+              "actorCode": {
+                "address": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+                "walletType": "eoa",
+                "codeBytes": 0,
+                "codeHash": "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+                "delegationPrefix": null,
+                "delegateTarget": null,
+                "blockNumber": 11596332,
+                "blockHash": "0x3042148c7a222bd48b350f5bdfe46b9444f26b85ffafba7b0514b3f0cc4cf563"
+              },
+              "postState": {
+                "projectState": 2,
+                "nodeSold": "100",
+                "nodeSoldByActor": "100"
+              }
+            },
+            "buy": {
+              "method": "buy",
+              "businessTarget": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+              "callMode": "direct",
+              "txHash": "0x844e7ceb31966bcbd53c3bb7330d1e7ea5b2327aefc0604fa214775b43747d83",
+              "transactionType": 2,
+              "outerFrom": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+              "outerTo": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+              "blockNumber": 11596359,
+              "blockHash": "0xcc3cada608cee8747d6da51e31a2bf258823a3e281197e59466c82a3e61aa60b",
+              "gasUsed": "1626775",
+              "event": {
+                "name": "Buy",
+                "emitter": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+                "actorField": "buyer",
+                "actor": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+                "cashIn": "2000000000",
+                "tokenOut": "1929222716843127458358098",
+                "fee": "60000000"
+              },
+              "actorCode": {
+                "address": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+                "walletType": "eoa",
+                "codeBytes": 0,
+                "codeHash": "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+                "delegationPrefix": null,
+                "delegateTarget": null,
+                "blockNumber": 11596359,
+                "blockHash": "0xcc3cada608cee8747d6da51e31a2bf258823a3e281197e59466c82a3e61aa60b"
+              },
+              "postState": {
+                "tokenBalance": "1929222716843127458358098",
+                "projectState": 2
+              }
+            },
+            "sell": {
+              "method": "sell",
+              "businessTarget": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+              "callMode": "direct",
+              "txHash": "0x60eedc2e8fdfe01d0de41c71e2dcc2cf905d626fe1c9e444830c754bfa88c20f",
+              "transactionType": 2,
+              "outerFrom": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+              "outerTo": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+              "blockNumber": 11596360,
+              "blockHash": "0x2c101578da4bafbbeac5a51f320112a5e67bca5283a8b40bffc8b63c2b594cda",
+              "gasUsed": "899287",
+              "event": {
+                "name": "Sell",
+                "emitter": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+                "actorField": "seller",
+                "actor": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+                "tokenIn": "192922271684312745835809",
+                "cashOut": "185499599",
+                "fee": "9763137",
+                "profitTax": "0"
+              },
+              "actorCode": {
+                "address": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+                "walletType": "eoa",
+                "codeBytes": 0,
+                "codeHash": "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+                "delegationPrefix": null,
+                "delegateTarget": null,
+                "blockNumber": 11596360,
+                "blockHash": "0x2c101578da4bafbbeac5a51f320112a5e67bca5283a8b40bffc8b63c2b594cda"
+              },
+              "postState": {
+                "tokenBalance": "1736300445158814712522289",
+                "stableBalance": "68085499599"
+              }
+            },
+            "pledgeBuy": {
+              "method": "pledgeBuy",
+              "businessTarget": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+              "callMode": "direct",
+              "txHash": "0x2778a2110073d41a2afb4da4fcdcdf6d9e673380f2d462aa2faa3cfd3f9801ee",
+              "transactionType": 2,
+              "outerFrom": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+              "outerTo": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+              "blockNumber": 11596362,
+              "blockHash": "0x1e4c520dac645d922f0e8a02adb3cb6a525bbdd84eb9b5fefc74b679958aea96",
+              "gasUsed": "1291391",
+              "event": {
+                "name": "PledgeCreated",
+                "emitter": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+                "actorField": "user",
+                "actor": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+                "pledgedToken": "173630044515881471252228",
+                "boughtToken": "868150222579407356261140",
+                "borrowed": "173630044",
+                "userPay": "734699492"
+              },
+              "actorCode": {
+                "address": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+                "walletType": "eoa",
+                "codeBytes": 0,
+                "codeHash": "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+                "delegationPrefix": null,
+                "delegateTarget": null,
+                "blockNumber": 11596362,
+                "blockHash": "0x1e4c520dac645d922f0e8a02adb3cb6a525bbdd84eb9b5fefc74b679958aea96"
+              },
+              "postState": {
+                "amount": "173630044515881471252228",
+                "debt": "173630044",
+                "costBasis": "180000000"
+              }
+            },
+            "lockNode": {
+              "method": "lockNode",
+              "businessTarget": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+              "callMode": "direct",
+              "txHash": "0xc82aab01c798b4ed5acaf65556543a5321e4b830e9634dcbcfb1dbb0ca717e03",
+              "transactionType": 2,
+              "outerFrom": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+              "outerTo": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+              "blockNumber": 11596363,
+              "blockHash": "0x4c30eb765d6b1f0534a0cd2488128cbdc2e5e1c38fce8fdec3062a7139b599c1",
+              "gasUsed": "958915",
+              "event": {
+                "name": "NodeLocked",
+                "emitter": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+                "actorField": "user",
+                "actor": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+                "amount": "300000000000000000000000"
+              },
+              "actorCode": {
+                "address": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+                "walletType": "eoa",
+                "codeBytes": 0,
+                "codeHash": "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+                "delegationPrefix": null,
+                "delegateTarget": null,
+                "blockNumber": 11596363,
+                "blockHash": "0x4c30eb765d6b1f0534a0cd2488128cbdc2e5e1c38fce8fdec3062a7139b599c1"
+              },
+              "postState": {
+                "totalLocked": "300000000000000000000000",
+                "claimed": "0",
+                "isPresaleNode": false
+              }
+            }
+          },
+          "subscriptionProject": "0x2EF070540D35023FA42B3721992C966461D037e8",
+          "tradingProject": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+          "latestCode": {
+            "address": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+            "walletType": "eoa",
+            "codeBytes": 0,
+            "codeHash": "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+            "delegationPrefix": null,
+            "delegateTarget": null,
+            "blockNumber": 11596369,
+            "blockHash": "0xd17ab4e744fa54a5ae696bc0cc2e37118b78c45be68f7bd53eaf8a15d83ef962"
           }
         },
-        {
-          "kind": "rebuy",
-          "actor": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
-          "amountIn": "100000000",
-          "amountOut": "96521774467404832077867",
-          "transaction": {
-            "label": "GMF1 rebuy after sell",
-            "txHash": "0x810c5563774f042bc44e5f56c6001517fa294e2f243e0f7fcd00cc2c6182cc50",
-            "status": "confirmed",
-            "blockNumber": 11578418,
-            "gasUsed": "952271"
+        "contract": {
+          "label": "ContractCaller",
+          "address": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+          "walletType": "contract",
+          "initialCode": {
+            "address": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+            "walletType": "contract",
+            "codeBytes": 678,
+            "codeHash": "0x7876f9fd7c7d758df2006353b7394268233dfe24296a7e0a3dd7a0f42724c569",
+            "delegationPrefix": null,
+            "delegateTarget": null,
+            "blockNumber": 11596314,
+            "blockHash": "0xbf1bd471b9430354e20df79b5dd1648381458a60f9d485aecf2242b0b0b0132e"
+          },
+          "controller": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+          "actions": {
+            "createProject": {
+              "method": "createProject",
+              "businessTarget": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+              "callMode": "ContractCaller.callTarget",
+              "txHash": "0x8519d3ad32ccce60ce8a29f39bec0451e09dd53a37a5b0ac0339aad71d9dc821",
+              "transactionType": 2,
+              "outerFrom": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+              "outerTo": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+              "blockNumber": 11596328,
+              "blockHash": "0x7a6802902d6fa8891bb88053af1c14331e8c683b2f6aa0f02ea58fadc6c42b6a",
+              "gasUsed": "5298056",
+              "event": {
+                "name": "ProjectCreated",
+                "emitter": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+                "actorField": "issuer",
+                "actor": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+                "project": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+                "tokenSymbol": "CBA689B51",
+                "scaleTier": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854"
+              },
+              "actorCode": {
+                "address": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+                "walletType": "contract",
+                "codeBytes": 678,
+                "codeHash": "0x7876f9fd7c7d758df2006353b7394268233dfe24296a7e0a3dd7a0f42724c569",
+                "delegationPrefix": null,
+                "delegateTarget": null,
+                "blockNumber": 11596328,
+                "blockHash": "0x7a6802902d6fa8891bb88053af1c14331e8c683b2f6aa0f02ea58fadc6c42b6a"
+              },
+              "postState": {
+                "project": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+                "issuer": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+                "projectState": 0
+              }
+            },
+            "subscribeNode": {
+              "method": "subscribeNode",
+              "businessTarget": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+              "callMode": "ContractCaller.callTarget",
+              "txHash": "0x3c8ee5b42407da03dbaa4ff65914a2d628b97102c21c0ad4be207c53682343b3",
+              "transactionType": 2,
+              "outerFrom": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+              "outerTo": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+              "blockNumber": 11596335,
+              "blockHash": "0xb5ca9027bf38f2f87b2c686dd661d20388275ea82038c63c2b4ce02ebafcc560",
+              "gasUsed": "556172",
+              "event": {
+                "name": "NodeSubscribed",
+                "emitter": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+                "actorField": "user",
+                "actor": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+                "nodes": "100",
+                "stablePaid": "30000000000",
+                "tokenAmount": "30000000000000000000000000"
+              },
+              "actorCode": {
+                "address": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+                "walletType": "contract",
+                "codeBytes": 678,
+                "codeHash": "0x7876f9fd7c7d758df2006353b7394268233dfe24296a7e0a3dd7a0f42724c569",
+                "delegationPrefix": null,
+                "delegateTarget": null,
+                "blockNumber": 11596335,
+                "blockHash": "0xb5ca9027bf38f2f87b2c686dd661d20388275ea82038c63c2b4ce02ebafcc560"
+              },
+              "postState": {
+                "projectState": 2,
+                "nodeSold": "100",
+                "nodeSoldByActor": "100"
+              }
+            },
+            "buy": {
+              "method": "buy",
+              "businessTarget": "0x2EF070540D35023FA42B3721992C966461D037e8",
+              "callMode": "ContractCaller.callTarget",
+              "txHash": "0xa2fd81aae94c0b567aa479b66a4352518682eb508e0cbc2a49ad6114e1a8674f",
+              "transactionType": 2,
+              "outerFrom": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+              "outerTo": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+              "blockNumber": 11596366,
+              "blockHash": "0xf7c3f24b1f583454f637b5d3c8495c3a11e4a91745ce0e6ee1ba6df1f4126691",
+              "gasUsed": "1631195",
+              "event": {
+                "name": "Buy",
+                "emitter": "0x2EF070540D35023FA42B3721992C966461D037e8",
+                "actorField": "buyer",
+                "actor": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+                "cashIn": "2000000000",
+                "tokenOut": "1929222716843127458358098",
+                "fee": "60000000"
+              },
+              "actorCode": {
+                "address": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+                "walletType": "contract",
+                "codeBytes": 678,
+                "codeHash": "0x7876f9fd7c7d758df2006353b7394268233dfe24296a7e0a3dd7a0f42724c569",
+                "delegationPrefix": null,
+                "delegateTarget": null,
+                "blockNumber": 11596366,
+                "blockHash": "0xf7c3f24b1f583454f637b5d3c8495c3a11e4a91745ce0e6ee1ba6df1f4126691"
+              },
+              "postState": {
+                "tokenBalance": "1929222716843127458358098",
+                "projectState": 2
+              }
+            },
+            "sell": {
+              "method": "sell",
+              "businessTarget": "0x2EF070540D35023FA42B3721992C966461D037e8",
+              "callMode": "ContractCaller.callTarget",
+              "txHash": "0x8244b461d51114d5cd8b179724375db262156c630083ea6c2cb2739418221d64",
+              "transactionType": 2,
+              "outerFrom": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+              "outerTo": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+              "blockNumber": 11596367,
+              "blockHash": "0xcc6a7626d7f49ba9f2a0ba8c61a6935798703ad75256e30a6f8139605e68c52c",
+              "gasUsed": "903707",
+              "event": {
+                "name": "Sell",
+                "emitter": "0x2EF070540D35023FA42B3721992C966461D037e8",
+                "actorField": "seller",
+                "actor": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+                "tokenIn": "192922271684312745835809",
+                "cashOut": "185499599",
+                "fee": "9763137",
+                "profitTax": "0"
+              },
+              "actorCode": {
+                "address": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+                "walletType": "contract",
+                "codeBytes": 678,
+                "codeHash": "0x7876f9fd7c7d758df2006353b7394268233dfe24296a7e0a3dd7a0f42724c569",
+                "delegationPrefix": null,
+                "delegateTarget": null,
+                "blockNumber": 11596367,
+                "blockHash": "0xcc6a7626d7f49ba9f2a0ba8c61a6935798703ad75256e30a6f8139605e68c52c"
+              },
+              "postState": {
+                "tokenBalance": "1736300445158814712522289",
+                "stableBalance": "68085499599"
+              }
+            },
+            "pledgeBuy": {
+              "method": "pledgeBuy",
+              "businessTarget": "0x2EF070540D35023FA42B3721992C966461D037e8",
+              "callMode": "ContractCaller.callTarget",
+              "txHash": "0x56b6a77fb83df3c978592fb50783dce91cc30feb73e1c2da157b485d66fa145d",
+              "transactionType": 2,
+              "outerFrom": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+              "outerTo": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+              "blockNumber": 11596368,
+              "blockHash": "0xb91b571c3e3ef59ad4b0250247a1b3b0aad00da8906e5117a246daf66021f1e3",
+              "gasUsed": "1298014",
+              "event": {
+                "name": "PledgeCreated",
+                "emitter": "0x2EF070540D35023FA42B3721992C966461D037e8",
+                "actorField": "user",
+                "actor": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+                "pledgedToken": "173630044515881471252228",
+                "boughtToken": "868150222579407356261140",
+                "borrowed": "173630044",
+                "userPay": "734699492"
+              },
+              "actorCode": {
+                "address": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+                "walletType": "contract",
+                "codeBytes": 678,
+                "codeHash": "0x7876f9fd7c7d758df2006353b7394268233dfe24296a7e0a3dd7a0f42724c569",
+                "delegationPrefix": null,
+                "delegateTarget": null,
+                "blockNumber": 11596368,
+                "blockHash": "0xb91b571c3e3ef59ad4b0250247a1b3b0aad00da8906e5117a246daf66021f1e3"
+              },
+              "postState": {
+                "amount": "173630044515881471252228",
+                "debt": "173630044",
+                "costBasis": "180000000"
+              }
+            },
+            "lockNode": {
+              "method": "lockNode",
+              "businessTarget": "0x2EF070540D35023FA42B3721992C966461D037e8",
+              "callMode": "ContractCaller.callTarget",
+              "txHash": "0xe066255de2194e006e4dc98a8daf334afac25f85a31bd84ec108f22e0fd4f57a",
+              "transactionType": 2,
+              "outerFrom": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+              "outerTo": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+              "blockNumber": 11596369,
+              "blockHash": "0xd17ab4e744fa54a5ae696bc0cc2e37118b78c45be68f7bd53eaf8a15d83ef962",
+              "gasUsed": "963329",
+              "event": {
+                "name": "NodeLocked",
+                "emitter": "0x2EF070540D35023FA42B3721992C966461D037e8",
+                "actorField": "user",
+                "actor": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+                "amount": "300000000000000000000000"
+              },
+              "actorCode": {
+                "address": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+                "walletType": "contract",
+                "codeBytes": 678,
+                "codeHash": "0x7876f9fd7c7d758df2006353b7394268233dfe24296a7e0a3dd7a0f42724c569",
+                "delegationPrefix": null,
+                "delegateTarget": null,
+                "blockNumber": 11596369,
+                "blockHash": "0xd17ab4e744fa54a5ae696bc0cc2e37118b78c45be68f7bd53eaf8a15d83ef962"
+              },
+              "postState": {
+                "totalLocked": "300000000000000000000000",
+                "claimed": "0",
+                "isPresaleNode": false
+              }
+            }
+          },
+          "subscriptionProject": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+          "tradingProject": "0x2EF070540D35023FA42B3721992C966461D037e8",
+          "latestCode": {
+            "address": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+            "walletType": "contract",
+            "codeBytes": 678,
+            "codeHash": "0x7876f9fd7c7d758df2006353b7394268233dfe24296a7e0a3dd7a0f42724c569",
+            "delegationPrefix": null,
+            "delegateTarget": null,
+            "blockNumber": 11596369,
+            "blockHash": "0xd17ab4e744fa54a5ae696bc0cc2e37118b78c45be68f7bd53eaf8a15d83ef962"
           }
+        }
+      },
+      "projects": {
+        "eip7702": {
+          "symbol": "EBA689B51",
+          "address": "0x2EF070540D35023FA42B3721992C966461D037e8",
+          "issuerType": "eip7702",
+          "issuer": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+          "nodeCount": "100",
+          "nodePrice": "300000000"
+        },
+        "eoa": {
+          "symbol": "OBA689B51",
+          "address": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+          "issuerType": "eoa",
+          "issuer": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+          "nodeCount": "100",
+          "nodePrice": "300000000"
+        },
+        "contract": {
+          "symbol": "CBA689B51",
+          "address": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+          "issuerType": "contract",
+          "issuer": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+          "nodeCount": "100",
+          "nodePrice": "300000000"
+        }
+      },
+      "plans": {
+        "projects": {
+          "eip7702": {
+            "tokenName": "Caller Compat EIP7702",
+            "tokenSymbol": "EBA689B51",
+            "scaleTier": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854",
+            "nodeCount": "100",
+            "nodePrice": "300000000",
+            "maxNodesPerAddress": "100",
+            "altToken": "0x0000000000000000000000000000000000000000",
+            "altTokenPerNode": "0",
+            "minSingleBuy": "1000000",
+            "feeNodeBps": 0,
+            "feeIssuerBps": 0,
+            "taxNodeBps": 0,
+            "taxIssuerBps": 0,
+            "maxCreationFee": "100000000",
+            "expectedTierVersion": "3",
+            "deadline": "1788065736"
+          },
+          "eoa": {
+            "tokenName": "Caller Compat EOA",
+            "tokenSymbol": "OBA689B51",
+            "scaleTier": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854",
+            "nodeCount": "100",
+            "nodePrice": "300000000",
+            "maxNodesPerAddress": "100",
+            "altToken": "0x0000000000000000000000000000000000000000",
+            "altTokenPerNode": "0",
+            "minSingleBuy": "1000000",
+            "feeNodeBps": 0,
+            "feeIssuerBps": 0,
+            "taxNodeBps": 0,
+            "taxIssuerBps": 0,
+            "maxCreationFee": "100000000",
+            "expectedTierVersion": "3",
+            "deadline": "1788065772"
+          },
+          "contract": {
+            "tokenName": "Caller Compat Contract",
+            "tokenSymbol": "CBA689B51",
+            "scaleTier": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854",
+            "nodeCount": "100",
+            "nodePrice": "300000000",
+            "maxNodesPerAddress": "100",
+            "altToken": "0x0000000000000000000000000000000000000000",
+            "altTokenPerNode": "0",
+            "minSingleBuy": "1000000",
+            "feeNodeBps": 0,
+            "feeIssuerBps": 0,
+            "taxNodeBps": 0,
+            "taxIssuerBps": 0,
+            "maxCreationFee": "100000000",
+            "expectedTierVersion": "3",
+            "deadline": "1788065784"
+          }
+        },
+        "trading": {
+          "eip7702": {
+            "project": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+            "cashIn": "2000000000",
+            "sellTokenIn": "192922271684312745835809",
+            "pledgeToken": "173630044515881471252228",
+            "pledgeBuyToken": "868150222579407356261140",
+            "lockAmount": "300000000000000000000000"
+          },
+          "eoa": {
+            "project": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+            "cashIn": "2000000000",
+            "sellTokenIn": "192922271684312745835809",
+            "pledgeToken": "173630044515881471252228",
+            "pledgeBuyToken": "868150222579407356261140",
+            "lockAmount": "300000000000000000000000"
+          },
+          "contract": {
+            "project": "0x2EF070540D35023FA42B3721992C966461D037e8",
+            "cashIn": "2000000000",
+            "sellTokenIn": "192922271684312745835809",
+            "pledgeToken": "173630044515881471252228",
+            "pledgeBuyToken": "868150222579407356261140",
+            "lockAmount": "300000000000000000000000"
+          }
+        }
+      },
+      "setup": {
+        "nativeFunding": {
+          "eip7702": {
+            "targetWei": "85678480400000000",
+            "balanceBefore": "456821210841315139",
+            "balanceAfter": "456821210841315139",
+            "skipped": true
+          },
+          "eoa": {
+            "targetWei": "85678480400000000",
+            "balanceBefore": "69985559476126931",
+            "amount": "15692920923873069",
+            "balanceAfter": "85678480400000000",
+            "skipped": false,
+            "txHash": "0x786b508177ed246749b92e95d32eec823279149250d68a14ccc0b88ae31a0ee3",
+            "blockNumber": 11596351
+          }
+        },
+        "stableMint": {
+          "eip7702": {
+            "recipient": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+            "amount": "100000000000",
+            "balanceAtBlock": "348758027250",
+            "txHash": "0x6358fef4b5bc59ff83b59a52833a8ed0e552983d9390aa72ea0fc5381bef2e1c",
+            "blockNumber": 11596318
+          },
+          "eoa": {
+            "recipient": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+            "amount": "100000000000",
+            "balanceAtBlock": "100000000000",
+            "txHash": "0x5cf43a8c441ccaa7c590a588a97e846d886be52575b39cacc85cdda255728222",
+            "blockNumber": 11596319
+          },
+          "contract": {
+            "recipient": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+            "amount": "100000000000",
+            "balanceAtBlock": "100000000000",
+            "txHash": "0xad61930609919eb324b7052f64ace9724081fb342ca98ab3e57fbc182871da95",
+            "blockNumber": 11596321
+          }
+        }
+      },
+      "coverage": {
+        "createProject": [
+          "eip7702",
+          "eoa",
+          "contract"
+        ],
+        "subscribeNode": [
+          "eip7702",
+          "eoa",
+          "contract"
+        ],
+        "buy": [
+          "eip7702",
+          "eoa",
+          "contract"
+        ],
+        "sell": [
+          "eip7702",
+          "eoa",
+          "contract"
+        ],
+        "pledgeBuy": [
+          "eip7702",
+          "eoa",
+          "contract"
+        ],
+        "lockNode": [
+          "eip7702",
+          "eoa",
+          "contract"
+        ]
+      },
+      "businessTransactionCount": 18,
+      "completedAt": "2026-08-30T04:05:44.170Z",
+      "testOnlyWarnings": [
+        "The temporary EOA key exists only in process memory and is reproducibly derived for checkpoint recovery.",
+        "ContractCaller is an unrestricted test helper, not a Safe or an EIP-1271 acceptance proof.",
+        "All balances, Projects, and locked positions created by this script are Sepolia test evidence only."
+      ],
+      "lastVerifiedAt": "2026-08-30T04:06:09.457Z",
+      "lastVerifiedBlockNumber": 11596369,
+      "verifiedReceiptCount": 18
+    }
+  },
+  "transactions": {
+    "faucet": null,
+    "nativeFunding": [
+      {
+        "label": "UserA",
+        "address": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
+        "targetWei": "2000000000000000",
+        "skipped": true,
+        "balance": "657110832233556010"
+      },
+      {
+        "label": "UserB",
+        "address": "0x64321Ee59D40DC177d16481637a987539ed9B39D",
+        "targetWei": "5000000000000000",
+        "skipped": true,
+        "balance": "177227392009323949"
+      },
+      {
+        "label": "UserC",
+        "address": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+        "targetWei": "30000000000000000",
+        "skipped": true,
+        "balance": "487783597131882137"
+      },
+      {
+        "label": "UserD",
+        "address": "0x010d050AFacc1C175Be3B28dA436BaD2AEF317c2",
+        "targetWei": "2000000000000000",
+        "skipped": true,
+        "balance": "822737850597002894"
+      }
+    ],
+    "deployments": {
+      "usdGTest": {
+        "address": "0xCC1BfB530bAD08Efd64EA7ccC12C44580D2090A9",
+        "txHash": "0xf4b60bcd52ac853f01e47ef153daae5548e3a5d44b27f878675a1804ba2a5a29",
+        "blockNumber": 11596234,
+        "gasUsed": "501613"
+      },
+      "curveTableRegistry": {
+        "address": "0x0AaCE833Af34453F2cF791e765b6DD2FB5d1A3fA",
+        "txHash": "0x784cad5505722948e12ff6872da8c1d2515ca23a9f894eca471a96f779ff6c79",
+        "blockNumber": 11596235,
+        "gasUsed": "3309629"
+      },
+      "seedXProjectRules": {
+        "address": "0x308CAf5a29c9064C7838F18D4Ffbf40Dd44653De",
+        "txHash": "0x65d499383fc6be0f53136d249096fec72dc91dcd954b19313825af2c8ad196d3",
+        "blockNumber": 11596236,
+        "gasUsed": "2281941"
+      },
+      "seedXProjectImplementation": {
+        "address": "0x4E09C1141D2fC7C217778Ea68bBc025c1Bc62907",
+        "txHash": "0x095d0e3d2e018e81e6d10fbb249b42c000029d0b2c730560c94c096f675c93c0",
+        "blockNumber": 11596237,
+        "gasUsed": "5216604"
+      },
+      "platformMultisig": {
+        "address": "0xEaF4aa2f3471A09D0d2Dc0C68f408D5e8df1c236",
+        "txHash": "0xe9ba9758bfeea22329101c39c46b182339e6e23d420f744562a6577cca9ddd0a",
+        "blockNumber": 11596238,
+        "gasUsed": "1405585"
+      },
+      "seedXPlatform": {
+        "address": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+        "txHash": "0xcace5f1a1b5d05a144bec5415b348cf4b0ed017f7e4bccab9382a4c541063e7c",
+        "blockNumber": 11596239,
+        "gasUsed": "5839856"
+      }
+    },
+    "productionCurve": {
+      "create": {
+        "label": "Create Sepolia production curve",
+        "status": "confirmed",
+        "txHash": "0x4550d01377382ff5ee24cf60f458e426f8c71558434500c548a50b2592bc8c5b",
+        "blockNumber": 11596240,
+        "gasUsed": "1237487"
+      },
+      "appendPoints": [
+        {
+          "label": "Append Sepolia production curve points 0-63",
+          "status": "confirmed",
+          "txHash": "0xf126822ad92ecf34a96b42c496cf52d7313fbe3bb92eb1cce182bdb9985925ed",
+          "blockNumber": 11596242,
+          "gasUsed": "3008538"
+        },
+        {
+          "label": "Append Sepolia production curve points 64-127",
+          "status": "confirmed",
+          "txHash": "0xcfabd5d3c45be93b3c053c629cd600137c49c1602aa601d34348f2dd8fc4cb6a",
+          "blockNumber": 11596243,
+          "gasUsed": "2999137"
+        },
+        {
+          "label": "Append Sepolia production curve points 128-191",
+          "status": "confirmed",
+          "txHash": "0x4739dbb73dd9b59aaf89e7fa50695eca1817f83fbb6f4106f29681fd64468049",
+          "blockNumber": 11596244,
+          "gasUsed": "2999113"
+        },
+        {
+          "label": "Append Sepolia production curve points 192-255",
+          "status": "confirmed",
+          "txHash": "0x2da8d578a72622e59ed47f90740549f6cecd2bc383bd4a1cb156511ef519796c",
+          "blockNumber": 11596245,
+          "gasUsed": "2999149"
+        },
+        {
+          "label": "Append Sepolia production curve points 256-319",
+          "status": "confirmed",
+          "txHash": "0x2ca592d8b12f4c2fa43fbbffed805a6ca8122b56c339549ddbf4edd6f2a63849",
+          "blockNumber": 11596246,
+          "gasUsed": "2999149"
+        },
+        {
+          "label": "Append Sepolia production curve points 320-383",
+          "status": "confirmed",
+          "txHash": "0x4423345c6456022700773375363d20a2b6ffb1763a43d92ef489fbba135cf1b5",
+          "blockNumber": 11596247,
+          "gasUsed": "2999125"
+        },
+        {
+          "label": "Append Sepolia production curve points 384-447",
+          "status": "confirmed",
+          "txHash": "0x0e1010ad65746903025ab33b994c219186eca921fa7c1735cd2176449f4e8312",
+          "blockNumber": 11596248,
+          "gasUsed": "2999149"
+        },
+        {
+          "label": "Append Sepolia production curve points 448-511",
+          "status": "confirmed",
+          "txHash": "0x80c6d75c01ec085ebcb069e394e4c6cefb701fb2bd262b998aed21acb58f4d77",
+          "blockNumber": 11596249,
+          "gasUsed": "2999113"
+        },
+        {
+          "label": "Append Sepolia production curve points 512-512",
+          "status": "confirmed",
+          "txHash": "0xc0c4d27435ac49a21d83f44d315340bcb5c13e549279a339d0c48d73b913d5be",
+          "blockNumber": 11596251,
+          "gasUsed": "84859"
         }
       ],
-      "graduation": null
-    },
-    {
-      "symbol": "GMF2",
-      "name": "GM Graduation Fix 2",
-      "address": "0xda6310590a8473380B731D6611CdDE37A14C2E02",
-      "config": {
-        "scaleTier": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854",
-        "nodeCount": 150,
-        "nodePrice": "200000000",
-        "maxNodesPerAddress": 150,
-        "altToken": "0x0000000000000000000000000000000000000000",
-        "altTokenPerNode": "0",
-        "minSingleBuy": "1000000",
-        "feeNodeBps": 2000,
-        "feeIssuerBps": 1000,
-        "taxNodeBps": 2000,
-        "taxIssuerBps": 1000,
-        "maxCreationFee": "100000000",
-        "expectedTierVersion": 3
+      "finalize": {
+        "label": "Finalize Sepolia production curve",
+        "status": "confirmed",
+        "txHash": "0xc70e3a1661834cf1b9ca2114291174020907d3388798b1b4e72b18f0ed9e5349",
+        "blockNumber": 11596252,
+        "gasUsed": "2322409"
       },
-      "creation": {
-        "approval": {
-          "label": "Approve patched Platform project creation fees",
-          "txHash": "0x21593b83dec8ffbc3acf3ab278f1a3fbaaa79501be494daf41766b173d9a736f",
-          "status": "confirmed",
-          "blockNumber": 11578398,
-          "gasUsed": "45945"
-        },
-        "transaction": {
-          "label": "Create GMF2",
-          "txHash": "0x7cfdfcb94e59dbc82ecd1c78795500f5d92f9ee8d761b7ce51ff7119602bd035",
-          "status": "confirmed",
-          "blockNumber": 11578401,
-          "gasUsed": "5295556"
-        }
-      },
-      "nodeSale": null,
-      "trades": [],
-      "graduation": null
-    },
-    {
-      "symbol": "GMF3",
-      "name": "GM Graduation Fix 3",
-      "address": "0x35B049731a175b2E0588bFD6b901f2A4ad0eCfB4",
-      "config": {
-        "scaleTier": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854",
-        "nodeCount": 150,
-        "nodePrice": "200000000",
-        "maxNodesPerAddress": 150,
-        "altToken": "0x0000000000000000000000000000000000000000",
-        "altTokenPerNode": "0",
-        "minSingleBuy": "1000000",
-        "feeNodeBps": 2000,
-        "feeIssuerBps": 1000,
-        "taxNodeBps": 2000,
-        "taxIssuerBps": 1000,
-        "maxCreationFee": "100000000",
-        "expectedTierVersion": 3
-      },
-      "creation": {
-        "approval": {
-          "label": "Approve patched Platform project creation fees",
-          "txHash": "0x21593b83dec8ffbc3acf3ab278f1a3fbaaa79501be494daf41766b173d9a736f",
-          "status": "confirmed",
-          "blockNumber": 11578398,
-          "gasUsed": "45945"
-        },
-        "transaction": {
-          "label": "Create GMF3",
-          "txHash": "0xd98bd13be7d0ea45a9d91181a5e66353220041009c44e8418e526f8cac78b6d9",
-          "status": "confirmed",
-          "blockNumber": 11578403,
-          "gasUsed": "5290756"
-        }
-      },
-      "nodeSale": null,
-      "trades": [],
-      "graduation": null
-    }
-  ],
-  "graduationVerifications": [],
-  "transactions": {
-    "deploySeedXPlatform": {
-      "label": "Deploy patched SeedXPlatform",
-      "address": "0xa1A812E1a2BB7Cf6B1D06480ED59031C943bd2a6",
-      "txHash": "0x0d15ca0e7e064f644c88948e3f0357b353c1f96236c20db94b24174536824dbf",
-      "status": "confirmed",
-      "blockNumber": 11578393,
-      "gasUsed": "5849248"
+      "register": {
+        "label": "Register Sepolia production curve",
+        "status": "confirmed",
+        "txHash": "0x144e35c8d2dbaec39ad212f643570f55f78485af67b46c06560d437a6756f037",
+        "blockNumber": 11596253,
+        "gasUsed": "176199"
+      }
     },
     "configureTier": {
-      "label": "Configure patched Platform scale tier",
-      "txHash": "0x169d1ee1aacbf30e0e1f13dc2ee5cc8f1444f566a0ed4e575d863611a72d74cb",
+      "label": "Configure Sepolia V2 production scale tier",
       "status": "confirmed",
-      "blockNumber": 11578395,
+      "txHash": "0x10bb51524e60339d5c5504d904802627a7ea5ecb76e002b2c9282d3d329d5e6e",
+      "blockNumber": 11596255,
       "gasUsed": "602784"
     },
     "configureEconomicPolicy": {
-      "label": "Configure patched Platform economic policy",
-      "txHash": "0x1a99de5ff6c74c31c165b78ca9dd4247f6f3e330a1adb77228215a0a00cc6f2d",
+      "label": "Configure Sepolia V2 tier economic policy",
       "status": "confirmed",
-      "blockNumber": 11578396,
+      "txHash": "0xcda30ece86ed245d9a4f2bed6640dbbbf93c5b2ea0fc6366e823ae9f5a1a02c3",
+      "blockNumber": 11596256,
       "gasUsed": "101050"
     },
     "configureDistributionPolicy": {
-      "label": "Configure patched Platform distribution policy",
-      "txHash": "0x1f1ce728bcdbd72c6d5120cc70ffb701a8a117bc833d939c112042d07def2129",
+      "label": "Configure Sepolia V2 tier distribution policy",
       "status": "confirmed",
-      "blockNumber": 11578397,
+      "txHash": "0x35fad1061588063040e698180571cc3916c1da4edb5e976427363d49f2bac020",
+      "blockNumber": 11596257,
       "gasUsed": "57474"
     },
-    "approveProjectCreationFees": {
-      "label": "Approve patched Platform project creation fees",
-      "txHash": "0x21593b83dec8ffbc3acf3ab278f1a3fbaaa79501be494daf41766b173d9a736f",
-      "status": "confirmed",
-      "blockNumber": 11578398,
-      "gasUsed": "45945"
+    "mintUsdGTest": [
+      {
+        "label": "Mint USDGTest to 合约部署Owner",
+        "address": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+        "status": "confirmed",
+        "txHash": "0x3654fa9cf1960832ec009e6868f271b1d7f10742fa6ad973f285db38afc0dac1",
+        "blockNumber": 11596258,
+        "gasUsed": "68145"
+      },
+      {
+        "label": "Mint USDGTest to UserA",
+        "address": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
+        "status": "confirmed",
+        "txHash": "0x4437016e2d08eae964e30ad70662c1217ecf1539eba50018db4491be5cab35f3",
+        "blockNumber": 11596259,
+        "gasUsed": "51033"
+      },
+      {
+        "label": "Mint USDGTest to UserB",
+        "address": "0x64321Ee59D40DC177d16481637a987539ed9B39D",
+        "status": "confirmed",
+        "txHash": "0x7abdd42614749193b4b4d1ceb354c1ec706183d34c8cf414ff4258889700e11c",
+        "blockNumber": 11596260,
+        "gasUsed": "51045"
+      },
+      {
+        "label": "Mint USDGTest to UserC",
+        "address": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+        "status": "confirmed",
+        "txHash": "0xa9707c3a61e486e00920eaca715aee78c98d4382fa01abb669309871aafb3845",
+        "blockNumber": 11596261,
+        "gasUsed": "51045"
+      },
+      {
+        "label": "Mint USDGTest to UserD",
+        "address": "0x010d050AFacc1C175Be3B28dA436BaD2AEF317c2",
+        "status": "confirmed",
+        "txHash": "0x7a3af55e156f44235e7fabf62e738f3df2d304d33b79225d0fe6b88c915775dd",
+        "blockNumber": 11596262,
+        "gasUsed": "51045"
+      }
+    ],
+    "createNodeSaleProject": {
+      "address": "0x9555226Cd06BA3E86211D1bDD4bB51249135f704",
+      "params": {
+        "tokenName": "SeedX Sepolia Node",
+        "tokenSymbol": "SXSN",
+        "scaleTier": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854",
+        "nodeCount": 100,
+        "nodePrice": "300000000",
+        "maxNodesPerAddress": 100,
+        "altToken": "0x0000000000000000000000000000000000000000",
+        "altTokenPerNode": 0,
+        "minSingleBuy": "1000000",
+        "feeNodeBps": 1500,
+        "feeIssuerBps": 1500,
+        "taxNodeBps": 2500,
+        "taxIssuerBps": 500,
+        "maxCreationFee": "100000000",
+        "expectedTierVersion": 3,
+        "deadline": 1788063192
+      },
+      "approval": {
+        "label": "Approve creation fee for SXSN",
+        "status": "confirmed",
+        "txHash": "0xfbbf18a6a4485023ce4493695d5994fe7615e5470fc7332555cb60aea60f50e8",
+        "blockNumber": 11596263,
+        "gasUsed": "45945"
+      },
+      "creation": {
+        "label": "Create SXSN",
+        "status": "confirmed",
+        "txHash": "0x4edc66d7297d3d4e8eb357345f5a2442c6287c1e7e18fb4e7a5e29d886431a59",
+        "blockNumber": 11596265,
+        "gasUsed": "5324782"
+      }
     },
-    "createProjects": {
-      "GMF1": {
-        "label": "Create GMF1",
-        "txHash": "0x5b7e325c42dc67f235d807b594684fec0ca94cd49fdac0dacc99a20dd3844f76",
-        "status": "confirmed",
-        "blockNumber": 11578400,
-        "gasUsed": "5312656"
+    "createGraduationProject": {
+      "address": "0xB26a85565d490A3ec07f07836b7160a25F30FdFc",
+      "params": {
+        "tokenName": "SeedX Sepolia Graduate",
+        "tokenSymbol": "SXSG",
+        "scaleTier": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854",
+        "nodeCount": 150,
+        "nodePrice": "200000000",
+        "maxNodesPerAddress": 150,
+        "altToken": "0x0000000000000000000000000000000000000000",
+        "altTokenPerNode": 0,
+        "minSingleBuy": "1000000",
+        "feeNodeBps": 0,
+        "feeIssuerBps": 0,
+        "taxNodeBps": 0,
+        "taxIssuerBps": 0,
+        "maxCreationFee": "100000000",
+        "expectedTierVersion": 3,
+        "deadline": 1788063228
       },
-      "GMF2": {
-        "label": "Create GMF2",
-        "txHash": "0x7cfdfcb94e59dbc82ecd1c78795500f5d92f9ee8d761b7ce51ff7119602bd035",
+      "approval": {
+        "label": "Approve creation fee for SXSG",
         "status": "confirmed",
-        "blockNumber": 11578401,
-        "gasUsed": "5295556"
+        "txHash": "0xbbd1542605ca32bdbfb276fa3549896830fcf66522b11e283dad63fe20fd9bda",
+        "blockNumber": 11596266,
+        "gasUsed": "45945"
       },
-      "GMF3": {
-        "label": "Create GMF3",
-        "txHash": "0xd98bd13be7d0ea45a9d91181a5e66353220041009c44e8418e526f8cac78b6d9",
+      "creation": {
+        "label": "Create SXSG",
         "status": "confirmed",
-        "blockNumber": 11578403,
-        "gasUsed": "5290756"
+        "txHash": "0x52d51d7eb8a6860bcad569eaef85869fed1ce2ba8cce75c091bb7a5a59db6780",
+        "blockNumber": 11596267,
+        "gasUsed": "5290418"
+      }
+    },
+    "createRevenueProject": {
+      "address": "0x5b2aa00eC015590359E000766085F8fF67964433",
+      "params": {
+        "tokenName": "SeedX Sepolia Revenue",
+        "tokenSymbol": "SXSR",
+        "scaleTier": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854",
+        "nodeCount": 200,
+        "nodePrice": "150000000",
+        "maxNodesPerAddress": 200,
+        "altToken": "0x0000000000000000000000000000000000000000",
+        "altTokenPerNode": 0,
+        "minSingleBuy": "1000000",
+        "feeNodeBps": 2000,
+        "feeIssuerBps": 1000,
+        "taxNodeBps": 2000,
+        "taxIssuerBps": 1000,
+        "maxCreationFee": "100000000",
+        "expectedTierVersion": 3,
+        "deadline": 1788063252
+      },
+      "approval": {
+        "label": "Approve creation fee for SXSR",
+        "status": "confirmed",
+        "txHash": "0xa81b831b1c669efcfc275eefc80a7f7582473d544d6ee6272ee0c884956a2eb1",
+        "blockNumber": 11596268,
+        "gasUsed": "45945"
+      },
+      "creation": {
+        "label": "Create SXSR",
+        "status": "confirmed",
+        "txHash": "0xb62e1ac5f9bb5d0cb2a6e5f34ad9e819eb97696c145ba754b801aaec91ca2254",
+        "blockNumber": 11596269,
+        "gasUsed": "5290630"
+      }
+    },
+    "approveNodes": {
+      "label": "Approve USDGTest node subscription",
+      "status": "confirmed",
+      "txHash": "0x21770bbdb10902a3e81495c65bbe27df3b6d425aee66fffc52ace129d912fb74",
+      "blockNumber": 11596272,
+      "gasUsed": "45957"
+    },
+    "subscribeNodesInitial": {
+      "label": "Subscribe first 100 nodes",
+      "status": "confirmed",
+      "txHash": "0xa54278e357ca86a27cd7c4bc945570a1c92174724e964589caacde931c08dc47",
+      "blockNumber": 11596273,
+      "gasUsed": "269187"
+    },
+    "subscribeNodes": {
+      "label": "Subscribe final 50 nodes and start trading",
+      "status": "confirmed",
+      "txHash": "0x8ab6e38ffe06455344889c4e036d5c7c2daaf4517b01f41cc5d585892e3cdf24",
+      "blockNumber": 11596274,
+      "gasUsed": "380364"
+    },
+    "revenueNodeSale": {
+      "approveNodes": {
+        "label": "UserD approve SXSR node subscription",
+        "status": "confirmed",
+        "txHash": "0x9bd3f731b57a9da9fd8d6582fa6440a913098b7dc58bad25be47440e785996c2",
+        "blockNumber": 11596275,
+        "gasUsed": "45945"
+      },
+      "subscribeNodesInitial": {
+        "label": "UserD subscribe first 100 SXSR nodes",
+        "status": "confirmed",
+        "txHash": "0x5de9494440adb233b35e2e3e4ad00fcea866d2ccd5cfaee3886e818334feb497",
+        "blockNumber": 11596277,
+        "gasUsed": "269187"
+      },
+      "subscribeNodes": {
+        "label": "UserD subscribe final 100 SXSR nodes and start trading",
+        "status": "confirmed",
+        "txHash": "0x2bc1b3f5d3a64f807f21d2347f0b0167ce0a7113c4890dcd144d78225b9fbcd0",
+        "blockNumber": 11596278,
+        "gasUsed": "380364"
+      }
+    },
+    "contractFixes": {
+      "partialNodeUnlock": {
+        "label": "Claim partial UserA node vesting",
+        "status": "confirmed",
+        "txHash": "0xd657ce0087223039a45a3f06d9f01ff52e288fa99c798a6a1450242f4d917a6f",
+        "blockNumber": 11596296,
+        "gasUsed": "258222"
+      }
+    },
+    "preGraduationTrade": {
+      "approveTrade": {
+        "label": "UserB approve USDGTest trading",
+        "status": "confirmed",
+        "txHash": "0xbfbfe87c5749f55ab3f032773f367dce9a5b0f3199cf05088bd7832c36008b8c",
+        "blockNumber": 11596297,
+        "gasUsed": "45945"
+      },
+      "buy": {
+        "label": "UserB buy 1000 USDGTest of SXSG",
+        "status": "confirmed",
+        "txHash": "0xe7f70536d10b735cf9642687f2ede8b9075a7c25becf88938cb950336b22d1c2",
+        "blockNumber": 11596298,
+        "gasUsed": "1211287"
+      }
+    },
+    "liveAcceptance": {
+      "approveRevenueTrade": {
+        "label": "UserC approve USDGTest SXSR trading",
+        "status": "confirmed",
+        "txHash": "0x7c5008349c2c4c2b623dccc2d6d5e1ffa2af454a2d5df95e9ff19091445244e9",
+        "blockNumber": 11596299,
+        "gasUsed": "45933"
+      },
+      "revenueTrade": {
+        "label": "UserC buy 1000 USDGTest of SXSR",
+        "status": "confirmed",
+        "txHash": "0xfc5200f4731e7f0aba8d80278c64bcb8ea4bebeb60372ef41b112e1e7784ecf8",
+        "blockNumber": 11596300,
+        "gasUsed": "1208487"
+      },
+      "thetaBuy": {
+        "approval": {
+          "label": "Approve V2 theta-buy",
+          "status": "confirmed",
+          "txHash": "0x521f48ac2a8d60d5b6e4e997227473cb42e46dbe7489a1052fc219ec5e70884b",
+          "blockNumber": 11596301,
+          "gasUsed": "45945"
+        },
+        "transaction": {
+          "label": "Execute V2 theta-buy",
+          "status": "confirmed",
+          "txHash": "0x7d576ca6e77979238425506b175355a55d8dd34479eda3d48670f67f6122ec85",
+          "blockNumber": 11596302,
+          "gasUsed": "9994721"
+        }
+      },
+      "pledgeNeutrality": {
+        "approval": {
+          "label": "Approve V2 pledge-buy",
+          "status": "confirmed",
+          "txHash": "0xac252aff81cfe17ec93856a59215b5d081f160a952ca38024b99e4ef1d13ee76",
+          "blockNumber": 11596303,
+          "gasUsed": "45945"
+        },
+        "transaction": {
+          "label": "Execute V2 pledge neutrality acceptance",
+          "status": "confirmed",
+          "txHash": "0x16cfbcd597b01445e42732c5cc1072089cf86e53bcab9107ef88e500c208be3f",
+          "blockNumber": 11596304,
+          "gasUsed": "4764233"
+        },
+        "fullUnpledgeApproval": {
+          "label": "Approve full V2 unpledge repayment",
+          "status": "confirmed",
+          "txHash": "0x789d9c131ba5e8a4d1fd1ba9aed89f65aac5231643e4fefa7cf9f284724d7eec",
+          "blockNumber": 11596306,
+          "gasUsed": "45933"
+        },
+        "fullUnpledge": {
+          "label": "Execute full V2 unpledge",
+          "status": "confirmed",
+          "txHash": "0xd7fa343e6c753a078bbf2ac5fd5b4715dc59969454c9aabb9ece7a0a14d79439",
+          "blockNumber": 11596307,
+          "gasUsed": "4441644"
+        }
+      },
+      "platformRevenueBatch": {
+        "submit": {
+          "label": "Submit aggregated platform revenue claim",
+          "status": "confirmed",
+          "txHash": "0xd9ab32ad92cd1c8bf1c05a5822bb910b65c501c510abd49f15a941eff4d6abb5",
+          "blockNumber": 11596309,
+          "gasUsed": "358437"
+        },
+        "approve": {
+          "label": "UserA approve and execute aggregated platform revenue claim",
+          "status": "confirmed",
+          "txHash": "0xf024ca5763cce1b6d756d6a75238c6003057693dd249ab54f5e7ba55a0e10974",
+          "blockNumber": 11596310,
+          "gasUsed": "259423"
+        }
+      }
+    },
+    "callerCompatibility": {
+      "setup": {
+        "contractCallerDeployment": {
+          "txHash": "0x0beb455d1711d6c9f9a62eaeea92ebf3c32231f1b9b4a8e6bfc4b646923bd5c3",
+          "status": "confirmed",
+          "submittedAt": "2026-08-30T03:54:12.124Z",
+          "blockNumber": 11596314,
+          "gasUsed": "199628",
+          "contractAddress": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492"
+        },
+        "nativeFunding": {
+          "eoa": {
+            "attempt1": {
+              "txHash": "0x20570322798e37faf3c9bc42f93e7afb06a61c5620b22369f5f81ecb2147a261",
+              "status": "confirmed",
+              "submittedAt": "2026-08-30T03:54:53.541Z",
+              "blockNumber": 11596317,
+              "gasUsed": "21000"
+            },
+            "attempt2": {
+              "txHash": "0x786b508177ed246749b92e95d32eec823279149250d68a14ccc0b88ae31a0ee3",
+              "status": "confirmed",
+              "submittedAt": "2026-08-30T04:01:40.075Z",
+              "blockNumber": 11596351,
+              "gasUsed": "21000"
+            }
+          }
+        },
+        "stableMint": {
+          "eip7702": {
+            "txHash": "0x6358fef4b5bc59ff83b59a52833a8ed0e552983d9390aa72ea0fc5381bef2e1c",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T03:55:04.469Z",
+            "blockNumber": 11596318,
+            "gasUsed": "33945"
+          },
+          "eoa": {
+            "txHash": "0x5cf43a8c441ccaa7c590a588a97e846d886be52575b39cacc85cdda255728222",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T03:55:16.615Z",
+            "blockNumber": 11596319,
+            "gasUsed": "51045"
+          },
+          "contract": {
+            "txHash": "0xad61930609919eb324b7052f64ace9724081fb342ca98ab3e57fbc182871da95",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T03:55:29.607Z",
+            "blockNumber": 11596321,
+            "gasUsed": "51045"
+          }
+        }
+      },
+      "actors": {
+        "eip7702": {
+          "approveCreationFee": {
+            "txHash": "0xc75e595ad08e9542843e6d437a74781641dd3dd2abf8d369de8f4d8ac483c8b6",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T03:55:54.352Z",
+            "blockNumber": 11596322,
+            "gasUsed": "46293",
+            "actorType": "eip7702",
+            "actorAddress": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+            "businessTarget": "0xCC1BfB530bAD08Efd64EA7ccC12C44580D2090A9",
+            "method": "approveCreationFee"
+          },
+          "createProject": {
+            "txHash": "0x72e4650ab9fa93fe69ae2adcb14d507da9bf9d319ffe4a79bbb9dbbdb588331c",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T03:56:03.467Z",
+            "blockNumber": 11596323,
+            "gasUsed": "5293192",
+            "actorType": "eip7702",
+            "actorAddress": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+            "businessTarget": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+            "method": "createProject",
+            "outerFrom": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+            "outerTo": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+            "transactionType": 2
+          },
+          "approveNodeSubscription": {
+            "txHash": "0xc5b0f1f90611c9f1ee9c2d3aee50a40dc7e6891edcea51a5d57fb338212b46a5",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T03:57:21.194Z",
+            "blockNumber": 11596329,
+            "gasUsed": "46281",
+            "actorType": "eip7702",
+            "actorAddress": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+            "businessTarget": "0xCC1BfB530bAD08Efd64EA7ccC12C44580D2090A9",
+            "method": "approveNodeSubscription"
+          },
+          "subscribeNode": {
+            "txHash": "0x98889115d08b8faf9594f1b0a5cbcdcd86911f6f81d1f195b75956617850d204",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T03:57:26.664Z",
+            "blockNumber": 11596330,
+            "gasUsed": "551770",
+            "actorType": "eip7702",
+            "actorAddress": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+            "businessTarget": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+            "method": "subscribeNode",
+            "outerFrom": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+            "outerTo": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+            "transactionType": 2
+          },
+          "approveTradingStable": {
+            "txHash": "0xbfc3a76b6b930970d076809508fa121d2cbf05388b672c78238de03daec0588b",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T03:58:43.299Z",
+            "blockNumber": 11596337,
+            "gasUsed": "46281",
+            "actorType": "eip7702",
+            "actorAddress": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+            "businessTarget": "0xCC1BfB530bAD08Efd64EA7ccC12C44580D2090A9",
+            "method": "approveTradingStable"
+          },
+          "buy": {
+            "txHash": "0xff4074ca42906b04510d9899333343e7aed49cf80777483c818046772a4d8da0",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T03:59:05.237Z",
+            "blockNumber": 11596338,
+            "gasUsed": "1626775",
+            "actorType": "eip7702",
+            "actorAddress": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+            "businessTarget": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+            "method": "buy",
+            "outerFrom": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+            "outerTo": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+            "transactionType": 2
+          },
+          "sell": {
+            "txHash": "0xb0f68f0deb2a88a43956efd0b40dda52cdc2063399eae03db0208c489014ddb2",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T03:59:17.318Z",
+            "blockNumber": 11596339,
+            "gasUsed": "899287",
+            "actorType": "eip7702",
+            "actorAddress": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+            "businessTarget": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+            "method": "sell",
+            "outerFrom": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+            "outerTo": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+            "transactionType": 2
+          },
+          "pledgeBuy": {
+            "failedAttempts": [
+              {
+                "txHash": "0xa63abe587d1a7358b99d94b58e0c4fdea3998616d3198473d6fd2536f60d6763",
+                "status": "failed",
+                "submittedAt": "2026-08-30T03:59:30.527Z",
+                "blockNumber": 11596340,
+                "gasUsed": "121773"
+              }
+            ],
+            "txHash": "0xb55b7a834e6e1f3894b28520a74bafad6df94a8aa64573cdae769ec94f505e4b",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T04:02:24.580Z",
+            "blockNumber": 11596356,
+            "gasUsed": "1272094",
+            "actorType": "eip7702",
+            "actorAddress": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+            "businessTarget": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+            "method": "pledgeBuy",
+            "outerFrom": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+            "outerTo": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+            "transactionType": 2
+          },
+          "lockNode": {
+            "txHash": "0xf0b6d02435d8f12426a5e8b1abd168c8a9300e6e80db4b344a0957b76e44b126",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T04:02:54.149Z",
+            "blockNumber": 11596357,
+            "gasUsed": "958915",
+            "actorType": "eip7702",
+            "actorAddress": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+            "businessTarget": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+            "method": "lockNode",
+            "outerFrom": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+            "outerTo": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+            "transactionType": 2
+          }
+        },
+        "eoa": {
+          "approveCreationFee": {
+            "txHash": "0x8acca5a6f21d3e8f7df6b3e6adffb9fa2f1c6435aab30f45ced19255b42b3999",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T03:56:19.797Z",
+            "blockNumber": 11596324,
+            "gasUsed": "46293",
+            "actorType": "eoa",
+            "actorAddress": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+            "businessTarget": "0xCC1BfB530bAD08Efd64EA7ccC12C44580D2090A9",
+            "method": "approveCreationFee"
+          },
+          "createProject": {
+            "txHash": "0x3d082b4daf8fa2c439bdd627fb8f099e9f8c7c203198464ed6c9df73c948e52b",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T03:56:28.066Z",
+            "blockNumber": 11596325,
+            "gasUsed": "5293144",
+            "actorType": "eoa",
+            "actorAddress": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+            "businessTarget": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+            "method": "createProject",
+            "outerFrom": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+            "outerTo": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+            "transactionType": 2
+          },
+          "approveNodeSubscription": {
+            "txHash": "0x7bb3e98ed5e89b7c6cc6d81a00236ad9099b5811d3c609bca4a417bd3af3cbc3",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T03:57:43.865Z",
+            "blockNumber": 11596331,
+            "gasUsed": "46293",
+            "actorType": "eoa",
+            "actorAddress": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+            "businessTarget": "0xCC1BfB530bAD08Efd64EA7ccC12C44580D2090A9",
+            "method": "approveNodeSubscription"
+          },
+          "subscribeNode": {
+            "txHash": "0x519b349b4d7a908d8e5fd3f6b662a369ce554b9bf6690c6cfc71177f419d75f3",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T03:57:50.204Z",
+            "blockNumber": 11596332,
+            "gasUsed": "551770",
+            "actorType": "eoa",
+            "actorAddress": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+            "businessTarget": "0x2EF070540D35023FA42B3721992C966461D037e8",
+            "method": "subscribeNode",
+            "outerFrom": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+            "outerTo": "0x2EF070540D35023FA42B3721992C966461D037e8",
+            "transactionType": 2
+          },
+          "approveTradingStable": {
+            "txHash": "0x85db8d78793913b2060a154aa8d12b2b986d9b715d1c6a787c9abb0153382935",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T04:03:08.230Z",
+            "blockNumber": 11596358,
+            "gasUsed": "46281",
+            "actorType": "eoa",
+            "actorAddress": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+            "businessTarget": "0xCC1BfB530bAD08Efd64EA7ccC12C44580D2090A9",
+            "method": "approveTradingStable"
+          },
+          "buy": {
+            "txHash": "0x844e7ceb31966bcbd53c3bb7330d1e7ea5b2327aefc0604fa214775b43747d83",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T04:03:15.257Z",
+            "blockNumber": 11596359,
+            "gasUsed": "1626775",
+            "actorType": "eoa",
+            "actorAddress": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+            "businessTarget": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+            "method": "buy",
+            "outerFrom": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+            "outerTo": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+            "transactionType": 2
+          },
+          "sell": {
+            "txHash": "0x60eedc2e8fdfe01d0de41c71e2dcc2cf905d626fe1c9e444830c754bfa88c20f",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T04:03:33.296Z",
+            "blockNumber": 11596360,
+            "gasUsed": "899287",
+            "actorType": "eoa",
+            "actorAddress": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+            "businessTarget": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+            "method": "sell",
+            "outerFrom": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+            "outerTo": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+            "transactionType": 2
+          },
+          "pledgeBuy": {
+            "txHash": "0x2778a2110073d41a2afb4da4fcdcdf6d9e673380f2d462aa2faa3cfd3f9801ee",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T04:03:44.550Z",
+            "blockNumber": 11596362,
+            "gasUsed": "1291391",
+            "actorType": "eoa",
+            "actorAddress": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+            "businessTarget": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+            "method": "pledgeBuy",
+            "outerFrom": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+            "outerTo": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+            "transactionType": 2
+          },
+          "lockNode": {
+            "txHash": "0xc82aab01c798b4ed5acaf65556543a5321e4b830e9634dcbcfb1dbb0ca717e03",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T04:04:07.753Z",
+            "blockNumber": 11596363,
+            "gasUsed": "958915",
+            "actorType": "eoa",
+            "actorAddress": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+            "businessTarget": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+            "method": "lockNode",
+            "outerFrom": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+            "outerTo": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+            "transactionType": 2
+          }
+        },
+        "contract": {
+          "approveCreationFee": {
+            "txHash": "0xd26877be7a75022408de44d733d57e898b7a7ac220e2d4c5d57e9120e3acbe62",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T03:56:43.665Z",
+            "blockNumber": 11596326,
+            "gasUsed": "51017",
+            "actorType": "contract",
+            "actorAddress": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+            "businessTarget": "0xCC1BfB530bAD08Efd64EA7ccC12C44580D2090A9",
+            "method": "approveCreationFee"
+          },
+          "createProject": {
+            "txHash": "0x8519d3ad32ccce60ce8a29f39bec0451e09dd53a37a5b0ac0339aad71d9dc821",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T03:56:53.103Z",
+            "blockNumber": 11596328,
+            "gasUsed": "5298056",
+            "actorType": "contract",
+            "actorAddress": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+            "businessTarget": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+            "method": "createProject",
+            "outerFrom": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+            "outerTo": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+            "transactionType": 2
+          },
+          "approveNodeSubscription": {
+            "txHash": "0xdb785d74601787b2a2f962986a0ada4c2aa1a700e9326df9b007a2fcc3b684d4",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T03:58:06.832Z",
+            "blockNumber": 11596334,
+            "gasUsed": "51005",
+            "actorType": "contract",
+            "actorAddress": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+            "businessTarget": "0xCC1BfB530bAD08Efd64EA7ccC12C44580D2090A9",
+            "method": "approveNodeSubscription"
+          },
+          "subscribeNode": {
+            "txHash": "0x3c8ee5b42407da03dbaa4ff65914a2d628b97102c21c0ad4be207c53682343b3",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T03:58:28.454Z",
+            "blockNumber": 11596335,
+            "gasUsed": "556172",
+            "actorType": "contract",
+            "actorAddress": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+            "businessTarget": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+            "method": "subscribeNode",
+            "outerFrom": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+            "outerTo": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+            "transactionType": 2
+          },
+          "approveTradingStable": {
+            "txHash": "0xe0644dd9e4908286bf6501b066395e9173eafa554246fc699b8c9221179c9b64",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T04:04:19.888Z",
+            "blockNumber": 11596364,
+            "gasUsed": "51017",
+            "actorType": "contract",
+            "actorAddress": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+            "businessTarget": "0xCC1BfB530bAD08Efd64EA7ccC12C44580D2090A9",
+            "method": "approveTradingStable"
+          },
+          "buy": {
+            "txHash": "0xa2fd81aae94c0b567aa479b66a4352518682eb508e0cbc2a49ad6114e1a8674f",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T04:04:27.943Z",
+            "blockNumber": 11596366,
+            "gasUsed": "1631195",
+            "actorType": "contract",
+            "actorAddress": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+            "businessTarget": "0x2EF070540D35023FA42B3721992C966461D037e8",
+            "method": "buy",
+            "outerFrom": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+            "outerTo": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+            "transactionType": 2
+          },
+          "sell": {
+            "txHash": "0x8244b461d51114d5cd8b179724375db262156c630083ea6c2cb2739418221d64",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T04:05:09.494Z",
+            "blockNumber": 11596367,
+            "gasUsed": "903707",
+            "actorType": "contract",
+            "actorAddress": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+            "businessTarget": "0x2EF070540D35023FA42B3721992C966461D037e8",
+            "method": "sell",
+            "outerFrom": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+            "outerTo": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+            "transactionType": 2
+          },
+          "pledgeBuy": {
+            "txHash": "0x56b6a77fb83df3c978592fb50783dce91cc30feb73e1c2da157b485d66fa145d",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T04:05:19.524Z",
+            "blockNumber": 11596368,
+            "gasUsed": "1298014",
+            "actorType": "contract",
+            "actorAddress": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+            "businessTarget": "0x2EF070540D35023FA42B3721992C966461D037e8",
+            "method": "pledgeBuy",
+            "outerFrom": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+            "outerTo": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+            "transactionType": 2
+          },
+          "lockNode": {
+            "txHash": "0xe066255de2194e006e4dc98a8daf334afac25f85a31bd84ec108f22e0fd4f57a",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T04:05:32.642Z",
+            "blockNumber": 11596369,
+            "gasUsed": "963329",
+            "actorType": "contract",
+            "actorAddress": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+            "businessTarget": "0x2EF070540D35023FA42B3721992C966461D037e8",
+            "method": "lockNode",
+            "outerFrom": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+            "outerTo": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+            "transactionType": 2
+          }
+        }
+      }
+    },
+    "graduation": {
+      "contractFixes": {
+        "unlimitedTradeApproval": {
+          "txHash": "0xdb4ea7edff92f20ea57d3acdd7d281cce49bc528a07da2e2bcf406d92796616e",
+          "status": "confirmed",
+          "submittedAt": "2026-08-30T04:07:19.089Z",
+          "blockNumber": 11596378,
+          "gasUsed": "45969"
+        },
+        "unlimitedTrade": {
+          "txHash": "0xbe75bc7360777ece050b34ffb2a24daeddc524e8a13d2718084d36118be4177a",
+          "status": "confirmed",
+          "submittedAt": "2026-08-30T04:07:30.994Z",
+          "blockNumber": 11596379,
+          "gasUsed": "6982351"
+        },
+        "zeroCostTransfer": {
+          "txHash": "0x68e6e924b930bedc02f025a7c58d84510f309e1e9b07671fee9e807d54d3095e",
+          "status": "confirmed",
+          "submittedAt": "2026-08-30T04:07:47.077Z",
+          "blockNumber": 11596381,
+          "gasUsed": "94423"
+        },
+        "profitTaxSell": {
+          "txHash": "0x56fe43470590af6ec8bc19e625b413419c73562beb72ac346fdddeed3197333d",
+          "status": "confirmed",
+          "submittedAt": "2026-08-30T04:08:10.365Z",
+          "blockNumber": 11596382,
+          "gasUsed": "6989263"
+        },
+        "nodeClaimTaxes": {
+          "txHash": "0xa54fef5f7f17003d837d38896da658f703e3f22f8302c7a3aa2d5bd35bdd1499",
+          "status": "confirmed",
+          "submittedAt": "2026-08-30T04:08:19.760Z",
+          "blockNumber": 11596383,
+          "gasUsed": "154347"
+        }
+      },
+      "trigger": {
+        "txHash": "0x326cfc43ad626191d5afa9058d22494221183ff3c5f9cf9efb419dde79fb8cf2",
+        "status": "confirmed",
+        "submittedAt": "2026-08-30T04:09:06.749Z",
+        "blockNumber": 11596387,
+        "gasUsed": "188947"
+      },
+      "execute": {
+        "txHash": "0xc334f53538548be629636ebf3044c6e81b9925b076a9388bed023309ba0787a8",
+        "status": "confirmed",
+        "submittedAt": "2026-08-30T04:09:39.174Z",
+        "blockNumber": 11596390,
+        "gasUsed": "686044"
+      },
+      "thirdPartyLp": {
+        "tokenApprovalAttempts": {
+          "attempt1": {
+            "txHash": "0xd2be7eda829c98e3345b40ab5501063f98c9290b91215b531c6a055f846a9bb1",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T04:10:06.225Z",
+            "blockNumber": 11596392,
+            "gasUsed": "45885"
+          }
+        },
+        "permitApprovalAttempts": {
+          "attempt1": {
+            "txHash": "0x94beebb72eb3b27ba2f32de08a0b12c7252326742c6ee32f7b2bd87b1ea7d4ba",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T04:10:20.088Z",
+            "blockNumber": 11596394,
+            "gasUsed": "47590"
+          }
+        },
+        "mint": {
+          "txHash": "0x2cbdfea8b59f38700a6d757bc5f94a79c320e0e989ce84248972fda15346b522",
+          "status": "confirmed",
+          "submittedAt": "2026-08-30T04:10:42.841Z",
+          "blockNumber": 11596395,
+          "gasUsed": "196799"
+        },
+        "revokePermit2": {
+          "txHash": "0x8835f53157dca30fc35766553685f2acb35195095f28e8c0897633107c9eacab",
+          "status": "confirmed",
+          "submittedAt": "2026-08-30T04:10:54.079Z",
+          "blockNumber": 11596396,
+          "gasUsed": "30396"
+        },
+        "revokeToken": {
+          "txHash": "0xd2f98a904dee0d0e1681589b5f0eb33d77285dec41e776341dc6423d1e86d7e4",
+          "status": "confirmed",
+          "submittedAt": "2026-08-30T04:11:06.569Z",
+          "blockNumber": 11596397,
+          "gasUsed": "23949"
+        },
+        "remove": {
+          "txHash": "0xf18d0a5011579403c3f2f1d24ac39530fb8778b3b29b41c24373ecb871ff36ba",
+          "status": "confirmed",
+          "submittedAt": "2026-08-30T04:12:58.131Z",
+          "blockNumber": 11596406,
+          "gasUsed": "210705"
+        }
+      },
+      "swaps": {
+        "tokenToStable": {
+          "tokenApprovalAttempts": {
+            "attempt1": {
+              "txHash": "0x415da84e763e785e220f6058dd7a89d87d0f8e934670055a7cf878a032ef08b3",
+              "status": "confirmed",
+              "submittedAt": "2026-08-30T04:11:22.320Z",
+              "blockNumber": 11596399,
+              "gasUsed": "50886"
+            }
+          },
+          "permitApprovalAttempts": {
+            "attempt1": {
+              "txHash": "0x1d100fa2e0aa0157a451c7da6c8d07c0f895f954e3f14b6fc6a738a4dac30222",
+              "status": "confirmed",
+              "submittedAt": "2026-08-30T04:11:54.080Z",
+              "blockNumber": 11596400,
+              "gasUsed": "47638"
+            }
+          },
+          "execution": {
+            "txHash": "0xa9217a2099c828bbe0ab2b9fad65156c2c2d32a9c6f8604b392c16520fa05948",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T04:12:05.723Z",
+            "blockNumber": 11596401,
+            "gasUsed": "230400"
+          }
+        },
+        "stableToToken": {
+          "tokenApprovalAttempts": {
+            "attempt1": {
+              "txHash": "0xf77a79f3993ff39af72c8b6df10b20eff1bf3ea7d7afb0a6ee46e2e6a0328f6a",
+              "status": "confirmed",
+              "submittedAt": "2026-08-30T04:12:23.215Z",
+              "blockNumber": 11596402,
+              "gasUsed": "45885"
+            }
+          },
+          "permitApprovalAttempts": {
+            "attempt1": {
+              "txHash": "0xaa5feaec77df044871c1e9d375f4b9615e5d951f757f7175addfa0fc716b67e7",
+              "status": "confirmed",
+              "submittedAt": "2026-08-30T04:12:30.088Z",
+              "blockNumber": 11596403,
+              "gasUsed": "47590"
+            }
+          },
+          "execution": {
+            "txHash": "0xa8f085c1bd8635696a8d9805d660dbe6085cf2361831e6ec93f5a2a9bd1bed45",
+            "status": "confirmed",
+            "submittedAt": "2026-08-30T04:12:42.425Z",
+            "blockNumber": 11596404,
+            "gasUsed": "177640"
+          }
+        }
+      },
+      "collectAndDistribute": {
+        "txHash": "0x49a919fd8fcd30532adcab6481f315aed67ef5b8061107ee1c6ea42866a721fe",
+        "status": "confirmed",
+        "submittedAt": "2026-08-30T04:13:25.024Z",
+        "blockNumber": 11596408,
+        "gasUsed": "332778"
+      },
+      "nodeClaimFees": {
+        "txHash": "0x7f00861b7242ed29a0f092b4edaa34841382c28f9ea48113b1367872c7625232",
+        "status": "confirmed",
+        "submittedAt": "2026-08-30T04:13:47.472Z",
+        "blockNumber": 11596409,
+        "gasUsed": "77689"
       }
     }
   },
-  "preflight": {
-    "ownerBalance": "93573406840966707",
-    "gasPrice": "1858047236",
-    "ownerGasUnitsBudget": "40000000",
-    "requiredOwnerBalance": "79321889440000000",
-    "plannedOwnerNonce": 220,
-    "currencyOrderingCoverage": {
-      "projectIsCurrency0": 1,
-      "stableIsCurrency0": 2
+  "nativeBalance": {
+    "ownerBefore": "309700610886733178",
+    "ownerAfter": "240892957721241426",
+    "userFundingTargets": [
+      {
+        "label": "UserA",
+        "address": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
+        "targetWei": "2000000000000000"
+      },
+      {
+        "label": "UserB",
+        "address": "0x64321Ee59D40DC177d16481637a987539ed9B39D",
+        "targetWei": "5000000000000000"
+      },
+      {
+        "label": "UserC",
+        "address": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+        "targetWei": "30000000000000000"
+      },
+      {
+        "label": "UserD",
+        "address": "0x010d050AFacc1C175Be3B28dA436BaD2AEF317c2",
+        "targetWei": "2000000000000000"
+      }
+    ],
+    "userFundingRequired": "0",
+    "confirmedGasUsedBeforeRun": "0",
+    "remainingGasUnitsBudget": "60000000",
+    "minimumRemainingGasUnits": "6000000",
+    "deploymentGasPriceBudget": "1056384436",
+    "requiredOwnerBalance": "64383066160000000"
+  },
+  "generatedAt": "2026-08-30T04:13:58.032Z",
+  "graduationProgress": {
+    "actorFunding": {
+      "userA": {
+        "label": "UserA",
+        "address": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
+        "minimumWei": "72057469728000000",
+        "balanceBefore": "655785447521979674",
+        "observedAtBlock": 11596376,
+        "observedBlockHash": "0x78205dbda99ca0859ff77883a9bf491ae10da714f9a7ee052dfa2df0c9e2f812",
+        "fundingPlan": {
+          "transactionGasLimit": "12000000",
+          "transactionCountBudget": "3",
+          "feeCapPerGas": "1918263048",
+          "maxUpfront": "69057469728000000",
+          "postTransactionBuffer": "3000000000000000"
+        },
+        "balanceAfter": "655785447521979674",
+        "skipped": true
+      },
+      "userB": {
+        "label": "UserB",
+        "address": "0x64321Ee59D40DC177d16481637a987539ed9B39D",
+        "minimumWei": "72057469728000000",
+        "balanceBefore": "175915498920082577",
+        "observedAtBlock": 11596376,
+        "observedBlockHash": "0x78205dbda99ca0859ff77883a9bf491ae10da714f9a7ee052dfa2df0c9e2f812",
+        "fundingPlan": {
+          "transactionGasLimit": "12000000",
+          "transactionCountBudget": "3",
+          "feeCapPerGas": "1918263048",
+          "maxUpfront": "69057469728000000",
+          "postTransactionBuffer": "3000000000000000"
+        },
+        "balanceAfter": "175915498920082577",
+        "skipped": true
+      },
+      "userC": {
+        "label": "UserC",
+        "address": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+        "minimumWei": "72057469728000000",
+        "balanceBefore": "454470157992087430",
+        "observedAtBlock": 11596376,
+        "observedBlockHash": "0x78205dbda99ca0859ff77883a9bf491ae10da714f9a7ee052dfa2df0c9e2f812",
+        "fundingPlan": {
+          "transactionGasLimit": "12000000",
+          "transactionCountBudget": "3",
+          "feeCapPerGas": "1918263048",
+          "maxUpfront": "69057469728000000",
+          "postTransactionBuffer": "3000000000000000"
+        },
+        "balanceAfter": "454470157992087430",
+        "skipped": true
+      }
+    },
+    "contractFixes": {
+      "unlimitedTrade": {
+        "plan": {
+          "supplyBefore": "30967694431241212499883158",
+          "requestedTokenBps": "15000",
+          "requestedTokenAmount": "46451541646861818749824737",
+          "pledgeToken": "483847215620606249941579",
+          "curveCost": "69122705262",
+          "fee": "2073681158",
+          "borrowed": "483847215",
+          "userPay": "70712539205"
+        },
+        "gas": {
+          "rawEstimate": "7175994",
+          "estimateError": null,
+          "staticCallSucceeded": true,
+          "staticCallGasLimit": "12000000",
+          "gasLimit": "12000000",
+          "transactionGasCap": "16777216",
+          "fallbackReason": "explicit 12,000,000 gas acceptance limit after successful staticCall"
+        },
+        "executed": {
+          "supplyAfter": "77419236078103031249707895",
+          "boughtToken": "46451541646861818749824737",
+          "pledgedToken": "483847215620606249941579",
+          "userPay": "70712539205",
+          "approvalTxHash": "0xdb4ea7edff92f20ea57d3acdd7d281cce49bc528a07da2e2bcf406d92796616e",
+          "txHash": "0xbe75bc7360777ece050b34ffb2a24daeddc524e8a13d2718084d36118be4177a",
+          "blockNumber": 11596379,
+          "rawGasEstimate": "7175994",
+          "gasLimit": "12000000",
+          "gasUsed": "6982351",
+          "transactionGasCap": "16777216",
+          "staticCallSucceeded": true,
+          "fallbackReason": "explicit 12,000,000 gas acceptance limit after successful staticCall",
+          "coreInvariants": {
+            "blockNumber": 11596379,
+            "totalSupply": "77419236078103031249707895",
+            "floorPool": "78197597557",
+            "totalPledgeDebt": "483847215",
+            "floorPrice": "1000",
+            "reserveCash": "100871066741",
+            "committedFloor": "77419236078",
+            "curveLiability": "100092704751",
+            "i2FloorCommitmentCovered": true,
+            "i3CurveLiabilityCovered": true,
+            "i4FloorPoolWithinReserve": true
+          }
+        }
+      },
+      "profitTax": {
+        "plan": {
+          "transferAmount": "4693538886248242499976631",
+          "userCZeroCostBefore": "0",
+          "userCTokenBefore": "0"
+        },
+        "beforeSell": {
+          "nodeClaimableTaxes": "0",
+          "nodeStableBalance": "970000000000",
+          "projectStableBalance": "101709539205"
+        },
+        "sellGas": {
+          "rawEstimate": "7187799",
+          "estimateError": null,
+          "staticCallSucceeded": true,
+          "staticCallGasLimit": "12000000",
+          "gasLimit": "12000000",
+          "transactionGasCap": "16777216",
+          "fallbackReason": "explicit 12,000,000 gas acceptance limit after successful staticCall"
+        },
+        "beforeClaim": {
+          "claimableTaxes": "339530602",
+          "stableBalance": "970000000000",
+          "projectStableBalance": "95343340399",
+          "accruedBySell": "339530602"
+        },
+        "result": {
+          "transferTxHash": "0x68e6e924b930bedc02f025a7c58d84510f309e1e9b07671fee9e807d54d3095e",
+          "sellTxHash": "0x56fe43470590af6ec8bc19e625b413419c73562beb72ac346fdddeed3197333d",
+          "claimTxHash": "0xa54fef5f7f17003d837d38896da658f703e3f22f8302c7a3aa2d5bd35bdd1499",
+          "seller": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+          "gross": "8488265075",
+          "costBasisPortion": "0",
+          "profit": "8488265075",
+          "tax": "1697653015",
+          "nodePart": "339530603",
+          "nodeAccruedBySell": "339530602",
+          "nodeClaimed": "339530602",
+          "nodeClaimableAfter": "0",
+          "nodeStableAfter": "970339530602",
+          "projectStableAfterClaim": "95003809797",
+          "gas": {
+            "rawEstimate": "7187799",
+            "estimateError": null,
+            "staticCallSucceeded": true,
+            "staticCallGasLimit": "12000000",
+            "gasLimit": "12000000",
+            "transactionGasCap": "16777216",
+            "fallbackReason": "explicit 12,000,000 gas acceptance limit after successful staticCall",
+            "gasUsed": "6989263"
+          },
+          "floorPoolReconciliation": null,
+          "coreInvariantsAfterSell": {
+            "blockNumber": 11596382,
+            "totalSupply": "72725697191854788749731264",
+            "floorPool": "74777298431",
+            "totalPledgeDebt": "483847215",
+            "floorPrice": "1034",
+            "reserveCash": "93656041427",
+            "committedFloor": "75198370896",
+            "curveLiability": "92689106115",
+            "i2FloorCommitmentCovered": true,
+            "i3CurveLiabilityCovered": true,
+            "i4FloorPoolWithinReserve": true
+          }
+        }
+      }
+    },
+    "preExecute": {
+      "reserveCash": "93656041427",
+      "floorPool": "74777298431",
+      "supplyPledged": "483847215620606249941579",
+      "totalPledgeDebt": "483847215",
+      "totalSupply": "72725697191854788749731264",
+      "currentPrice": "1775",
+      "stableBalance": "95003809797"
+    },
+    "protocolPositionLock": {
+      "verifiedVia": "PositionManager.modifyLiquidities eth_call from adapter owner",
+      "selector": "0x585bc29e",
+      "revertData": "0x90bfb865000000000000000000000000aa161c3a3dba4637be9f5b416f5b28b792b1e20021d0ee7000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000c00000000000000000000000000000000000000000000000000000000000000004585bc29e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004a9e35b2f00000000000000000000000000000000000000000000000000000000"
+    },
+    "thirdPartyLp": {
+      "mintPlan": {
+        "liquidity": "111445631554966",
+        "stableBudget": "10000000",
+        "stableBefore": "928287460795",
+        "tokenBefore": "42241849976234182499789685",
+        "startedAtBlock": 11596391
+      },
+      "tokenApprovalAttempts": {
+        "attempt1": {
+          "txHash": "0xd2be7eda829c98e3345b40ab5501063f98c9290b91215b531c6a055f846a9bb1",
+          "blockNumber": 11596392,
+          "gasUsed": "45885"
+        }
+      },
+      "permitApprovalAttempts": {
+        "attempt1": {
+          "txHash": "0x94beebb72eb3b27ba2f32de08a0b12c7252326742c6ee32f7b2bd87b1ea7d4ba",
+          "blockNumber": 11596394,
+          "gasUsed": "47590"
+        }
+      },
+      "mintResult": {
+        "tokenId": "38608",
+        "liquidity": "111445631554966",
+        "stableSpent": "4682803",
+        "tokenSpent": "0",
+        "owner": "0x64321Ee59D40DC177d16481637a987539ed9B39D",
+        "mint": {
+          "txHash": "0x2cbdfea8b59f38700a6d757bc5f94a79c320e0e989ce84248972fda15346b522",
+          "blockNumber": 11596395,
+          "gasUsed": "196799"
+        },
+        "allowanceAfterMint": {
+          "tokenToPermit2": "0",
+          "permit2ToPositionManager": "0"
+        }
+      },
+      "removePlan": {
+        "stableBefore": "928283658113",
+        "tokenBefore": "42241346984919049108621368"
+      },
+      "removeResult": {
+        "tokenId": "38608",
+        "liquidityRemoved": "111445631554966",
+        "liquidityAfter": "0",
+        "stableReceived": "4682757",
+        "tokenReceived": "25148308341252369",
+        "ownerAfter": "0x64321Ee59D40DC177d16481637a987539ed9B39D",
+        "transaction": {
+          "txHash": "0xf18d0a5011579403c3f2f1d24ac39530fb8778b3b29b41c24373ecb871ff36ba",
+          "status": "confirmed",
+          "submittedAt": "2026-08-30T04:12:58.131Z",
+          "blockNumber": 11596406,
+          "gasUsed": "210705"
+        }
+      }
+    },
+    "swaps": {
+      "tokenToStable": {
+        "plan": {
+          "amountIn": "1000000000000000000000",
+          "quote": "1760242",
+          "minimumOut": "1742639",
+          "zeroForOne": true,
+          "deadline": 1788064272,
+          "inputBefore": "42241849976234182499789685",
+          "outputBefore": "928282777992"
+        },
+        "tokenApprovalAttempts": {
+          "attempt1": {
+            "txHash": "0x415da84e763e785e220f6058dd7a89d87d0f8e934670055a7cf878a032ef08b3",
+            "blockNumber": 11596399,
+            "gasUsed": "50886"
+          }
+        },
+        "permitApprovalAttempts": {
+          "attempt1": {
+            "txHash": "0x1d100fa2e0aa0157a451c7da6c8d07c0f895f954e3f14b6fc6a738a4dac30222",
+            "blockNumber": 11596400,
+            "gasUsed": "47638"
+          }
+        },
+        "result": {
+          "quote": "1760242",
+          "minimumOut": "1742639",
+          "actualInput": "1000000000000000000000",
+          "actualOutput": "1760242",
+          "zeroForOne": true,
+          "execution": {
+            "txHash": "0xa9217a2099c828bbe0ab2b9fad65156c2c2d32a9c6f8604b392c16520fa05948",
+            "blockNumber": 11596401,
+            "gasUsed": "230400"
+          },
+          "allowanceAfter": {
+            "tokenToPermit2": "0",
+            "permit2ToUniversalRouter": "0"
+          }
+        }
+      },
+      "stableToToken": {
+        "plan": {
+          "amountIn": "880121",
+          "quote": "497008684866608831683",
+          "minimumOut": "492038598017942743366",
+          "zeroForOne": false,
+          "deadline": 1788064320,
+          "inputBefore": "928284538234",
+          "outputBefore": "42240849976234182499789685"
+        },
+        "tokenApprovalAttempts": {
+          "attempt1": {
+            "txHash": "0xf77a79f3993ff39af72c8b6df10b20eff1bf3ea7d7afb0a6ee46e2e6a0328f6a",
+            "blockNumber": 11596402,
+            "gasUsed": "45885"
+          }
+        },
+        "permitApprovalAttempts": {
+          "attempt1": {
+            "txHash": "0xaa5feaec77df044871c1e9d375f4b9615e5d951f757f7175addfa0fc716b67e7",
+            "blockNumber": 11596403,
+            "gasUsed": "47590"
+          }
+        },
+        "result": {
+          "quote": "497008684866608831683",
+          "minimumOut": "492038598017942743366",
+          "actualInput": "880121",
+          "actualOutput": "497008684866608831683",
+          "zeroForOne": false,
+          "execution": {
+            "txHash": "0xa8f085c1bd8635696a8d9805d660dbe6085cf2361831e6ec93f5a2a9bd1bed45",
+            "blockNumber": 11596404,
+            "gasUsed": "177640"
+          },
+          "allowanceAfter": {
+            "tokenToPermit2": "0",
+            "permit2ToUniversalRouter": "0"
+          }
+        }
+      }
+    },
+    "feeCollection": {
+      "before": {
+        "issuerClaimable": "252809440",
+        "nodeClaimable": "505618880",
+        "nodeStableBalance": "970339530602",
+        "platformClaimable": "249809445",
+        "projectStableBalance": "1347768370",
+        "totalSupply": "72241849976234182499789685",
+        "classifiedSupply": "72241849976234182499789685",
+        "protocolNftLiquidity": "2228912631099331102"
+      },
+      "afterDistribution": {
+        "totalSupply": "72241846976384175000164666",
+        "classifiedSupply": "72241846976384175000164666",
+        "issuerClaimable": "252810100",
+        "nodeClaimable": "505620200",
+        "nodeStableBalance": "970339530602",
+        "platformClaimable": "249810105",
+        "projectStableBalance": "1347771010",
+        "protocolNftLiquidity": "2228912631099331102"
+      }
+    },
+    "completed": true
+  },
+  "graduationVerification": {
+    "projectState": 4,
+    "poolId": "0x93d8c72b7df3e76f4b4e86327359e8e7caeed8e4105b69ab70a63cab82f91186",
+    "poolKey": {
+      "currency0": "0xB26a85565d490A3ec07f07836b7160a25F30FdFc",
+      "currency1": "0xCC1BfB530bAD08Efd64EA7ccC12C44580D2090A9",
+      "fee": 3000,
+      "tickSpacing": 60,
+      "hooks": "0xAa161c3a3Dba4637Be9f5B416F5B28B792B1e200"
+    },
+    "hook": "0xAa161c3a3Dba4637Be9f5B416F5B28B792B1e200",
+    "hookFlags": "0x2200",
+    "hookFlagCheck": true,
+    "migratedCash": "93656041427",
+    "graduationPrice": "1775",
+    "pledgedBurned": "483847215620606249941579",
+    "expectedSqrtPriceX96": "3337941817993740638622",
+    "stableUsed": "93656041427",
+    "stableDustAtMigration": "0",
+    "tokenId": "38607",
+    "nftOwner": "0xe566A403dA1baeaeE1e478627c1F99334136F17e",
+    "nftLiquidity": "2228912631099331102",
+    "tickLower": -887220,
+    "tickUpper": -339720,
+    "accountingAfterGraduation": {
+      "reserveCash": "0",
+      "floorPool": "0",
+      "supplyPledged": "0",
+      "totalPledgeDebt": "0",
+      "projectToAdapterAllowance": "0",
+      "adapterToPermit2Allowance": "0",
+      "permit2ToPositionManagerAllowance": "0"
+    },
+    "slot0AfterGraduation": {
+      "sqrtPriceX96": "3337941817993740638622",
+      "tick": -339667,
+      "protocolFee": 0,
+      "lpFee": 3000
+    },
+    "slot0AfterSwaps": {
+      "sqrtPriceX96": "3329034090859635089632",
+      "tick": -339721,
+      "protocolFee": 0,
+      "lpFee": 3000,
+      "activeLiquidity": "2228912631099331102"
+    },
+    "allowancesAfterGraduation": {
+      "projectToAdapter": "0",
+      "adapterToPermit2": "0",
+      "permit2ToPositionManager": "0"
+    },
+    "protocolPositionLock": {
+      "verifiedVia": "PositionManager.modifyLiquidities eth_call from adapter owner",
+      "selector": "0x585bc29e",
+      "revertData": "0x90bfb865000000000000000000000000aa161c3a3dba4637be9f5b416f5b28b792b1e20021d0ee7000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000c00000000000000000000000000000000000000000000000000000000000000004585bc29e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004a9e35b2f00000000000000000000000000000000000000000000000000000000"
+    },
+    "thirdPartyLp": {
+      "mint": {
+        "tokenId": "38608",
+        "liquidity": "111445631554966",
+        "stableSpent": "4682803",
+        "tokenSpent": "0",
+        "owner": "0x64321Ee59D40DC177d16481637a987539ed9B39D",
+        "mint": {
+          "txHash": "0x2cbdfea8b59f38700a6d757bc5f94a79c320e0e989ce84248972fda15346b522",
+          "blockNumber": 11596395,
+          "gasUsed": "196799"
+        },
+        "allowanceAfterMint": {
+          "tokenToPermit2": "0",
+          "permit2ToPositionManager": "0"
+        }
+      },
+      "removal": {
+        "tokenId": "38608",
+        "liquidityRemoved": "111445631554966",
+        "liquidityAfter": "0",
+        "stableReceived": "4682757",
+        "tokenReceived": "25148308341252369",
+        "ownerAfter": "0x64321Ee59D40DC177d16481637a987539ed9B39D",
+        "transaction": {
+          "txHash": "0xf18d0a5011579403c3f2f1d24ac39530fb8778b3b29b41c24373ecb871ff36ba",
+          "status": "confirmed",
+          "submittedAt": "2026-08-30T04:12:58.131Z",
+          "blockNumber": 11596406,
+          "gasUsed": "210705"
+        }
+      }
+    },
+    "swaps": {
+      "tokenToStable": {
+        "quote": "1760242",
+        "minimumOut": "1742639",
+        "actualInput": "1000000000000000000000",
+        "actualOutput": "1760242",
+        "zeroForOne": true,
+        "execution": {
+          "txHash": "0xa9217a2099c828bbe0ab2b9fad65156c2c2d32a9c6f8604b392c16520fa05948",
+          "blockNumber": 11596401,
+          "gasUsed": "230400"
+        },
+        "allowanceAfter": {
+          "tokenToPermit2": "0",
+          "permit2ToUniversalRouter": "0"
+        }
+      },
+      "stableToToken": {
+        "quote": "497008684866608831683",
+        "minimumOut": "492038598017942743366",
+        "actualInput": "880121",
+        "actualOutput": "497008684866608831683",
+        "zeroForOne": false,
+        "execution": {
+          "txHash": "0xa8f085c1bd8635696a8d9805d660dbe6085cf2361831e6ec93f5a2a9bd1bed45",
+          "blockNumber": 11596404,
+          "gasUsed": "177640"
+        },
+        "allowanceAfter": {
+          "tokenToPermit2": "0",
+          "permit2ToUniversalRouter": "0"
+        }
+      }
+    },
+    "lpFeeDistribution": {
+      "nodeSubscriber": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
+      "burnedTokens": "2999850007499625019",
+      "distributedStable": "2640",
+      "nodePart": "1320",
+      "creatorPart": "660",
+      "platformPart": "660",
+      "totalSupplyBefore": "72241849976234182499789685",
+      "totalSupplyAfter": "72241846976384175000164666",
+      "classifiedSupplyAfter": "72241846976384175000164666",
+      "issuerClaimableBefore": "252809440",
+      "issuerClaimableAfter": "252810100",
+      "nodeClaimableBefore": "505618880",
+      "nodeClaimableAfterDistribution": "505620200",
+      "platformClaimableBefore": "249809445",
+      "platformClaimableAfter": "249810105",
+      "projectStableBefore": "1347768370",
+      "projectStableAfterDistribution": "1347771010",
+      "projectStableAfterNodeClaim": "842150810",
+      "nodeClaim": {
+        "claimedAmount": "505620200",
+        "stableBefore": "970339530602",
+        "stableAfter": "970845150802",
+        "claimableAfter": "0",
+        "txHash": "0x7f00861b7242ed29a0f092b4edaa34841382c28f9ea48113b1367872c7625232",
+        "blockNumber": 11596409,
+        "gasUsed": "77689"
+      }
     }
   }
 }

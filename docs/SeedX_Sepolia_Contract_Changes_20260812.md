@@ -1,9 +1,10 @@
-# SeedX Curve V2 Sepolia 合约变更（VERIFIED LIVE）
+# SeedX Curve V2 Sepolia 合约变更（2026-08-22 历史证据）
 
-> 文件名为兼容既有引用保留，内容已更新为 2026-08-22 revenue-distribution revision。
-> 当前状态：**VERIFIED LIVE / ETHEREUM SEPOLIA**。权威 manifest 为 `deployments/sepolia.json`；protocol version `seedx_sepolia_20260822_b833ddc6`，起始区块 `11542947`，source bundle hash `0xb833ddc6cfc296fd432d2e4998a13720fdc31f579a6cf07e115fd5633b07fb44`。
+> **历史版本警告**：文件名为兼容既有引用保留，正文记录 2026-08-22 revenue-distribution revision；其中旧地址、起始区块 `11542947`、source bundle `0xb833ddc6cfc296fd432d2e4998a13720fdc31f579a6cf07e115fd5633b07fb44` 和 54 笔回执统计仅用于历史审计。
+>
+> 当前权威入口为 [`SeedX_Caller_Neutral_Contract_Release_20260830.md`](SeedX_Caller_Neutral_Contract_Release_20260830.md) 与 [`deployments/sepolia.json`](../deployments/sepolia.json)：protocol `seedx_sepolia_20260830_ba689b51`，起始区块 `11596234`，source bundle `0xba689b51bb3ba62733b01c8a1c84012f810da325d42b822709e5b681b35754b7`。
 
-完整交接口径见 [`SeedX_Curve_V2_Contract_Handoff_20260821.md`](SeedX_Curve_V2_Contract_Handoff_20260821.md)。
+下文 Curve V2 业务说明仍可作为历史设计背景；当前地址、caller policy 与前后端边界以新 caller-neutral handoff 为准。
 
 ## 1. 曲线模型
 

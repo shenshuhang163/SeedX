@@ -20,8 +20,174 @@ const {
 } = require("../../scripts/generate-sepolia-integration-config");
 const { standardProductionCurve } = require("../../scripts/lib/curve");
 const {
+  validateCallerCompatibility,
+  validateDeploymentRecord,
   validateEconomicPolicy
 } = require("../../scripts/lib/sepolia-handoff");
+
+function buildCallerCompatibilityFixture() {
+  const address = (suffix) => `0x${suffix.toString(16).padStart(40, "0")}`;
+  const hash = (suffix) => `0x${suffix.toString(16).padStart(64, "0")}`;
+  const sourceBundleHash = hash(1);
+  const platform = address(1);
+  const actorSpecs = {
+    eip7702: {
+      address: address(2),
+      controller: null,
+      subscriptionProject: address(20),
+      tradingProject: address(21)
+    },
+    eoa: {
+      address: address(3),
+      controller: null,
+      subscriptionProject: address(22),
+      tradingProject: address(23)
+    },
+    contract: {
+      address: address(4),
+      controller: address(5),
+      subscriptionProject: address(24),
+      tradingProject: address(25)
+    }
+  };
+  const delegateTarget = address(6);
+  const actions = {
+    createProject: { event: "ProjectCreated", actorField: "issuer" },
+    subscribeNode: { event: "NodeSubscribed", actorField: "user" },
+    buy: { event: "Buy", actorField: "buyer" },
+    sell: { event: "Sell", actorField: "seller" },
+    pledgeBuy: { event: "PledgeCreated", actorField: "user" },
+    lockNode: { event: "NodeLocked", actorField: "user" }
+  };
+  const emptyCodeHash = ethers.keccak256("0x");
+  const delegatedCode = `0xef0100${delegateTarget.slice(2)}`;
+  const delegatedCodeHash = ethers.keccak256(delegatedCode);
+  const codeEvidence = (actorType, actorAddress, blockNumber, blockHash) => ({
+    address: actorAddress,
+    walletType: actorType,
+    codeBytes: actorType === "eip7702" ? 23 : actorType === "eoa" ? 0 : 42,
+    codeHash:
+      actorType === "eip7702"
+        ? delegatedCodeHash
+        : actorType === "eoa"
+          ? emptyCodeHash
+          : hash(900 + Number(blockNumber) % 3),
+    delegationPrefix: actorType === "eip7702" ? "0xef0100" : null,
+    delegateTarget: actorType === "eip7702" ? delegateTarget : null,
+    blockNumber,
+    blockHash
+  });
+
+  const actors = {};
+  const transactionActors = {};
+  const coverage = Object.fromEntries(
+    Object.keys(actions).map((action) => [action, Object.keys(actorSpecs)])
+  );
+  let transactionIndex = 0;
+  let lastVerifiedBlockNumber = 0;
+  for (const [actorType, spec] of Object.entries(actorSpecs)) {
+    const actorActions = {};
+    const actorTransactions = {};
+    const stableCodeHashBlock = actorType === "contract" ? 900 + transactionIndex % 3 : 0;
+    for (const [action, event] of Object.entries(actions)) {
+      const blockNumber = 100 + transactionIndex;
+      const blockHash = hash(1000 + transactionIndex);
+      const txHash = hash(2000 + transactionIndex);
+      const businessTarget =
+        action === "createProject"
+          ? platform
+          : action === "subscribeNode"
+            ? spec.subscriptionProject
+            : spec.tradingProject;
+      const outerFrom = actorType === "contract" ? spec.controller : spec.address;
+      const outerTo = actorType === "contract" ? spec.address : businessTarget;
+      const actorCode = codeEvidence(actorType, spec.address, blockNumber, blockHash);
+      if (actorType === "contract") actorCode.codeHash = hash(stableCodeHashBlock);
+      actorActions[action] = {
+        method: action,
+        businessTarget,
+        callMode: actorType === "contract" ? "ContractCaller.callTarget" : "direct",
+        txHash,
+        transactionType: 2,
+        outerFrom,
+        outerTo,
+        blockNumber,
+        blockHash,
+        gasUsed: "1",
+        event: {
+          name: event.event,
+          emitter: businessTarget,
+          actorField: event.actorField,
+          actor: spec.address
+        },
+        actorCode,
+        postState: { verified: true }
+      };
+      actorTransactions[action] = {
+        txHash,
+        status: "confirmed",
+        submittedAt: "2026-08-30T00:00:00.000Z",
+        blockNumber,
+        gasUsed: "1",
+        actorType,
+        actorAddress: spec.address,
+        businessTarget,
+        method: action,
+        outerFrom,
+        outerTo,
+        transactionType: 2
+      };
+      lastVerifiedBlockNumber = blockNumber;
+      transactionIndex += 1;
+    }
+    const finalBlockHash = hash(3000 + transactionIndex);
+    const initialCode = codeEvidence(actorType, spec.address, 1, hash(4000 + transactionIndex));
+    const latestCode = codeEvidence(
+      actorType,
+      spec.address,
+      117,
+      finalBlockHash
+    );
+    if (actorType === "contract") {
+      initialCode.codeHash = hash(stableCodeHashBlock);
+      latestCode.codeHash = hash(stableCodeHashBlock);
+    }
+    actors[actorType] = {
+      label: actorType,
+      address: spec.address,
+      walletType: actorType,
+      initialCode,
+      controller: spec.controller,
+      actions: actorActions,
+      subscriptionProject: spec.subscriptionProject,
+      tradingProject: spec.tradingProject,
+      latestCode
+    };
+    transactionActors[actorType] = actorTransactions;
+  }
+
+  return {
+    build: { sourceBundleHash },
+    contracts: { seedXPlatform: platform },
+    verification: {
+      callerCompatibility: {
+        schemaVersion: 1,
+        sourceBundleHash,
+        chainId: 11155111,
+        completed: true,
+        startedAt: "2026-08-30T00:00:00.000Z",
+        actors,
+        coverage,
+        businessTransactionCount: 18,
+        completedAt: "2026-08-30T00:10:00.000Z",
+        lastVerifiedAt: "2026-08-30T00:10:00.000Z",
+        lastVerifiedBlockNumber,
+        verifiedReceiptCount: 18
+      }
+    },
+    transactions: { callerCompatibility: { actors: transactionActors } }
+  };
+}
 
 function buildDistributionEvidenceFixture() {
   const address = (suffix) => `0x${suffix.toString(16).padStart(40, "0")}`;
@@ -211,6 +377,59 @@ function buildDistributionEvidenceFixture() {
 }
 
 describe("Sepolia V2 release scripts", function () {
+  it("accepts complete three-actor caller-compatibility evidence", function () {
+    expect(() => validateCallerCompatibility(buildCallerCompatibilityFixture())).not.to.throw();
+  });
+
+  it("requires the caller-compatibility deployment status gate", function () {
+    const callerFixture = buildCallerCompatibilityFixture();
+    const deployment = {
+      network: {
+        chainId: 11155111,
+        name: "Ethereum Sepolia",
+        forkOfChainId: null
+      },
+      build: callerFixture.build,
+      protocolVersion: protocolVersionFor(callerFixture.build.sourceBundleHash),
+      deploymentStartBlock: 1,
+      deployedAt: "2026-08-30T00:00:00.000Z",
+      generatedAt: "2026-08-30T00:00:00.000Z",
+      status: {
+        platformProjectTestnetReady: true,
+        officialUniswapV4OnTestnet: true,
+        liveAcceptanceVerified: true,
+        curveV2AcceptanceVerified: true,
+        economicPolicyVerified: true,
+        distributionPolicyVerified: true,
+        graduationVerified: true,
+        graduationTestedAgainstOfficialUniswapV4: true
+      },
+      graduationProgress: { completed: true }
+    };
+
+    expect(() => validateDeploymentRecord(deployment)).to.throw(
+      "Sepolia deployment is not fully integration and graduation verified"
+    );
+  });
+
+  it("rejects caller-compatibility evidence with a missing action", function () {
+    const deployment = buildCallerCompatibilityFixture();
+    delete deployment.verification.callerCompatibility.actors.eoa.actions.lockNode;
+
+    expect(() => validateCallerCompatibility(deployment)).to.throw(
+      "verification.callerCompatibility.actors.eoa.actions must contain exactly"
+    );
+  });
+
+  it("rejects caller-compatibility evidence with the wrong actor code type", function () {
+    const deployment = buildCallerCompatibilityFixture();
+    deployment.verification.callerCompatibility.actors.eoa.initialCode.codeBytes = 23;
+
+    expect(() => validateCallerCompatibility(deployment)).to.throw(
+      "EOA codeBytes must equal zero"
+    );
+  });
+
   it("pins the exact canonical V2 curve commitments and anchors", function () {
     const curve = canonicalCurve(ethers);
 
@@ -234,8 +453,8 @@ describe("Sepolia V2 release scripts", function () {
 
   it("pins the new protocol/checkpoint namespace and fee invariants", function () {
     const sourceHash = `0x${"ab".repeat(32)}`;
-    expect(protocolVersionFor(sourceHash)).to.equal("seedx_sepolia_20260822_abababab");
-    expect(PROGRESS_VERSION).to.equal(9);
+    expect(protocolVersionFor(sourceHash)).to.equal("seedx_sepolia_20260830_abababab");
+    expect(PROGRESS_VERSION).to.equal(10);
     expect(SCALE_TIER_NAME).to.equal("sepolia-uniswap-v4-production-v2");
     expect(FLOOR_ALLOCATION_BPS).to.equal(3_482);
     expect(RATCHET_THRESHOLD_BPS).to.equal(200);
@@ -480,8 +699,10 @@ describe("Sepolia V2 release scripts", function () {
       { feeNodeBps: 2_000, feeIssuerBps: 1_000, taxNodeBps: 2_000, taxIssuerBps: 1_000 },
       { fee: false, tax: false }
     );
+    const callerCompatibility =
+      buildCallerCompatibilityFixture().verification.callerCompatibility;
     const deployment = {
-      protocolVersion: "seedx_sepolia_20260822_deadbeef",
+      protocolVersion: "seedx_sepolia_20260830_deadbeef",
       build: { sourceBundleHash: `0x${"de".repeat(32)}` },
       deploymentStartBlock: 1,
       network: {
@@ -493,6 +714,7 @@ describe("Sepolia V2 release scripts", function () {
       },
       roles: { platformAdmin: address(90) },
       accounts: { owner: { address: address(91) } },
+      status: { callerCompatibilityVerified: true },
       contracts: {
         usdGTest: address(1),
         seedXPlatform: address(2),
@@ -581,6 +803,7 @@ describe("Sepolia V2 release scripts", function () {
         }
       },
       verification: {
+        callerCompatibility,
         localTestEvidence: {
           ratchet: RATCHET_LOCAL_TEST_EVIDENCE,
           distributionGovernance:
@@ -630,6 +853,31 @@ describe("Sepolia V2 release scripts", function () {
       projectSchemaChanged: false,
       createProjectSelector: "0xb64640a7"
     });
+    expect(config.callerPolicy.checkedEntryPoints).to.deep.equal([
+      {
+        signature:
+          "createProject((string,string,bytes32,uint256,uint256,uint256,address,uint256,uint256,uint16,uint16,uint16,uint16,uint256,uint64,uint256))",
+        selector: "0xb64640a7"
+      },
+      { signature: "subscribeNode(uint256)", selector: "0xc475568c" },
+      { signature: "buy(uint256,uint256)", selector: "0xd6febde8" },
+      { signature: "sell(uint256,uint256)", selector: "0xd79875eb" },
+      {
+        signature: "pledgeBuy(uint256,uint256,uint256)",
+        selector: "0x45bd87e8"
+      },
+      { signature: "lockNode(uint256)", selector: "0x643e9943" }
+    ]);
+    expect(config.callerPolicy.liveEvidence).to.deep.include({
+      verified: true,
+      receiptCount: 18,
+      lastVerifiedBlockNumber: 117
+    });
+    expect(Object.keys(config.callerPolicy.liveEvidence.actors)).to.have.members([
+      "eoa",
+      "eip7702",
+      "contract"
+    ]);
     expect(config.scaleTier.version).to.equal(3);
     expect(config.scaleTier.versions.distributionPolicy).to.equal(3);
     expect(config.scaleTier.economicPolicy.buyFeeRate).to.equal(30_000);

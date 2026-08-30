@@ -3,6 +3,90 @@ const path = require("path");
 
 const ROOT = path.join(__dirname, "..");
 
+const CALLER_COMPATIBILITY_ACTIONS = Object.freeze([
+  "createProject",
+  "subscribeNode",
+  "buy",
+  "sell",
+  "pledgeBuy",
+  "lockNode"
+]);
+const CALLER_COMPATIBILITY_ACTORS = Object.freeze([
+  "eoa",
+  "eip7702",
+  "contract"
+]);
+const CALLER_COMPATIBILITY_ENTRY_POINTS = Object.freeze([
+  {
+    signature:
+      "createProject((string,string,bytes32,uint256,uint256,uint256,address,uint256,uint256,uint16,uint16,uint16,uint16,uint256,uint64,uint256))",
+    selector: "0xb64640a7"
+  },
+  { signature: "subscribeNode(uint256)", selector: "0xc475568c" },
+  { signature: "buy(uint256,uint256)", selector: "0xd6febde8" },
+  { signature: "sell(uint256,uint256)", selector: "0xd79875eb" },
+  {
+    signature: "pledgeBuy(uint256,uint256,uint256)",
+    selector: "0x45bd87e8"
+  },
+  { signature: "lockNode(uint256)", selector: "0x643e9943" }
+]);
+
+function callerCompatibilitySummary(deployment) {
+  const evidence = deployment?.verification?.callerCompatibility;
+  if (
+    deployment?.status?.callerCompatibilityVerified !== true ||
+    evidence?.completed !== true
+  ) {
+    throw new Error("Integration config requires completed caller-compatibility evidence");
+  }
+
+  let receiptCount = 0;
+  const actors = {};
+  for (const actorType of CALLER_COMPATIBILITY_ACTORS) {
+    const actor = evidence.actors?.[actorType];
+    if (actor?.walletType !== actorType || !actor.address) {
+      throw new Error(`Missing ${actorType} caller-compatibility actor`);
+    }
+    for (const action of CALLER_COMPATIBILITY_ACTIONS) {
+      if (!/^0x[0-9a-fA-F]{64}$/.test(actor.actions?.[action]?.txHash || "")) {
+        throw new Error(`Missing ${actorType}.${action} caller-compatibility receipt`);
+      }
+      receiptCount += 1;
+    }
+    actors[actorType] = {
+      address: actor.address,
+      walletType: actor.walletType,
+      controller: actor.controller || null,
+      createdProject: actor.actions.createProject.event?.project,
+      subscriptionProject: actor.subscriptionProject,
+      tradingProject: actor.tradingProject
+    };
+  }
+  if (receiptCount !== 18) {
+    throw new Error(`Caller-compatibility evidence must contain 18 receipts, got ${receiptCount}`);
+  }
+  for (const action of CALLER_COMPATIBILITY_ACTIONS) {
+    const coverage = evidence.coverage?.[action];
+    if (
+      !Array.isArray(coverage) ||
+      coverage.length !== CALLER_COMPATIBILITY_ACTORS.length ||
+      !CALLER_COMPATIBILITY_ACTORS.every((actorType) => coverage.includes(actorType))
+    ) {
+      throw new Error(`Caller-compatibility coverage is incomplete for ${action}`);
+    }
+  }
+
+  return {
+    verified: true,
+    receiptCount,
+    lastVerifiedBlockNumber: evidence.lastVerifiedBlockNumber,
+    actors,
+    coverage: evidence.coverage,
+    projects: evidence.projects
+  };
+}
+
 function buildIntegrationConfig(deployment) {
   if (deployment?.network?.chainId !== 11155111) {
     throw new Error("Integration config requires a live Ethereum Sepolia deployment");
@@ -31,19 +115,12 @@ function buildIntegrationConfig(deployment) {
       chainCallerTypeRestriction: false,
       acceptedCallers: ["EOA", "EIP-7702 delegated account", "contract account"],
       protocolIdentity: "msg.sender",
-      checkedEntryPoints: [
-        "createProject",
-        "subscribeNode",
-        "buy",
-        "sell",
-        "pledgeBuy",
-        "lockNode"
-      ],
+      checkedEntryPoints: CALLER_COMPATIBILITY_ENTRY_POINTS,
       subscribeNodeReentrancyScope: "function-local",
       frontendBackendChangesIncluded: false,
       integrationRequirement:
         "Application layers must not reject callers by tx.origin, code length or account type. Contract-account message signatures require a separate ERC-1271-aware application flow where applicable.",
-      liveEvidence: deployment.verification?.callerCompatibility || null
+      liveEvidence: callerCompatibilitySummary(deployment)
     },
     network: {
       chainId: deployment.network.chainId,

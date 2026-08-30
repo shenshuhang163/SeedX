@@ -1,19 +1,147 @@
 {
-  "protocolVersion": "seedx_sepolia_20260822_b833ddc6",
-  "sourceBundleHash": "0xb833ddc6cfc296fd432d2e4998a13720fdc31f579a6cf07e115fd5633b07fb44",
-  "deploymentStartBlock": 11542947,
+  "protocolVersion": "seedx_sepolia_20260830_ba689b51",
+  "sourceBundleHash": "0xba689b51bb3ba62733b01c8a1c84012f810da325d42b822709e5b681b35754b7",
+  "deploymentStartBlock": 11596234,
   "abiCompatibility": {
     "relativeToPreviousSepoliaRelease": "unchanged",
     "platformSchemaChanged": false,
     "projectSchemaChanged": false,
     "createProjectSelector": "0xb64640a7",
     "integrationChanges": [
+      "caller-type restrictions removed on chain",
       "creator split parameter semantics",
       "contract addresses",
       "source bundle hash",
       "integration config"
     ],
     "recommendation": "Use the packaged ABI and do not mix release artifacts."
+  },
+  "callerPolicy": {
+    "chainCallerTypeRestriction": false,
+    "acceptedCallers": [
+      "EOA",
+      "EIP-7702 delegated account",
+      "contract account"
+    ],
+    "protocolIdentity": "msg.sender",
+    "checkedEntryPoints": [
+      {
+        "signature": "createProject((string,string,bytes32,uint256,uint256,uint256,address,uint256,uint256,uint16,uint16,uint16,uint16,uint256,uint64,uint256))",
+        "selector": "0xb64640a7"
+      },
+      {
+        "signature": "subscribeNode(uint256)",
+        "selector": "0xc475568c"
+      },
+      {
+        "signature": "buy(uint256,uint256)",
+        "selector": "0xd6febde8"
+      },
+      {
+        "signature": "sell(uint256,uint256)",
+        "selector": "0xd79875eb"
+      },
+      {
+        "signature": "pledgeBuy(uint256,uint256,uint256)",
+        "selector": "0x45bd87e8"
+      },
+      {
+        "signature": "lockNode(uint256)",
+        "selector": "0x643e9943"
+      }
+    ],
+    "subscribeNodeReentrancyScope": "function-local",
+    "frontendBackendChangesIncluded": false,
+    "integrationRequirement": "Application layers must not reject callers by tx.origin, code length or account type. Contract-account message signatures require a separate ERC-1271-aware application flow where applicable.",
+    "liveEvidence": {
+      "verified": true,
+      "receiptCount": 18,
+      "lastVerifiedBlockNumber": 11596369,
+      "actors": {
+        "eoa": {
+          "address": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+          "walletType": "eoa",
+          "controller": null,
+          "createdProject": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+          "subscriptionProject": "0x2EF070540D35023FA42B3721992C966461D037e8",
+          "tradingProject": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62"
+        },
+        "eip7702": {
+          "address": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+          "walletType": "eip7702",
+          "controller": null,
+          "createdProject": "0x2EF070540D35023FA42B3721992C966461D037e8",
+          "subscriptionProject": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+          "tradingProject": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C"
+        },
+        "contract": {
+          "address": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+          "walletType": "contract",
+          "controller": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
+          "createdProject": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+          "subscriptionProject": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+          "tradingProject": "0x2EF070540D35023FA42B3721992C966461D037e8"
+        }
+      },
+      "coverage": {
+        "createProject": [
+          "eip7702",
+          "eoa",
+          "contract"
+        ],
+        "subscribeNode": [
+          "eip7702",
+          "eoa",
+          "contract"
+        ],
+        "buy": [
+          "eip7702",
+          "eoa",
+          "contract"
+        ],
+        "sell": [
+          "eip7702",
+          "eoa",
+          "contract"
+        ],
+        "pledgeBuy": [
+          "eip7702",
+          "eoa",
+          "contract"
+        ],
+        "lockNode": [
+          "eip7702",
+          "eoa",
+          "contract"
+        ]
+      },
+      "projects": {
+        "eip7702": {
+          "symbol": "EBA689B51",
+          "address": "0x2EF070540D35023FA42B3721992C966461D037e8",
+          "issuerType": "eip7702",
+          "issuer": "0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F",
+          "nodeCount": "100",
+          "nodePrice": "300000000"
+        },
+        "eoa": {
+          "symbol": "OBA689B51",
+          "address": "0x651d2Fa323fE91DD0bcD00469Bdf78C4dBde662C",
+          "issuerType": "eoa",
+          "issuer": "0x2916b0d1be1f9256120B06CBF47f0E81eA310C51",
+          "nodeCount": "100",
+          "nodePrice": "300000000"
+        },
+        "contract": {
+          "symbol": "CBA689B51",
+          "address": "0x297A16cA02B8ed13dbB2C6EbA65b00cb609F5B62",
+          "issuerType": "contract",
+          "issuer": "0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492",
+          "nodeCount": "100",
+          "nodePrice": "300000000"
+        }
+      }
+    }
   },
   "network": {
     "chainId": 11155111,
@@ -29,17 +157,17 @@
     "faucetUrl": "https://cloud.google.com/application/web3/faucet/ethereum/sepolia"
   },
   "contracts": {
-    "stableTokenAddress": "0x657C6BDb1490A8dC539b2fE84654D3909349C5fb",
+    "stableTokenAddress": "0xCC1BfB530bAD08Efd64EA7ccC12C44580D2090A9",
     "stableTokenSymbol": "USDGTest",
     "stableTokenDecimals": 6,
-    "platformAddress": "0x97582fA475D443D5aB3235CEE362506c131c46dd",
-    "platformMultisig": "0x2D3CB06C1F2eaEE4DA392c5556B24a14aC369EfD",
-    "curveTableRegistry": "0xFC77777992194FCDD6451b5FA86768F996F7F32E",
-    "curveTable": "0x620770Db8337a4c1C28207a34B2D7b1B5B9ABfF7",
-    "projectImplementation": "0xEd433736C100885B17190ee8f05D688881e676cD",
-    "projectRules": "0xBbB006Fd612123462C5FcA23332Fa4aA86E859DE",
-    "graduationAdapter": "0xc2576A8f90EF9beD3F5D799Af352dCB6682d493E",
-    "uniswapV4Hook": "0x0329be267e9Cda55E98Bf693A2A6689ab6eb6200"
+    "platformAddress": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+    "platformMultisig": "0xEaF4aa2f3471A09D0d2Dc0C68f408D5e8df1c236",
+    "curveTableRegistry": "0x0AaCE833Af34453F2cF791e765b6DD2FB5d1A3fA",
+    "curveTable": "0xe99f3BB3918b85220e340A798AF1fe2Bc0B79F95",
+    "projectImplementation": "0x4E09C1141D2fC7C217778Ea68bBc025c1Bc62907",
+    "projectRules": "0x308CAf5a29c9064C7838F18D4Ffbf40Dd44653De",
+    "graduationAdapter": "0xe566A403dA1baeaeE1e478627c1F99334136F17e",
+    "uniswapV4Hook": "0xAa161c3a3Dba4637Be9f5B416F5B28B792B1e200"
   },
   "scaleTier": {
     "name": "sepolia-uniswap-v4-production-v2",
@@ -134,7 +262,7 @@
   "projects": {
     "nodeSale": {
       "symbol": "SXSN",
-      "address": "0x42E367BD0Ec6ace060d7C3ACC89CD7eb8794b03E",
+      "address": "0x9555226Cd06BA3E86211D1bDD4bB51249135f704",
       "issuer": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
       "nodeCount": 100,
       "nodePrice": "300000000",
@@ -171,7 +299,7 @@
     },
     "graduation": {
       "symbol": "SXSG",
-      "address": "0x124F5154c8428428777498A97404cC2DCC3B814c",
+      "address": "0xB26a85565d490A3ec07f07836b7160a25F30FdFc",
       "issuer": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
       "nodeSubscriber": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
       "nodeCount": 150,
@@ -206,12 +334,12 @@
           "tax": true
         }
       },
-      "poolId": "0xad94255403b4e03ac07b1e7f84d42e6994062592b0e4afbd7bf1407c958cbac8",
-      "lpNftTokenId": "38380"
+      "poolId": "0x93d8c72b7df3e76f4b4e86327359e8e7caeed8e4105b69ab70a63cab82f91186",
+      "lpNftTokenId": "38607"
     },
     "revenueAcceptance": {
       "symbol": "SXSR",
-      "address": "0x61d7FecBED6E34fbFB95BF0fB6E03D7Fe65657Bd",
+      "address": "0x5b2aa00eC015590359E000766085F8fF67964433",
       "issuer": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
       "nodeSubscriber": "0x010d050AFacc1C175Be3B28dA436BaD2AEF317c2",
       "nodeCount": 200,
@@ -288,11 +416,11 @@
     "authorization": "Submit a PlatformMultisig self-call and reach the existing signer threshold; at most 32 projects per batch.",
     "liveAcceptance": {
       "projects": [
-        "0x124F5154c8428428777498A97404cC2DCC3B814c",
-        "0x61d7FecBED6E34fbFB95BF0fB6E03D7Fe65657Bd"
+        "0xB26a85565d490A3ec07f07836b7160a25F30FdFc",
+        "0x5b2aa00eC015590359E000766085F8fF67964433"
       ],
-      "submitTxHash": "0xcd2dca0a69a67e6e4810ca24226c9589756a84090d0bc5bbb2136d3f582aed35",
-      "approveAndExecuteTxHash": "0x3586cd1f1ce924ea77d90d47fa582d05e9e4419c6b116942ffcf7a6f3103a096",
+      "submitTxHash": "0xd9ab32ad92cd1c8bf1c05a5822bb910b65c501c510abd49f15a941eff4d6abb5",
+      "approveAndExecuteTxHash": "0xf024ca5763cce1b6d756d6a75238c6003057693dd249ab54f5e7ba55a0e10974",
       "stableDelta": "2256704775"
     }
   },
@@ -321,11 +449,11 @@
       ]
     },
     "thetaBuy": {
-      "project": "0x61d7FecBED6E34fbFB95BF0fB6E03D7Fe65657Bd",
-      "txHash": "0x5ba20301571b46f9b685979c6b2972944d980f3edf0efbf48f2715bd0fe00547",
+      "project": "0x5b2aa00eC015590359E000766085F8fF67964433",
+      "txHash": "0x7d576ca6e77979238425506b175355a55d8dd34479eda3d48670f67f6122ec85",
       "floorAllocationBps": "3482",
       "coreInvariants": {
-        "blockNumber": 11543015,
+        "blockNumber": 11596302,
         "totalSupply": "278751425471767931106607281",
         "floorPool": "297801194431",
         "totalPledgeDebt": "0",
@@ -339,11 +467,11 @@
       }
     },
     "pledgeNeutrality": {
-      "project": "0x61d7FecBED6E34fbFB95BF0fB6E03D7Fe65657Bd",
-      "pledgeTxHash": "0xecc7dd363fde2f220dee21cf8367ade401638834a9a7e61347ed8cf15269ac5d",
-      "fullUnpledgeTxHash": "0x52b5a96dfe1e152c4fbaf73e99850b34c39d1be41017c095cad603a2fbad707e",
+      "project": "0x5b2aa00eC015590359E000766085F8fF67964433",
+      "pledgeTxHash": "0x16cfbcd597b01445e42732c5cc1072089cf86e53bcab9107ef88e500c208be3f",
+      "fullUnpledgeTxHash": "0xd7fa343e6c753a078bbf2ac5fd5b4715dc59969454c9aabb9ece7a0a14d79439",
       "coreInvariants": {
-        "blockNumber": 11543017,
+        "blockNumber": 11596304,
         "totalSupply": "278801425471767931106607281",
         "floorPool": "297876543966",
         "totalPledgeDebt": "10680000",
@@ -356,7 +484,7 @@
         "i4FloorPoolWithinReserve": true
       },
       "fullUnpledgeCoreInvariants": {
-        "blockNumber": 11543020,
+        "blockNumber": 11596307,
         "totalSupply": "278801425471767931106607281",
         "floorPool": "297887223966",
         "totalPledgeDebt": "0",
@@ -370,10 +498,10 @@
       }
     },
     "sellReconciliation": {
-      "txHash": "0x1bfca1cc107e10cfa3814d9dbdc6c8f3b66abb624c2fb9c70ac62a0ff137ff97",
+      "txHash": "0x56fe43470590af6ec8bc19e625b413419c73562beb72ac346fdddeed3197333d",
       "event": null,
       "coreInvariants": {
-        "blockNumber": 11543032,
+        "blockNumber": 11596382,
         "totalSupply": "72725697191854788749731264",
         "floorPool": "74777298431",
         "totalPledgeDebt": "483847215",
@@ -390,9 +518,9 @@
       "callType": "eth_call",
       "transactionSent": false,
       "from": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
-      "to": "0x97582fA475D443D5aB3235CEE362506c131c46dd",
-      "blockNumber": 11542969,
-      "blockHash": "0xd14181fad92f77fc9b0302c20436e4ded9792fde0c567d9a25d9eb85b1bf0181",
+      "to": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+      "blockNumber": 11596257,
+      "blockHash": "0x3950a687e81ca585bdf43adb3f7efa2dfcffeee1b0c40f47987040e28ce2e1b2",
       "calldata": "0xa3c49e82265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d8540000000000000000000000000000000000000000000000000000000000007530000000000000000000000000000000000000000000000000000000000000c3500000000000000000000000000000000000000000000000000000000000030d40",
       "calldataHash": "0x6fe59a338663a53e128dda88bcc2290e16c5369811b48840bff481522e055f1e",
       "revertData": "0x82b42900",
@@ -408,9 +536,9 @@
       "callType": "eth_call",
       "transactionSent": false,
       "from": "0xb9020fFBb5AeA97483005Db9016A14DB5B255b8a",
-      "to": "0x97582fA475D443D5aB3235CEE362506c131c46dd",
-      "blockNumber": 11542969,
-      "blockHash": "0xd14181fad92f77fc9b0302c20436e4ded9792fde0c567d9a25d9eb85b1bf0181",
+      "to": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+      "blockNumber": 11596257,
+      "blockHash": "0x3950a687e81ca585bdf43adb3f7efa2dfcffeee1b0c40f47987040e28ce2e1b2",
       "calldata": "0x3d5ad431265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854000000000000000000000000000000000000000000000000000000000000177000000000000000000000000000000000000000000000000000000000000007d000000000000000000000000000000000000000000000000000000000000003e800000000000000000000000000000000000000000000000000000000000003e8",
       "calldataHash": "0xf497f73298ab283a3b4f7ef9ca9e2d8336c117bc59f559d6ede62dcbae10bbd5",
       "revertData": "0x82b42900",
@@ -425,9 +553,9 @@
     },
     "issuerCustomSplitAcceptance": {
       "symbol": "SXSN",
-      "project": "0x42E367BD0Ec6ace060d7C3ACC89CD7eb8794b03E",
-      "creationTxHash": "0x6955bc452799f4a5157a48947e7c2411d5dfe46782c71e5e2b9b76a5b522ad72",
-      "creationBlockNumber": 11542978,
+      "project": "0x9555226Cd06BA3E86211D1bDD4bB51249135f704",
+      "creationTxHash": "0x4edc66d7297d3d4e8eb357345f5a2442c6287c1e7e18fb4e7a5e29d886431a59",
+      "creationBlockNumber": 11596265,
       "requested": {
         "feeNodeBps": 1500,
         "feeIssuerBps": 1500,
@@ -468,11 +596,11 @@
       "callType": "eth_call",
       "transactionSent": false,
       "from": "0xbaa163BbE528F967BBc111902eEb0B4FA1F42c92",
-      "to": "0x97582fA475D443D5aB3235CEE362506c131c46dd",
-      "blockNumber": 11542969,
-      "blockHash": "0xd14181fad92f77fc9b0302c20436e4ded9792fde0c567d9a25d9eb85b1bf0181",
-      "calldata": "0xb64640a7000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000240265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d8540000000000000000000000000000000000000000000000000000000000000096000000000000000000000000000000000000000000000000000000000bebc20000000000000000000000000000000000000000000000000000000000000000960000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f4240000000000000000000000000000000000000000000000000000000000000064000000000000000000000000000000000000000000000000000000000000005dc00000000000000000000000000000000000000000000000000000000000007d000000000000000000000000000000000000000000000000000000000000003e80000000000000000000000000000000000000000000000000000000005f5e1000000000000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000006a899a20000000000000000000000000000000000000000000000000000000000000001d536565645820496e76616c69642053706c69742053756d2050726f6f6600000000000000000000000000000000000000000000000000000000000000000000055358425053000000000000000000000000000000000000000000000000000000",
-      "calldataHash": "0x5be8b27c690feb0c5fa0f2874159de3798f4c91e9858bf3f1d20f03bb9926439",
+      "to": "0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E",
+      "blockNumber": 11596257,
+      "blockHash": "0x3950a687e81ca585bdf43adb3f7efa2dfcffeee1b0c40f47987040e28ce2e1b2",
+      "calldata": "0xb64640a7000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000240265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d8540000000000000000000000000000000000000000000000000000000000000096000000000000000000000000000000000000000000000000000000000bebc20000000000000000000000000000000000000000000000000000000000000000960000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f4240000000000000000000000000000000000000000000000000000000000000064000000000000000000000000000000000000000000000000000000000000005dc00000000000000000000000000000000000000000000000000000000000007d000000000000000000000000000000000000000000000000000000000000003e80000000000000000000000000000000000000000000000000000000005f5e1000000000000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000006a93ada8000000000000000000000000000000000000000000000000000000000000001d536565645820496e76616c69642053706c69742053756d2050726f6f6600000000000000000000000000000000000000000000000000000000000000000000055358425053000000000000000000000000000000000000000000000000000000",
+      "calldataHash": "0x00d016b160c7649d33d002bf3dce2eac1a228440d39d20be93e5d79d263da956",
       "revertData": "0x35be3ac8",
       "expectedSelector": "0x35be3ac8",
       "scaleTier": "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854",
@@ -483,7 +611,7 @@
         "taxIssuerBps": 1000
       },
       "expectedTierVersion": 3,
-      "deadline": 1787402784
+      "deadline": 1788063144
     }
   },
   "graduationPermissions": {

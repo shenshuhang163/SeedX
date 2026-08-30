@@ -194,10 +194,36 @@ function verifyHandoffDirectory(root) {
   return deployment;
 }
 
-function run(command, args, cwd) {
+function verifyPackagedAbis(root) {
+  const contracts = [
+    [
+      "SeedXPlatform",
+      "artifacts/contracts/platform/SeedXPlatform.sol/SeedXPlatform.json"
+    ],
+    [
+      "SeedXProject",
+      "artifacts/contracts/project/SeedXProject.sol/SeedXProject.json"
+    ]
+  ];
+  for (const [contractName, artifactRelative] of contracts) {
+    const packaged = JSON.parse(
+      fs.readFileSync(path.join(root, "abi", `${contractName}.json`), "utf8")
+    );
+    const artifact = JSON.parse(
+      fs.readFileSync(path.join(root, artifactRelative), "utf8")
+    );
+    if (JSON.stringify(packaged) !== JSON.stringify(artifact.abi)) {
+      throw new Error(
+        `Packaged ${contractName} ABI does not match the freshly compiled artifact`
+      );
+    }
+  }
+}
+
+function run(command, args, cwd, envOverrides = {}) {
   execFileSync(command, args, {
     cwd,
-    env: process.env,
+    env: { ...process.env, ...envOverrides },
     stdio: "inherit"
   });
 }
@@ -230,8 +256,18 @@ function runFullValidation(root, includeChain) {
   run(process.execPath, [npmCliPath(), "test"], root);
   run(process.execPath, [npmCliPath(), "run", "build"], root);
   run(process.execPath, ["scripts/check-release.js"], root);
+  verifyPackagedAbis(root);
   if (includeChain) {
     run(process.execPath, [npmCliPath(), "run", "verify:sepolia"], root);
+    run(
+      process.execPath,
+      ["scripts/test-sepolia-caller-compatibility.js", "--verify-only"],
+      root,
+      {
+        HARDHAT_NETWORK: "sepolia",
+        CALLER_COMPATIBILITY_VERIFY_ONLY: "1"
+      }
+    );
   }
 }
 

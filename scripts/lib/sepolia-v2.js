@@ -5,9 +5,9 @@ const {
   STANDARD_SHOULDER_INTERVALS
 } = require("./curve");
 
-const RELEASE_DATE = "20260822";
+const RELEASE_DATE = "20260830";
 const PROTOCOL_PREFIX = `seedx_sepolia_${RELEASE_DATE}_`;
-const PROGRESS_VERSION = 9;
+const PROGRESS_VERSION = 10;
 const SCALE_TIER_NAME = "sepolia-uniswap-v4-production-v2";
 const CURVE_MODEL = "seedx-derived-endpoint-normalized-tanh-v2";
 const TOKEN_UNIT = 10n ** 18n;

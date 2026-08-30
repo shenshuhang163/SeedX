@@ -18,6 +18,22 @@ const {
 
 const SEPOLIA_CHAIN_ID = 11155111;
 const EXPECTED_HOOK_FLAGS = 0x2200n;
+const CALLER_COMPATIBILITY_ACTORS = Object.freeze([
+  "eip7702",
+  "eoa",
+  "contract"
+]);
+const CALLER_COMPATIBILITY_ACTIONS = Object.freeze({
+  createProject: Object.freeze({ event: "ProjectCreated", actorField: "issuer" }),
+  subscribeNode: Object.freeze({ event: "NodeSubscribed", actorField: "user" }),
+  buy: Object.freeze({ event: "Buy", actorField: "buyer" }),
+  sell: Object.freeze({ event: "Sell", actorField: "seller" }),
+  pledgeBuy: Object.freeze({ event: "PledgeCreated", actorField: "user" }),
+  lockNode: Object.freeze({ event: "NodeLocked", actorField: "user" })
+});
+const CALLER_COMPATIBILITY_TRANSACTION_COUNT =
+  CALLER_COMPATIBILITY_ACTORS.length *
+  Object.keys(CALLER_COMPATIBILITY_ACTIONS).length;
 const REQUIRED_CONTRACTS = Object.freeze([
   "usdGTest",
   "curveTableRegistry",
@@ -589,6 +605,337 @@ function sameAddress(left, right) {
   return getAddress(left) === getAddress(right);
 }
 
+function requireExactKeys(value, expectedKeys, label) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    fail(`${label} must be an object`);
+  }
+  const actual = Object.keys(value).sort();
+  const expected = [...expectedKeys].sort();
+  if (
+    actual.length !== expected.length ||
+    actual.some((key, index) => key !== expected[index])
+  ) {
+    fail(`${label} must contain exactly: ${expectedKeys.join(", ")}`);
+  }
+}
+
+function validateCallerCodeEvidence(code, actorType, actorAddress, label) {
+  if (!code || typeof code !== "object" || Array.isArray(code)) {
+    fail(`${label} must be an object`);
+  }
+  if (code.walletType !== actorType) {
+    fail(`${label}.walletType must equal ${actorType}`);
+  }
+  if (!sameAddress(normalizedAddress(code.address, `${label}.address`), actorAddress)) {
+    fail(`${label}.address does not match the actor`);
+  }
+  if (!Number.isInteger(Number(code.codeBytes)) || Number(code.codeBytes) < 0) {
+    fail(`${label}.codeBytes must be a non-negative integer`);
+  }
+  const codeBytes = Number(code.codeBytes);
+  requireHash(code.codeHash, `${label}.codeHash`);
+  requirePositive(code.blockNumber, `${label}.blockNumber`);
+  requireHash(code.blockHash, `${label}.blockHash`);
+
+  if (actorType === "eip7702") {
+    if (codeBytes !== 23) {
+      fail(`${label} EIP-7702 codeBytes must equal 23`);
+    }
+    if (String(code.delegationPrefix || "").toLowerCase() !== "0xef0100") {
+      fail(`${label} EIP-7702 delegationPrefix must equal 0xef0100`);
+    }
+    const delegateTarget = normalizedAddress(
+      code.delegateTarget,
+      `${label}.delegateTarget`
+    );
+    const delegationCode = `0xef0100${delegateTarget.slice(2).toLowerCase()}`;
+    if (String(code.codeHash).toLowerCase() !== ethers.keccak256(delegationCode)) {
+      fail(`${label}.codeHash does not match its EIP-7702 delegation designator`);
+    }
+  } else {
+    if (code.delegationPrefix !== null || code.delegateTarget !== null) {
+      fail(`${label} non-EIP-7702 code must not declare delegation metadata`);
+    }
+    if (actorType === "eoa") {
+      if (codeBytes !== 0) fail(`${label} EOA codeBytes must equal zero`);
+      if (String(code.codeHash).toLowerCase() !== ethers.keccak256("0x")) {
+        fail(`${label}.codeHash is not the empty EOA bytecode hash`);
+      }
+    } else if (codeBytes === 0) {
+      fail(`${label} contract codeBytes must be positive`);
+    }
+  }
+
+  return {
+    blockNumber: asBigInt(code.blockNumber, `${label}.blockNumber`),
+    blockHash: code.blockHash.toLowerCase(),
+    codeHash: code.codeHash.toLowerCase()
+  };
+}
+
+function validateCallerCompatibility(deployment) {
+  const evidence = deployment?.verification?.callerCompatibility;
+  const transactions = deployment?.transactions?.callerCompatibility;
+  const buildSourceHash = deployment?.build?.sourceBundleHash;
+  requireHash(buildSourceHash, "build.sourceBundleHash");
+  requireHash(
+    evidence?.sourceBundleHash,
+    "verification.callerCompatibility.sourceBundleHash"
+  );
+  if (
+    evidence.sourceBundleHash.toLowerCase() !== buildSourceHash.toLowerCase() ||
+    Number(evidence.schemaVersion) !== 1 ||
+    Number(evidence.chainId) !== SEPOLIA_CHAIN_ID ||
+    evidence.completed !== true
+  ) {
+    fail("Caller-compatibility provenance, schema, chain, or completion is invalid");
+  }
+  if (
+    Number.isNaN(Date.parse(evidence.startedAt || "")) ||
+    Number.isNaN(Date.parse(evidence.completedAt || "")) ||
+    Number.isNaN(Date.parse(evidence.lastVerifiedAt || ""))
+  ) {
+    fail("Caller-compatibility timestamps are invalid");
+  }
+  if (
+    Number(evidence.businessTransactionCount) !==
+      CALLER_COMPATIBILITY_TRANSACTION_COUNT ||
+    Number(evidence.verifiedReceiptCount) !==
+      CALLER_COMPATIBILITY_TRANSACTION_COUNT
+  ) {
+    fail("Caller compatibility must record exactly 18 verified business transactions");
+  }
+  const lastVerifiedBlockNumber = asBigInt(
+    evidence.lastVerifiedBlockNumber,
+    "verification.callerCompatibility.lastVerifiedBlockNumber"
+  );
+  if (lastVerifiedBlockNumber <= 0n) {
+    fail("verification.callerCompatibility.lastVerifiedBlockNumber must be positive");
+  }
+
+  requireExactKeys(
+    evidence.actors,
+    CALLER_COMPATIBILITY_ACTORS,
+    "verification.callerCompatibility.actors"
+  );
+  requireExactKeys(
+    transactions?.actors,
+    CALLER_COMPATIBILITY_ACTORS,
+    "transactions.callerCompatibility.actors"
+  );
+  requireExactKeys(
+    evidence.coverage,
+    Object.keys(CALLER_COMPATIBILITY_ACTIONS),
+    "verification.callerCompatibility.coverage"
+  );
+  for (const action of Object.keys(CALLER_COMPATIBILITY_ACTIONS)) {
+    const coverage = evidence.coverage[action];
+    if (
+      !Array.isArray(coverage) ||
+      coverage.length !== CALLER_COMPATIBILITY_ACTORS.length ||
+      new Set(coverage).size !== CALLER_COMPATIBILITY_ACTORS.length ||
+      CALLER_COMPATIBILITY_ACTORS.some((actorType) => !coverage.includes(actorType))
+    ) {
+      fail(`Caller-compatibility coverage for ${action} is incomplete`);
+    }
+  }
+
+  const platform = normalizedAddress(
+    deployment?.contracts?.seedXPlatform,
+    "contracts.seedXPlatform"
+  );
+  const actorAddresses = new Set();
+  const transactionHashes = new Set();
+  let greatestBusinessBlock = 0n;
+
+  for (const actorType of CALLER_COMPATIBILITY_ACTORS) {
+    const actor = evidence.actors[actorType];
+    const actorLabel = `verification.callerCompatibility.actors.${actorType}`;
+    if (actor?.walletType !== actorType) {
+      fail(`${actorLabel}.walletType must equal ${actorType}`);
+    }
+    const actorAddress = normalizedAddress(actor.address, `${actorLabel}.address`);
+    if (actorAddresses.has(actorAddress)) {
+      fail(`Caller-compatibility actor address is duplicated: ${actorAddress}`);
+    }
+    actorAddresses.add(actorAddress);
+
+    let controller = null;
+    if (actorType === "contract") {
+      controller = normalizedAddress(actor.controller, `${actorLabel}.controller`);
+    } else if (actor.controller !== null) {
+      fail(`${actorLabel}.controller must be null for a direct caller`);
+    }
+    const subscriptionProject = normalizedAddress(
+      actor.subscriptionProject,
+      `${actorLabel}.subscriptionProject`
+    );
+    const tradingProject = normalizedAddress(
+      actor.tradingProject,
+      `${actorLabel}.tradingProject`
+    );
+    const initialCode = validateCallerCodeEvidence(
+      actor.initialCode,
+      actorType,
+      actorAddress,
+      `${actorLabel}.initialCode`
+    );
+    const latestCode = validateCallerCodeEvidence(
+      actor.latestCode,
+      actorType,
+      actorAddress,
+      `${actorLabel}.latestCode`
+    );
+    if (
+      latestCode.codeHash !== initialCode.codeHash ||
+      latestCode.blockNumber !== lastVerifiedBlockNumber
+    ) {
+      fail(`${actorLabel} code identity or final verification block is inconsistent`);
+    }
+
+    requireExactKeys(
+      actor.actions,
+      Object.keys(CALLER_COMPATIBILITY_ACTIONS),
+      `${actorLabel}.actions`
+    );
+    for (const [action, expectedEvent] of Object.entries(
+      CALLER_COMPATIBILITY_ACTIONS
+    )) {
+      const actionLabel = `${actorLabel}.actions.${action}`;
+      const actionEvidence = actor.actions[action];
+      const transactionLabel = `transactions.callerCompatibility.actors.${actorType}.${action}`;
+      const transaction = transactions.actors[actorType]?.[action];
+      if (!actionEvidence || typeof actionEvidence !== "object") {
+        fail(`${actionLabel} is missing`);
+      }
+      if (actionEvidence.method !== action) {
+        fail(`${actionLabel}.method must equal ${action}`);
+      }
+      const businessTarget = normalizedAddress(
+        actionEvidence.businessTarget,
+        `${actionLabel}.businessTarget`
+      );
+      const expectedBusinessTarget =
+        action === "createProject"
+          ? platform
+          : action === "subscribeNode"
+            ? subscriptionProject
+            : tradingProject;
+      if (!sameAddress(businessTarget, expectedBusinessTarget)) {
+        fail(`${actionLabel}.businessTarget does not match the actor's recorded project`);
+      }
+      requireHash(actionEvidence.txHash, `${actionLabel}.txHash`);
+      requireHash(actionEvidence.blockHash, `${actionLabel}.blockHash`);
+      requirePositive(actionEvidence.blockNumber, `${actionLabel}.blockNumber`);
+      requirePositive(actionEvidence.gasUsed, `${actionLabel}.gasUsed`);
+      const transactionType = Number(actionEvidence.transactionType);
+      if (!Number.isInteger(transactionType) || transactionType < 0) {
+        fail(`${actionLabel}.transactionType must be a non-negative integer`);
+      }
+      const expectedOuterFrom = actorType === "contract" ? controller : actorAddress;
+      const expectedOuterTo = actorType === "contract" ? actorAddress : businessTarget;
+      const expectedCallMode =
+        actorType === "contract" ? "ContractCaller.callTarget" : "direct";
+      if (
+        actionEvidence.callMode !== expectedCallMode ||
+        !sameAddress(
+          normalizedAddress(actionEvidence.outerFrom, `${actionLabel}.outerFrom`),
+          expectedOuterFrom
+        ) ||
+        !sameAddress(
+          normalizedAddress(actionEvidence.outerTo, `${actionLabel}.outerTo`),
+          expectedOuterTo
+        )
+      ) {
+        fail(`${actionLabel} does not match the required outer-call model`);
+      }
+      if (
+        actionEvidence.event?.name !== expectedEvent.event ||
+        actionEvidence.event?.actorField !== expectedEvent.actorField ||
+        !sameAddress(
+          normalizedAddress(actionEvidence.event?.emitter, `${actionLabel}.event.emitter`),
+          businessTarget
+        ) ||
+        !sameAddress(
+          normalizedAddress(actionEvidence.event?.actor, `${actionLabel}.event.actor`),
+          actorAddress
+        ) ||
+        !actionEvidence.postState ||
+        typeof actionEvidence.postState !== "object" ||
+        Object.keys(actionEvidence.postState).length === 0
+      ) {
+        fail(`${actionLabel} event or post-state evidence is incomplete`);
+      }
+
+      const actionCode = validateCallerCodeEvidence(
+        actionEvidence.actorCode,
+        actorType,
+        actorAddress,
+        `${actionLabel}.actorCode`
+      );
+      const actionBlockNumber = asBigInt(
+        actionEvidence.blockNumber,
+        `${actionLabel}.blockNumber`
+      );
+      if (
+        actionCode.codeHash !== initialCode.codeHash ||
+        actionCode.blockNumber !== actionBlockNumber ||
+        actionCode.blockHash !== actionEvidence.blockHash.toLowerCase()
+      ) {
+        fail(`${actionLabel}.actorCode is not anchored to the business transaction block`);
+      }
+
+      const manifestBlockNumber = requireConfirmedTransaction(
+        transaction,
+        transactionLabel
+      );
+      if (
+        String(transaction.txHash).toLowerCase() !==
+          actionEvidence.txHash.toLowerCase() ||
+        manifestBlockNumber !== actionBlockNumber ||
+        asBigInt(transaction.gasUsed, `${transactionLabel}.gasUsed`) !==
+          asBigInt(actionEvidence.gasUsed, `${actionLabel}.gasUsed`) ||
+        transaction.actorType !== actorType ||
+        !sameAddress(
+          normalizedAddress(transaction.actorAddress, `${transactionLabel}.actorAddress`),
+          actorAddress
+        ) ||
+        !sameAddress(
+          normalizedAddress(transaction.businessTarget, `${transactionLabel}.businessTarget`),
+          businessTarget
+        ) ||
+        transaction.method !== action ||
+        !sameAddress(
+          normalizedAddress(transaction.outerFrom, `${transactionLabel}.outerFrom`),
+          expectedOuterFrom
+        ) ||
+        !sameAddress(
+          normalizedAddress(transaction.outerTo, `${transactionLabel}.outerTo`),
+          expectedOuterTo
+        ) ||
+        Number(transaction.transactionType) !== transactionType
+      ) {
+        fail(`${actionLabel} evidence does not match its confirmed transaction manifest`);
+      }
+      const transactionHash = actionEvidence.txHash.toLowerCase();
+      if (transactionHashes.has(transactionHash)) {
+        fail(`Caller-compatibility business transaction is duplicated: ${transactionHash}`);
+      }
+      transactionHashes.add(transactionHash);
+      if (actionBlockNumber > greatestBusinessBlock) {
+        greatestBusinessBlock = actionBlockNumber;
+      }
+    }
+  }
+
+  if (
+    transactionHashes.size !== CALLER_COMPATIBILITY_TRANSACTION_COUNT ||
+    greatestBusinessBlock > lastVerifiedBlockNumber
+  ) {
+    fail("Caller compatibility does not contain 18 unique finalized business transactions");
+  }
+}
+
 function containsSecretField(value) {
   if (Array.isArray(value)) return value.some(containsSecretField);
   if (!value || typeof value !== "object") return false;
@@ -730,6 +1077,7 @@ function validateDeploymentRecord(deployment, options = {}) {
     deployment.status?.curveV2AcceptanceVerified !== true ||
     deployment.status?.economicPolicyVerified !== true ||
     deployment.status?.distributionPolicyVerified !== true ||
+    deployment.status?.callerCompatibilityVerified !== true ||
     deployment.status?.graduationVerified !== true ||
     deployment.status?.graduationTestedAgainstOfficialUniswapV4 !== true
   ) {
@@ -738,6 +1086,7 @@ function validateDeploymentRecord(deployment, options = {}) {
   if (deployment.graduationProgress?.completed !== true) {
     fail("Sepolia graduation checkpoint is not complete");
   }
+  validateCallerCompatibility(deployment);
   if (containsSecretField(deployment)) {
     fail("deployments/sepolia.json must not contain private keys or mnemonics");
   }
@@ -1407,6 +1756,7 @@ module.exports = {
   SEPOLIA_CHAIN_ID,
   containsSecretField,
   sameAddress,
+  validateCallerCompatibility,
   validateDeploymentRecord,
   validateEconomicPolicy,
   validatePublicAccounts,

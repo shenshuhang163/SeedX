@@ -57,6 +57,61 @@ async function requireCode(label, address) {
   return ethers.keccak256(code);
 }
 
+function linkedRuntime(artifact, libraries) {
+  const bytes = artifact.deployedBytecode.slice(2).split("");
+  for (const [source, names] of Object.entries(artifact.deployedLinkReferences)) {
+    for (const [name, references] of Object.entries(names)) {
+      const address = libraries[`${source}:${name}`] || libraries[name];
+      if (!address) fail(`Missing linked library ${source}:${name}`);
+      const value = address.toLowerCase().replace(/^0x/, "");
+      for (const reference of references) {
+        bytes.splice(reference.start * 2, reference.length * 2, ...value);
+      }
+    }
+  }
+  return `0x${bytes.join("")}`;
+}
+
+function maskRuntime(runtime, ranges) {
+  const bytes = runtime.slice(2).match(/.{2}/g);
+  for (const { start, length } of ranges) {
+    for (let index = start; index < start + length; index++) bytes[index] = "00";
+  }
+  return `0x${bytes.join("")}`;
+}
+
+async function immutableRanges(artifact) {
+  const buildInfo = await hre.artifacts.getBuildInfo(
+    `${artifact.sourceName}:${artifact.contractName}`
+  );
+  if (!buildInfo) fail(`Missing build info for ${artifact.contractName}`);
+  const references =
+    buildInfo.output.contracts[artifact.sourceName][artifact.contractName].evm
+      .deployedBytecode.immutableReferences;
+  return Object.values(references || {}).flat();
+}
+
+async function verifyRuntime(label, address, artifactName, libraries = {}) {
+  const artifact = await hre.artifacts.readArtifact(artifactName);
+  const expected = linkedRuntime(artifact, libraries);
+  const actual = await ethers.provider.getCode(address);
+  const ranges = await immutableRanges(artifact);
+  if (actual === "0x") fail(`${label} has no deployed code`);
+  if (actual.length !== expected.length) fail(`${label} runtime length mismatch`);
+  const expectedComparable = maskRuntime(expected, ranges);
+  const actualComparable = maskRuntime(actual, ranges);
+  if (actualComparable.toLowerCase() !== expectedComparable.toLowerCase()) {
+    fail(`${label} runtime bytecode mismatch`);
+  }
+  return {
+    address,
+    runtimeBytes: (actual.length - 2) / 2,
+    immutableSlotsMasked: ranges.length,
+    codeHash: ethers.keccak256(actual),
+    comparableHash: ethers.keccak256(actualComparable)
+  };
+}
+
 function poolIdFor(poolKey) {
   const encoded = ethers.AbiCoder.defaultAbiCoder().encode(
     ["tuple(address currency0,address currency1,uint24 fee,int24 tickSpacing,address hooks)"],
@@ -268,6 +323,19 @@ async function main() {
   for (const [label, address] of Object.entries(deployment.contracts)) {
     actualCodeHashes[label] = await requireCode(label, address);
   }
+  const projectRuntimeChecks = {
+    seedXProjectRules: await verifyRuntime(
+      "seedXProjectRules",
+      deployment.contracts.seedXProjectRules,
+      "SeedXProjectRules"
+    ),
+    seedXProjectImplementation: await verifyRuntime(
+      "seedXProjectImplementation",
+      deployment.contracts.seedXProjectImplementation,
+      "SeedXProject",
+      { SeedXProjectRules: deployment.contracts.seedXProjectRules }
+    )
+  };
   const actualOfficialCodeHashes = {};
   for (const [label, expectedAddress] of Object.entries(OFFICIAL_UNISWAP_V4)) {
     if (!sameAddress(deployment.officialUniswapV4[label], expectedAddress)) {
@@ -1011,6 +1079,18 @@ async function main() {
       dottedPath
     );
   }
+  for (const [dottedPath, expectedAddress] of [
+    ["transactions.deployments.seedXProjectRules", deployment.contracts.seedXProjectRules],
+    [
+      "transactions.deployments.seedXProjectImplementation",
+      deployment.contracts.seedXProjectImplementation
+    ]
+  ]) {
+    const deployedAddress = criticalReceipts[dottedPath].contractAddress;
+    if (!deployedAddress || !sameAddress(deployedAddress, expectedAddress)) {
+      fail(`${dottedPath} deployed address does not match the manifest`);
+    }
+  }
   const projectCreationEvidence = [
     ["transactions.createNodeSaleProject.creation", "SXSN", nodeSale.target],
     ["transactions.createGraduationProject.creation", "SXSG", graduated.target],
@@ -1613,6 +1693,7 @@ async function main() {
         sourceBundleHash,
         protocolVersion: deployment.protocolVersion,
         contracts: deployment.contracts,
+        projectRuntimeChecks,
         officialUniswapV4: deployment.officialUniswapV4,
         actualOfficialCodeHashes,
         criticalTransactionsVerified: criticalTransactions.length,

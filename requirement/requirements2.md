@@ -1,6 +1,6 @@
 # Requirements Document
 
-> Revenue-distribution revision: **2026-08-22 VERIFIED LIVE**. 前后端应使用 Ethereum Sepolia protocol `seedx_sepolia_20260822_b833ddc6`、起始区块 `11542947`、source bundle `0xb833ddc6cfc296fd432d2e4998a13720fdc31f579a6cf07e115fd5633b07fb44`、curve commitments `paramsHash=0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a` / `pointsHash=0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62` 对应的 manifest、integration config 与 ABI；manifest-backed verifier 已验证 54 笔关键交易回执。
+> Caller-neutral revision: **2026-08-30 VERIFIED LIVE**. 前后端应使用 Ethereum Sepolia protocol `seedx_sepolia_20260830_ba689b51`、起始区块 `11596234`、source bundle `0xba689b51bb3ba62733b01c8a1c84012f810da325d42b822709e5b681b35754b7`、curve commitments `paramsHash=0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a` / `pointsHash=0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62` 对应的 manifest、integration config 与 ABI。三类 actor、六个入口的 18 笔业务交易已链上验证；合约层兼容不等于当前 SeedX 应用已支持 Safe，具体边界见 `docs/SeedX_Caller_Neutral_Contract_Release_20260830.md`。
 
 ## Introduction
 

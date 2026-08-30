@@ -1,26 +1,26 @@
-# SeedX Curve V2 Ethereum Sepolia 对接说明（VERIFIED LIVE）
+# SeedX Caller-Neutral Curve V2 Ethereum Sepolia 对接说明（VERIFIED LIVE）
 
-> 当前状态：**VERIFIED LIVE / ETHEREUM SEPOLIA**。权威数据源为 `deployments/sepolia.json` 和由它生成的 `config/sepolia-integration.json`；protocol version `seedx_sepolia_20260822_b833ddc6`。
+> 当前状态：**VERIFIED LIVE / ETHEREUM SEPOLIA**。权威数据源为 `deployments/sepolia.json` 和由它生成的 `config/sepolia-integration.json`；protocol version `seedx_sepolia_20260830_ba689b51`。
 
-权威业务与 ABI 说明：[`SeedX_Curve_V2_Contract_Handoff_20260821.md`](SeedX_Curve_V2_Contract_Handoff_20260821.md)。
+权威合约与集成说明：[`SeedX_Caller_Neutral_Contract_Release_20260830.md`](SeedX_Caller_Neutral_Contract_Release_20260830.md)。
 
 ## 1. 已验证 manifest
 
 | 配置 | 对接值 |
 | --- | --- |
 | chainId | `11155111` |
-| protocolVersion | `seedx_sepolia_20260822_b833ddc6` |
-| sourceBundleHash | `0xb833ddc6cfc296fd432d2e4998a13720fdc31f579a6cf07e115fd5633b07fb44` |
-| deploymentStartBlock | `11542947` |
-| USDGTest / decimals | `0x657C6BDb1490A8dC539b2fE84654D3909349C5fb` / `6` |
-| CurveTableRegistry | `0xFC77777992194FCDD6451b5FA86768F996F7F32E` |
-| CurveTable | `0x620770Db8337a4c1C28207a34B2D7b1B5B9ABfF7` |
-| SeedXProjectRules | `0xBbB006Fd612123462C5FcA23332Fa4aA86E859DE` |
-| SeedXProject implementation | `0xEd433736C100885B17190ee8f05D688881e676cD` |
-| PlatformMultisig | `0x2D3CB06C1F2eaEE4DA392c5556B24a14aC369EfD` |
-| SeedXPlatform | `0x97582fA475D443D5aB3235CEE362506c131c46dd` |
-| Graduation adapter | `0xc2576A8f90EF9beD3F5D799Af352dCB6682d493E` |
-| Uniswap V4 hook | `0x0329be267e9Cda55E98Bf693A2A6689ab6eb6200` |
+| protocolVersion | `seedx_sepolia_20260830_ba689b51` |
+| sourceBundleHash | `0xba689b51bb3ba62733b01c8a1c84012f810da325d42b822709e5b681b35754b7` |
+| deploymentStartBlock | `11596234` |
+| USDGTest / decimals | `0xCC1BfB530bAD08Efd64EA7ccC12C44580D2090A9` / `6` |
+| CurveTableRegistry | `0x0AaCE833Af34453F2cF791e765b6DD2FB5d1A3fA` |
+| CurveTable | `0xe99f3BB3918b85220e340A798AF1fe2Bc0B79F95` |
+| SeedXProjectRules | `0x308CAf5a29c9064C7838F18D4Ffbf40Dd44653De` |
+| SeedXProject implementation | `0x4E09C1141D2fC7C217778Ea68bBc025c1Bc62907` |
+| PlatformMultisig | `0xEaF4aa2f3471A09D0d2Dc0C68f408D5e8df1c236` |
+| SeedXPlatform | `0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E` |
+| Graduation adapter | `0xe566A403dA1baeaeE1e478627c1F99334136F17e` |
+| Uniswap V4 hook | `0xAa161c3a3Dba4637Be9f5B416F5B28B792B1e200` |
 | Official V4 PoolManager | `0xE03A1074c86CFeDd5C142C4F04F1a1536e203543` |
 | Official V4 PositionManager | `0x429ba70129df741B2Ca2a85BC3A2a3328e5c09b4` |
 | Permit2 | `0x000000000022D473030F116dDEE9F6B43aC78BA3` |
@@ -29,12 +29,19 @@
 | Quoter | `0x61b3f2011a92d183c7dbadbda940a7555ccf9227` |
 | curve paramsHash | `0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a` |
 | curve pointsHash | `0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62` |
-| SXSN node-sale Project | `0x42E367BD0Ec6ace060d7C3ACC89CD7eb8794b03E` |
-| SXSG graduated Project | `0x124F5154c8428428777498A97404cC2DCC3B814c` |
-| SXSR revenue Project | `0x61d7FecBED6E34fbFB95BF0fB6E03D7Fe65657Bd` |
+| SXSN node-sale Project | `0x9555226Cd06BA3E86211D1bDD4bB51249135f704` |
+| SXSG graduated Project | `0xB26a85565d490A3ec07f07836b7160a25F30FdFc` |
+| SXSR revenue Project | `0x5b2aa00eC015590359E000766085F8fF67964433` |
+| SXSG poolId / protocol NFT tokenId | `0x93d8c72b7df3e76f4b4e86327359e8e7caeed8e4105b69ab70a63cab82f91186` / `38607` |
 | Tier version | `3` (`scale=1`, `economic=2`, `distribution=3`) |
 
-前后端必须同时使用此 manifest、由它生成的 integration config 和同一交付包内 ABI，不得混用其他部署的地址或类型绑定。索引器从区块 `11542947` 启动。
+前后端必须同时使用此 manifest、由它生成的 integration config 和同一交付包内 ABI，不得混用其他部署的地址或类型绑定。索引器从区块 `11596234` 启动。
+
+### 1.1 Caller-neutral 边界
+
+链上已用普通 EOA `0x2916b0d1be1f9256120B06CBF47f0E81eA310C51`、EIP-7702 UserC `0x2CF4E1a34c560E29158c654bEFb1F8D28E71529F` 和部署合约 `0x1faE09B847E18B7B032Bb5ED63EDD980b12F9492`，分别完成 `createProject`、`subscribeNode`、`buy`、`sell`、`pledgeBuy`、`lockNode`，共 18 笔已确认业务交易。协议身份、资产、节点与记账均以精确 `msg.sender` 为准。
+
+本次前端和后端代码未修改，以上证据不宣称 SeedX 应用已支持 Safe。现有应用中的 EOA-only、`eth_getCode` 或 `contract_wallet_not_allowed` 预检必须按 caller-neutral handoff 调整，才能让 MetaMask EIP-7702 路径使用新合约；Safe/普通合约的连接、提案执行和 ERC-1271 链下签名仍是独立应用层适配。旧 Platform/Project 地址继续保持旧行为，不得与本 manifest 混用。
 
 ## 2. Curve V2 显示与报价
 
@@ -182,7 +189,7 @@ sell 后可能因 CurveTable 分段方向舍入或 ratchet price tick 余数产�
 - Project：`FloorRatchet`、`FloorRatchetSkipped`、`RatchetThresholdUpdated`、`FloorPoolReconciled`、`FeePolicyUpdated`、`ProposalExecuted`、`LPFeeDistributed`；
 - Curve/Registry：finalization/registration commitments，以最终 ABI 为准。
 
-索引器从 manifest 的 `deploymentStartBlock=11542947` 起同步，不合并上一版 Project 事件。
+索引器从 manifest 的 `deploymentStartBlock=11596234` 起同步，不合并上一版 Project 事件。
 
 ## 11. VERIFIED LIVE 验收结果
 
@@ -196,6 +203,6 @@ sell 后可能因 CurveTable 分段方向舍入或 ratchet price tick 余数产�
 6. 本 source bundle 的合约测试验证 param 4-9、1-3 拒绝、目标/派生 node 双重 20% 边界；10-12 原行为保持。
 7. SXSG 默认 LP 50/25/25、真实 AMM 双向 swap、第三方 LP add/remove、collect/distribute 和节点领取通过；协议 NFT 锁定、迁移后债务/临时 allowance 清零。
 8. PlatformMultisig 对 SXSG/SXSR 一次聚合领取 2 项平台手续费，成功 2、失败 0，实际到账 `2,256,704,775` 个稳定币最小单位。
-9. 使用本 source bundle 内的 `npm run verify:sepolia` 独立校验 manifest、source/runtime/curve hash、历史回执/事件和最终状态；54 笔关键交易回执全部通过。
+9. 使用本 source bundle 内的 `npm run verify:sepolia` 独立校验 manifest、source/runtime/curve hash、回执/事件和最终状态；caller-compatibility 记录另对三类 actor、六个入口的 18 笔业务回执逐笔复核通过。
 
 manifest 已记录 `liveAcceptanceVerified=true`、`curveV2AcceptanceVerified=true`、`economicPolicyVerified=true`、`distributionPolicyVerified=true`、`graduationVerified=true`、`graduationTestedAgainstOfficialUniswapV4=true`。`testOnlyShortGraduationTiming=true` 仅代表测试网加速配置，前后端不得解释为生产时间参数。

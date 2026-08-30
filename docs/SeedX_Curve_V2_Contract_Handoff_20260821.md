@@ -1,10 +1,8 @@
-# SeedX Curve V2 合约交接说明（VERIFIED LIVE）
+# SeedX Curve V2 合约交接说明（2026-08-22 历史证据）
 
-> 状态：**VERIFIED LIVE / ETHEREUM SEPOLIA**
-> 日期：2026-08-22
-> 适用范围：Curve V2 合约源码、Tier 四向分配策略、Project 分配治理与前后端对接。
-> 权威 manifest：`deployments/sepolia.json`；protocol version：`seedx_sepolia_20260822_b833ddc6`；deployment start block：`11542947`。
-> source bundle hash：`0xb833ddc6cfc296fd432d2e4998a13720fdc31f579a6cf07e115fd5633b07fb44`。
+> **历史版本警告**：本文保留 `seedx_sepolia_20260822_b833ddc6`、起始区块 `11542947` 和 source bundle `0xb833ddc6cfc296fd432d2e4998a13720fdc31f579a6cf07e115fd5633b07fb44` 的 Curve V2 发布证据，不再是当前地址或集成入口。
+>
+> 当前权威发布为 [`SeedX_Caller_Neutral_Contract_Release_20260830.md`](SeedX_Caller_Neutral_Contract_Release_20260830.md) 与 [`deployments/sepolia.json`](../deployments/sepolia.json)：protocol `seedx_sepolia_20260830_ba689b51`，起始区块 `11596234`，source bundle `0xba689b51bb3ba62733b01c8a1c84012f810da325d42b822709e5b681b35754b7`。以下旧地址、54 笔回执统计及对接结论仅用于历史审计。
 
 ## 1. 最终业务口径
 
