@@ -146,6 +146,7 @@ contract SeedXProject is SeedXERC20 {
     mapping(uint256 => uint64) public proposalSnapshotNodeEpoch;
     bytes32 private _curveCodeHash;
     bytes32 private _graduationAdapterCodeHash;
+    uint256 private _nodeSubscriptionStatus;
 
     event NodeSubscribed(address indexed user, uint256 nodes, uint256 usdtAmount, uint256 tokenAmount, uint256 altTokenAmount);
     event TradingStarted(uint256 floorPrice, uint256 nodeSupply, uint256 floorPool, uint256 reserveCash);
@@ -208,9 +209,11 @@ contract SeedXProject is SeedXERC20 {
     error StableTransferMismatch();
     error Unauthorized();
 
-    modifier onlyEOA() {
-        if (msg.sender.code.length != 0 || msg.sender != tx.origin) revert InvalidConfig();
+    modifier nonReentrantNodeSubscription() {
+        if (_nodeSubscriptionStatus == 2) revert InvalidConfig();
+        _nodeSubscriptionStatus = 2;
         _;
+        _nodeSubscriptionStatus = 1;
     }
 
     function initialize(SeedXProjectRules.ProjectConfig memory config) external {
@@ -259,7 +262,7 @@ contract SeedXProject is SeedXERC20 {
         projectState = ProjectState.NodeSale;
     }
 
-    function subscribeNode(uint256 amount) external onlyEOA {
+    function subscribeNode(uint256 amount) external nonReentrantNodeSubscription {
         if (projectState != ProjectState.NodeSale) revert InvalidState();
         if (block.timestamp > nodeSaleDeadline) revert NodeSaleEnded();
         if (amount == 0 || amount > 100) revert InvalidNodeAmount();
@@ -328,7 +331,7 @@ contract SeedXProject is SeedXERC20 {
         emit RefundClaimed(msg.sender, usdtAmount, 0);
     }
 
-    function buy(uint256 cashIn, uint256 minTokenOut) external onlyEOA {
+    function buy(uint256 cashIn, uint256 minTokenOut) external {
         if (projectState != ProjectState.Trading) revert InvalidState();
         if (cashIn < minSingleBuy) revert InvalidTradeAmount();
 
@@ -361,7 +364,7 @@ contract SeedXProject is SeedXERC20 {
         _checkCoreInvariant();
     }
 
-    function sell(uint256 tokenIn, uint256 minCashOut) external onlyEOA {
+    function sell(uint256 tokenIn, uint256 minCashOut) external {
         if (projectState != ProjectState.Trading) revert InvalidState();
         if (tokenIn == 0 || tokenIn > balanceOf(msg.sender)) revert InvalidTradeAmount();
         uint256 supplyBefore = totalSupply();
@@ -438,7 +441,7 @@ contract SeedXProject is SeedXERC20 {
         }
     }
 
-    function pledgeBuy(uint256 pledgeToken, uint256 buyToken, uint256 maxUserPay) external onlyEOA {
+    function pledgeBuy(uint256 pledgeToken, uint256 buyToken, uint256 maxUserPay) external {
         if (projectState != ProjectState.Trading) revert InvalidState();
         if (pledgeToken == 0 || buyToken == 0 || pledgeToken > balanceOf(msg.sender) || pledgeToken > buyToken) {
             revert InvalidPledgeAmount();
@@ -587,7 +590,7 @@ contract SeedXProject is SeedXERC20 {
         );
     }
 
-    function lockNode(uint256 amount) external onlyEOA {
+    function lockNode(uint256 amount) external {
         if (projectState != ProjectState.Trading && projectState != ProjectState.Graduated) revert InvalidState();
         if (amount < nodeTokenUnit) revert NodeAmountTooSmall();
         if (

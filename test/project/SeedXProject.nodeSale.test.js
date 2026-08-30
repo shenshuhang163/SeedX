@@ -92,6 +92,113 @@ describe("SeedXProject node sale", function () {
     await expect(project.connect(alice).subscribeNode(1)).to.be.revertedWithCustomError(project, "PerAddressNodeLimit");
   });
 
+  it("allows two sequential contract subscriptions in one outer transaction", async function () {
+    const { project, usdt, alt } = await deployFixture({ maxNodesPerAddress: 150 });
+    const Caller = await ethers.getContractFactory("ContractCaller");
+    const caller = await Caller.deploy();
+    const callerAddress = await caller.getAddress();
+    const projectAddress = await project.getAddress();
+
+    await usdt.mint(callerAddress, units("1000"));
+    await alt.mint(callerAddress, units("100"));
+    await caller.callTarget(
+      await usdt.getAddress(),
+      usdt.interface.encodeFunctionData("approve", [projectAddress, ethers.MaxUint256])
+    );
+    await caller.callTarget(
+      await alt.getAddress(),
+      alt.interface.encodeFunctionData("approve", [projectAddress, ethers.MaxUint256])
+    );
+
+    const subscribeOne = project.interface.encodeFunctionData("subscribeNode", [1]);
+    await expect(caller.callTargetTwice(projectAddress, subscribeOne, subscribeOne))
+      .to.emit(project, "NodeSubscribed");
+
+    expect(await project.nodeSold()).to.equal(2n);
+    expect(await project.nodeSoldBy(callerAddress)).to.equal(2n);
+    expect(await project.altTokenLocked(callerAddress)).to.equal(units("20"));
+  });
+
+  it("does not retain the subscription lock after an outer-call revert", async function () {
+    const { project, usdt, alice } = await deployFixture();
+    const projectAddress = await project.getAddress();
+
+    await usdt.connect(alice).approve(projectAddress, 0);
+    await expect(project.connect(alice).subscribeNode(1)).to.be.reverted;
+
+    await usdt.connect(alice).approve(projectAddress, ethers.MaxUint256);
+    await expect(project.connect(alice).subscribeNode(1)).to.emit(project, "NodeSubscribed");
+    expect(await project.nodeSoldBy(alice.address)).to.equal(1n);
+  });
+
+  it("prevents a reentrant Alt Token from overselling the final node", async function () {
+    const ReentrantAlt = await ethers.getContractFactory("MockReentrantAltToken");
+    const alt = await ReentrantAlt.deploy();
+    const { project, usdt, alice, config } = await deployFixture({
+      altTokenContract: alt,
+      nodeCount: 100,
+      nodePrice: units("300"),
+      maxNodesPerAddress: 100
+    });
+    const Caller = await ethers.getContractFactory("ContractCaller");
+    const caller = await Caller.deploy();
+    const callerAddress = await caller.getAddress();
+    const projectAddress = await project.getAddress();
+    const altAddress = await alt.getAddress();
+
+    await project.connect(alice).subscribeNode(99);
+    await usdt.mint(callerAddress, units("1000"));
+    await alt.mint(callerAddress, units("100"));
+    await caller.callTarget(
+      await usdt.getAddress(),
+      usdt.interface.encodeFunctionData("approve", [projectAddress, ethers.MaxUint256])
+    );
+    await caller.callTarget(
+      altAddress,
+      alt.interface.encodeFunctionData("approve", [projectAddress, ethers.MaxUint256])
+    );
+    await usdt.mint(altAddress, units("1000"));
+    await alt.mint(altAddress, units("100"));
+    await alt.approveExternal(await usdt.getAddress(), projectAddress, ethers.MaxUint256);
+    await alt.approveSelf(projectAddress, ethers.MaxUint256);
+    await alt.configureCallback(
+      projectAddress,
+      project.interface.encodeFunctionData("subscribeNode", [1]),
+      true
+    );
+
+    const transaction = await caller.callTarget(
+      projectAddress,
+      project.interface.encodeFunctionData("subscribeNode", [1])
+    );
+    await expect(transaction)
+      .to.emit(project, "NodeSubscribed")
+      .withArgs(callerAddress, 1, config.nodePrice, units("300000"), units("10"))
+      .and.to.emit(project, "TradingStarted");
+    const receipt = await transaction.wait();
+    const tradingStartedEvents = receipt.logs.filter((log) => {
+      try {
+        return project.interface.parseLog(log)?.name === "TradingStarted";
+      } catch {
+        return false;
+      }
+    });
+
+    expect(await alt.callbackAttempted()).to.equal(true);
+    expect(await alt.callbackSucceeded()).to.equal(false);
+    expect(await alt.callbackError()).to.equal(project.interface.getError("InvalidConfig").selector);
+    expect(tradingStartedEvents).to.have.length(1);
+    expect(await project.nodeSold()).to.equal(100n);
+    expect(await project.nodeSoldBy(alice.address)).to.equal(99n);
+    expect(await project.nodeSoldBy(callerAddress)).to.equal(1n);
+    expect(await project.nodeSoldBy(altAddress)).to.equal(0n);
+    expect(await project.altTokenLocked(callerAddress)).to.equal(units("10"));
+    expect(await alt.balanceOf(projectAddress)).to.equal(units("1000"));
+    expect(await usdt.balanceOf(projectAddress)).to.equal(units("30000"));
+    expect(await project.supplyNode()).to.equal(units("30000000"));
+    expect(await project.projectState()).to.equal(2n);
+  });
+
   it("finalizes automatically when nodes sell out", async function () {
     const { project, alice, config } = await deployFixture({ altToken: false, maxNodesPerAddress: 150 });
 

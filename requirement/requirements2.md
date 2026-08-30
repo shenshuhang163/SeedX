@@ -24,7 +24,7 @@
 - **Referrer**：推荐人。被推荐用户每获得 1 积分，推荐人额外获得 0.1 积分（10% 单层返佣，无多级返佣）。
 - **Points**：积分，链下记账，无链上代币形态。普通买入按 `(USDC_in − fee) × 该项目 Scale_Tier 对应的积分倍率` 发放给 buyer；质押加仓按 `(user_pay − 加仓手续费) × 该项目 Scale_Tier 对应的积分倍率` 发放给 buyer。积分倍率由平台后端配置表维护（每个 Scale_Tier 对应一个倍率值），运营可随时调整。MVP 不设积分兑换路径，作为未来平台 Token 转换的种子记账。
 - **Session_Token**：用户登录会话凭证。用户用钱包签名 EIP-4361（SIWE）消息后，平台发放 session token，有效期持续到用户主动断开钱包或注销。
-- **Project_Status_Feed**：消息中心呈现的项目状态动态时间线，所有消息均为公开广播（不针对个人）。涵盖：项目状态变化（node_sale → trading → graduating → graduated / launch_failed）、治理公告（提案创建、投票通过、Timelock 期满、提案执行）、毕业公告、项目方公告（由该项目的 issuer EOA 通过链下 API 发布）、平台公告（由 Platform_Multisig 通过链下 API 发布）。
+- **Project_Status_Feed**：消息中心呈现的项目状态动态时间线，所有消息均为公开广播（不针对个人）。涵盖：项目状态变化（node_sale → trading → graduating → graduated / launch_failed）、治理公告（提案创建、投票通过、Timelock 期满、提案执行）、毕业公告、项目方公告（由该项目的 issuer 地址通过链下 API 发布；本次应用层仅覆盖普通 EOA/EIP-7702 的 ECDSA 签名，合约 issuer 需后续 ERC-1271 适配）、平台公告（由 Platform_Multisig 通过链下 API 发布）。
 
 ---
 
@@ -51,7 +51,7 @@
 #### Acceptance Criteria
 
 1. WHEN 用户填写项目创建页面，THE Platform SHALL 展示只读 `tierEconomicPolicy(scaleTier)` 与 `tierDistributionPolicy(scaleTier)`；未显式配置时分别为 3%/5%/20% 和 `floor/node/issuer/platform=6000/2000/1000/1000`。创建者不得编辑 fee/tax 的 floor 与 platform 初值，但 SHALL 可分别编辑 fee 与 tax 的 node/issuer 组合；每组必须合计 `3000 bps`，传 `0/0` 则使用当前 Tier 默认 node/issuer。fee 组合还必须通过毕业 LP 安全预检（归一化 creator+platform 至少 10%）；tax 组合只校验 3000 合计。附带锁仓 `alt_token_address/alt_token_per_node`、节点参数与风险预览继续保留。
-2. WHEN 用户提交创建请求，THE Platform SHALL 校验：(a) 用户钱包余额 ≥ 100 USDC + Gas 费用；(b) Token 符号在全平台未被任何已创建且未废弃的项目占用；(c) `msg.sender` 必须为 EOA（普通钱包地址，code.length == 0）。
+2. WHEN 用户提交创建请求，THE Platform SHALL 校验：(a) 调用地址可支付 100 USDC，交易执行者可支付 Gas 费用；(b) Token 符号在全平台未被任何已创建且未废弃的项目占用。合约层 SHALL 不依据 `msg.sender` 的代码长度、`tx.origin` 或账户类型拒绝创建。
 3. IF 创建请求任一校验失败，THEN THE Platform SHALL 拒绝提交并返回指示具体失败原因的错误，且不部署任何合约、不扣除任何 USDC。
 4. WHEN 创建请求通过校验，THE Platform SHALL 发起一笔原子交易：(a) 从用户钱包转 100 USDC 到 Platform_Multisig；(b) 调用 Token 模板的 `createProject()` 接口（该接口内部部署 Token 项目合约实例并将 issuer 地址永久固化为 `msg.sender`，参见 token-template Requirement 1）；(c) 触发 Token 项目合约进入 `node_sale` 状态。
 5. IF 上述原子交易任一子步骤失败，THEN THE Platform SHALL 全额回滚交易（USDC 不扣除、合约不部署），并返回指示具体失败子步骤的错误。
@@ -99,7 +99,7 @@
 1. WHEN 用户登录后访问消息中心，THE Platform SHALL 按时间倒序展示所有公开消息，包括：项目状态变化（node_sale 开始 / 节点预售 finalize / launch_failed / trading 开始 / graduating 开始 / graduated 完成）、治理公告（提案创建、投票期开始、投票结果、Timelock 倒计时开始、提案执行）、毕业公告、项目方公告、平台公告。
 2. WHEN 任一 Token 项目合约触发上述链上事件，THE Platform SHALL 在 60 秒内将对应消息推送至 `Project_Status_Feed`，消息至少包含：消息类型、关联项目地址、关联 Token 符号、触发时间戳、相关链上交易哈希。
 3. THE Platform SHALL 不针对单个用户发送任何个人化消息（无收件箱概念）；消息中心是公开的"动态时间线"，所有用户看到的内容相同。
-4. WHEN Issuer 通过平台后端 API 发布项目方公告，THE Platform SHALL 校验调用方签名是该项目的 issuer 地址（EOA 签名验证）后将公告推送至 `Project_Status_Feed`，公告内容包含：标题、正文、关联项目地址。
+4. WHEN Issuer 通过平台后端 API 发布项目方公告，THE Platform SHALL 校验调用方签名代表该项目的 issuer 地址后将公告推送至 `Project_Status_Feed`，公告内容包含：标题、正文、关联项目地址。本次应用层范围仅覆盖普通 EOA/EIP-7702 的 ECDSA 签名；合约 issuer 的公告签名需后续 ERC-1271 适配。
 5. WHEN Platform_Multisig 的成员通过多签流程批准发布平台公告，THE Platform SHALL 通过链上事件或后端授权流程接收该公告并推送至 `Project_Status_Feed`，公告内容包含：标题、正文。
 6. THE Platform SHALL 支持用户按项目筛选消息（仅展示某项目相关消息）和按消息类型筛选（仅展示治理 / 仅展示状态变化 等）。
 7. THE Platform SHALL 不维护单用户的"已读/未读"状态，因消息为公开广播。
@@ -148,13 +148,13 @@
 
 ### Requirement 9：发行人地址（Issuer）
 
-**User Story:** 作为 Issuer，我希望直接用我的 EOA 地址领取项目分润、发布公告，无需依赖任何额外的多签合约。
+**User Story:** 作为 Issuer，我希望直接用创建项目时固化的地址领取项目分润、发布公告，无需依赖平台额外部署的项目方多签合约。
 
 #### Acceptance Criteria
 
-1. THE Platform SHALL 不部署任何"项目方多签合约"或"项目国库合约"。每个项目的 issuer 就是创建项目时连接钱包的 EOA 地址，永久绑定，不可修改（参见 token-template Requirement 1.6）。
-2. WHEN Issuer 通过平台后端 API 发布项目方公告，THE Platform SHALL 校验调用方签名是该项目的 issuer 地址（EOA 签名验证）后将公告推送至 `Project_Status_Feed`，公告内容包含：标题、正文、关联项目地址。
-3. IF Issuer 私钥丢失或被盗，THE Platform SHALL 不提供任何地址变更或资金恢复机制。Issuer 必须以满足 `msg.sender == tx.origin` 且 `code.length == 0` 的 EOA 创建项目；Safe、账户抽象钱包或代理合约不能作为 issuer。可使用硬件钱包或不改变链上 EOA 调用模型的密钥管理方案。
+1. THE Platform SHALL 不部署任何"项目方多签合约"或"项目国库合约"。每个项目的 issuer 就是调用 `createProject()` 时的 `msg.sender`，永久绑定，不可修改（参见 token-template Requirement 1.7）。
+2. WHEN Issuer 通过平台后端 API 发布项目方公告，THE Platform SHALL 校验签名代表该项目的 issuer 地址后将公告推送至 `Project_Status_Feed`，公告内容包含：标题、正文、关联项目地址。普通 EOA 与 EIP-7702 可沿用 ECDSA；合约签名（例如 ERC-1271）属于应用层后续适配，不属于本次合约发布范围。
+3. IF Issuer 的控制权丢失或被盗，THE Platform SHALL 不提供任何 issuer 地址变更或资金恢复机制。合约层不区分普通 EOA、EIP-7702、Safe、账户抽象钱包或代理合约；应用层是否提供对应连接、登录和多签执行体验属于独立集成范围，不改变链上 issuer 永久绑定语义。
 
 ### Requirement 10：去中心化与不可干预原则
 

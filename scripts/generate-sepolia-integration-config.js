@@ -19,12 +19,31 @@ function buildIntegrationConfig(deployment) {
       projectSchemaChanged: false,
       createProjectSelector: "0xb64640a7",
       integrationChanges: [
+        "caller-type restrictions removed on chain",
         "creator split parameter semantics",
         "contract addresses",
         "source bundle hash",
         "integration config"
       ],
       recommendation: "Use the packaged ABI and do not mix release artifacts."
+    },
+    callerPolicy: {
+      chainCallerTypeRestriction: false,
+      acceptedCallers: ["EOA", "EIP-7702 delegated account", "contract account"],
+      protocolIdentity: "msg.sender",
+      checkedEntryPoints: [
+        "createProject",
+        "subscribeNode",
+        "buy",
+        "sell",
+        "pledgeBuy",
+        "lockNode"
+      ],
+      subscribeNodeReentrancyScope: "function-local",
+      frontendBackendChangesIncluded: false,
+      integrationRequirement:
+        "Application layers must not reject callers by tx.origin, code length or account type. Contract-account message signatures require a separate ERC-1271-aware application flow where applicable.",
+      liveEvidence: deployment.verification?.callerCompatibility || null
     },
     network: {
       chainId: deployment.network.chainId,

@@ -16,7 +16,7 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 ## Glossary
 
 - **Platform**：Launchpad 平台合约与前端，负责项目创建、节点募集、参数校验和全局治理约束。
-- **Issuer**：项目方，调用 Platform 的 `createProject()` 创建 Token 项目的 EOA 地址。Issuer 在创建时永久固化为 `msg.sender`，必须为 EOA（外部账户，code.length == 0），创建后不可修改。
+- **Issuer**：项目方，调用 Platform 的 `createProject()` 创建 Token 项目的调用地址。Issuer 在创建时永久固化为 `msg.sender`，可以是普通 EOA、EIP-7702 委托账户或合约账户，创建后不可修改。
 - **Project**：单个 Token 项目实例，包含一条独立的 AVM 曲线、独立的储备、独立的节点名册。
 - **Token**：某个 Project 发行的项目代币，遵循 BEP-20 标准。
 - **USDC**：项目的唯一计价资产。所有节点募集、买入、卖出、手续费均以 USDC 结算。实际部署时 Platform 可治理选择具体稳定币（USDC / USDT / BUSD 等），本文档以 USDC 为代称；所有金额以该稳定币合约实际 `decimals()` 对应的最小单位整数存储，禁止在合约中写死 6 位或 18 位精度。
@@ -63,16 +63,16 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 
 #### Acceptance Criteria
 
-1. WHEN Issuer 提交项目创建请求并附带 Token 名称（UTF-8 字节长度 1-32）、符号（长度 1-10 个字符、仅允许大写字母 A-Z 与数字 0-9）、Scale_Tier、节点数量、单节点金额、`max_nodes_per_address`、fee 的 `node_bps/issuer_bps`、tax 的 `node_bps/issuer_bps`、`min_single_buy`、`alt_token_address` 与 `alt_token_per_node`，THE Platform SHALL 从所选 Scale_Tier 加载当前曲线、时间参数、`TierEconomicPolicy` 与 `TierDistributionPolicy`，执行参数与 EOA 校验后创建 Project。Issuer SHALL 可配置 `min_single_buy`、`max_nodes_per_address` 以及 fee/tax 各自的 node/issuer 组合，但不得提交或覆盖 Tier 的买入费率、卖出费率、盈利税率、floor share 或 platform share。
+1. WHEN Issuer 提交项目创建请求并附带 Token 名称（UTF-8 字节长度 1-32）、符号（长度 1-10 个字符、仅允许大写字母 A-Z 与数字 0-9）、Scale_Tier、节点数量、单节点金额、`max_nodes_per_address`、fee 的 `node_bps/issuer_bps`、tax 的 `node_bps/issuer_bps`、`min_single_buy`、`alt_token_address` 与 `alt_token_per_node`，THE Platform SHALL 从所选 Scale_Tier 加载当前曲线、时间参数、`TierEconomicPolicy` 与 `TierDistributionPolicy`，执行参数校验后创建 Project，不得依据调用地址的 `code.length` 或 `tx.origin` 拒绝请求。Issuer SHALL 可配置 `min_single_buy`、`max_nodes_per_address` 以及 fee/tax 各自的 node/issuer 组合，但不得提交或覆盖 Tier 的买入费率、卖出费率、盈利税率、floor share 或 platform share。
 2. IF Scale_Tier 未在 Platform 链上配置中启用，THEN THE Platform SHALL 拒绝项目创建；standard / growth / large 是初始档位而非硬编码枚举，平台可新增档位。
 3. THE `platformAdmin` SHALL 可按已启用 Scale_Tier 调用 `setTierEconomicPolicy()` 配置买入手续费率、卖出手续费率和盈利税率；合法范围仍为买/卖 `0.01%-5.00%`、盈利税 `0%-30.00%`，步长 `0.01%`。未显式配置的 Tier 使用默认 `3%/5%/20%`。每次更新递增 Tier version，仅影响后续新建 Project，存量 Project 的已固化费率不变。
 4. THE Platform SHALL 要求节点数量和单节点金额均在所选 Tier 范围内，并严格满足 `node_count × node_price == 30,000 USDC`（链上按 `node_count × node_price == 30,000 × stableUnit` 比较，不允许近似值或取整容差）；同时要求 `min_single_buy ≥ 1 USDC` 且 `1 ≤ max_nodes_per_address ≤ node_count`。任一条件不满足时 SHALL 拒绝创建并保持链上状态不变。建议 Tier 以 `100 × 300`、`150 × 200`、`200 × 150` 作为最小/默认/最大示例组合；实际可创建组合仍须同时满足 Tier 范围与 30,000 USDC 等式。
 5. THE `platformAdmin` SHALL 可按已启用 Scale_Tier 调用 `setTierDistributionPolicy(floorBps,nodeBps,issuerBps,platformBps)` 配置四项默认值；必须同时满足 `floorBps+platformBps==7000`、`nodeBps+issuerBps==3000`，且由 node/issuer/platform 归一化出的毕业 LP 分配满足创作者加平台至少 10%。未显式配置的 Tier 使用默认 `6000/2000/1000/1000`。每次更新递增 Tier version，仅影响后续新建 Project；存量 Project 不受管理员更新追溯影响。
 6. `CreateProjectParams` SHALL 保留 fee/tax 各自的 `nodeBps/issuerBps` 四个字段并维持上一版 tuple 与 selector。fee 与 tax 分别解析：一组为 `0/0` 时使用当前 Tier 的默认 node/issuer；否则该组必须精确满足 `nodeBps+issuerBps==3000`，并将调用方所选值写入 Project。两组互相独立。Project 的 fee/tax floor 与 platform 初值始终来自创建时的 `TierDistributionPolicy`，不属于创建 tuple。fee 自选组合还 SHALL 满足毕业 LP 安全约束，即将 fee 的 node/issuer/platform 归一化后 creator+platform 至少为 10%；tax 自选组合不参与毕业 LP 派生，因此除 3000 合计外不增加该约束。
    为保持 ABI 向后兼容，Platform 保留的 `FIXED_FLOOR_BPS()` 与 `FIXED_PLATFORM_BPS()` legacy getter 仅表示未配置 Tier 的 fallback 默认值，不表示实际 policy 固定；集成方 SHALL 读取 `tierDistributionPolicy(scaleTier)`。
-7. WHEN Project 创建成功，THE Platform SHALL 在同一原子交易内：(a) 校验 `msg.sender` 必须为外部账户 EOA（`code.length == 0`），IF 为合约地址 THEN 拒绝创建并返回指示「创作者地址必须为 EOA」的错误；(b) 部署 Token 项目合约实例，将发行人地址（issuer）永久固化为 `msg.sender`、将平台分润收款地址永久固化为传入的 `platform_payout_addr`（即 Platform_Multisig），二者均不可后续修改（后续手续费/盈利税分配中"发行人账户"即 issuer、"平台账户"即 platform_payout_addr）；(c) 初始化 `S_total = 0`、`S_user = 0`、`S_node = 0`、`S_pledged = 0`、`R_cash = 0`、`F = 0`、`P_eff = 0`、`Floor_Pool = 0`、`ProjectState = node_sale`，并将 `F_open` 作为曲线参数固化但暂不生效；F 在节点预售成功（Requirement 3.5）后由合约设置为 `F_open_actual`。
+7. WHEN Project 创建成功，THE Platform SHALL 在同一原子交易内：(a) 不执行 EOA、EIP-7702 或合约账户类型筛选；(b) 部署 Token 项目合约实例，将发行人地址（issuer）永久固化为 `msg.sender`、将平台分润收款地址永久固化为传入的 `platform_payout_addr`（即 Platform_Multisig），二者均不可后续修改（后续手续费/盈利税分配中"发行人账户"即 issuer、"平台账户"即 platform_payout_addr）；(c) 初始化 `S_total = 0`、`S_user = 0`、`S_node = 0`、`S_pledged = 0`、`R_cash = 0`、`F = 0`、`P_eff = 0`、`Floor_Pool = 0`、`ProjectState = node_sale`，并将 `F_open` 作为曲线参数固化但暂不生效；F 在节点预售成功（Requirement 3.5）后由合约设置为 `F_open_actual`。
 8. THE Platform SHALL 根据 Issuer 选择的 Scale_Tier，加载已经 Curve_Table Registry 登记并完成 `finalize` 的生产 Curve_Table，并同时校验、固化 `curveTable`、`paramsHash` 与 `pointsHash` 承诺。`paramsHash` SHALL 承诺 `(curve_model, F_open, P_ref, S_ref, α, β, c0, K, x1, x2)`；Issuer 不可自定义曲线参数；项目创建后，任何角色（Issuer、治理、Guardian）SHALL 不得替换 Curve_Table 或修改上述承诺。
-9. THE Platform SHALL 不设置 Issuer 准入校验（无 KYC/KYB、无注册、无白名单）；任何连接钱包的 EOA 地址均可调用 `createProject()` 创建项目，唯一门槛为支付 100 USDC 创建费。
+9. THE Platform SHALL 不设置 Issuer 准入校验（无 KYC/KYB、无注册、无白名单、无调用者账户类型限制）；任何地址均可调用 `createProject()` 创建项目，唯一门槛为满足链上参数并支付 100 USDC 创建费。
 10. IF 请求中的 Token 符号已被同一 Platform 上已创建且未废弃的 Project 占用，THEN THE Platform SHALL 拒绝项目创建并返回指示 Token 符号重复的拒绝结果，且不创建任何链上状态。
 11. THE Platform SHALL 校验附带锁仓参数的一致性：IF `alt_token_address == 零地址` 且 `alt_token_per_node != 0`，或 `alt_token_address != 零地址` 且 `alt_token_per_node == 0`，或 `alt_token_address != 零地址` 且 `alt_token_address` 不是合约地址（`code.length == 0`），或 `alt_token_address` 等于本项目 Token 地址或所选稳定币地址，THEN THE Platform SHALL 拒绝项目创建并返回指示附带锁仓参数非法的拒绝结果，且不创建任何链上状态。
 12. THE Platform SHALL 在部署时拒绝无代码的 Project implementation，并在收取创建费和登记项目之前校验 clone 初始化后的 issuer、stableToken 与 curveTable；任一校验失败时整笔创建交易回滚。
@@ -110,7 +110,7 @@ MVP 的最小闭环包含：项目创建 → 节点预售建立初始地板 → 
 5. WHEN 节点预售累计认购额首次达到目标节点募集总额（即满足 `累计认购额 == 总节点数 × 单节点金额` 的那一笔认购），THE Project SHALL 在同一交易内自动执行 finalize：按单节点先取整计算 `Node_Token_Unit = floor(单节点金额 × 10^18 / F_open)`，再计算 `节点总 Token = 总节点数 × Node_Token_Unit` 并一次性 mint 为 `S_node`、将所有 USDC（等于节点募集总额）计入 `R_cash`、为每个节点地址记录其附带托管的其他 Token 数量 `alt_token_locked[地址] = 该地址认购份数 × alt_token_per_node`（其他 Token 已存入 Project 合约且不计入 R_cash、Floor_Pool 与任何 S_* 供应量）、将 `ProjectState` 从 `node_sale` 转为 `trading`，无需额外触发器。
 6. WHEN 节点预售已达标（`ProjectState == trading`）后到来的任何节点认购请求，THE Project SHALL 拒绝该认购、不扣除任何 USDC、不写入任何认购记录，并返回指示节点已售罄的错误；节点预售不允许超募。
 7. WHEN 节点预售自动 finalize 完成，THE Project SHALL 将节点募集 USDC 中 `曲线认购成本` 部分（等于 `F_open × 节点总 Token`）记入 Floor_Pool 的曲线自然贡献、将 `节点溢价` 部分（即 `节点募集总额 − F_open × 节点总 Token`，可为 0）记入 Floor_Pool 的额外地板储备，两部分合计使 `F_open_actual = Floor_Pool / S_node ≥ F_open` 成立。
-8. THE Project SHALL 对每个参与地址执行合约地址校验：IF 参与地址为合约地址（code size > 0），THEN THE Project SHALL 拒绝该认购请求、不扣除任何 USDC 或节点名额、不写入任何认购记录，并返回指示「合约地址不可参与」的错误；该合约地址校验 SHALL 同样适用于后续买入、卖出、质押加仓等所有与 Project 交互的操作。
+8. THE Project SHALL 不依据参与地址的 `code.length`、`tx.origin` 或账户类型拒绝节点认购、买入、卖出、质押加仓、主动锁节点等公开操作；所有资产、节点、成本与权限仍按实际 `msg.sender` 记账。`subscribeNode` SHALL 阻止上一笔认购尚未结束时的嵌套认购，尤其是 Alt Token `transferFrom` 回调；上一笔调用完整返回后的顺序批量认购 SHALL 正常执行。
 
 ### Requirement 4：普通买入
 

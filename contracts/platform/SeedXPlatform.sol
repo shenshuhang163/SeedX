@@ -163,16 +163,12 @@ contract SeedXPlatform {
     error SymbolAlreadyUsed();
     error ScaleTierNotEnabled();
     error LaunchNotFeasible();
+    /// @dev Retained in the ABI for compatibility; caller-type restrictions are no longer enforced.
     error ContractCaller();
     error StableTransferMismatch();
     error CreationFeeSlippage();
     error ScaleTierChanged();
     error TransactionExpired();
-
-    modifier onlyEOA() {
-        if (msg.sender.code.length != 0 || msg.sender != tx.origin) revert ContractCaller();
-        _;
-    }
 
     modifier onlyPlatformAdmin() {
         if (msg.sender != platformAdmin) revert Unauthorized();
@@ -444,7 +440,7 @@ contract SeedXPlatform {
         emit CreationFeeUpdated(oldFee, newFee);
     }
 
-    function createProject(CreateProjectParams calldata params) external onlyEOA returns (address project) {
+    function createProject(CreateProjectParams calldata params) external returns (address project) {
         if (block.timestamp > params.deadline) revert TransactionExpired();
         if (creationFee > params.maxCreationFee) revert CreationFeeSlippage();
 

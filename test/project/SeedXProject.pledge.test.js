@@ -104,6 +104,35 @@ async function assertPledgeInvariants(project, floor) {
 }
 
 describe("SeedXProject pledge-buy", function () {
+  it("allows deployed contracts to pledge-buy", async function () {
+    const { project, usdt, user } = await deployTradingFixture();
+    const Caller = await ethers.getContractFactory("ContractCaller");
+    const caller = await Caller.deploy();
+    const callerAddress = await caller.getAddress();
+    const projectAddress = await project.getAddress();
+    const pledgeToken = units("10000");
+
+    await project.connect(user).transfer(callerAddress, pledgeToken);
+    await usdt.mint(callerAddress, units("1000"));
+    await caller.callTarget(
+      await usdt.getAddress(),
+      usdt.interface.encodeFunctionData("approve", [projectAddress, ethers.MaxUint256])
+    );
+
+    await expect(caller.callTarget(
+      projectAddress,
+      project.interface.encodeFunctionData("pledgeBuy", [
+        pledgeToken,
+        units("50000"),
+        ethers.MaxUint256
+      ])
+    )).to.emit(project, "PledgeCreated");
+
+    const position = await project.pledgePosition(callerAddress);
+    expect(position.amount).to.equal(pledgeToken);
+    expect(position.debt).to.equal(units("10"));
+  });
+
   it("pledges existing token, mints target token, and records aggregate debt", async function () {
     const { project, user } = await deployTradingFixture();
 

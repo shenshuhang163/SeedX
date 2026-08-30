@@ -141,6 +141,9 @@ function main() {
   const unauthorizedErrorAbi = project.abi.find(
     (item) => item.type === "error" && item.name === "Unauthorized"
   );
+  const legacyContractCallerErrorAbi = platform.abi.find(
+    (item) => item.type === "error" && item.name === "ContractCaller"
+  );
   const triggerGraduationAbi = project.abi.find(
     (item) => item.type === "function" && item.name === "triggerGraduation"
   );
@@ -445,6 +448,18 @@ function main() {
       fail(`${signature} selector changed from ${expectedSelector}`);
     }
   }
+  const projectInterface = new Interface(project.abi);
+  for (const [signature, expectedSelector] of [
+    ["subscribeNode(uint256)", "0xc475568c"],
+    ["buy(uint256,uint256)", "0xd6febde8"],
+    ["sell(uint256,uint256)", "0xd79875eb"],
+    ["pledgeBuy(uint256,uint256,uint256)", "0x45bd87e8"],
+    ["lockNode(uint256)", "0x643e9943"]
+  ]) {
+    if (projectInterface.getFunction(signature)?.selector !== expectedSelector) {
+      fail(`${signature} selector changed from ${expectedSelector}`);
+    }
+  }
   if (
     floorRatchetAbi?.inputs
       ?.map((input) => `${input.name}:${input.type}`)
@@ -474,6 +489,9 @@ function main() {
   }
   if (!unauthorizedErrorAbi || unauthorizedErrorAbi.inputs.length !== 0) {
     fail("SeedXProject ABI is missing Unauthorized()");
+  }
+  if (!legacyContractCallerErrorAbi || legacyContractCallerErrorAbi.inputs.length !== 0) {
+    fail("SeedXPlatform ABI must retain the inert ContractCaller() compatibility error");
   }
   if (
     !triggerGraduationAbi ||

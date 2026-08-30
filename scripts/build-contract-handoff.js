@@ -7,7 +7,7 @@ const { computeSourceBundleHash } = require("./lib/source-bundle");
 
 const ROOT = path.join(__dirname, "..");
 const HANDOFF_ROOT = path.join(ROOT, "handoff");
-const DATE = "20260822";
+const DATE = "20260830";
 
 const ROOT_FILES = Object.freeze([
   ".npmrc",
@@ -26,6 +26,7 @@ const SCRIPT_FILES = Object.freeze([
   "scripts/deploy-sepolia.js",
   "scripts/export-sepolia-abis.js",
   "scripts/generate-sepolia-integration-config.js",
+  "scripts/test-sepolia-caller-compatibility.js",
   "scripts/test-sepolia-fork-e2e.js",
   "scripts/test-sepolia-graduation.js",
   "scripts/verify-deployment-bsc-testnet.js",
@@ -38,6 +39,7 @@ const SCRIPT_FILES = Object.freeze([
   "scripts/lib/uniswap-v4-hook.js"
 ]);
 const DOC_FILES = Object.freeze([
+  "docs/SeedX_Caller_Neutral_Contract_Release_20260830.md",
   "docs/SeedX_Curve_V2_Contract_Handoff_20260821.md",
   "docs/SeedX_Sepolia_Contract_Changes_20260812.md",
   "docs/SeedX_Sepolia_Testnet_Integration.md"
@@ -45,6 +47,16 @@ const DOC_FILES = Object.freeze([
 
 function run(command, args, cwd = ROOT) {
   execFileSync(command, args, { cwd, env: process.env, stdio: "inherit" });
+}
+
+function assertCleanGit() {
+  const status = execFileSync("git", ["status", "--porcelain"], {
+    cwd: ROOT,
+    encoding: "utf8"
+  }).trim();
+  if (status) {
+    throw new Error("Contract handoff requires a clean Git worktree");
+  }
 }
 
 function copy(output, source, destination = source) {
@@ -118,8 +130,12 @@ This is a source and ABI handoff for the next SeedX deployment. It is **not** a 
 8. The floor ratchet skips an unaffordable candidate without reverting the trade. Pledge debt is included in the accounted floor pool and full unpledge converts debt back to cash neutrally.
 9. Every acceptance trade proves post-state I2/I3/I4. A non-zero sell-side floor-pool reclassification is observable through \`FloorPoolReconciled(excess)\`; no fixed numerical excess cap is assumed.
 10. Project governance adjusts fee floor/issuer/platform with param IDs \`4/5/6\` and tax floor/issuer/platform with \`7/8/9\`; node is derived as the residual. The existing 20% adjustment rule applies to both the target and derived node at proposal creation and execution. Param IDs \`10/11/12\` are unchanged.
+11. Contract entry points no longer reject callers by \`tx.origin\`, code length or account type. EOA, EIP-7702 delegated accounts and contract accounts use the same on-chain path, and protocol identity remains the exact \`msg.sender\`.
+12. \`subscribeNode\` has a function-local reentrancy mutex so an Alt Token callback cannot create a nested subscription before the first one completes. The mutex is caller-neutral, rolls back on failure and permits completed sequential calls.
 
-Relative to the immediately preceding Sepolia release, Platform and Project ABI schemas are unchanged: \`createProject\` remains \`0xb64640a7\`, the distribution setter/getter/event schemas are identical, and Project selectors are unchanged. The release changes creator-parameter semantics, deployment addresses, source hash and generated config; consumers should still use the packaged ABI and must not mix artifacts from different releases.
+Relative to the immediately preceding Sepolia release, Platform and Project ABI schemas are unchanged: \`createProject\` remains \`0xb64640a7\`, the distribution setter/getter/event schemas are identical, and Project selectors are unchanged. The legacy \`ContractCaller()\` error remains in the ABI for compatibility but is no longer used as a caller-type rejection. The release changes caller policy, creator-parameter semantics, deployment addresses, source hash and generated config; consumers should still use the packaged ABI and must not mix artifacts from different releases.
+
+The contracts do not promise application-level support for every smart-wallet signing flow. Frontend and backend integrations must not recreate the removed code-length or \`tx.origin\` restriction, and contract-account message signatures require their own ERC-1271-aware application integration where applicable.
 
 ## Deployment boundary
 
@@ -145,6 +161,7 @@ function main() {
   if (process.versions.node !== "20.20.2") {
     throw new Error(`Contract handoff requires Node.js 20.20.2; current runtime is ${process.version}`);
   }
+  assertCleanGit();
 
   const hardhat = path.join(ROOT, "node_modules", ".bin", "hardhat");
   run(process.execPath, [hardhat, "compile"]);
@@ -177,6 +194,14 @@ function main() {
     curvePointCount: 513,
     floorAllocationBps: 3_482,
     ratchetThresholdBps: 200,
+    callerPolicy: {
+      chainCallerTypeRestriction: false,
+      acceptedCallers: ["EOA", "EIP-7702 delegated account", "contract account"],
+      protocolIdentity: "msg.sender",
+      subscribeNodeReentrancyScope: "function-local",
+      legacyContractCallerErrorRetainedInAbi: true,
+      frontendBackendChangesIncluded: false
+    },
     tierEconomicPolicy: {
       buyFeeRate: 30_000,
       sellFeeRate: 50_000,

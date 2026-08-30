@@ -35,6 +35,7 @@ const SCRIPT_FILES = Object.freeze([
   "scripts/deploy-sepolia.js",
   "scripts/export-sepolia-abis.js",
   "scripts/generate-sepolia-integration-config.js",
+  "scripts/test-sepolia-caller-compatibility.js",
   "scripts/test-sepolia-fork-e2e.js",
   "scripts/test-sepolia-graduation.js",
   "scripts/verify-sepolia-handoff.js",
@@ -46,6 +47,7 @@ const SCRIPT_FILES = Object.freeze([
   "scripts/lib/uniswap-v4-hook.js"
 ]);
 const DOC_FILES = Object.freeze([
+  "docs/SeedX_Caller_Neutral_Contract_Release_20260830.md",
   "docs/SeedX_Curve_V2_Contract_Handoff_20260821.md",
   "docs/SeedX_Sepolia_Contract_Changes_20260812.md",
   "docs/SeedX_Sepolia_Testnet_Integration.md",
@@ -59,6 +61,16 @@ function run(command, args, cwd = ROOT) {
     env: process.env,
     stdio: "inherit"
   });
+}
+
+function assertCleanGit() {
+  const status = execFileSync("git", ["status", "--porcelain"], {
+    cwd: ROOT,
+    encoding: "utf8"
+  }).trim();
+  if (status) {
+    throw new Error("Sepolia handoff requires a clean Git worktree");
+  }
 }
 
 function runWithRetries(command, args, attempts, cwd = ROOT) {
@@ -176,10 +188,13 @@ Project governance may later adjust fee floor/issuer/platform through param IDs 
 
 ## Integration impact
 
-Relative to the immediately preceding Sepolia release, the packaged Platform and Project ABI schemas are unchanged: \`createProject\` remains \`0xb64640a7\`, the distribution setter/getter/event schemas are identical, and ordinary Project selectors are unchanged. This release changes creator-parameter semantics, contract addresses, source hash and integration config, so consumers must still switch to the packaged addresses/config and should replace local ABI copies with the packaged ABI to avoid version mixing.
+Relative to the immediately preceding Sepolia release, the packaged Platform and Project ABI schemas are unchanged: \`createProject\` remains \`0xb64640a7\`, the distribution setter/getter/event schemas are identical, and ordinary Project selectors are unchanged. The legacy \`ContractCaller()\` error remains in the ABI for compatibility but no caller-type path throws it. This release changes caller policy, creator-parameter semantics, contract addresses, source hash and integration config, so consumers must still switch to the packaged addresses/config and should replace local ABI copies with the packaged ABI to avoid version mixing.
+
+On chain, \`createProject\`, \`subscribeNode\`, \`buy\`, \`sell\`, \`pledgeBuy\` and \`lockNode\` do not filter callers by \`tx.origin\`, code length or account type. EOA, EIP-7702 delegated accounts and contract accounts use the same entry points, with identity and accounting keyed by the exact \`msg.sender\`. The contract release does not modify the SeedX frontend or backend; those layers must remove any independent caller-type preflight before the browser path can inherit this compatibility.
 
 ## Live acceptance evidence
 
+- \`verification.callerCompatibility\` and \`transactions.callerCompatibility\` in \`deployments/sepolia.json\` record confirmed Sepolia receipts and receipt-block bytecode evidence for ordinary EOA, EIP-7702 delegated and deployed-contract callers.
 - SXSN is an explicit \`100 x 300\` Project and remains in NodeSale.
 - SXSG is an explicit \`150 x 200\` Project; UserA completed its node sale as \`100 + 50\`.
 - SXSR is an explicit \`200 x 150\` Project; UserD completed its node sale as \`100 + 100\`.
@@ -236,6 +251,7 @@ function main() {
   if (process.versions.node.split(".")[0] !== "20") {
     throw new Error(`SeedX handoff build requires Node.js 20.x; current runtime is ${process.version}`);
   }
+  assertCleanGit();
   if (!fs.existsSync(DEPLOYMENT_PATH)) {
     throw new Error(
       "Missing deployments/sepolia.json; complete the live Sepolia deployment and graduation verification first"

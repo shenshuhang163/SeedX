@@ -282,14 +282,30 @@ describe("SeedXProject trading", function () {
     expect(await project.totalSupply()).to.be.gt(0n);
   });
 
-  it("rejects contract callers even while their constructor is running", async function () {
-    const { project } = await deployTradingFixture();
-    const ConstructorCaller = await ethers.getContractFactory("ConstructorCaller");
+  it("allows deployed contracts to buy and sell", async function () {
+    const { project, usdt } = await deployTradingFixture();
+    const Caller = await ethers.getContractFactory("ContractCaller");
+    const caller = await Caller.deploy();
+    const callerAddress = await caller.getAddress();
+    const projectAddress = await project.getAddress();
 
-    await expect(ConstructorCaller.deploy(
-      await project.getAddress(),
-      project.interface.encodeFunctionData("buy", [units("1"), 0])
-    )).to.be.revertedWithCustomError(project, "InvalidConfig");
+    await usdt.mint(callerAddress, units("1000"));
+    await caller.callTarget(
+      await usdt.getAddress(),
+      usdt.interface.encodeFunctionData("approve", [projectAddress, ethers.MaxUint256])
+    );
+    await expect(caller.callTarget(
+      projectAddress,
+      project.interface.encodeFunctionData("buy", [units("100"), 0])
+    )).to.emit(project, "Buy");
+
+    const balance = await project.balanceOf(callerAddress);
+    expect(balance).to.be.gt(0n);
+    await expect(caller.callTarget(
+      projectAddress,
+      project.interface.encodeFunctionData("sell", [balance, 0])
+    )).to.emit(project, "Sell");
+    expect(await project.balanceOf(callerAddress)).to.equal(0n);
   });
 
   it("keeps trades from both edge buckets in the rolling 30-day window", async function () {

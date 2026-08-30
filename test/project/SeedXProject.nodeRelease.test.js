@@ -412,7 +412,7 @@ describe("SeedXProject node release and active lock", function () {
     await expect(project.connect(node).lockNode(nodeUnit)).to.emit(project, "NodeLocked");
   });
 
-  it("rejects active-node locks initiated by deployed contracts", async function () {
+  it("allows active-node locks initiated by deployed contracts", async function () {
     const { project, node } = await deployNodeFixture();
     await network.provider.send("evm_increaseTime", [365 * DAY]);
     await network.provider.send("evm_mine");
@@ -426,6 +426,9 @@ describe("SeedXProject node release and active lock", function () {
     await expect(caller.callTarget(
       await project.getAddress(),
       project.interface.encodeFunctionData("lockNode", [nodeUnit])
-    )).to.be.revertedWithCustomError(project, "InvalidConfig");
+    )).to.emit(project, "NodeLocked").withArgs(await caller.getAddress(), nodeUnit);
+
+    const locked = await project.nodes(await caller.getAddress());
+    expect(locked.totalLocked).to.equal(nodeUnit);
   });
 });

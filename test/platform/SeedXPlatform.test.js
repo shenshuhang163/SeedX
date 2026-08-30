@@ -702,7 +702,7 @@ describe("SeedXPlatform", function () {
     ]);
   });
 
-  it("rejects contract callers and non-contract alt tokens during project creation", async function () {
+  it("allows contract callers and still rejects non-contract alt tokens during project creation", async function () {
     const { platform, usdt, issuer, other, scaleTier } = await deployPlatformFixture();
 
     const Caller = await ethers.getContractFactory("ContractCaller");
@@ -716,23 +716,33 @@ describe("SeedXPlatform", function () {
     await expect(caller.callTarget(
       await platform.getAddress(),
       platform.interface.encodeFunctionData("createProject", [projectParams({ scaleTier })])
-    )).to.be.revertedWithCustomError(platform, "ContractCaller");
+    )).to.emit(platform, "ProjectCreated");
+
+    const projectAddress = await platform.projectBySymbol(ethers.id("SDX"));
+    const project = await ethers.getContractAt("SeedXProject", projectAddress);
+    expect(await project.issuer()).to.equal(await caller.getAddress());
 
     await expect(platform.connect(issuer).createProject(projectParams({
+      tokenSymbol: "BADALT",
       scaleTier,
       altToken: other.address,
       altTokenPerNode: units("1")
     }))).to.be.revertedWithCustomError(platform, "InvalidConfig");
   });
 
-  it("rejects project creation from a contract constructor", async function () {
-    const { platform, scaleTier } = await deployPlatformFixture();
+  it("allows project creation from a contract constructor", async function () {
+    const { platform, scaleTier } = await deployPlatformFixture({ creationFee: 0 });
     const ConstructorCaller = await ethers.getContractFactory("ConstructorCaller");
 
-    await expect(ConstructorCaller.deploy(
+    const caller = await ConstructorCaller.deploy(
       await platform.getAddress(),
       platform.interface.encodeFunctionData("createProject", [projectParams({ scaleTier })])
-    )).to.be.revertedWithCustomError(platform, "ContractCaller");
+    );
+    await caller.waitForDeployment();
+
+    const projectAddress = await platform.projectBySymbol(ethers.id("SDX"));
+    const project = await ethers.getContractAt("SeedXProject", projectAddress);
+    expect(await project.issuer()).to.equal(await caller.getAddress());
   });
 
   it("accepts every in-range node configuration that raises exactly 30,000", async function () {
