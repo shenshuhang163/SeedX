@@ -182,7 +182,7 @@ func (r *MarketRepository) InsertFeeIncomeLedger(item models.FeeIncomeLedgerItem
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON))
 	`, nullableString(strings.ToLower(strings.TrimSpace(item.ProjectAddress))), strings.ToLower(strings.TrimSpace(item.RecipientAddress)),
 		strings.TrimSpace(item.IncomeType), nullableString(strings.ToLower(strings.TrimSpace(item.TokenAddress))),
-		defaultString(item.TokenSymbol, "USDGTest"), defaultString(item.Amount, "0"), defaultString(item.Source, "chain"),
+		defaultString(item.TokenSymbol, "USDG"), defaultString(item.Amount, "0"), defaultString(item.Source, "chain"),
 		nullableString(strings.ToLower(strings.TrimSpace(item.SourceTxHash))), strings.TrimSpace(item.SourceEvent),
 		nullableInt64(item.ChainID), nullableUint64(item.BlockNumber), nullableTimeString(item.BlockTime), metadata)
 	return err

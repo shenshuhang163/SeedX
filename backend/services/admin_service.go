@@ -253,7 +253,6 @@ func adminEnumDefinitions() []models.AdminEnumDefinition {
 			option("not_run", "未模拟", "尚未执行 eth_call 模拟。", "不得据此直接发送交易。", false),
 			option("blocked_by_approval", "等待授权", "ERC-20 allowance 不足。", "先提交授权交易并确认，再重新请求参数。", false),
 			option("insufficient_balance", "余额不足", "钱包余额小于所需金额。", "禁止提交交易，补充余额后重试。", true),
-			option("contract_wallet_not_allowed", "非 EOA 钱包", "合约限制调用者必须为 EOA。", "当前钱包不能执行该操作。", true),
 			option("passed", "模拟通过", "授权、余额和 eth_call 模拟均通过。", "可按返回的 target/value/calldata 发送钱包交易。", true),
 		}},
 		{Key: "sortOrder", LabelZh: "排序方向", Strict: true, Description: "列表排序方向；未传或非法值会回退 desc。", Options: []models.AdminEnumOption{
@@ -430,7 +429,7 @@ func (s *AdminService) GetDiagnostics() (*models.AdminDiagnosticsResponse, error
 			LocalModeAvailable:   true,
 			VerifyAdminRequired:  true,
 			RequiredAuditActions: requiredIndustrialAuditActions(),
-			RecommendedAction:    "enable mysql, worker, rpc health, smoke evidence, and VERIFY_ADMIN_PRIVATE_KEY for testnet-evidence gate",
+			RecommendedAction:    "enable MySQL, worker, RPC health, smoke evidence, and VERIFY_ADMIN_PRIVATE_KEY for the mainnet evidence gate",
 		},
 	}
 
@@ -450,16 +449,16 @@ func (s *AdminService) GetDiagnostics() (*models.AdminDiagnosticsResponse, error
 		response.LatestEventBlock = latestEventBlock
 		response.LatestSnapshotBlock = latestSnapshotBlock
 	}
-	testnetRepo := repositories.NewTestnetRepository(app.Store())
-	if testnetRepo.IsAvailable() {
-		if worker, err := testnetRepo.GetLatestWorkerRun(); err == nil {
+	operationsRepo := repositories.NewTestnetRepository(app.Store())
+	if operationsRepo.IsAvailable() {
+		if worker, err := operationsRepo.GetLatestWorkerRun(); err == nil {
 			worker.ConfirmationWindow = configuredConfirmationWindow()
 			response.LatestWorkerRun = worker
 		}
-		if smokeRuns, err := testnetRepo.ListSmokeRuns(1, 0); err == nil && len(smokeRuns.Items) > 0 {
+		if smokeRuns, err := operationsRepo.ListSmokeRuns(1, 0); err == nil && len(smokeRuns.Items) > 0 {
 			response.LatestSmokeRun = smokeRuns.Items[0]
 		}
-		if rpc, err := testnetRepo.LatestRPCHealth(); err == nil {
+		if rpc, err := operationsRepo.LatestRPCHealth(); err == nil {
 			response.LatestRPCHealth = rpc
 		}
 	}
@@ -477,7 +476,7 @@ func buildIndustrialGateSummary(response *models.AdminDiagnosticsResponse) model
 		LatestSmokeStatus:    response.LatestSmokeRun.Status,
 		LatestRPCStatus:      response.LatestRPCHealth.Status,
 		RequiredAuditActions: requiredIndustrialAuditActions(),
-		RecommendedAction:    "run npm run check:industrial -- -Mode testnet-evidence after backend, worker, mysql, and admin verify key are ready",
+		RecommendedAction:    "run npm run check:industrial -- -Mode mainnet-evidence after backend, worker, MySQL, and the admin verify key are ready",
 	}
 	hasError := false
 	for _, check := range response.RuntimeChecks {
@@ -490,10 +489,10 @@ func buildIndustrialGateSummary(response *models.AdminDiagnosticsResponse) model
 	smokeOK := response.LatestSmokeRun.Status == "success" || response.LatestSmokeRun.Status == "completed"
 	rpcOK := response.LatestRPCHealth.Status == "healthy"
 	indexOK := response.LatestEventBlock > 0
-	summary.TestnetEvidenceReady = !hasError && workerOK && smokeOK && rpcOK && indexOK
-	if summary.TestnetEvidenceReady {
+	summary.OperationalEvidenceReady = !hasError && workerOK && smokeOK && rpcOK && indexOK
+	if summary.OperationalEvidenceReady {
 		summary.Status = "ready"
-		summary.RecommendedAction = "run testnet-evidence industrial gate and archive the generated run log"
+		summary.RecommendedAction = "run the mainnet evidence gate and archive the generated run log"
 	} else if !hasError && (workerOK || smokeOK || rpcOK || indexOK) {
 		summary.Status = "degraded"
 	}

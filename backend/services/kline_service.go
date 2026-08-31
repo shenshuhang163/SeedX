@@ -50,7 +50,7 @@ func (s *KlineService) QueryKlines(req models.KlineQueryRequest) (*models.KlineQ
 			LastUpdate:        timeutil.InBeijing(time.Now()),
 			Status:            "unavailable",
 			DataSource:        "unavailable",
-			RecommendedAction: "enable mysql indexing; mock klines are disabled for testnet validation",
+			RecommendedAction: "enable MySQL indexing; synthetic K-lines are disabled for mainnet validation",
 		}, nil
 	}
 

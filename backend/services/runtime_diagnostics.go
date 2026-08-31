@@ -163,7 +163,7 @@ func checkChainConfig() []models.RuntimeConfigCheck {
 	protocolVersion := strings.TrimSpace(web.AppConfig.DefaultString("protocol_version", ""))
 	multisig := strings.TrimSpace(web.AppConfig.DefaultString("platform_multisig_contract", ""))
 	if !strings.EqualFold(chainPlatformContract(), deployment.Contracts.SeedXPlatform) ||
-		!strings.EqualFold(stableToken, deployment.Contracts.USDGTest) ||
+		!strings.EqualFold(stableToken, deployment.Contracts.StableToken) ||
 		!strings.EqualFold(adapter, deployment.Contracts.UniswapV4GraduationAdapter) ||
 		!strings.EqualFold(multisig, deployment.Contracts.PlatformMultisig) || startErr != nil || startBlock != int64(deployment.DeploymentStartBlock) ||
 		protocolVersion != deployment.ProtocolVersion {

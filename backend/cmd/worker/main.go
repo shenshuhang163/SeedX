@@ -60,7 +60,7 @@ func main() {
 		}
 	}
 	if reader == nil {
-		logger.Fatalf("chain reader unavailable; testnet v2 worker requires RPC access")
+		logger.Fatalf("chain reader unavailable; mainnet worker requires RPC access")
 	}
 
 	repo := repositories.NewIndexerRepository(app.Store())
@@ -148,7 +148,7 @@ func latestProjectFromDeployment(logger *log.Logger) string {
 	if err != nil {
 		return ""
 	}
-	deploymentFile := filepath.Base(strings.TrimSpace(web.AppConfig.DefaultString("chain_deployment_file", "sepolia.json")))
+	deploymentFile := filepath.Base(strings.TrimSpace(web.AppConfig.DefaultString("chain_deployment_file", "robinhood-mainnet.json")))
 	candidates := []string{
 		filepath.Join(wd, "deployments", deploymentFile),
 		filepath.Join(wd, "..", "deployments", deploymentFile),

@@ -154,12 +154,7 @@ func (c *ProjectController) UserPosition() {
 		c.JSONError(20008, err.Error())
 		return
 	}
-	credential, _ := c.sessionCredential()
-	session := services.NewAuthService().Session(credential)
-	if !session.Authenticated || !strings.EqualFold(session.Address, address) {
-		resp.Points = ""
-		resp.ReferrerAddress = ""
-	}
+	c.ProtectUserPositionPrivateFields(resp, address)
 	c.JSONOK(resp)
 }
 

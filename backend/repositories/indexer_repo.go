@@ -458,7 +458,7 @@ func (r *IndexerRepository) UpsertProjectFromCreatedEvent(event models.IndexedCh
 			created_tx_hash = COALESCE(created_tx_hash, VALUES(created_tx_hash)),
 			created_block = COALESCE(created_block, VALUES(created_block)),
 			updated_at = CURRENT_TIMESTAMP(3)
-	`, strings.ToLower(payload.ProjectAddress), web.AppConfig.DefaultString("protocol_version", "seedx_sepolia_20260827_bb16375e"), payload.TokenName, strings.ToUpper(payload.TokenSymbol),
+	`, strings.ToLower(payload.ProjectAddress), web.AppConfig.DefaultString("protocol_version", "seedx_robinhood_mainnet_20260831_01982a11"), payload.TokenName, strings.ToUpper(payload.TokenSymbol),
 		strings.ToLower(payload.Issuer), payload.ScaleTier, nullableAddress(payload.CreateParams.AltToken), defaultStringRepo(payload.CreateParams.AltTokenPerNode, "0"),
 		defaultStringRepo(payload.CreateParams.NodeCount, "0"), decimalFromStableString(payload.CreateParams.NodePrice), defaultStringRepo(payload.CreateParams.MaxNodesPerAddress, "0"),
 		formatPPMRate(buyFeeRatePPM), formatPPMRate(sellFeeRatePPM), formatPPMRate(profitTaxRatePPM),
@@ -751,6 +751,9 @@ func (r *IndexerRepository) ResetIndexedDerivedReadModels(projectAddress string)
 	defer tx.Rollback()
 
 	if projectAddress == "" {
+		if _, err := tx.Exec(`DELETE FROM platform_revenue_forwards`); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`DELETE FROM platform_revenue_claim_items`); err != nil {
 			return err
 		}
@@ -848,6 +851,9 @@ func (r *IndexerRepository) ResetIndexedDerivedReadModels(projectAddress string)
 	}
 
 	if _, err := tx.Exec(`DELETE FROM user_project_positions WHERE project_address = ?`, projectAddress); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM platform_revenue_forwards WHERE project_address = ?`, projectAddress); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM external_pool_positions WHERE project_address = ?`, projectAddress); err != nil {
@@ -1025,8 +1031,10 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		return r.insertChainConfigAudit(event, "creation_fee")
 	case "TransactionSubmitted", "TransactionApproved", "TransactionExecuted":
 		return r.applyMultisigEvent(event)
-	case "PlatformRevenueClaimProcessed", "PlatformRevenueBatchCompleted":
+	case "PlatformRevenueClaimProcessed", "PlatformRevenueBatchCompleted", "PlatformRevenueForwarded":
 		return r.applyPlatformRevenueClaimEvent(event)
+	case "RevenueRecipientUpdated":
+		return r.insertChainConfigAudit(event, "revenue_recipient")
 	case "SignerAdded", "SignerRemoved", "SignerReplaced", "ThresholdUpdated":
 		return r.applyMultisigConfigEvent(event)
 	case "UniswapV4Graduated":
@@ -1035,7 +1043,7 @@ func (r *IndexerRepository) ApplyBusinessEffects(event models.IndexedChainEvent)
 		if err := r.updateUserPositionForAddress(event, event.UserAddress, "0", "0", 0, "0", "0", "0", "0", "0"); err != nil {
 			return err
 		}
-		if err := r.insertMessage(event, "project_created", "项目已创建", "项目已在测试网上创建，并进入节点认购阶段。"); err != nil {
+		if err := r.insertMessage(event, "project_created", "项目已创建", "项目已在链上创建，并进入节点认购阶段。"); err != nil {
 			return err
 		}
 		r.insertUserTransaction(event, event.UserAddress, "create_project", "", "")
@@ -2415,6 +2423,8 @@ func (r *IndexerRepository) upsertScaleTierFromEvent(event models.IndexedChainEv
 	}
 	tierName := tierID
 	switch tierID {
+	case "0x7ec92d929833b8d5b3316b735e70e56c67dd370de46f87bff2c0aa20f6b2c922":
+		tierName = "robinhood-uniswap-v4-production"
 	case "0x265a80412072af9b8a45686065947236b4aaaf24e2777b955e2dd9fbae24d854":
 		tierName = "sepolia-uniswap-v4-production-v2"
 	case "0xf69b93da33fec6f7651972351fc39d3f24f834aea61884625878a787325a93a6":
@@ -2766,6 +2776,21 @@ func (r *IndexerRepository) applyMultisigConfigEvent(event models.IndexedChainEv
 func (r *IndexerRepository) applyPlatformRevenueClaimEvent(event models.IndexedChainEvent) error {
 	contract := strings.ToLower(event.ContractAddress)
 	switch event.EventName {
+	case "PlatformRevenueForwarded":
+		_, err := r.store.DB().Exec(`
+			INSERT INTO platform_revenue_forwards (
+				multisig_address, project_address, token_address, recipient_address,
+				revenue_type, amount_raw, tx_hash, log_index, block_number, block_time
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON DUPLICATE KEY UPDATE
+				project_address = VALUES(project_address), token_address = VALUES(token_address),
+				recipient_address = VALUES(recipient_address), revenue_type = VALUES(revenue_type),
+				amount_raw = VALUES(amount_raw), block_number = VALUES(block_number), block_time = VALUES(block_time)
+		`, contract, payloadAddress(event.RawJSON, "project"), payloadAddress(event.RawJSON, "token"),
+			payloadAddress(event.RawJSON, "recipient"), defaultStringRepo(stringFromPayload(event.RawJSON, "revenueType"), "0"),
+			defaultStringRepo(stringFromPayload(event.RawJSON, "amount"), "0"), strings.ToLower(event.TxHash),
+			event.LogIndex, event.BlockNumber, event.BlockTime)
+		return err
 	case "PlatformRevenueClaimProcessed":
 		_, err := r.store.DB().Exec(`
 			INSERT INTO platform_revenue_claim_items (
@@ -2878,7 +2903,7 @@ func (r *IndexerRepository) applyExecutedGovernancePolicy(event models.IndexedCh
 	project := strings.ToLower(event.ProjectAddress)
 	switch paramID {
 	case 1, 2, 3:
-		return fmt.Errorf("unsupported governance paramId %d for the 20260827 protocol", paramID)
+		return fmt.Errorf("unsupported governance paramId %d for the 20260830 protocol", paramID)
 	}
 	var feeFloor, feeIssuer, feePlatform, taxFloor, taxIssuer, taxPlatform, lpCreator, lpPlatform uint64
 	if err := r.store.DB().QueryRow(`
@@ -3320,7 +3345,7 @@ func operationTokenSymbol(eventName string) string {
 }
 
 func stableTokenSymbol() string {
-	return web.AppConfig.DefaultString("chain_stable_token_symbol", "USDGTest")
+	return web.AppConfig.DefaultString("chain_stable_token_symbol", "USDG")
 }
 
 func firstNonEmptyRepo(values ...string) string {
@@ -3431,7 +3456,7 @@ func decimalFromWeiString(value string) string {
 	return decimalFromUnitsString(value, 18)
 }
 
-// USDGTest uses the 6-decimal unit specified by the active handoff. Keep
+// USDG uses the 6-decimal unit specified by the active mainnet handoff. Keep
 // project-token conversion separate because project tokens remain 18 decimals.
 func decimalFromStableString(value string) string {
 	decimals, err := web.AppConfig.Int("chain_stable_token_decimals")

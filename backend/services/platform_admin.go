@@ -110,7 +110,7 @@ func (s *AdminService) BuildScaleTierTxParams(userAddress string, req models.Sca
 	}
 	target := strings.ToLower(deployment.Contracts.SeedXPlatform)
 	calldata := "0x" + common.Bytes2Hex(data)
-	preflight, err := evaluateTxPreflight(userAddress, target, calldata, false, nil, nil)
+	preflight, err := evaluateTxPreflight(userAddress, target, calldata, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +151,7 @@ func (s *AdminService) BuildCreationFeeTxParams(userAddress string, req models.C
 	}
 	target := strings.ToLower(deployment.Contracts.PlatformMultisig)
 	calldata := "0x" + common.Bytes2Hex(outer)
-	preflight, err := evaluateTxPreflight(strings.ToLower(strings.TrimSpace(userAddress)), target, calldata, false, nil, nil)
+	preflight, err := evaluateTxPreflight(strings.ToLower(strings.TrimSpace(userAddress)), target, calldata, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +190,7 @@ func (s *AdminService) BuildTierEconomicPolicyTxParams(userAddress string, req m
 	}
 	target := strings.ToLower(deployment.Contracts.SeedXPlatform)
 	calldata := "0x" + common.Bytes2Hex(data)
-	preflight, err := evaluateTxPreflight(userAddress, target, calldata, false, nil, nil)
+	preflight, err := evaluateTxPreflight(userAddress, target, calldata, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +242,7 @@ func (s *AdminService) BuildTierDistributionPolicyTxParams(userAddress string, r
 	}
 	target := strings.ToLower(deployment.Contracts.SeedXPlatform)
 	calldata := "0x" + common.Bytes2Hex(data)
-	preflight, err := evaluateTxPreflight(userAddress, target, calldata, false, nil, nil)
+	preflight, err := evaluateTxPreflight(userAddress, target, calldata, nil, nil)
 	if err != nil {
 		return nil, err
 	}

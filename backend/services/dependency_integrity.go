@@ -177,9 +177,9 @@ func fetchDependencyIntegritySnapshot() (models.DependencyIntegritySnapshot, err
 	positionManagerExpected := common.BytesToHash(positionManagerCodeHash[:]).Hex()
 	poolManagerExpected := common.BytesToHash(poolManagerCodeHash[:]).Hex()
 	permit2Expected := common.BytesToHash(permit2CodeHash[:]).Hex()
-	if !strings.EqualFold(adapterRuntimeHash, adapterCodeHash.Hex()) ||
-		!strings.EqualFold(platformRuntimeHash, deployment.DependencyIntegrity.SeedXPlatformCodeHash) ||
+	if !strings.EqualFold(platformRuntimeHash, deployment.DependencyIntegrity.SeedXPlatformCodeHash) ||
 		!strings.EqualFold(hookRuntimeHash, deployment.DependencyIntegrity.SeedXUniswapV4HookCodeHash) ||
+		!strings.EqualFold(adapterRuntimeHash, adapterCodeHash.Hex()) ||
 		!strings.EqualFold(positionManagerExpected, positionManagerRuntimeHash) ||
 		!strings.EqualFold(poolManagerExpected, poolManagerRuntimeHash) ||
 		!strings.EqualFold(permit2Expected, permit2RuntimeHash) ||
@@ -187,6 +187,64 @@ func fetchDependencyIntegritySnapshot() (models.DependencyIntegritySnapshot, err
 		!strings.EqualFold(poolManagerExpected, deployment.DependencyIntegrity.PoolManagerCodeHash) ||
 		!strings.EqualFold(permit2Expected, deployment.DependencyIntegrity.Permit2CodeHash) {
 		return models.DependencyIntegritySnapshot{}, errors.New("adapter dependency runtime code hash mismatch")
+	}
+
+	externalSpecs := []struct {
+		name, address, expectedHash string
+	}{
+		{"stableToken", deployment.Contracts.StableToken, deployment.DependencyIntegrity.StableTokenCodeHash},
+		{"stateView", deployment.OfficialUniswapV4.StateView, deployment.DependencyIntegrity.OfficialUniswapV4CodeHashes.StateView},
+		{"quoter", deployment.OfficialUniswapV4.Quoter, deployment.DependencyIntegrity.OfficialUniswapV4CodeHashes.Quoter},
+		{"universalRouter", deployment.OfficialUniswapV4.UniversalRouter, deployment.DependencyIntegrity.OfficialUniswapV4CodeHashes.UniversalRouter},
+		{"weth", deployment.OfficialUniswapV4.WETH, deployment.DependencyIntegrity.WETHCodeHash},
+	}
+	externalDependencies := make(map[string]models.DependencyRuntimeSnapshot, len(externalSpecs)+1)
+	for _, spec := range externalSpecs {
+		if !common.IsHexAddress(spec.address) || !isBytes32Hex(spec.expectedHash) {
+			return models.DependencyIntegritySnapshot{}, fmt.Errorf("invalid canonical %s dependency", spec.name)
+		}
+		runtimeHash, hashErr := contractCodeHashAt(ctx, client, common.HexToAddress(spec.address), block)
+		if hashErr != nil {
+			return models.DependencyIntegritySnapshot{}, hashErr
+		}
+		verified := strings.EqualFold(runtimeHash, spec.expectedHash)
+		externalDependencies[spec.name] = models.DependencyRuntimeSnapshot{
+			Address: strings.ToLower(spec.address), ExpectedCodeHash: strings.ToLower(spec.expectedHash),
+			RuntimeCodeHash: strings.ToLower(runtimeHash), Verified: verified,
+		}
+		if !verified {
+			return models.DependencyIntegritySnapshot{}, fmt.Errorf("%s runtime code hash mismatch", spec.name)
+		}
+	}
+
+	stableToken := common.HexToAddress(deployment.Contracts.StableToken)
+	pausedSelector := crypto.Keccak256([]byte("paused()"))[:4]
+	pausedResults, err := chain.BatchContractCalls(ctx, client, chainID(), block, []chain.ContractCall{{Target: stableToken, Data: pausedSelector}})
+	if err != nil || len(pausedResults) != 1 || pausedResults[0].Err != nil || len(pausedResults[0].Data) != 32 {
+		return models.DependencyIntegritySnapshot{}, errors.New("unable to verify USDG paused state")
+	}
+	stablePaused := new(big.Int).SetBytes(pausedResults[0].Data).Sign() != 0
+	if stablePaused {
+		return models.DependencyIntegritySnapshot{}, errors.New("USDG is paused")
+	}
+
+	implementationSlot := common.HexToHash("0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc")
+	implementationWord, err := client.StorageAt(ctx, stableToken, implementationSlot, block)
+	if err != nil || len(implementationWord) != 32 {
+		return models.DependencyIntegritySnapshot{}, errors.New("unable to verify USDG implementation")
+	}
+	stableImplementation := common.BytesToAddress(implementationWord[12:])
+	if !strings.EqualFold(stableImplementation.Hex(), deployment.DependencyIntegrity.StableTokenImplementation) {
+		return models.DependencyIntegritySnapshot{}, errors.New("USDG implementation address mismatch")
+	}
+	implementationRuntimeHash, err := contractCodeHashAt(ctx, client, stableImplementation, block)
+	if err != nil || !strings.EqualFold(implementationRuntimeHash, deployment.DependencyIntegrity.StableTokenImplementationCodeHash) {
+		return models.DependencyIntegritySnapshot{}, errors.New("USDG implementation runtime code hash mismatch")
+	}
+	externalDependencies["stableTokenImplementation"] = models.DependencyRuntimeSnapshot{
+		Address:          strings.ToLower(stableImplementation.Hex()),
+		ExpectedCodeHash: strings.ToLower(deployment.DependencyIntegrity.StableTokenImplementationCodeHash),
+		RuntimeCodeHash:  strings.ToLower(implementationRuntimeHash), Verified: true,
 	}
 
 	return models.DependencyIntegritySnapshot{
@@ -201,6 +259,9 @@ func fetchDependencyIntegritySnapshot() (models.DependencyIntegritySnapshot, err
 		TrustedGraduationAdapter:                strings.ToLower(adapter.Hex()),
 		TrustedGraduationAdapterCodeHash:        strings.ToLower(adapterCodeHash.Hex()),
 		TrustedGraduationAdapterRuntimeCodeHash: strings.ToLower(adapterRuntimeHash),
+		ExternalDependencies:                    externalDependencies,
+		StableTokenPaused:                       stablePaused,
+		StableTokenImplementation:               strings.ToLower(stableImplementation.Hex()),
 		AdapterDependencies: models.AdapterDependencyIntegritySnapshot{
 			Verified:                       true,
 			PositionManagerCodeHash:        strings.ToLower(positionManagerExpected),

@@ -25,8 +25,8 @@ import (
 )
 
 const (
-	expectedProtocolVersion  = "seedx_sepolia_20260827_bb16375e"
-	expectedSourceBundleHash = "0xbb16375e2ae3b15487b5002389c91a8a1a07a85a67be6a1c09421744a3eefdff"
+	expectedProtocolVersion  = "seedx_robinhood_mainnet_20260831_01982a11"
+	expectedSourceBundleHash = "0x01982a11831599cf680b715e4ca2ddd8e0df9a1ccf581265107c0931c4d1bc27"
 )
 
 type deploymentRecord struct {
@@ -181,7 +181,7 @@ func requestOrigin(parsed *url.URL) string {
 func main() {
 	logger := log.New(os.Stdout, "[verify] ", log.LstdFlags)
 	baseURL := flag.String("base-url", "http://127.0.0.1:8080", "base API URL")
-	deploymentPath := flag.String("deployment", filepath.Join("..", "deployments", "sepolia.json"), "deployment JSON path")
+	deploymentPath := flag.String("deployment", filepath.Join("..", "deployments", "robinhood-mainnet.json"), "deployment JSON path")
 	requireAdmin := flag.Bool("require-admin", false, "fail when VERIFY_ADMIN_PRIVATE_KEY is missing and require admin/RBAC checks")
 	flag.Parse()
 
@@ -208,7 +208,7 @@ func main() {
 	}
 	storage, _ := health["storage"].(string)
 	if !strings.EqualFold(storage, "mysql") {
-		logger.Fatalf("health check failed: SeedX Sepolia 20260827 verification requires mysql storage, got %s", storage)
+		logger.Fatalf("health check failed: SeedX Robinhood mainnet verification requires mysql storage, got %s", storage)
 	}
 	checks = append(checks, checkResult{name: "health", ok: true, note: fmt.Sprintf("storage=%s", storage)})
 
@@ -217,13 +217,14 @@ func main() {
 		logger.Fatalf("public config check failed: %v", err)
 	}
 	configOK := publicConfig.ProtocolVersion == expectedProtocolVersion &&
-		publicConfig.ReleaseType == "graduation-adapter-patch" && publicConfig.DeploymentComplete && publicConfig.ReleaseLive &&
+		publicConfig.ReleaseType == "mainnet-deployment-manifest-declared" && publicConfig.DeploymentComplete && publicConfig.GraduationsComplete && publicConfig.ReleaseLive &&
 		strings.EqualFold(publicConfig.SourceBundleHash, expectedSourceBundleHash) &&
 		strings.EqualFold(publicConfig.PlatformAddress, deployment.SeedXPlatform) &&
 		strings.EqualFold(publicConfig.StableTokenAddress, deployment.StableToken) &&
 		strings.EqualFold(publicConfig.ProjectRules, deployment.ProjectRules) &&
 		publicConfig.DeploymentStartBlock == deployment.DeploymentStartBlock && len(publicConfig.ScaleTiers) == 1 &&
-		publicConfig.GraduationEnabled && publicConfig.BridgeEnabled
+		publicConfig.GraduationEnabled && publicConfig.BridgeEnabled && !publicConfig.CallerPolicy.ChainCallerTypeRestriction &&
+		len(publicConfig.CallerPolicy.AcceptedCallers) == 3 && publicConfig.CallerPolicy.IdentityBasis == "msg.sender"
 	for _, tier := range publicConfig.ScaleTiers {
 		configOK = configOK && tier.Enabled && tier.NodeSaleDuration > 0 && tier.CurveParamsHash != "" && tier.CurvePointsHash != "" &&
 			tier.CurveFactoryCreated && tier.CurveRegistered && tier.DependencyIntegrityVerified && strings.EqualFold(tier.CurveCodeHash, tier.CurveRuntimeCodeHash)
@@ -237,88 +238,93 @@ func main() {
 	if err != nil {
 		logger.Fatalf("bridge config check failed: %v", err)
 	}
-	bridgeConfigOK := bridgeConfig.Enabled && bridgeConfig.Mode == "testnet" &&
-		bridgeConfig.SlippageBPS == 100 && len(bridgeConfig.Routes) == 2
+	bridgeConfigOK := bridgeConfig.Enabled && bridgeConfig.Mode == "mainnet" &&
+		bridgeConfig.SlippageBPS == 50 && bridgeRoutesMatchMainnet(bridgeConfig.Routes)
 	checks = append(checks, checkResult{
 		name: "bridge-config",
 		ok:   bridgeConfigOK,
 		note: fmt.Sprintf("enabled=%t mode=%s routes=%d slippageBps=%d", bridgeConfig.Enabled, bridgeConfig.Mode, len(bridgeConfig.Routes), bridgeConfig.SlippageBPS),
 	})
 
-	overview, err := getJSON[map[string]any](client, *baseURL, "/api/testnet/overview")
+	overview, err := getJSON[map[string]any](client, *baseURL, "/api/network/overview")
 	if err != nil {
-		logger.Fatalf("testnet overview check failed: %v", err)
+		logger.Fatalf("network overview check failed: %v", err)
 	}
 	overviewOK := stringValue(overview["network"]) != "" && overview["deployment"] != nil && overview["stats"] != nil
-	checks = append(checks, checkResult{name: "testnet-overview", ok: overviewOK, note: fmt.Sprintf("network=%s chain=%s", stringValue(overview["network"]), stringValue(overview["chainId"]))})
+	checks = append(checks, checkResult{name: "network-overview", ok: overviewOK, note: fmt.Sprintf("network=%s chain=%s", stringValue(overview["network"]), stringValue(overview["chainId"]))})
 
 	projectAddress := strings.TrimSpace(deployment.LatestProject)
 	if projectAddress == "" {
-		logger.Fatalf("deployment latestProject is required")
-	}
-	state, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/onchain-state", projectAddress))
-	if err != nil {
-		logger.Fatalf("onchain-state check failed: %v", err)
-	}
-	ok := strings.EqualFold(stringValue(state["projectAddress"]), projectAddress) && stringValue(state["dataSource"]) != "" && isKnownProjectState(stringValue(state["projectState"]))
-	checks = append(checks, checkResult{name: "onchain-state", ok: ok, note: fmt.Sprintf("source=%s state=%s", stringValue(state["dataSource"]), stringValue(state["projectState"]))})
-
-	{
-		detail, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s", projectAddress))
-		if err != nil {
-			logger.Fatalf("project detail check failed: %v", err)
+		projects, listErr := getJSON[models.PagedResponse[projectListItem]](client, *baseURL, "/api/projects?page=1&pageSize=1")
+		if listErr != nil {
+			logger.Fatalf("empty mainnet project list check failed: %v", listErr)
 		}
-		detailOK := strings.EqualFold(stringValue(detail["projectAddress"]), projectAddress) &&
-			(detail["metrics"] != nil) &&
-			(deployment.LatestProjectSym == "" || strings.EqualFold(stringValue(detail["tokenSymbol"]), deployment.LatestProjectSym) || !strings.EqualFold(projectAddress, deployment.LatestProject))
-		checks = append(checks, checkResult{name: "project-detail", ok: detailOK, note: fmt.Sprintf("symbol=%s state=%s", stringValue(detail["tokenSymbol"]), stringValue(detail["state"]))})
-
-		metrics, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/metrics", projectAddress))
-		if err != nil {
-			logger.Fatalf("metrics check failed: %v", err)
-		}
-		metricsOK := strings.EqualFold(stringValue(metrics["projectAddress"]), projectAddress) &&
-			stringValue(metrics["fdv"]) != ""
-		checks = append(checks, checkResult{name: "project-metrics", ok: metricsOK, note: fmt.Sprintf("fdv=%s floorPool=%s", stringValue(metrics["fdv"]), stringValue(metrics["floorPool"]))})
-
-		indexing, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/indexing-status", projectAddress))
-		if err != nil {
-			logger.Fatalf("indexing status check failed: %v", err)
-		}
-		indexingStatus := stringValue(indexing["status"])
-		indexingOK := indexingStatus == "healthy"
-		checks = append(checks, checkResult{name: "indexing-status", ok: indexingOK, note: fmt.Sprintf("status=%s checkpoint=%s lastEvent=%s recommendation=%s", indexingStatus, stringValue(indexing["projectCheckpoint"]), stringValue(indexing["lastEventBlock"]), stringValue(indexing["recommendedAction"]))})
-
-		runtime, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/runtime", projectAddress))
-		if err != nil {
-			logger.Fatalf("project runtime check failed: %v", err)
-		}
-		runtimeOK := runtime["project"] != nil && runtime["indexing"] != nil && runtime["pool"] != nil && runtime["governance"] != nil
-		checks = append(checks, checkResult{name: "project-runtime", ok: runtimeOK, note: "project/indexing/pool/governance present"})
-
-		pool, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/pool", projectAddress))
-		if err != nil {
-			logger.Fatalf("project pool check failed: %v", err)
-		}
-		poolOK := strings.EqualFold(stringValue(pool["projectAddress"]), projectAddress) && stringValue(pool["dataSource"]) != ""
-		checks = append(checks, checkResult{name: "project-pool", ok: poolOK, note: fmt.Sprintf("pool=%s source=%s", stringValue(pool["poolAddress"]), stringValue(pool["dataSource"]))})
-
-		governance, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/governance/summary", projectAddress))
-		if err != nil {
-			logger.Fatalf("project governance summary check failed: %v", err)
-		}
-		govOK := strings.EqualFold(stringValue(governance["projectAddress"]), projectAddress)
-		checks = append(checks, checkResult{name: "governance-summary", ok: govOK, note: fmt.Sprintf("proposals=%s totalVotingPower=%s", stringValue(governance["proposalCount"]), stringValue(governance["totalVotingPower"]))})
-
-		checks = append(checks, checkResult{name: "action-calldata", ok: true, note: "covered by canonical ABI unit tests; API route requires wallet session"})
-	}
-
-	userPos, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/user-position?address=%s", projectAddress, deployment.User))
-	if err != nil {
-		checks = append(checks, checkResult{name: "user-position", ok: true, note: "no indexed position yet; valid for a fresh node-sale deployment"})
+		checks = append(checks, checkResult{name: "mainnet-project-baseline", ok: projects.Total == 0 && len(projects.Items) == 0, note: fmt.Sprintf("projects=%d", projects.Total)})
 	} else {
-		userOK := strings.EqualFold(stringValue(userPos["address"]), deployment.User) && stringValue(userPos["tokenBalance"]) != ""
-		checks = append(checks, checkResult{name: "user-position", ok: userOK, note: fmt.Sprintf("token=%s pledgeDebt=%s", stringValue(userPos["tokenBalance"]), stringValue(userPos["pledgeDebtStable"]))})
+		state, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/onchain-state", projectAddress))
+		if err != nil {
+			logger.Fatalf("onchain-state check failed: %v", err)
+		}
+		ok := strings.EqualFold(stringValue(state["projectAddress"]), projectAddress) && stringValue(state["dataSource"]) != "" && isKnownProjectState(stringValue(state["projectState"]))
+		checks = append(checks, checkResult{name: "onchain-state", ok: ok, note: fmt.Sprintf("source=%s state=%s", stringValue(state["dataSource"]), stringValue(state["projectState"]))})
+
+		{
+			detail, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s", projectAddress))
+			if err != nil {
+				logger.Fatalf("project detail check failed: %v", err)
+			}
+			detailOK := strings.EqualFold(stringValue(detail["projectAddress"]), projectAddress) &&
+				(detail["metrics"] != nil) &&
+				(deployment.LatestProjectSym == "" || strings.EqualFold(stringValue(detail["tokenSymbol"]), deployment.LatestProjectSym) || !strings.EqualFold(projectAddress, deployment.LatestProject))
+			checks = append(checks, checkResult{name: "project-detail", ok: detailOK, note: fmt.Sprintf("symbol=%s state=%s", stringValue(detail["tokenSymbol"]), stringValue(detail["state"]))})
+
+			metrics, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/metrics", projectAddress))
+			if err != nil {
+				logger.Fatalf("metrics check failed: %v", err)
+			}
+			metricsOK := strings.EqualFold(stringValue(metrics["projectAddress"]), projectAddress) &&
+				stringValue(metrics["fdv"]) != ""
+			checks = append(checks, checkResult{name: "project-metrics", ok: metricsOK, note: fmt.Sprintf("fdv=%s floorPool=%s", stringValue(metrics["fdv"]), stringValue(metrics["floorPool"]))})
+
+			indexing, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/indexing-status", projectAddress))
+			if err != nil {
+				logger.Fatalf("indexing status check failed: %v", err)
+			}
+			indexingStatus := stringValue(indexing["status"])
+			indexingOK := indexingStatus == "healthy"
+			checks = append(checks, checkResult{name: "indexing-status", ok: indexingOK, note: fmt.Sprintf("status=%s checkpoint=%s lastEvent=%s recommendation=%s", indexingStatus, stringValue(indexing["projectCheckpoint"]), stringValue(indexing["lastEventBlock"]), stringValue(indexing["recommendedAction"]))})
+
+			runtime, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/runtime", projectAddress))
+			if err != nil {
+				logger.Fatalf("project runtime check failed: %v", err)
+			}
+			runtimeOK := runtime["project"] != nil && runtime["indexing"] != nil && runtime["pool"] != nil && runtime["governance"] != nil
+			checks = append(checks, checkResult{name: "project-runtime", ok: runtimeOK, note: "project/indexing/pool/governance present"})
+
+			pool, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/pool", projectAddress))
+			if err != nil {
+				logger.Fatalf("project pool check failed: %v", err)
+			}
+			poolOK := strings.EqualFold(stringValue(pool["projectAddress"]), projectAddress) && stringValue(pool["dataSource"]) != ""
+			checks = append(checks, checkResult{name: "project-pool", ok: poolOK, note: fmt.Sprintf("pool=%s source=%s", stringValue(pool["poolAddress"]), stringValue(pool["dataSource"]))})
+
+			governance, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/governance/summary", projectAddress))
+			if err != nil {
+				logger.Fatalf("project governance summary check failed: %v", err)
+			}
+			govOK := strings.EqualFold(stringValue(governance["projectAddress"]), projectAddress)
+			checks = append(checks, checkResult{name: "governance-summary", ok: govOK, note: fmt.Sprintf("proposals=%s totalVotingPower=%s", stringValue(governance["proposalCount"]), stringValue(governance["totalVotingPower"]))})
+
+			checks = append(checks, checkResult{name: "action-calldata", ok: true, note: "covered by canonical ABI unit tests; API route requires wallet session"})
+		}
+
+		userPos, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/projects/%s/user-position?address=%s", projectAddress, deployment.User))
+		if err != nil {
+			checks = append(checks, checkResult{name: "user-position", ok: true, note: "no indexed position yet; valid for a fresh node-sale deployment"})
+		} else {
+			userOK := strings.EqualFold(stringValue(userPos["address"]), deployment.User) && stringValue(userPos["tokenBalance"]) != ""
+			checks = append(checks, checkResult{name: "user-position", ok: userOK, note: fmt.Sprintf("token=%s pledgeDebt=%s", stringValue(userPos["tokenBalance"]), stringValue(userPos["pledgeDebtStable"]))})
+		}
 	}
 
 	userBusinessStatus, err := requestStatus(client, http.MethodGet, *baseURL, fmt.Sprintf("/api/users/%s/business-summary", deployment.User), nil, nil)
@@ -450,18 +456,20 @@ func main() {
 		}
 		checks = append(checks, checkResult{name: "admin-transaction-query", ok: adminTxQuery["items"] != nil && adminTxQuery["total"] != nil, note: fmt.Sprintf("total=%s", stringValue(adminTxQuery["total"]))})
 
-		metadataPayload := map[string]any{
-			"tags":      []string{"verify"},
-			"note":      "cmd/verify metadata audit probe",
-			"status":    "verified",
-			"riskLevel": "low",
-			"reason":    "testnet evidence metadata audit probe",
+		if projectAddress != "" {
+			metadataPayload := map[string]any{
+				"tags":      []string{"verify"},
+				"note":      "cmd/verify metadata audit probe",
+				"status":    "verified",
+				"riskLevel": "low",
+				"reason":    "mainnet deployment metadata audit probe",
+			}
+			metadata, err := postJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/admin/targets/project/%s/metadata", projectAddress), metadataPayload, authHeaders)
+			if err != nil {
+				logger.Fatalf("admin target metadata check failed: %v", err)
+			}
+			checks = append(checks, checkResult{name: "admin-metadata-write", ok: stringValue(metadata["targetType"]) == "project" && stringValue(metadata["targetId"]) != "", note: fmt.Sprintf("target=%s", stringValue(metadata["targetId"]))})
 		}
-		metadata, err := postJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/admin/targets/project/%s/metadata", projectAddress), metadataPayload, authHeaders)
-		if err != nil {
-			logger.Fatalf("admin target metadata check failed: %v", err)
-		}
-		checks = append(checks, checkResult{name: "admin-metadata-write", ok: stringValue(metadata["targetType"]) == "project" && stringValue(metadata["targetId"]) != "", note: fmt.Sprintf("target=%s", stringValue(metadata["targetId"]))})
 
 		adminRoles, err := getJSON[models.PagedResponse[map[string]any]](client, *baseURL, "/api/admin/rbac/roles?limit=50&offset=0", authHeaders)
 		if err != nil {
@@ -481,29 +489,31 @@ func main() {
 		}
 		checks = append(checks, checkResult{name: "admin-members", ok: true, note: fmt.Sprintf("members=%d total=%d", len(adminMembers.Items), adminMembers.Total)})
 
-		adminProjectFull, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/admin/projects/%s/full", projectAddress), authHeaders)
-		if err != nil {
-			logger.Fatalf("admin project full check failed: %v", err)
-		}
-		checks = append(checks, checkResult{name: "admin-project-full", ok: adminProjectFull["runtime"] != nil && adminProjectFull["klineHealth"] != nil && adminProjectFull["reconcile"] != nil, note: "runtime/kline/reconcile present"})
+		if projectAddress != "" {
+			adminProjectFull, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/admin/projects/%s/full", projectAddress), authHeaders)
+			if err != nil {
+				logger.Fatalf("admin project full check failed: %v", err)
+			}
+			checks = append(checks, checkResult{name: "admin-project-full", ok: adminProjectFull["runtime"] != nil && adminProjectFull["klineHealth"] != nil && adminProjectFull["reconcile"] != nil, note: "runtime/kline/reconcile present"})
 
-		klineHealth, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/admin/projects/%s/kline-health", projectAddress), authHeaders)
-		if err != nil {
-			logger.Fatalf("admin kline health check failed: %v", err)
-		}
-		checks = append(checks, checkResult{name: "admin-kline-health", ok: stringValue(klineHealth["status"]) != "", note: fmt.Sprintf("status=%s action=%s", stringValue(klineHealth["status"]), stringValue(klineHealth["recommendedAction"]))})
+			klineHealth, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/admin/projects/%s/kline-health", projectAddress), authHeaders)
+			if err != nil {
+				logger.Fatalf("admin kline health check failed: %v", err)
+			}
+			checks = append(checks, checkResult{name: "admin-kline-health", ok: stringValue(klineHealth["status"]) != "", note: fmt.Sprintf("status=%s action=%s", stringValue(klineHealth["status"]), stringValue(klineHealth["recommendedAction"]))})
 
-		reconcile, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/admin/projects/%s/reconcile", projectAddress), authHeaders)
-		if err != nil {
-			logger.Fatalf("admin reconcile check failed: %v", err)
-		}
-		checks = append(checks, checkResult{name: "admin-reconcile", ok: stringValue(reconcile["status"]) != "", note: fmt.Sprintf("status=%s diffs=%s", stringValue(reconcile["status"]), stringValue(reconcile["diffCount"]))})
+			reconcile, err := getJSON[map[string]any](client, *baseURL, fmt.Sprintf("/api/admin/projects/%s/reconcile", projectAddress), authHeaders)
+			if err != nil {
+				logger.Fatalf("admin reconcile check failed: %v", err)
+			}
+			checks = append(checks, checkResult{name: "admin-reconcile", ok: stringValue(reconcile["status"]) != "", note: fmt.Sprintf("status=%s diffs=%s", stringValue(reconcile["status"]), stringValue(reconcile["diffCount"]))})
 
-		incomeRecords, err := getJSON[models.PagedResponse[map[string]any]](client, *baseURL, fmt.Sprintf("/api/admin/treasury/income-records?projectAddress=%s&limit=50&offset=0", projectAddress), authHeaders)
-		if err != nil {
-			logger.Fatalf("admin treasury income check failed: %v", err)
+			incomeRecords, err := getJSON[models.PagedResponse[map[string]any]](client, *baseURL, fmt.Sprintf("/api/admin/treasury/income-records?projectAddress=%s&limit=50&offset=0", projectAddress), authHeaders)
+			if err != nil {
+				logger.Fatalf("admin treasury income check failed: %v", err)
+			}
+			checks = append(checks, checkResult{name: "admin-treasury-income", ok: true, note: fmt.Sprintf("records=%d total=%d", len(incomeRecords.Items), incomeRecords.Total)})
 		}
-		checks = append(checks, checkResult{name: "admin-treasury-income", ok: true, note: fmt.Sprintf("records=%d total=%d", len(incomeRecords.Items), incomeRecords.Total)})
 
 		supportMetrics, err := getJSON[map[string]any](client, *baseURL, "/api/admin/support/metrics", authHeaders)
 		if err != nil {
@@ -548,6 +558,33 @@ func isKnownProjectState(value string) bool {
 	}
 }
 
+func bridgeRoutesMatchMainnet(routes []models.BridgeRouteConfig) bool {
+	if len(routes) != 6 {
+		return false
+	}
+	want := []struct {
+		origin, destination                 int64
+		originSymbol, destinationSymbol     string
+		originDecimals, destinationDecimals int
+	}{
+		{1, 4663, "ETH", "ETH", 18, 18},
+		{4663, 1, "ETH", "ETH", 18, 18},
+		{56, 4663, "USDT", "USDG", 18, 6},
+		{4663, 56, "USDG", "USDT", 6, 18},
+		{1, 4663, "USDT", "USDG", 6, 6},
+		{4663, 1, "USDG", "USDT", 6, 6},
+	}
+	for i, expected := range want {
+		actual := routes[i]
+		if actual.OriginChainID != expected.origin || actual.DestinationChainID != expected.destination ||
+			actual.OriginSymbol != expected.originSymbol || actual.DestinationSymbol != expected.destinationSymbol ||
+			actual.OriginDecimals != expected.originDecimals || actual.DestinationDecimals != expected.destinationDecimals {
+			return false
+		}
+	}
+	return true
+}
+
 func resolveAdminPrivateKey() string {
 	if key := strings.TrimSpace(os.Getenv("VERIFY_ADMIN_PRIVATE_KEY")); key != "" {
 		return key
@@ -585,7 +622,7 @@ func loadDeployment(path string) (*deploymentRecord, error) {
 	}
 	return &deploymentRecord{
 		Network: deployment.Network.Name, ChainID: deployment.Network.ChainID,
-		Deployer: deployment.Roles.PlatformAdmin, StableToken: deployment.Contracts.USDGTest,
+		Deployer: deployment.Roles.PlatformAdmin, StableToken: deployment.Contracts.StableToken,
 		SeedXPlatform: deployment.Contracts.SeedXPlatform, PlatformPayout: deployment.Roles.PlatformPayout,
 		CreationFee: deployment.Params.CreationFee, LatestProject: latestProject,
 		ProjectRules: deployment.Contracts.SeedXProjectRules, SourceBundleHash: deployment.Build.SourceBundleHash,

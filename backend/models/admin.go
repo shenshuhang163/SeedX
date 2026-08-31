@@ -63,16 +63,16 @@ type AdminDiagnosticsResponse struct {
 }
 
 type IndustrialGateSummary struct {
-	Status               string   `json:"status"`
-	LocalModeAvailable   bool     `json:"localModeAvailable"`
-	TestnetEvidenceReady bool     `json:"testnetEvidenceReady"`
-	VerifyAdminRequired  bool     `json:"verifyAdminRequired"`
-	LastIndexedBlock     uint64   `json:"lastIndexedBlock"`
-	LatestWorkerStatus   string   `json:"latestWorkerStatus"`
-	LatestSmokeStatus    string   `json:"latestSmokeStatus"`
-	LatestRPCStatus      string   `json:"latestRpcStatus"`
-	RecommendedAction    string   `json:"recommendedAction"`
-	RequiredAuditActions []string `json:"requiredAuditActions"`
+	Status                   string   `json:"status"`
+	LocalModeAvailable       bool     `json:"localModeAvailable"`
+	OperationalEvidenceReady bool     `json:"operationalEvidenceReady"`
+	VerifyAdminRequired      bool     `json:"verifyAdminRequired"`
+	LastIndexedBlock         uint64   `json:"lastIndexedBlock"`
+	LatestWorkerStatus       string   `json:"latestWorkerStatus"`
+	LatestSmokeStatus        string   `json:"latestSmokeStatus"`
+	LatestRPCStatus          string   `json:"latestRpcStatus"`
+	RecommendedAction        string   `json:"recommendedAction"`
+	RequiredAuditActions     []string `json:"requiredAuditActions"`
 }
 
 type IndexerCheckpointItem struct {

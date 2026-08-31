@@ -104,17 +104,17 @@ func (s *TestnetService) Overview() (*models.TestnetOverviewResponse, error) {
 
 	notes := []string{}
 	if rpcStatusNeedsWarning(rpc.Status) {
-		notes = append(notes, "RPC is not healthy; testnet reads or writes may need retry.")
+		notes = append(notes, "RPC is not healthy; mainnet reads or writes may need retry.")
 	}
 	if indexing.Status != "healthy" && deployment.LatestProjectAddress != "" {
 		notes = append(notes, "Latest project indexing is not healthy; run worker or wait for backend indexing.")
 	}
 	if web.AppConfig.DefaultString("walletconnect_project_id", "") == "" {
-		notes = append(notes, "WalletConnect project id is not configured; injected wallets remain the testnet default.")
+		notes = append(notes, "WalletConnect project id is not configured; injected wallets remain the default.")
 	}
 
 	return &models.TestnetOverviewResponse{
-		Network:          "ethereumSepolia",
+		Network:          "robinhoodMainnet",
 		ChainID:          chainID(),
 		Deployment:       deployment,
 		Stats:            stats,
@@ -651,7 +651,7 @@ func readDeploymentSummary() models.DeploymentSummary {
 	contracts, _ := payload["contracts"].(map[string]interface{})
 	return models.DeploymentSummary{
 		PlatformAddress:       stringFromAny(contracts["seedXPlatform"]),
-		StableTokenAddress:    stringFromAny(contracts["usdGTest"]),
+		StableTokenAddress:    stringFromAny(contracts["stableToken"]),
 		PlatformMultisig:      stringFromAny(contracts["platformMultisig"]),
 		ProjectImplementation: stringFromAny(contracts["seedXProjectImplementation"]),
 		DeploymentProfile:     stringFromAny(payload["protocolVersion"]),

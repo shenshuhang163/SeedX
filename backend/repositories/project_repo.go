@@ -495,10 +495,10 @@ func (r *ProjectRepository) GetOnChainState(projectAddress string) (models.OnCha
 	if err != nil {
 		return state, err
 	}
-	if chainID, err := strconv.ParseInt(strings.TrimSpace(web.AppConfig.DefaultString("chain_id", "11155111")), 10, 64); err == nil && chainID > 0 {
+	if chainID, err := strconv.ParseInt(strings.TrimSpace(web.AppConfig.DefaultString("chain_id", "4663")), 10, 64); err == nil && chainID > 0 {
 		state.ChainID = chainID
 	} else {
-		state.ChainID = 11155111
+		state.ChainID = 4663
 	}
 	state.CurveSupply = state.SupplyTotal
 	state.MarketPriceSnapshotBlock = state.BlockNumber
@@ -587,6 +587,36 @@ func (r *ProjectRepository) GetUserPosition(projectAddress, address string) (*mo
 		WHERE project_address = ? AND address = ?
 	`, projectAddress, address).Scan(&position.Points)
 	return position, nil
+}
+
+// GetUserPositionEnrichment reads the off-chain fields that are not exposed by
+// the project contract without depending on an indexed position row.
+func (r *ProjectRepository) GetUserPositionEnrichment(projectAddress, address string) (*models.UserPosition, error) {
+	if !r.IsAvailable() {
+		return nil, errors.New("mysql store unavailable")
+	}
+	projectAddress = strings.ToLower(strings.TrimSpace(projectAddress))
+	address = strings.ToLower(strings.TrimSpace(address))
+
+	enrichment := &models.UserPosition{Address: address}
+	err := r.store.DB().QueryRow(`
+		SELECT
+			COALESCE((
+				SELECT SUM(points)
+				FROM points_ledger
+				WHERE project_address = ? AND address = ?
+			), 0),
+			COALESCE((
+				SELECT referrer_address
+				FROM users
+				WHERE address = ?
+				LIMIT 1
+			), '')
+	`, projectAddress, address, address).Scan(&enrichment.Points, &enrichment.ReferrerAddress)
+	if err != nil {
+		return nil, err
+	}
+	return enrichment, nil
 }
 
 func (r *ProjectRepository) CacheUserClaimables(projectAddress, address, fees, taxes, unlocked, altToken, pledgeCostBasis string) error {

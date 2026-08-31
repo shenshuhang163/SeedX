@@ -32,7 +32,7 @@ func main() {
 		if store.Enabled() {
 			log.Printf("mysql storage enabled")
 		} else {
-			log.Printf("mysql storage disabled; testnet v2 read APIs require MySQL")
+			log.Printf("mysql storage disabled; Robinhood mainnet read APIs require MySQL")
 		}
 	}
 

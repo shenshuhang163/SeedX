@@ -33,6 +33,9 @@ const (
 	bridgeDefaultSlippageBPS       = 50
 	bridgeMaximumSlippageBPS       = 500
 	basisPointsDenominator         = 10000
+	robinhoodMainnetChainID        = int64(4663)
+	ethereumMainnetChainID         = int64(1)
+	bscMainnetChainID              = int64(56)
 	robinhoodTestnetChainID        = int64(46630)
 	sepoliaChainID                 = int64(11155111)
 	baseSepoliaChainID             = int64(84532)
@@ -41,40 +44,40 @@ const (
 
 var mainnetBridgeRoutes = []models.BridgeRouteConfig{
 	{
-		OriginChainID: 42161, OriginChainName: "Arbitrum One",
-		OriginCurrency: "0xaf88d065e77c8cc2239327c5edb3a432268e5831", OriginSymbol: "USDC", OriginDecimals: 6,
-		DestinationChainID: models.BridgeDestinationChainID, DestinationChainName: "Robinhood Chain",
+		OriginChainID: ethereumMainnetChainID, OriginChainName: "Ethereum Mainnet",
+		OriginCurrency: models.BridgeNativeCurrencyAddress, OriginSymbol: "ETH", OriginDecimals: 18,
+		DestinationChainID: robinhoodMainnetChainID, DestinationChainName: "Robinhood Chain Mainnet",
+		DestinationCurrency: models.BridgeNativeCurrencyAddress, DestinationSymbol: "ETH", DestinationDecimals: 18,
+	},
+	{
+		OriginChainID: robinhoodMainnetChainID, OriginChainName: "Robinhood Chain Mainnet",
+		OriginCurrency: models.BridgeNativeCurrencyAddress, OriginSymbol: "ETH", OriginDecimals: 18,
+		DestinationChainID: ethereumMainnetChainID, DestinationChainName: "Ethereum Mainnet",
+		DestinationCurrency: models.BridgeNativeCurrencyAddress, DestinationSymbol: "ETH", DestinationDecimals: 18,
+	},
+	{
+		OriginChainID: bscMainnetChainID, OriginChainName: "BNB Smart Chain Mainnet",
+		OriginCurrency: "0x55d398326f99059ff775485246999027b3197955", OriginSymbol: "USDT", OriginDecimals: 18,
+		DestinationChainID: robinhoodMainnetChainID, DestinationChainName: "Robinhood Chain Mainnet",
 		DestinationCurrency: models.BridgeDestinationUSDGAddress, DestinationSymbol: "USDG", DestinationDecimals: 6,
 	},
 	{
-		OriginChainID: 42161, OriginChainName: "Arbitrum One",
-		OriginCurrency: "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9", OriginSymbol: "USDT", OriginDecimals: 6,
-		DestinationChainID: models.BridgeDestinationChainID, DestinationChainName: "Robinhood Chain",
+		OriginChainID: robinhoodMainnetChainID, OriginChainName: "Robinhood Chain Mainnet",
+		OriginCurrency: models.BridgeDestinationUSDGAddress, OriginSymbol: "USDG", OriginDecimals: 6,
+		DestinationChainID: bscMainnetChainID, DestinationChainName: "BNB Smart Chain Mainnet",
+		DestinationCurrency: "0x55d398326f99059ff775485246999027b3197955", DestinationSymbol: "USDT", DestinationDecimals: 18,
+	},
+	{
+		OriginChainID: ethereumMainnetChainID, OriginChainName: "Ethereum Mainnet",
+		OriginCurrency: "0xdac17f958d2ee523a2206206994597c13d831ec7", OriginSymbol: "USDT", OriginDecimals: 6,
+		DestinationChainID: robinhoodMainnetChainID, DestinationChainName: "Robinhood Chain Mainnet",
 		DestinationCurrency: models.BridgeDestinationUSDGAddress, DestinationSymbol: "USDG", DestinationDecimals: 6,
 	},
 	{
-		OriginChainID: 8453, OriginChainName: "Base",
-		OriginCurrency: "0x833589fcd6edbe08f4c7c32d4f71b54bda02913", OriginSymbol: "USDC", OriginDecimals: 6,
-		DestinationChainID: models.BridgeDestinationChainID, DestinationChainName: "Robinhood Chain",
-		DestinationCurrency: models.BridgeDestinationUSDGAddress, DestinationSymbol: "USDG", DestinationDecimals: 6,
-	},
-	{
-		OriginChainID: 8453, OriginChainName: "Base",
-		OriginCurrency: "0xfde4c96c8593536e31f229ea8f37b2ada2699bb2", OriginSymbol: "USDT", OriginDecimals: 6,
-		DestinationChainID: models.BridgeDestinationChainID, DestinationChainName: "Robinhood Chain",
-		DestinationCurrency: models.BridgeDestinationUSDGAddress, DestinationSymbol: "USDG", DestinationDecimals: 6,
-	},
-	{
-		OriginChainID: 137, OriginChainName: "Polygon",
-		OriginCurrency: "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359", OriginSymbol: "USDC", OriginDecimals: 6,
-		DestinationChainID: models.BridgeDestinationChainID, DestinationChainName: "Robinhood Chain",
-		DestinationCurrency: models.BridgeDestinationUSDGAddress, DestinationSymbol: "USDG", DestinationDecimals: 6,
-	},
-	{
-		OriginChainID: 137, OriginChainName: "Polygon",
-		OriginCurrency: "0xc2132d05d31c914a87c6611c10748aeb04b58e8f", OriginSymbol: "USDT", OriginDecimals: 6,
-		DestinationChainID: models.BridgeDestinationChainID, DestinationChainName: "Robinhood Chain",
-		DestinationCurrency: models.BridgeDestinationUSDGAddress, DestinationSymbol: "USDG", DestinationDecimals: 6,
+		OriginChainID: robinhoodMainnetChainID, OriginChainName: "Robinhood Chain Mainnet",
+		OriginCurrency: models.BridgeDestinationUSDGAddress, OriginSymbol: "USDG", OriginDecimals: 6,
+		DestinationChainID: ethereumMainnetChainID, DestinationChainName: "Ethereum Mainnet",
+		DestinationCurrency: "0xdac17f958d2ee523a2206206994597c13d831ec7", DestinationSymbol: "USDT", DestinationDecimals: 6,
 	},
 }
 
@@ -100,22 +103,28 @@ type relayHTTPClient interface {
 }
 
 type bridgeRuntimeConfig struct {
-	Mode         string
-	RelayBaseURL string
-	SlippageBPS  int
-	Routes       []models.BridgeRouteConfig
+	Mode                string
+	RelayBaseURL        string
+	SlippageBPS         int
+	BalanceCheckEnabled bool
+	SourceRPCURLs       map[int64]string
+	Routes              []models.BridgeRouteConfig
 }
 
 type BridgeService struct {
-	httpClient relayHTTPClient
-	config     bridgeRuntimeConfig
-	configErr  error
+	httpClient    relayHTTPClient
+	balanceReader bridgeBalanceReader
+	config        bridgeRuntimeConfig
+	configErr     error
 }
 
 type RelayAPIError struct {
-	HTTPStatus int
-	Message    string
-	ErrorCode  string
+	HTTPStatus     int
+	Message        string
+	ErrorCode      string
+	InputAmountRaw string
+	InputAmount    string
+	InputSymbol    string
 }
 
 func (e *RelayAPIError) Error() string {
@@ -128,12 +137,24 @@ func (e *RelayAPIError) Error() string {
 	return e.Message
 }
 
+func (e *RelayAPIError) PublicData() map[string]any {
+	return map[string]any{
+		"message":        e.Message,
+		"errorCode":      e.ErrorCode,
+		"inputAmountRaw": e.InputAmountRaw,
+		"inputAmount":    e.InputAmount,
+		"inputSymbol":    e.InputSymbol,
+	}
+}
+
 func NewBridgeService() *BridgeService {
 	config, err := loadBridgeRuntimeConfig()
+	httpClient := &http.Client{Timeout: 15 * time.Second}
 	return &BridgeService{
-		httpClient: &http.Client{Timeout: 15 * time.Second},
-		config:     config,
-		configErr:  err,
+		httpClient:    httpClient,
+		balanceReader: &bridgeRPCBalanceReader{httpClient: httpClient},
+		config:        config,
+		configErr:     err,
 	}
 }
 
@@ -166,7 +187,8 @@ func (s *BridgeService) Config() (*models.BridgeConfigResponse, error) {
 	}
 	routes := append([]models.BridgeRouteConfig(nil), config.Routes...)
 	return &models.BridgeConfigResponse{
-		Enabled: true, Mode: config.Mode, SlippageBPS: config.SlippageBPS, Routes: routes,
+		Enabled: true, Mode: config.Mode, SlippageBPS: config.SlippageBPS,
+		BalanceCheckEnabled: config.BalanceCheckEnabled, Routes: routes,
 	}, nil
 }
 
@@ -183,8 +205,14 @@ func (s *BridgeService) Quote(ctx context.Context, userAddress string, req model
 	if err != nil {
 		return nil, err
 	}
+	if err := s.verifyBridgeSourceBalance(ctx, userAddress, normalized, route, config); err != nil {
+		return nil, err
+	}
 	quote, relayRequestID, statusEndpoint, err := s.requestRelayQuote(ctx, userAddress, normalized, route, config)
 	if err != nil {
+		return nil, normalizeRelayQuoteError(err, normalized, route)
+	}
+	if err := s.verifyBridgeGasBalance(ctx, userAddress, quote, route, config); err != nil {
 		return nil, err
 	}
 	orderID, err := newBridgeOrderID()
@@ -465,12 +493,108 @@ func loadBridgeRuntimeConfig() (bridgeRuntimeConfig, error) {
 	if err != nil {
 		return bridgeRuntimeConfig{}, err
 	}
+	balanceCheckDefault := mode == bridgeModeMainnet
+	balanceCheckEnabled, err := strconv.ParseBool(strings.TrimSpace(web.AppConfig.DefaultString(
+		"bridge_balance_check_enabled",
+		strconv.FormatBool(balanceCheckDefault),
+	)))
+	if err != nil {
+		return bridgeRuntimeConfig{}, errors.New("bridge_balance_check_enabled must be true or false")
+	}
+	sourceRPCURLs, err := loadBridgeSourceRPCURLs(mode, balanceCheckEnabled)
+	if err != nil {
+		return bridgeRuntimeConfig{}, err
+	}
 	return bridgeRuntimeConfig{
-		Mode:         mode,
-		RelayBaseURL: relayBaseURL,
-		SlippageBPS:  slippageBPS,
-		Routes:       routes,
+		Mode:                mode,
+		RelayBaseURL:        relayBaseURL,
+		SlippageBPS:         slippageBPS,
+		BalanceCheckEnabled: balanceCheckEnabled,
+		SourceRPCURLs:       sourceRPCURLs,
+		Routes:              routes,
 	}, nil
+}
+
+func loadBridgeSourceRPCURLs(mode string, enabled bool) (map[int64]string, error) {
+	if !enabled {
+		return map[int64]string{}, nil
+	}
+	if mode != bridgeModeMainnet {
+		return nil, errors.New("bridge balance checks currently require bridge_mode=mainnet")
+	}
+	configured := map[int64]struct {
+		key      string
+		fallback string
+	}{
+		ethereumMainnetChainID: {key: "bridge_ethereum_rpc_url"},
+		bscMainnetChainID:      {key: "bridge_bsc_rpc_url"},
+		robinhoodMainnetChainID: {
+			key:      "bridge_robinhood_rpc_urls",
+			fallback: strings.TrimSpace(web.AppConfig.DefaultString("chain_rpc_urls", "")),
+		},
+	}
+	result := make(map[int64]string, len(configured))
+	for chainID, entry := range configured {
+		raw := strings.TrimSpace(web.AppConfig.DefaultString(entry.key, entry.fallback))
+		endpoint, err := normalizeBridgeRPCURLs(raw)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", entry.key, err)
+		}
+		result[chainID] = endpoint
+	}
+	return result, nil
+}
+
+func normalizeBridgeRPCURLs(raw string) (string, error) {
+	seen := make(map[string]bool)
+	endpoints := make([]string, 0, 2)
+	for _, candidate := range strings.Split(raw, ",") {
+		candidate = strings.TrimSpace(candidate)
+		if candidate == "" {
+			continue
+		}
+		endpoint, err := normalizeBridgeRPCURL(candidate)
+		if err != nil {
+			return "", err
+		}
+		if !seen[endpoint] {
+			seen[endpoint] = true
+			endpoints = append(endpoints, endpoint)
+		}
+	}
+	if len(endpoints) == 0 {
+		return "", errors.New("at least one private HTTPS RPC URL is required")
+	}
+	return strings.Join(endpoints, ","), nil
+}
+
+func normalizeBridgeRPCURL(raw string) (string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" {
+		return "", errors.New("must be an absolute HTTPS URL without userinfo or fragment")
+	}
+	return strings.TrimRight(parsed.String(), "/"), nil
+}
+
+func normalizeRelayQuoteError(err error, req models.BridgeQuoteRequest, route models.BridgeRouteConfig) error {
+	var relayErr *RelayAPIError
+	if !errors.As(err, &relayErr) {
+		return err
+	}
+	copyErr := *relayErr
+	copyErr.InputAmountRaw = req.Amount
+	amount, ok := parseUnsignedInteger(req.Amount, false)
+	if ok {
+		copyErr.InputAmount = formatBridgeUnits(amount, route.OriginDecimals)
+	}
+	copyErr.InputSymbol = route.OriginSymbol
+	switch strings.ToUpper(strings.TrimSpace(copyErr.ErrorCode)) {
+	case "AMOUNT_TOO_LOW":
+		copyErr.Message = fmt.Sprintf("跨链金额过低（%s %s），不足以覆盖 Relay 当前费用，请提高金额后重试", copyErr.InputAmount, route.OriginSymbol)
+	case "NO_SWAP_ROUTES_FOUND":
+		copyErr.Message = fmt.Sprintf("Relay 当前未找到 %s %s 的可用路线，通常是金额过低或流动性暂不可用，请提高金额后重试", copyErr.InputAmount, route.OriginSymbol)
+	}
+	return &copyErr
 }
 
 func resolveBridgeMode(configuredMode string, chainID int64, chainIDConfigured bool) (string, error) {

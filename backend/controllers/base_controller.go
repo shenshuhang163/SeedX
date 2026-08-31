@@ -192,6 +192,33 @@ func (c *BaseController) RequireSessionAddress(expectedAddress string) (string, 
 	return address, true
 }
 
+// ProtectUserPositionPrivateFields keeps public on-chain position data readable
+// while restricting off-chain points and referral relationships to their owner.
+func (c *BaseController) ProtectUserPositionPrivateFields(position *models.UserPosition, expectedAddress string) {
+	if position == nil {
+		return
+	}
+	credential, _ := c.sessionCredential()
+	session := services.NewAuthService().Session(credential)
+	if canReadUserPositionPrivateFields(session, expectedAddress) {
+		return
+	}
+	redactUserPositionPrivateFields(position)
+}
+
+func canReadUserPositionPrivateFields(session *models.SessionResponse, expectedAddress string) bool {
+	return session != nil && session.Authenticated &&
+		strings.EqualFold(strings.TrimSpace(session.Address), strings.TrimSpace(expectedAddress))
+}
+
+func redactUserPositionPrivateFields(position *models.UserPosition) {
+	if position == nil {
+		return
+	}
+	position.Points = ""
+	position.ReferrerAddress = ""
+}
+
 func (c *BaseController) RequireAdmin() (string, bool) {
 	return c.RequireAdminPermission("admin.read")
 }

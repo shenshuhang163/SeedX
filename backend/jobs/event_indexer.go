@@ -455,7 +455,7 @@ func configuredDeploymentStartBlock() uint64 {
 }
 
 func (j *EventIndexer) recordReorgGuard(contractAddress string, latest uint64, scanTarget uint64, lastScanned uint64) error {
-	err := fmt.Errorf("indexer checkpoint %d is ahead of confirmed scan target %d at latest block %d; possible RPC lag or testnet reorg", lastScanned, scanTarget, latest)
+	err := fmt.Errorf("indexer checkpoint %d is ahead of confirmed scan target %d at latest block %d; possible RPC lag or chain reorg", lastScanned, scanTarget, latest)
 	if j.logger != nil {
 		j.logger.Printf("reorg guard for %s: %v", contractAddress, err)
 	}

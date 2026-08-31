@@ -184,7 +184,7 @@ func (s *AdminService) BuildMultisigTxParams(userAddress string, req models.Mult
 		return nil, err
 	}
 	calldata := "0x" + common.Bytes2Hex(data)
-	preflight, err := evaluateTxPreflight(userAddress, overview.Policy.ContractAddress, calldata, false, nil, nil)
+	preflight, err := evaluateTxPreflight(userAddress, overview.Policy.ContractAddress, calldata, nil, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -244,7 +244,7 @@ var seedXErrorReasons = map[string]string{
 	"CreationFeeSlippage":      "current project creation fee exceeds the signed maximum; refresh and confirm again",
 	"ScaleTierChanged":         "scale tier configuration changed after signing; refresh and confirm again",
 	"TransactionExpired":       "project creation transaction expired; request fresh transaction parameters",
-	"ContractCaller":           "this contract call requires an externally owned wallet",
+	"ContractCaller":           "legacy ContractCaller revert indicates stale or mixed deployment configuration",
 	"LaunchNotFeasible":        "the selected curve and project settings cannot produce a valid launch",
 	"InvalidProposal":          "proposal parameter or value is invalid",
 	"AdjustmentTooLarge":       "proposal changes the current value by more than the allowed 20%",

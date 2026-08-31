@@ -79,7 +79,7 @@ func (s *ProjectService) repo() *repositories.ProjectRepository {
 }
 
 func (s *ProjectService) unavailableWithoutPersistentStore() error {
-	return errors.New("persistent project data unavailable; mysql indexing is required for testnet v2")
+	return errors.New("persistent project data unavailable; MySQL indexing is required for Robinhood mainnet")
 }
 
 func normalizeTokenSymbol(symbol string) string {
@@ -401,7 +401,7 @@ func (s *ProjectService) BuildCreateTxParamsForUser(userAddress string, req mode
 	checks := []models.BalanceCheck{{
 		TokenAddress: chainStableToken(), Owner: userAddress, Amount: creationFee, AmountWei: creationFeeWei.String(), Reason: "project creation fee balance",
 	}}
-	preflight, err := evaluateTxPreflight(userAddress, target, data, true, approvals, checks)
+	preflight, err := evaluateTxPreflight(userAddress, target, data, approvals, checks)
 	if err != nil {
 		return nil, err
 	}
@@ -620,8 +620,7 @@ func (s *ProjectService) BuildProjectActionTxParamsForUser(projectAddress string
 	if err != nil {
 		return nil, err
 	}
-	requiresEOA := method == "subscribeNode" || method == "buy" || method == "sell" || method == "pledgeBuy" || method == "lockNode"
-	preflight, err := evaluateTxPreflight(userAddress, projectAddress, data, requiresEOA, requiredApprovals, balanceChecks)
+	preflight, err := evaluateTxPreflight(userAddress, projectAddress, data, requiredApprovals, balanceChecks)
 	if err != nil {
 		return nil, err
 	}
@@ -1454,10 +1453,11 @@ func (s *ProjectService) GetUserPosition(projectAddress, address string) (*model
 			if err == nil && position != nil {
 				repo := s.repo()
 				if repo.IsAvailable() {
-					if indexed, idxErr := repo.GetUserPosition(projectAddress, address); idxErr == nil && indexed != nil {
-						position.Points = indexed.Points
-						position.ReferrerAddress = indexed.ReferrerAddress
+					enrichment, enrichmentErr := repo.GetUserPositionEnrichment(projectAddress, address)
+					if enrichmentErr != nil {
+						return nil, fmt.Errorf("load user position enrichment: %w", enrichmentErr)
 					}
+					mergeUserPositionEnrichment(position, enrichment)
 					_ = repo.CacheUserClaimables(projectAddress, address, position.ClaimableFeeStable, position.ClaimableTaxStable, position.ClaimableUnlockedToken, position.ClaimableAltToken, position.PledgeCostBasisStable)
 				}
 				return position, nil
@@ -1470,6 +1470,14 @@ func (s *ProjectService) GetUserPosition(projectAddress, address string) (*model
 		return repo.GetUserPosition(projectAddress, address)
 	}
 	return nil, s.unavailableWithoutPersistentStore()
+}
+
+func mergeUserPositionEnrichment(position, enrichment *models.UserPosition) {
+	if position == nil || enrichment == nil {
+		return
+	}
+	position.Points = enrichment.Points
+	position.ReferrerAddress = enrichment.ReferrerAddress
 }
 
 func (s *ProjectService) GetUserPortfolio(address string) (*models.UserPortfolioSummary, error) {
@@ -2377,7 +2385,7 @@ func readERC20MetadataUncached(tokenAddress string) (erc20RuntimeMetadata, error
 	return erc20RuntimeMetadata{Symbol: symbol, Decimals: decimals}, nil
 }
 
-func evaluateTxPreflight(userAddress, targetAddress, calldata string, requiresEOA bool, approvals []models.RequiredApproval, checks []models.BalanceCheck) (models.TxPreflight, error) {
+func evaluateTxPreflight(userAddress, targetAddress, calldata string, approvals []models.RequiredApproval, checks []models.BalanceCheck) (models.TxPreflight, error) {
 	preflight := models.TxPreflight{WalletType: "unknown", SimulationStatus: "not_run", ReasonCode: "preflight_not_completed", Reason: "Transaction preflight has not completed.", NextAction: "retry", EstimatedGas: "0"}
 	if !common.IsHexAddress(userAddress) || !common.IsHexAddress(targetAddress) {
 		return preflight, errors.New("valid wallet and target addresses are required for preflight")
@@ -2402,15 +2410,7 @@ func evaluateTxPreflight(userAddress, targetAddress, calldata string, requiresEO
 	if err != nil {
 		return preflight, err
 	}
-	preflight.WalletType = "eoa"
-	if len(code) > 0 {
-		preflight.WalletType = "contract"
-		if requiresEOA {
-			preflight.SimulationStatus = "contract_wallet_not_allowed"
-			setPreflightBlock(&preflight, "contract_wallet_not_allowed", "This action requires an EOA wallet; contract wallets are not supported.", "switch_to_eoa_wallet")
-			return preflight, nil
-		}
-	}
+	preflight.WalletType = classifyWalletType(code)
 	parsed, err := abi.JSON(strings.NewReader(erc20MetadataABI))
 	if err != nil {
 		return preflight, err
@@ -2561,6 +2561,17 @@ func evaluateTxPreflight(userAddress, targetAddress, calldata string, requiresEO
 		setPreflightBlock(&preflight, "insufficient_native_balance", insufficientNativeBalanceReason, "top_up_native_balance")
 	}
 	return preflight, nil
+}
+
+func classifyWalletType(code []byte) string {
+	if len(code) == 0 {
+		return "eoa"
+	}
+	// EIP-7702 delegated accounts expose the 0xef0100 || address designator as code.
+	if len(code) == 23 && code[0] == 0xef && code[1] == 0x01 && code[2] == 0x00 {
+		return "eip7702"
+	}
+	return "contract"
 }
 
 const insufficientNativeBalanceReason = "Native gas-token balance is insufficient to pay the estimated gas cost."

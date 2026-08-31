@@ -79,6 +79,26 @@ func TestBridgeRoutesAndSlippageConfiguration(t *testing.T) {
 	if len(mainnetRoutes) != 6 {
 		t.Fatalf("mainnet route count = %d, want 6", len(mainnetRoutes))
 	}
+	wantRoutes := []struct {
+		originChainID, destinationChainID   int64
+		originSymbol, destinationSymbol     string
+		originDecimals, destinationDecimals int
+	}{
+		{1, 4663, "ETH", "ETH", 18, 18},
+		{4663, 1, "ETH", "ETH", 18, 18},
+		{56, 4663, "USDT", "USDG", 18, 6},
+		{4663, 56, "USDG", "USDT", 6, 18},
+		{1, 4663, "USDT", "USDG", 6, 6},
+		{4663, 1, "USDG", "USDT", 6, 6},
+	}
+	for i, want := range wantRoutes {
+		got := mainnetRoutes[i]
+		if got.OriginChainID != want.originChainID || got.DestinationChainID != want.destinationChainID ||
+			got.OriginSymbol != want.originSymbol || got.DestinationSymbol != want.destinationSymbol ||
+			got.OriginDecimals != want.originDecimals || got.DestinationDecimals != want.destinationDecimals {
+			t.Fatalf("mainnet route %d = %+v, want %+v", i, got, want)
+		}
+	}
 	if _, err := parseBridgeSlippageBPS("100"); err != nil {
 		t.Fatalf("100 bps must be accepted: %v", err)
 	}
@@ -114,7 +134,7 @@ func TestNormalizeBridgeQuoteRequestPinsRecipientAndStrictRoute(t *testing.T) {
 }
 
 func TestNormalizeBridgeQuoteRequestRejectsRecipientAndRouteSubstitution(t *testing.T) {
-	route := mainnetBridgeRoutes[1]
+	route := mainnetBridgeRoutes[2]
 	baseRequest := models.BridgeQuoteRequest{
 		OriginChainID:       route.OriginChainID,
 		OriginCurrency:      route.OriginCurrency,
@@ -228,7 +248,7 @@ func TestVerifyRelayQuoteStrictlyValidatesAmountsAndTransactions(t *testing.T) {
 }
 
 func TestVerifyRelayQuoteRejectsNativeValueOnMainnetERC20Route(t *testing.T) {
-	route := mainnetBridgeRoutes[1]
+	route := mainnetBridgeRoutes[2]
 	req := models.BridgeQuoteRequest{
 		OriginChainID:       route.OriginChainID,
 		OriginCurrency:      strings.ToLower(route.OriginCurrency),

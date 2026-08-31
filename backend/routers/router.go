@@ -112,6 +112,7 @@ func Init() {
 	web.Router("/api/admin/bridge/orders", &controllers.BridgeController{}, "get:AdminOrders")
 	web.Router("/api/analytics/platform", &controllers.AnalyticsController{}, "get:Platform")
 	web.Router("/api/testnet/overview", &controllers.TestnetController{}, "get:Overview")
+	web.Router("/api/network/overview", &controllers.TestnetController{}, "get:Overview")
 	web.Router("/api/messages", &controllers.MessageController{}, "get:List")
 	web.Router("/api/members/me", &controllers.MemberController{}, "get:Me;patch:UpdateMe")
 	web.Router("/api/members/me/dashboard", &controllers.MemberController{}, "get:Dashboard")

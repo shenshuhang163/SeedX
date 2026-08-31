@@ -58,12 +58,18 @@ func (c *BridgeController) Status() {
 }
 
 func (c *BridgeController) bridgeError(code int, err error) {
+	var balanceErr *services.BridgeBalanceError
+	if errors.As(err, &balanceErr) {
+		if balanceErr.Temporary {
+			c.JSONErrorDataStatus(http.StatusServiceUnavailable, code, balanceErr.Message, balanceErr.PublicData())
+			return
+		}
+		c.JSONErrorData(code, balanceErr.Message, balanceErr.PublicData())
+		return
+	}
 	var relayErr *services.RelayAPIError
 	if errors.As(err, &relayErr) {
-		c.JSONErrorData(code, relayErr.Message, map[string]string{
-			"message":   relayErr.Message,
-			"errorCode": relayErr.ErrorCode,
-		})
+		c.JSONErrorData(code, relayErr.Message, relayErr.PublicData())
 		return
 	}
 	c.JSONError(code, err.Error())

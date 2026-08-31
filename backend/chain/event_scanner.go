@@ -193,8 +193,8 @@ func (s *EventScanner) enrichScaleTierDependencyIntegrity(ctx context.Context, e
 	}
 	// ScaleTierUpdated and ScaleTierVersionUpdated in the event receipt are the
 	// immutable historical facts. Dependency integrity is a separate snapshot of
-	// the currently deployed contracts: public RPC endpoints for every supported
-	// testnet may prune historical state and must not block a clean reindex.
+	// the currently deployed contracts. Some RPC providers prune historical state,
+	// so read the latest block and persist its height with the integrity snapshot.
 	latest, err := LatestBlockNumber(ctx, s.client)
 	if err != nil {
 		return fmt.Errorf("read latest block for dependency-integrity snapshot: %w", err)
@@ -520,7 +520,7 @@ func setEventAltTokenDecimals(event *models.IndexedChainEvent, decimals uint8) e
 
 func isMultisigEvent(eventName string) bool {
 	switch eventName {
-	case "TransactionSubmitted", "TransactionApproved", "TransactionExecuted", "SignerAdded", "SignerRemoved", "SignerReplaced", "ThresholdUpdated":
+	case "TransactionSubmitted", "TransactionApproved", "TransactionExecuted", "SignerAdded", "SignerRemoved", "SignerReplaced", "ThresholdUpdated", "RevenueRecipientUpdated":
 		return true
 	default:
 		return false
@@ -713,45 +713,101 @@ func (s *EventScanner) enrichProjectCreated(ctx context.Context, event *models.I
 	if event == nil {
 		return nil
 	}
-	tx, err := s.transaction(ctx, txHash)
-	if err != nil {
-		return err
-	}
-	if len(tx.Data()) < 4 {
-		return errors.New("createProject transaction calldata is missing")
-	}
-	method, err := s.platformABI.MethodById(tx.Data()[:4])
-	if err != nil {
-		return err
-	}
-	if method.Name != "createProject" {
-		return fmt.Errorf("unexpected platform method %s", method.Name)
-	}
-	values, err := method.Inputs.Unpack(tx.Data()[4:])
-	if err != nil {
-		return err
-	}
-	if len(values) != 1 {
-		return fmt.Errorf("unexpected createProject argument count %d", len(values))
-	}
-	tuple := method.Inputs[0].Type
-	reflected := reflect.Indirect(reflect.ValueOf(values[0]))
-	if reflected.Kind() != reflect.Struct || reflected.NumField() != len(tuple.TupleRawNames) {
-		return errors.New("unexpected createProject tuple")
-	}
-	params := make(map[string]interface{}, reflected.NumField())
-	for i, name := range tuple.TupleRawNames {
-		params[name] = stringifyABIValue(reflected.Field(i).Interface())
+	params, source, err := s.createProjectParamsFromTransaction(ctx, txHash)
+	if err != nil || params == nil {
+		params, err = s.createProjectParamsFromSnapshot(ctx, event.ProjectAddress, event.BlockNumber)
+		if err != nil {
+			return fmt.Errorf("resolve ProjectCreated parameters from project snapshot: %w", err)
+		}
+		source = "project_snapshot"
 	}
 	payload := map[string]interface{}{}
 	_ = json.Unmarshal([]byte(event.RawJSON), &payload)
 	payload["createParams"] = params
+	payload["createParamsSource"] = source
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
 	event.RawJSON = string(raw)
 	return nil
+}
+
+func (s *EventScanner) createProjectParamsFromTransaction(ctx context.Context, txHash common.Hash) (map[string]interface{}, string, error) {
+	tx, err := s.transaction(ctx, txHash)
+	if err != nil || len(tx.Data()) < 4 {
+		return nil, "", err
+	}
+	method, err := s.platformABI.MethodById(tx.Data()[:4])
+	if err != nil || method.Name != "createProject" {
+		return nil, "", nil
+	}
+	values, err := method.Inputs.Unpack(tx.Data()[4:])
+	if err != nil {
+		return nil, "", err
+	}
+	if len(values) != 1 {
+		return nil, "", fmt.Errorf("unexpected createProject argument count %d", len(values))
+	}
+	tuple := method.Inputs[0].Type
+	reflected := reflect.Indirect(reflect.ValueOf(values[0]))
+	if reflected.Kind() != reflect.Struct || reflected.NumField() != len(tuple.TupleRawNames) {
+		return nil, "", errors.New("unexpected createProject tuple")
+	}
+	params := make(map[string]interface{}, reflected.NumField())
+	for i, name := range tuple.TupleRawNames {
+		params[name] = stringifyABIValue(reflected.Field(i).Interface())
+	}
+	return params, "transaction_calldata", nil
+}
+
+func (s *EventScanner) createProjectParamsFromSnapshot(ctx context.Context, projectAddress string, blockNumber uint64) (map[string]interface{}, error) {
+	if !common.IsHexAddress(projectAddress) {
+		return nil, errors.New("ProjectCreated project address is invalid")
+	}
+	calls := []struct {
+		method string
+		args   []interface{}
+	}{
+		{method: "nodeCount"},
+		{method: "nodePrice"},
+		{method: "maxNodesPerAddress"},
+		{method: "altToken"},
+		{method: "altTokenPerNode"},
+		{method: "minSingleBuy"},
+		{method: "feeNodeBps"},
+		{method: "feeIssuerBps"},
+		{method: "taxPolicy"},
+	}
+	values, err := s.batchABIViews(
+		ctx,
+		s.projectABI,
+		common.HexToAddress(projectAddress),
+		new(big.Int).SetUint64(blockNumber),
+		calls,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if len(values) != len(calls) || len(values[8]) != 4 {
+		return nil, errors.New("unexpected project creation snapshot")
+	}
+	params := make(map[string]interface{}, 10)
+	for index, name := range []string{
+		"nodeCount",
+		"nodePrice",
+		"maxNodesPerAddress",
+		"altToken",
+		"altTokenPerNode",
+		"minSingleBuy",
+		"feeNodeBps",
+		"feeIssuerBps",
+	} {
+		params[name] = stringifyABIValue(values[index][0])
+	}
+	params["taxNodeBps"] = stringifyABIValue(values[8][1])
+	params["taxIssuerBps"] = stringifyABIValue(values[8][2])
+	return params, nil
 }
 
 func (s *EventScanner) transactionReceipt(ctx context.Context, hash common.Hash) (*types.Receipt, error) {

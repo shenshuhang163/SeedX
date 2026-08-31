@@ -1,0 +1,158 @@
+{
+  "schemaVersion": 1,
+  "releaseType": "mainnet-deployment-manifest-declared",
+  "network": {
+    "name": "Robinhood Chain Mainnet",
+    "chainId": 4663,
+    "rpc": "https://rpc.mainnet.chain.robinhood.com",
+    "explorer": "https://robinhoodchain.blockscout.com",
+    "faucet": "",
+    "gasToken": "ETH"
+  },
+  "build": {
+    "sourceBundleHash": "0x01982a11831599cf680b715e4ca2ddd8e0df9a1ccf581265107c0931c4d1bc27"
+  },
+  "status": {
+    "contractDeploymentComplete": true,
+    "dualRpcVerified": true,
+    "sourcePublicationDeferred": true,
+    "signer3GasWaiverRecorded": true,
+    "projectCreationPerformed": false,
+    "curveV2AcceptanceVerified": true,
+    "economicPolicyVerified": true,
+    "distributionPolicyVerified": true,
+    "callerCompatibilityVerified": true,
+    "graduationVerified": true,
+    "graduationTestedAgainstOfficialUniswapV4": true,
+    "stableTokenMode": "Official Global Dollar USDG, 6 decimals",
+    "note": "Mainnet contracts and dependencies are deployed and dual-RPC verified. Blockscout source publication is deferred; Signer3 operations-gas waiver is recorded. No mainnet project has been created."
+  },
+  "roles": {
+    "platformPayout": "0x9a0f377e38Bb28c57470E54029417c876AfE137d",
+    "platformAdmin": "0x9a0f377e38Bb28c57470E54029417c876AfE137d",
+    "creationFeeAdmin": "0x9a0f377e38Bb28c57470E54029417c876AfE137d",
+    "multisigSigners": [
+      "0x922803Ddab6d85F5baad111510ae9258d88E3cb6",
+      "0x1e77e0186d619fFDc8F96494BC96BE012e7f6cB4",
+      "0xfffA23A8717c7967c8dD936E944BB7EAdB3B6b4C"
+    ],
+    "multisigThreshold": 2
+  },
+  "contracts": {
+    "stableToken": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+    "curveTableRegistry": "0x88653aF9cA5Eb099C56c3C2Aa9Bb3a5f509BB329",
+    "seedXProjectRules": "0xA6DA876fFDdaFe568F9368B024b6de4dFB3F76F1",
+    "seedXProjectImplementation": "0x68b72f27feD6B66c2EF251212553ACC145AAd83c",
+    "platformMultisig": "0x9a0f377e38Bb28c57470E54029417c876AfE137d",
+    "seedXPlatform": "0x91D07C564F2576cf2cAb6AfC24C2992224150FeA",
+    "uniswapV4GraduationAdapter": "0xaD14404b05844EF716477d52B8c1793c16C5a408",
+    "curveTable": "0xD24C48030Fd52a165D5791547425E08Ff677088E",
+    "seedXUniswapV4Hook": "0xDcebD292B5C2F86Dd4050bb764f1F9E429126200"
+  },
+  "officialUniswapV4": {
+    "poolManager": "0x8366a39CC670B4001A1121B8F6A443A643e40951",
+    "positionManager": "0x58daec3116aae6D93017bAAea7749052E8a04fA7",
+    "permit2": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+    "universalRouter": "0x8876789976dEcBfCbBbe364623C63652db8C0904",
+    "stateView": "0xF3334192D15450CdD385c8B70e03f9A6bD9E673b",
+    "quoter": "0x8Dc178eFB8111BB0973Dd9d722ebeFF267c98F94",
+    "weth": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73"
+  },
+  "params": {
+    "stableDecimals": 6,
+    "stableUnit": "1000000",
+    "creationFee": "100000000",
+    "scaleTierName": "robinhood-uniswap-v4-production",
+    "scaleTier": "0x7ec92d929833b8d5b3316b735e70e56c67dd370de46f87bff2c0aa20f6b2c922",
+    "curveParamsHash": "0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a",
+    "curvePointsHash": "0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62",
+    "curveModel": "seedx-derived-endpoint-normalized-tanh-v2",
+    "curvePointCount": 513,
+    "curveProductionTable": true,
+    "curveShoulderIntervals": 510,
+    "curveParameters": {
+      "fOpen": "1000",
+      "pRef": "5000",
+      "sRef": "300000000000000000000000000",
+      "alphaWad": "3830016096309075000",
+      "betaWad": "500000000000000000",
+      "c0": "37735256582935058045500125",
+      "k": "389",
+      "x1": "30000000000000000000000000",
+      "x2": "45470513165870116091000250"
+    },
+    "curveAnchors": {
+      "x1": "30000000000000000000000000",
+      "priceAtX1": "1000",
+      "x2": "45470513165870116091000250",
+      "priceAtX2": "1389",
+      "sRef": "300000000000000000000000000",
+      "priceAtSRef": "5000"
+    },
+    "floorAllocationBps": 3482,
+    "ratchetThresholdBps": 200,
+    "tierVersion": 3,
+    "economicPolicy": {
+      "buyFeeRate": 30000,
+      "sellFeeRate": 50000,
+      "profitTaxRate": 200000,
+      "floorBps": 6000,
+      "platformBps": 1000,
+      "flexibleBps": 3000,
+      "defaultNodeBps": 2000,
+      "defaultIssuerBps": 1000
+    },
+    "distributionPolicy": {
+      "floorBps": 6000,
+      "nodeBps": 2000,
+      "issuerBps": 1000,
+      "platformBps": 1000
+    },
+    "fOpen": "1000",
+    "nodeCount": 150,
+    "nodePrice": "200000000",
+    "nodeRaiseTarget": "30000000000",
+    "maxNodesPerAddress": 150,
+    "graduationVenue": 1,
+    "poolFee": 3000,
+    "tickSpacing": 60,
+    "timeConfig": {
+      "nodeSaleDuration": 7776000,
+      "nodeVestingCliffDuration": 2592000,
+      "nodeVestingTotalDuration": 31536000,
+      "governanceVotingPeriod": 604800,
+      "governanceTimelock": 86400,
+      "graduationMinTradingDuration": 15552000,
+      "graduationNotice": 604800,
+      "graduationVolumeWindow": 2592000
+    }
+  },
+  "dependencyIntegrity": {
+    "seedXPlatformCodeHash": "0xe36d5ecdccaa1c3eb1a9dde3c7d5b73cbcc1cfbf4ea8a027ae462f2e63da3e02",
+    "uniswapV4GraduationAdapterCodeHash": "0x901fca450278856834cf4f94ceab3634342e4cbc5d123ffd9d90a88d8d733adb",
+    "seedXUniswapV4HookCodeHash": "0x71f43d0094f81fdfed0c53e2ed583b4cb44e6559c046b6e044a6d91cc58bb9a1",
+    "trustedGraduationAdapterCodeHash": "0x901fca450278856834cf4f94ceab3634342e4cbc5d123ffd9d90a88d8d733adb",
+    "positionManagerCodeHash": "0xc873e135dc9aaec88489cfbad146b4cb49d6a32e0d80326377784b7ba17670b2",
+    "poolManagerCodeHash": "0xbd3881180b547f5fe817545743cfb4343e96b1bc6640dcd70c106b0066e95626",
+    "permit2CodeHash": "0x5208783f52488f7d3493e5e38311ab707c1d75457fe472a19b0b4d57d66a7fca",
+    "stableTokenCodeHash": "0x864cc9ad53b338b82da1f7cab85ab0b3d5c8861acb422b6fec63cf36234f36a6",
+    "stableTokenImplementation": "0x68184C449E1a8f34fA18d289737129FD27B66f8F",
+    "stableTokenImplementationCodeHash": "0x3a551ac5c744af57e68a1d1431ac403c0f516ffd7d224a75746aee11fc4f3baf",
+    "wethCodeHash": "0x5706be52f64875fee65a2cec0d80e47a23d8793cbe85d214b48445e2d05f5353",
+    "officialUniswapV4CodeHashes": {
+      "poolManager": "0xbd3881180b547f5fe817545743cfb4343e96b1bc6640dcd70c106b0066e95626",
+      "positionManager": "0xc873e135dc9aaec88489cfbad146b4cb49d6a32e0d80326377784b7ba17670b2",
+      "permit2": "0x5208783f52488f7d3493e5e38311ab707c1d75457fe472a19b0b4d57d66a7fca",
+      "universalRouter": "0x2ce6aaaf9f4151f5e1cbf774668772f17f532ae11b15e9284fd0a072a8b0fbde",
+      "stateView": "0x7d9c591e0956fd89d98feb4ffcfe8bf1f7a62bd485edd979fa21d104b49878a6",
+      "quoter": "0xd707b1da8cb165e5ea35a3b4450d971eb562ec171e23492aa117036b78a868f6"
+    }
+  },
+  "projects": [],
+  "protocolVersion": "seedx_robinhood_mainnet_20260831_01982a11",
+  "latestProject": "",
+  "latestProjectSymbol": "",
+  "deploymentStartBlock": 50460022,
+  "deployedAt": "2026-08-31T01:38:06.404Z",
+  "generatedAt": "2026-08-31T01:38:06.403Z"
+}

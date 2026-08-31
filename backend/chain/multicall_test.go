@@ -16,7 +16,7 @@ import (
 	"github.com/ethereum/go-ethereum/rpc"
 )
 
-func TestBatchContractCallsUsesOneMulticallOnSepolia(t *testing.T) {
+func TestBatchContractCallsUsesOneMulticallOnRobinhoodMainnet(t *testing.T) {
 	parsed, err := abi.JSON(strings.NewReader(multicall3ABIJSON))
 	if err != nil {
 		t.Fatalf("parse Multicall3 ABI: %v", err)
@@ -91,7 +91,7 @@ func TestBatchContractCallsUsesOneMulticallOnSepolia(t *testing.T) {
 	defer rpcClient.Close()
 	multicallUnavailableCache = newBoundedTTLCache[bool](16)
 	_ = rpcMulticallSnapshot(true)
-	results, err := BatchContractCalls(context.Background(), ethclient.NewClient(rpcClient), 11155111, big.NewInt(123), []ContractCall{
+	results, err := BatchContractCalls(context.Background(), ethclient.NewClient(rpcClient), 4663, big.NewInt(123), []ContractCall{
 		{Target: target, Data: []byte{0x01}},
 		{Target: target, Data: []byte{0x02}},
 	})

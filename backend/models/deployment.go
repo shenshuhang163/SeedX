@@ -17,13 +17,23 @@ type SeedXDeployment struct {
 		SourceBundleHash string `json:"sourceBundleHash"`
 	} `json:"build"`
 	Status struct {
-		DeploymentComplete         bool   `json:"deploymentComplete"`
-		GraduationsComplete        bool   `json:"graduationsComplete"`
-		Live                       bool   `json:"live"`
-		Note                       string `json:"note"`
-		StableTokenMode            string `json:"stableTokenMode"`
-		OfficialUniswapV4OnTestnet bool   `json:"officialUniswapV4OnTestnet"`
-		GraduationVerified         bool   `json:"graduationVerified"`
+		ContractDeploymentComplete               bool   `json:"contractDeploymentComplete"`
+		DualRPCVerified                          bool   `json:"dualRpcVerified"`
+		SourcePublicationDeferred                bool   `json:"sourcePublicationDeferred"`
+		Signer3GasWaiverRecorded                 bool   `json:"signer3GasWaiverRecorded"`
+		ProjectCreationPerformed                 bool   `json:"projectCreationPerformed"`
+		LiveAcceptanceVerified                   bool   `json:"liveAcceptanceVerified"`
+		CurveV2AcceptanceVerified                bool   `json:"curveV2AcceptanceVerified"`
+		EconomicPolicyVerified                   bool   `json:"economicPolicyVerified"`
+		DistributionPolicyVerified               bool   `json:"distributionPolicyVerified"`
+		CallerCompatibilityVerified              bool   `json:"callerCompatibilityVerified"`
+		GraduationTestedAgainstOfficialUniswapV4 bool   `json:"graduationTestedAgainstOfficialUniswapV4"`
+		DeploymentComplete                       bool   `json:"deploymentComplete"`
+		GraduationsComplete                      bool   `json:"graduationsComplete"`
+		Live                                     bool   `json:"live"`
+		Note                                     string `json:"note"`
+		StableTokenMode                          string `json:"stableTokenMode"`
+		GraduationVerified                       bool   `json:"graduationVerified"`
 	} `json:"status"`
 	Roles struct {
 		PlatformPayout    string   `json:"platformPayout"`
@@ -33,7 +43,7 @@ type SeedXDeployment struct {
 		MultisigThreshold uint64   `json:"multisigThreshold"`
 	} `json:"roles"`
 	Contracts struct {
-		USDGTest                      string `json:"usdGTest"`
+		StableToken                   string `json:"stableToken"`
 		CurveTableRegistry            string `json:"curveTableRegistry"`
 		CurveTable                    string `json:"curveTable"`
 		SeedXProjectRules             string `json:"seedXProjectRules"`
@@ -56,6 +66,7 @@ type SeedXDeployment struct {
 		UniversalRouter string `json:"universalRouter"`
 		StateView       string `json:"stateView"`
 		Quoter          string `json:"quoter"`
+		WETH            string `json:"weth"`
 	} `json:"officialUniswapV4"`
 	Params struct {
 		StableDecimals         uint8  `json:"stableDecimals"`
@@ -139,6 +150,18 @@ type SeedXDeployment struct {
 		PositionManagerCodeHash            string `json:"positionManagerCodeHash"`
 		PoolManagerCodeHash                string `json:"poolManagerCodeHash"`
 		Permit2CodeHash                    string `json:"permit2CodeHash"`
+		StableTokenCodeHash                string `json:"stableTokenCodeHash"`
+		StableTokenImplementation          string `json:"stableTokenImplementation"`
+		StableTokenImplementationCodeHash  string `json:"stableTokenImplementationCodeHash"`
+		WETHCodeHash                       string `json:"wethCodeHash"`
+		OfficialUniswapV4CodeHashes        struct {
+			PoolManager     string `json:"poolManager"`
+			PositionManager string `json:"positionManager"`
+			Permit2         string `json:"permit2"`
+			UniversalRouter string `json:"universalRouter"`
+			StateView       string `json:"stateView"`
+			Quoter          string `json:"quoter"`
+		} `json:"officialUniswapV4CodeHashes"`
 	} `json:"dependencyIntegrity"`
 	Projects []struct {
 		Symbol  string `json:"symbol"`

@@ -16,7 +16,7 @@ func main() {
 	apply := flag.Bool("apply", false, "apply pending migrations")
 	dryRun := flag.Bool("dry-run", false, "plan migrations without applying them")
 	lint := flag.Bool("lint", false, "lint migration files and applied checksums")
-	resetTestnet := flag.Bool("reset-testnet", false, "drop all tables and reapply the SeedX Sepolia 20260827 baseline; requires SEEDX_TESTNET_RESET_CONFIRM=SEEDX_SEPOLIA_20260827")
+	resetMainnet := flag.Bool("reset-mainnet", false, "drop all tables and reapply the SeedX Robinhood mainnet baseline; requires SEEDX_MAINNET_RESET_CONFIRM=SEEDX_ROBINHOOD_MAINNET_20260831")
 	dir := flag.String("dir", "", "migrations directory; defaults to backend/migrations")
 	flag.Parse()
 
@@ -63,17 +63,17 @@ func main() {
 		logger.Fatalf("mysql store unavailable; set mysql_enabled=true and mysql_dsn before migrating")
 	}
 
-	if *resetTestnet {
-		if os.Getenv("SEEDX_TESTNET_RESET_CONFIRM") != "SEEDX_SEPOLIA_20260827" {
-			logger.Fatalf("refusing testnet reset; set SEEDX_TESTNET_RESET_CONFIRM=SEEDX_SEPOLIA_20260827")
+	if *resetMainnet {
+		if os.Getenv("SEEDX_MAINNET_RESET_CONFIRM") != "SEEDX_ROBINHOOD_MAINNET_20260831" {
+			logger.Fatalf("refusing mainnet reset; set SEEDX_MAINNET_RESET_CONFIRM=SEEDX_ROBINHOOD_MAINNET_20260831")
 		}
 		if !*apply {
-			logger.Fatalf("testnet reset requires -apply")
+			logger.Fatalf("mainnet reset requires -apply")
 		}
 		if err := resetDatabase(store); err != nil {
 			logger.Fatalf("reset database failed: %v", err)
 		}
-		logger.Printf("SeedX Sepolia 20260827 database reset completed; applying baseline migrations")
+		logger.Printf("SeedX Robinhood mainnet 20260831 database reset completed; applying baseline migrations")
 	}
 
 	if *dryRun || !*apply {

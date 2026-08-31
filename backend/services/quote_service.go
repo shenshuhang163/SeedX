@@ -98,7 +98,7 @@ func parseDecimalToWAD(input string) (*big.Int, error) {
 }
 
 // parseDecimalToUnits converts a user-facing decimal amount using the token's
-// actual on-chain decimals. Project tokens are always 18 decimals; USDGTest is 6.
+// actual on-chain decimals. Project tokens are always 18 decimals; USDG is 6.
 func parseDecimalToUnits(input string, decimals int) (*big.Int, error) {
 	return parseDecimalToUnitsWithRounding(input, decimals, false, false)
 }

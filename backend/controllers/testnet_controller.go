@@ -31,6 +31,7 @@ func (c *TestnetController) ProjectRuntime() {
 		c.JSONError(70002, err.Error())
 		return
 	}
+	c.ProtectUserPositionPrivateFields(resp.UserPosition, userAddress)
 	c.JSONOK(resp)
 }
 

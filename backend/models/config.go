@@ -37,22 +37,40 @@ type PublicConfigResponse struct {
 	DeploymentStartBlock     uint64                      `json:"deploymentStartBlock"`
 	ScaleTiers               []ScaleTierSnapshot         `json:"scaleTiers"`
 	DependencyIntegrity      DependencyIntegritySnapshot `json:"dependencyIntegrity"`
+	CallerPolicy             CallerPolicyConfig          `json:"callerPolicy"`
 	WalletConnect            WalletConnectConfig         `json:"walletConnect"`
 }
 
+type CallerPolicyConfig struct {
+	ChainCallerTypeRestriction bool     `json:"chainCallerTypeRestriction"`
+	AcceptedCallers            []string `json:"acceptedCallers"`
+	IdentityBasis              string   `json:"identityBasis"`
+	ContractSignatureSupport   string   `json:"contractSignatureSupport"`
+}
+
 type DependencyIntegritySnapshot struct {
-	Verified                                bool                               `json:"verified"`
-	SnapshotBlock                           uint64                             `json:"snapshotBlock"`
-	PlatformCodeHash                        string                             `json:"platformCodeHash"`
-	PlatformRuntimeCodeHash                 string                             `json:"platformRuntimeCodeHash"`
-	HookAddress                             string                             `json:"hookAddress"`
-	HookCodeHash                            string                             `json:"hookCodeHash"`
-	HookRuntimeCodeHash                     string                             `json:"hookRuntimeCodeHash"`
-	CurveRegistry                           string                             `json:"curveRegistry"`
-	TrustedGraduationAdapter                string                             `json:"trustedGraduationAdapter"`
-	TrustedGraduationAdapterCodeHash        string                             `json:"trustedGraduationAdapterCodeHash"`
-	TrustedGraduationAdapterRuntimeCodeHash string                             `json:"trustedGraduationAdapterRuntimeCodeHash"`
-	AdapterDependencies                     AdapterDependencyIntegritySnapshot `json:"adapterDependencies"`
+	Verified                                bool                                 `json:"verified"`
+	SnapshotBlock                           uint64                               `json:"snapshotBlock"`
+	PlatformCodeHash                        string                               `json:"platformCodeHash"`
+	PlatformRuntimeCodeHash                 string                               `json:"platformRuntimeCodeHash"`
+	HookAddress                             string                               `json:"hookAddress"`
+	HookCodeHash                            string                               `json:"hookCodeHash"`
+	HookRuntimeCodeHash                     string                               `json:"hookRuntimeCodeHash"`
+	CurveRegistry                           string                               `json:"curveRegistry"`
+	TrustedGraduationAdapter                string                               `json:"trustedGraduationAdapter"`
+	TrustedGraduationAdapterCodeHash        string                               `json:"trustedGraduationAdapterCodeHash"`
+	TrustedGraduationAdapterRuntimeCodeHash string                               `json:"trustedGraduationAdapterRuntimeCodeHash"`
+	AdapterDependencies                     AdapterDependencyIntegritySnapshot   `json:"adapterDependencies"`
+	ExternalDependencies                    map[string]DependencyRuntimeSnapshot `json:"externalDependencies"`
+	StableTokenPaused                       bool                                 `json:"stableTokenPaused"`
+	StableTokenImplementation               string                               `json:"stableTokenImplementation"`
+}
+
+type DependencyRuntimeSnapshot struct {
+	Address          string `json:"address"`
+	ExpectedCodeHash string `json:"expectedCodeHash"`
+	RuntimeCodeHash  string `json:"runtimeCodeHash"`
+	Verified         bool   `json:"verified"`
 }
 
 type AdapterDependencyIntegritySnapshot struct {

@@ -7,7 +7,7 @@ var SwaggerInfo = &swaggerInfo{
 	Host:        "localhost:8080",
 	BasePath:    "/api",
 	Title:       "SeedX API",
-	Description: "SeedX Platform API - Ethereum Sepolia token launch platform with bonding curve pricing",
+	Description: "SeedX Platform API - Robinhood Chain mainnet token launch platform with bonding curve pricing",
 }
 
 type swaggerInfo struct {

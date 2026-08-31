@@ -133,7 +133,7 @@ func (c *rpcMulticallCounters) recordFallback(aggregateFailed bool) {
 }
 
 func supportsMulticall3(chainID int64) bool {
-	return chainID == 56 || chainID == 97 || chainID == 11155111
+	return chainID == 56 || chainID == 97 || chainID == 4663 || chainID == 11155111
 }
 
 func aggregateContractCalls(ctx context.Context, client *ethclient.Client, blockNumber *big.Int, calls []ContractCall) ([]ContractCallResult, error) {

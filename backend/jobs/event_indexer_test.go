@@ -82,12 +82,12 @@ func TestAppendUniqueNormalizesAndDeduplicatesAddresses(t *testing.T) {
 }
 
 func TestReorgGuardReturnsActionableErrorWithoutRepository(t *testing.T) {
-	indexer := &EventIndexer{chainID: 11155111}
+	indexer := &EventIndexer{chainID: 4663}
 	err := indexer.recordReorgGuard("0xabc0000000000000000000000000000000000000", 100, 94, 99)
 	if err == nil {
 		t.Fatal("expected reorg guard error")
 	}
-	if !strings.Contains(err.Error(), "possible RPC lag or testnet reorg") {
+	if !strings.Contains(err.Error(), "possible RPC lag or chain reorg") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
