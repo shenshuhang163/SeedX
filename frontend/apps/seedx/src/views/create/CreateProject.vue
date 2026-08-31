@@ -239,7 +239,10 @@
           </div>
 
           <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <a-form-item class="mb-0" :label="t('launchpad.create.form.node.price')">
+            <a-form-item
+              class="mb-0"
+              :label="t('launchpad.create.form.node.price', { symbol: store.stableTokenSymbol })"
+            >
               <a-input-number
                 v-model:value="form.nodePrice"
                 :min="tierMinNodePrice"
@@ -1355,7 +1358,7 @@ function confirmCreateGuards(
   const deadlineText = txParams.deadline
     ? new Date(Number(txParams.deadline) * 1000).toLocaleString()
     : '-';
-  const stable = store.stableTokenSymbol || 'USDTTest';
+  const stable = store.stableTokenSymbol;
   const cfg = txParams.normalizedConfig;
   const ppmToPct = (ppm?: number) => (ppm == null ? '-' : (ppm / 10_000).toFixed(2));
   const alt = cfg?.altToken;

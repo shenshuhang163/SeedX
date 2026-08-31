@@ -1,5 +1,3 @@
-import { request } from '../utils';
-
 import type {
   CreateProjectTxParams,
   FetchKlinesParams,
@@ -22,6 +20,9 @@ import type {
   TxParamsPayload,
   UserPosition,
 } from '@/types/api';
+
+import { request } from '../utils';
+
 
 export interface FetchProjectsParams {
   keyword?: string;

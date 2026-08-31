@@ -1,4 +1,4 @@
-import type { AuditLog, Badge, Message, Proposal, Project, TimelineEvent, TxHistory } from '../types/launchpad';
+import type { AuditLog, Badge, Message, Project, Proposal, TimelineEvent, TxHistory } from '../types/launchpad';
 
 export const mockProjects: Project[] = [
   {

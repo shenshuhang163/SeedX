@@ -310,6 +310,9 @@ const bridgeSubmitted = ref(false);
 const activeOrderId = ref('');
 const activeRoute = ref<BridgeRoute | null>(null);
 const restoredOrderId = ref('');
+/** 执行前的目标链余额快照，复核时用增量而不是绝对余额判断到账。 */
+const destinationBalanceBefore = ref<bigint | null>(null);
+const quotedMinimumUnits = ref('');
 let pollingController: AbortController | null = null;
 let quoteRequestVersion = 0;
 

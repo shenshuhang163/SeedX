@@ -11,7 +11,7 @@
       <a-card title="平台收益可领取（最多 32 项一批）" class="mt-3">
         <template #extra>
           <a-space>
-            <a-button @click="loadRevenue" :loading="revenueLoading">刷新可领取</a-button>
+            <a-button :loading="revenueLoading" @click="loadRevenue">刷新可领取</a-button>
             <a-button
               type="primary"
               :disabled="!selectedClaims.length"
@@ -80,8 +80,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
 import { message } from 'ant-design-vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 
 import { fetchMultisig, fetchMultisigTxParams, fetchPlatformRevenueClaimables } from '../../api';
 import JsonBlock from '../../components/JsonBlock.vue';

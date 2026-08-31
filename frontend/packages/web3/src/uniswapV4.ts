@@ -1,7 +1,7 @@
-import Web3 from 'web3';
+import Web3, { utils as web3Utils } from 'web3';
 
-import { config, ensureCorrectChain, ensureWalletProvider, walletAddress, web3 } from './core';
 import { getAllowance } from './contract';
+import { config, ensureCorrectChain, ensureWalletProvider, walletAddress, web3 } from './core';
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 const UINT160_MAX = (1n << 160n) - 1n;
@@ -170,10 +170,12 @@ export interface ExecuteGraduatedSwapParams {
   onStatus?: (status: 'token_approval' | 'permit2_approval' | 'swap_signature') => void;
 }
 
-const ERROR_UNEXPECTED_REVERT_BYTES = Web3.utils.keccak256('UnexpectedRevertBytes(bytes)').slice(0, 10);
-const ERROR_NOT_ENOUGH_LIQUIDITY = Web3.utils.keccak256('NotEnoughLiquidity(bytes32)').slice(0, 10);
-const ERROR_POOL_NOT_INITIALIZED = Web3.utils.keccak256('PoolNotInitialized()').slice(0, 10);
-const ERROR_V4_TOO_LITTLE_RECEIVED = Web3.utils
+const ERROR_UNEXPECTED_REVERT_BYTES = web3Utils
+  .keccak256('UnexpectedRevertBytes(bytes)')
+  .slice(0, 10);
+const ERROR_NOT_ENOUGH_LIQUIDITY = web3Utils.keccak256('NotEnoughLiquidity(bytes32)').slice(0, 10);
+const ERROR_POOL_NOT_INITIALIZED = web3Utils.keccak256('PoolNotInitialized()').slice(0, 10);
+const ERROR_V4_TOO_LITTLE_RECEIVED = web3Utils
   .keccak256('V4TooLittleReceived(uint256,uint256)')
   .slice(0, 10);
 
@@ -233,9 +235,10 @@ function unwrapUnexpectedRevertBytes(data: string): string | undefined {
 /** 将 Quoter / Universal Router 的自定义错误转为可读中文 */
 export function decodeUniswapV4Error(error: unknown): string {
   const revertHex = extractRevertHex(error);
-  const candidates = [revertHex, revertHex ? unwrapUnexpectedRevertBytes(revertHex) : undefined].filter(
-    Boolean,
-  ) as string[];
+  const candidates = [
+    revertHex,
+    revertHex ? unwrapUnexpectedRevertBytes(revertHex) : undefined,
+  ].filter(Boolean) as string[];
 
   for (const data of candidates) {
     const selector = data.slice(0, 10).toLowerCase();
@@ -270,10 +273,10 @@ function throwDecodedUniswapV4Error(error: unknown): never {
 }
 
 function normalizeAddress(address: string): string {
-  if (!Web3.utils.isAddress(address)) {
+  if (!web3Utils.isAddress(address)) {
     throw new Error(`无效的合约地址：${address || '-'}`);
   }
-  return Web3.utils.toChecksumAddress(address);
+  return web3Utils.toChecksumAddress(address);
 }
 
 function poolKeyValues(poolKey: UniswapV4PoolKey) {
@@ -339,13 +342,10 @@ export function computeUniswapV4PoolId(poolKey: UniswapV4PoolKey): string {
     { type: 'tuple', components: POOL_KEY_COMPONENTS } as any,
     poolKeyValues(poolKey),
   );
-  return Web3.utils.keccak256(encoded);
+  return web3Utils.keccak256(encoded);
 }
 
-export function assertGraduatedPoolKey(
-  poolKey: UniswapV4PoolKey,
-  expectedPoolId: string,
-): string {
+export function assertGraduatedPoolKey(poolKey: UniswapV4PoolKey, expectedPoolId: string): string {
   if (!/^0x[0-9a-fA-F]{64}$/.test(expectedPoolId || '')) {
     throw new Error('毕业池 Pool ID 无效');
   }
@@ -461,10 +461,7 @@ function encodeV4SwapInput(
         } as any,
         [poolKeyValues(poolKey), zeroForOne, amountIn, amountOutMinimum, '0x'],
       );
-  const settleAll = coder.encodeParameters(
-    ['address', 'uint256'],
-    [inputCurrency, amountIn],
-  );
+  const settleAll = coder.encodeParameters(['address', 'uint256'], [inputCurrency, amountIn]);
   const takeAll = coder.encodeParameters(
     ['address', 'uint256'],
     [outputCurrency, amountOutMinimum],

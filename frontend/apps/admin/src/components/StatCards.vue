@@ -20,8 +20,9 @@
 </template>
 
 <script setup lang="ts">
-import StatusTag from './StatusTag.vue';
 import type { StatusCategory } from '../enums/statusLabels';
+
+import StatusTag from './StatusTag.vue';
 
 defineProps<{
   items: Array<{

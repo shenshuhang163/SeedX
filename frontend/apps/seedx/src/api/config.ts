@@ -1,6 +1,7 @@
+import type { PublicConfig } from '@/types/api';
+
 import { request } from '../utils';
 
-import type { PublicConfig } from '@/types/api';
 
 export async function fetchPublicConfig() {
   const res = await request<PublicConfig>({

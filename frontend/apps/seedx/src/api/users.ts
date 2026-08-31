@@ -1,5 +1,3 @@
-import { request } from '../utils';
-
 import type {
   BindReferrerPayload,
   BindReferrerResult,
@@ -8,6 +6,9 @@ import type {
   UserPortfolio,
   UserTransactionHistoryResponse,
 } from '@/types/api';
+
+import { request } from '../utils';
+
 
 export async function fetchUserPoints(address: string) {
   const res = await request<UserPointsSummary>({

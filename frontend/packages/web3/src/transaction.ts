@@ -1,13 +1,8 @@
 import Decimal from 'decimal.js';
-import Web3 from 'web3';
+import Web3, { utils as web3Utils } from 'web3';
 
 import { SeedXPlatformAbi, SeedXProjectAbi } from './abi';
-import {
-  approveToken,
-  getAllowance,
-  getErc20BalanceRaw,
-  getProjectContract,
-} from './contract';
+import { approveToken, getAllowance, getErc20BalanceRaw, getProjectContract } from './contract';
 import {
   config,
   ensureCorrectChain,
@@ -19,7 +14,7 @@ import {
 import { isUnlimitedApprovalAmount, movePointLeft, movePointRight } from './utils';
 
 function encodeErrorSignature(signature: string): string {
-  return Web3.utils.sha3(signature).slice(0, 10);
+  return web3Utils.sha3(signature).slice(0, 10);
 }
 
 export interface TxApproval {
@@ -409,8 +404,7 @@ function resolvePreflightGas(preflight?: TxParamsPayload['preflight']): string |
 
   const estimatedGas = BigInt(rawEstimatedGas);
   const bufferedGas =
-    (estimatedGas * GAS_BUFFER_NUMERATOR + GAS_BUFFER_DENOMINATOR - 1n) /
-    GAS_BUFFER_DENOMINATOR;
+    (estimatedGas * GAS_BUFFER_NUMERATOR + GAS_BUFFER_DENOMINATOR - 1n) / GAS_BUFFER_DENOMINATOR;
   if (bufferedGas > MAX_TRANSACTION_GAS) {
     throw new Error(
       `预估 Gas ${bufferedGas.toString()} 超过安全上限 ${MAX_TRANSACTION_GAS.toString()}，已阻止发送`,
@@ -513,10 +507,7 @@ export function assertPreflightReadyOrThrow(payload: TxParamsPayload) {
   }
 
   throw new Error(
-    reason ||
-    (preflight
-      ? '预检尚未确认交易可发送，请刷新后重试'
-      : '交易缺少预检结果，已阻止发送'),
+    reason || (preflight ? '预检尚未确认交易可发送，请刷新后重试' : '交易缺少预检结果，已阻止发送'),
   );
 }
 

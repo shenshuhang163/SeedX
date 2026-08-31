@@ -24,7 +24,6 @@ import type {
   TeamPointsSummary,
   UserPointsSummary,
 } from '@/types/api';
-
 import { normalizePageMeta } from '@/utils/pagination';
 
 export const PAGE_SIZE = 20;

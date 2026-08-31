@@ -1,6 +1,6 @@
+import platformMultisigArtifact from './platformMultisig.json';
 import platformArtifact from './seedXPlatform.json';
 import projectArtifact from './seedXProject.json';
-import platformMultisigArtifact from './platformMultisig.json';
 import usdtArtifact from './usdt.json';
 
 export const UsdtAbi = usdtArtifact.abi;

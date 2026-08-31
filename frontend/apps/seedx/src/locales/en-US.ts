@@ -235,7 +235,8 @@ export default {
             'Insufficient liquidity in the current price range for this size. Try a smaller amount or the opposite direction.',
           insufficientBalance: 'Insufficient payment-token balance.',
           invalidSlippage: 'Slippage must be between 0.1% and 5%.',
-          slippageExceeded: 'Output is below the minimum received. Increase slippage or refresh the quote.',
+          slippageExceeded:
+            'Output is below the minimum received. Increase slippage or refresh the quote.',
           success: 'Graduated-pool swap submitted.',
           status: {
             token_approval: 'Approving token for Permit2...',
@@ -622,7 +623,7 @@ export default {
         raise: 'COLLATERAL RAISE TARGET USD ($)',
         supply: 'MAXIMUM TOKEN EMISSION LIMIT',
         node: {
-          price: 'Single License Node Price (USDT)',
+          price: 'Single License Node Price ({symbol})',
           total: 'Total Deployable Node Licenses',
           apy: 'ESTIMATED APY REWARD FROM GRADUATION FEES',
         },

@@ -73,7 +73,24 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         advancedChunks: {
+          // 先匹配体积最大的依赖族，避免全部落进单个 vendors chunk
           groups: [
+            {
+              test: /node_modules[\\/](web3|web3-[^\\/]+|@noble|@scure|@adraffy|ethereum-cryptography)[\\/]/,
+              name: 'vendor-web3',
+            },
+            {
+              test: /node_modules[\\/](ant-design-vue|@ant-design)[\\/]/,
+              name: 'vendor-antd',
+            },
+            {
+              test: /node_modules[\\/](lightweight-charts|fancy-canvas)[\\/]/,
+              name: 'vendor-charts',
+            },
+            {
+              test: /node_modules[\\/](vue|vue-router|vue-i18n|pinia|@vue|@intlify)[\\/]/,
+              name: 'vendor-vue',
+            },
             {
               test: /node_modules/,
               name: 'vendors',

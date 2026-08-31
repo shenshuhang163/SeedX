@@ -607,7 +607,7 @@ export default {
         raise: '募资目标储备金 ($)',
         supply: '代币最大发行硬顶数量',
         node: {
-          price: '节点售价',
+          price: '节点售价（{symbol}）',
           total: '节点总数',
           apy: '预期质押 APY 回报率',
         },

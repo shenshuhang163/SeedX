@@ -1,5 +1,3 @@
-import { request } from '../utils';
-
 import type {
   PledgeBuyRangeResult,
   QuoteBuyByTokenResult,
@@ -9,6 +7,9 @@ import type {
   QuoteSellResult,
   QuoteUnpledgeResult,
 } from '@/types/api';
+
+import { request } from '../utils';
+
 
 export async function previewBuy(projectAddress: string, cashIn: string) {
   const res = await request<QuoteBuyResult>({
