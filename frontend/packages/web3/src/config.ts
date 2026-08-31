@@ -6,7 +6,7 @@ export const SEPOLIA_CHAIN_ID = 11155111;
 export const TOKEN_DECIMALS = 18;
 
 /** 前端对齐的 SeedX 协议基线，须与 /api/config/public.protocolVersion 一致 */
-export const EXPECTED_PROTOCOL_VERSION = 'seedx_sepolia_20260822_b833ddc6';
+export const EXPECTED_PROTOCOL_VERSION = 'seedx_robinhood_mainnet_20260831_01982a11';
 
 /** 固定节点募集目标（人类可读稳定币数量）；建项须 nodeCount * nodePrice 严格等于该值 */
 export const FIXED_NODE_RAISE_TARGET = 30_000;
@@ -62,29 +62,30 @@ const configs: Record<string, Web3NetworkConfig> = {
     explorerUrl: 'https://sepolia.etherscan.io',
     UsdtAbi,
     // 本地兜底地址；运行时以 /api/config/public 覆盖（见 applyPublicWeb3Config）
-    UsdtAddress: '0x657C6BDb1490A8dC539b2fE84654D3909349C5fb',
+    UsdtAddress: '0xCC1BfB530bAD08Efd64EA7ccC12C44580D2090A9',
     UsdtDecimals: 6,
     SeedXPlatformAbi,
-    SeedXPlatformAddress: '0x97582fA475D443D5aB3235CEE362506c131c46dd',
+    SeedXPlatformAddress: '0x508e3706295f8460bfe2C32c90F20EaF5ebbDB6E',
   },
   production: {
-    chainId: SEPOLIA_CHAIN_ID,
-    chainIdHex: '0xaa36a7',
-    chainName: 'Ethereum Sepolia',
-    nativeCurrency: { name: 'Sepolia Ether', symbol: 'ETH', decimals: 18 },
-    rpcUrl: 'https://ethereum-sepolia-rpc.publicnode.com',
-    explorerUrl: 'https://sepolia.etherscan.io',
+    chainId: ROBINHOOD_MAINNET_CHAIN_ID,
+    chainIdHex: '0x1237',
+    chainName: 'Robinhood Chain Mainnet',
+    nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+    rpcUrl:
+      'https://bold-few-brook.robinhood-mainnet.quiknode.pro/5d9cddf65fe3876c5efd492aad1a7f6dc427e9b0/',
+    explorerUrl: 'https://robinhoodchain.blockscout.com',
     UsdtAbi,
-    UsdtAddress: '0x657C6BDb1490A8dC539b2fE84654D3909349C5fb',
+    UsdtAddress: '0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168',
     UsdtDecimals: 6,
     SeedXPlatformAbi,
-    SeedXPlatformAddress: '0x97582fA475D443D5aB3235CEE362506c131c46dd',
+    SeedXPlatformAddress: '0x91D07C564F2576cf2cAb6AfC24C2992224150FeA',
   },
 };
 
-/** Sepolia 20260822 Curve V2 handoff source bundle SHA-256（无 0x 前缀） */
+/** Robinhood Mainnet 20260831 交接包 source bundle SHA-256（无 0x 前缀） */
 export const EXPECTED_SOURCE_BUNDLE_HASH =
-  'b833ddc6cfc296fd432d2e4998a13720fdc31f579a6cf07e115fd5633b07fb44';
+  '01982a11831599cf680b715e4ca2ddd8e0df9a1ccf581265107c0931c4d1bc27';
 
 export const TESTNET_FAUCET_URL =
   'https://cloud.google.com/application/web3/faucet/ethereum/sepolia';

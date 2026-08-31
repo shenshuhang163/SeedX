@@ -58,8 +58,12 @@
 
     <PointsPagination
       :total="total"
-      :limit="limit"
-      :offset="offset"
+      :page="page"
+      :page-size="pageSize"
+      :total-pages="totalPages"
+      :has-previous-page="hasPreviousPage"
+      :has-next-page="hasNextPage"
+      :item-count="items.length"
       :loading="loading"
       @change="(next) => emit('page', next)"
     />
@@ -78,13 +82,16 @@ import { formatPoints, formatPointTime, levelBadgeClass } from '@/utils/points';
 defineProps<{
   items: PointLevelHistoryItem[];
   total: number;
-  limit: number;
-  offset: number;
+  page: number;
+  pageSize: number;
+  totalPages?: number;
+  hasPreviousPage?: boolean;
+  hasNextPage?: boolean;
   emptyText: string;
   loading?: boolean;
 }>();
 
-const emit = defineEmits<{ page: [offset: number] }>();
+const emit = defineEmits<{ page: [page: number] }>();
 
 const { t } = useI18n();
 const { theme } = useLaunchpadTheme();

@@ -75,6 +75,8 @@ export interface TxParamsPayload {
   }>;
   preflight?: {
     readyToSubmit?: boolean;
+    approvalsComplete?: boolean;
+    simulationStatus?: string;
     reasonCode?: string;
     reason?: string;
     nextAction?: string;
@@ -495,6 +497,11 @@ export function isApprovalRequiredPreflight(payload: TxParamsPayload): boolean {
 
 export function assertPreflightReadyOrThrow(payload: TxParamsPayload) {
   const preflight = payload.preflight;
+  const simulationStatus = preflight?.simulationStatus?.toLowerCase();
+  if (simulationStatus === 'simulation_failed' || simulationStatus === 'gas_estimation_failed') {
+    throw new Error(preflight?.reason || '交易模拟或 Gas 估算失败，已阻止发送');
+  }
+
   if (preflight?.readyToSubmit === true) {
     return;
   }

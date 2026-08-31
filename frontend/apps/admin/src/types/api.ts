@@ -9,6 +9,11 @@ export interface PaginatedData<T> {
   total: number;
   limit: number;
   offset: number;
+  page?: number;
+  pageSize?: number;
+  totalPages?: number;
+  hasPreviousPage?: boolean;
+  hasNextPage?: boolean;
 }
 
 export interface AnalyticsPaginatedData<T> extends PaginatedData<T> {
@@ -16,8 +21,15 @@ export interface AnalyticsPaginatedData<T> extends PaginatedData<T> {
 }
 
 export interface ListQuery {
-  limit?: number;
-  offset?: number;
+  page?: number;
+  pageSize?: number;
+}
+
+/** 列表时间筛选；from/to 为 RFC3339（含时区），sortOrder 默认 desc */
+export interface TimeRangeQuery {
+  from?: string;
+  to?: string;
+  sortOrder?: 'asc' | 'desc';
 }
 
 export interface AnalyticsQuery extends ListQuery {

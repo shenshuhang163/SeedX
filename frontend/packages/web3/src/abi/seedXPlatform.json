@@ -1,7 +1,7 @@
 {
   "_format": "hh-sol-artifact-1",
   "contractName": "SeedXPlatform",
-  "sourceName": "contracts/platform/SeedXPlatform.sol",
+  "sourceName": "contracts/SeedXPlatform.sol",
   "abi": [
     {
       "inputs": [

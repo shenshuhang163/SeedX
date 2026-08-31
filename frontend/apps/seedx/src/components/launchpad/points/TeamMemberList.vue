@@ -162,8 +162,12 @@
 
     <PointsPagination
       :total="total"
-      :limit="limit"
-      :offset="offset"
+      :page="page"
+      :page-size="pageSize"
+      :total-pages="totalPages"
+      :has-previous-page="hasPreviousPage"
+      :has-next-page="hasNextPage"
+      :item-count="items.length"
       :loading="loading"
       @change="(next) => emit('page', next)"
     />
@@ -183,14 +187,17 @@ import { formatPoints, formatPointTime, levelBadgeClass } from '@/utils/points';
 defineProps<{
   items: TeamMemberItem[];
   total: number;
-  limit: number;
-  offset: number;
+  page: number;
+  pageSize: number;
+  totalPages?: number;
+  hasPreviousPage?: boolean;
+  hasNextPage?: boolean;
   emptyText: string;
   loading?: boolean;
 }>();
 
 const emit = defineEmits<{
-  page: [offset: number];
+  page: [page: number];
   search: [filters: FetchTeamMembersParams];
 }>();
 

@@ -11,7 +11,7 @@ import viteZip from 'vite-plugin-zip-pack';
 
 // const certDir = path.resolve(__dirname, '../../certs');
 /** 本地 Vite 代理上游；后端校验 Origin，须与线上入口一致 */
-const API_PROXY_TARGET = 'https://47.236.43.234';
+const API_PROXY_TARGET = 'https://seedx.cc';
 
 const apiProxy = {
   target: API_PROXY_TARGET,

@@ -86,6 +86,7 @@ import { message } from 'ant-design-vue';
 import { fetchMultisig, fetchMultisigTxParams, fetchPlatformRevenueClaimables } from '../../api';
 import JsonBlock from '../../components/JsonBlock.vue';
 import type { PlatformRevenueClaimRequest, PlatformRevenueProjectItem } from '../../types/admin';
+import { collectAllPages } from '../../utils';
 
 const loading = ref(false);
 const txLoading = ref(false);
@@ -170,9 +171,12 @@ const loadData = async () => {
 const loadRevenue = async () => {
   revenueLoading.value = true;
   try {
-    const res = await fetchPlatformRevenueClaimables({ limit: 200, offset: 0 });
-    revenueItems.value = res.items || [];
-    revenueTotal.value = res.total || 0;
+    const items = await collectAllPages(
+      (page, pageSize) => fetchPlatformRevenueClaimables({ page, pageSize }),
+      200,
+    );
+    revenueItems.value = items;
+    revenueTotal.value = items.length;
     selectedKeys.value = selectedKeys.value.filter((key) =>
       revenueItems.value.some((item) => item.projectAddress === key),
     );

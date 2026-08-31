@@ -39,11 +39,11 @@
             </span>
           </div>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-slate-500">
-            <span>
+            <span :title="normalizePointString(item.personalEffectivePoints)">
               {{ t('launchpad.points.referrals.memberPoints') }}:
               {{ formatPoints(item.personalEffectivePoints) }}
             </span>
-            <span>
+            <span :title="normalizePointString(item.basePoints)">
               {{ t('launchpad.points.referrals.base') }}: {{ formatPoints(item.basePoints) }}
             </span>
             <span>
@@ -56,15 +56,21 @@
           <div class="text-[12px] text-slate-500">
             {{ t('launchpad.points.referrals.myReward') }}
           </div>
-          <div class="font-bold text-[#b8ff47]">+{{ formatPoints(item.referralReward, 6) }}</div>
+          <div class="font-bold text-[#b8ff47]" :title="normalizePointString(item.referralReward)">
+            +{{ formatPoints(item.referralReward) }}
+          </div>
         </div>
       </div>
     </div>
 
     <PointsPagination
       :total="total"
-      :limit="limit"
-      :offset="offset"
+      :page="page"
+      :page-size="pageSize"
+      :total-pages="totalPages"
+      :has-previous-page="hasPreviousPage"
+      :has-next-page="hasNextPage"
+      :item-count="items.length"
       :loading="loading"
       @change="(next) => emit('page', next)"
     />
@@ -78,18 +84,21 @@ import { useI18n } from 'vue-i18n';
 import PointsPagination from '@/components/launchpad/points/PointsPagination.vue';
 import { useLaunchpadTheme } from '@/composables/useLaunchpadTheme';
 import type { DirectReferralItem } from '@/types/api';
-import { formatPoints, formatPointTime, levelBadgeClass } from '@/utils/points';
+import { formatPoints, formatPointTime, levelBadgeClass, normalizePointString } from '@/utils/points';
 
 defineProps<{
   items: DirectReferralItem[];
   total: number;
-  limit: number;
-  offset: number;
+  page: number;
+  pageSize: number;
+  totalPages?: number;
+  hasPreviousPage?: boolean;
+  hasNextPage?: boolean;
   emptyText: string;
   loading?: boolean;
 }>();
 
-const emit = defineEmits<{ page: [offset: number] }>();
+const emit = defineEmits<{ page: [page: number] }>();
 
 const { t } = useI18n();
 const { theme } = useLaunchpadTheme();

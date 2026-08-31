@@ -44,7 +44,7 @@
               {{ t('launchpad.points.ledger.sourceUser') }}:
               {{ formatAddress(entry.sourceUserAddress) }}
             </span>
-            <span v-if="Number(entry.netCurveAmount || 0) > 0">
+            <span v-if="isPositivePoints(entry.netCurveAmount)">
               {{ t('launchpad.points.ledger.netAmount') }}:
               {{ formatPoints(entry.netCurveAmount) }}
             </span>
@@ -63,9 +63,15 @@
         </div>
 
         <div class="shrink-0 text-right">
-          <div class="font-bold text-[#b8ff47]">+{{ formatPoints(entry.points, 2) }}</div>
-          <div v-if="Number(entry.basePoints || 0) > 0" class="mt-0.5 text-[12px] text-slate-500">
-            {{ t('launchpad.points.ledger.basePoints') }}: {{ formatPoints(entry.basePoints, 2) }}
+          <div class="font-bold text-[#b8ff47]" :title="normalizePointString(entry.points)">
+            +{{ formatPoints(entry.points) }}
+          </div>
+          <div
+            v-if="isPositivePoints(entry.basePoints)"
+            class="mt-0.5 text-[12px] text-slate-500"
+            :title="normalizePointString(entry.basePoints)"
+          >
+            {{ t('launchpad.points.ledger.basePoints') }}: {{ formatPoints(entry.basePoints) }}
           </div>
         </div>
       </div>
@@ -73,8 +79,12 @@
 
     <PointsPagination
       :total="total"
-      :limit="limit"
-      :offset="offset"
+      :page="page"
+      :page-size="pageSize"
+      :total-pages="totalPages"
+      :has-previous-page="hasPreviousPage"
+      :has-next-page="hasNextPage"
+      :item-count="items.length"
       :loading="loading"
       @change="(next) => emit('page', next)"
     />
@@ -88,19 +98,22 @@ import { useI18n } from 'vue-i18n';
 import PointsPagination from '@/components/launchpad/points/PointsPagination.vue';
 import { useLaunchpadTheme } from '@/composables/useLaunchpadTheme';
 import type { PointLedgerItem } from '@/types/api';
-import { formatBpsPercent, formatPoints, formatPointTime } from '@/utils/points';
+import { formatBpsPercent, formatPoints, formatPointTime, isPositivePoints, normalizePointString } from '@/utils/points';
 
 defineProps<{
   items: PointLedgerItem[];
   total: number;
-  limit: number;
-  offset: number;
+  page: number;
+  pageSize: number;
+  totalPages?: number;
+  hasPreviousPage?: boolean;
+  hasNextPage?: boolean;
   emptyText: string;
   loading?: boolean;
   showSourceUser?: boolean;
 }>();
 
-const emit = defineEmits<{ page: [offset: number] }>();
+const emit = defineEmits<{ page: [page: number] }>();
 
 const { t } = useI18n();
 const { theme } = useLaunchpadTheme();

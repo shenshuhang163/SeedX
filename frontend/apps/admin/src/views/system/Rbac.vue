@@ -30,6 +30,7 @@ import { onMounted, ref } from 'vue';
 import { deleteRoleBinding, fetchAdminRoles, fetchRoleBindings } from '../../api';
 import { useModal } from '../../hooks';
 import type { AdminRoleBindingItem, AdminRoleItem } from '../../types/admin';
+import { collectAllPages } from '../../utils';
 
 import RbacBindingModal from './RbacBindingModal.vue';
 
@@ -55,12 +56,12 @@ const loadData = async () => {
   loading.value = true;
 
   try {
-    const [roleRes, bindingRes] = await Promise.all([
-      fetchAdminRoles({ limit: 100 }),
-      fetchRoleBindings({ limit: 200 }),
+    const [roleRes, bindingItems] = await Promise.all([
+      collectAllPages((page, pageSize) => fetchAdminRoles({ page, pageSize })),
+      collectAllPages((page, pageSize) => fetchRoleBindings({ page, pageSize }), 200),
     ]);
-    roles.value = roleRes.items;
-    bindings.value = bindingRes.items;
+    roles.value = roleRes;
+    bindings.value = bindingItems;
   } finally {
     loading.value = false;
   }

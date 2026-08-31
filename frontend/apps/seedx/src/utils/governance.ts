@@ -466,7 +466,7 @@ export function mapProposalStatus(status?: string): Proposal['status'] {
 export function formatParamValue(
   paramId: number | undefined,
   value: string | undefined,
-  _lang: 'zh' | 'en' = 'zh',
+  _lang: 'zh' | 'en' = 'en',
 ) {
   if (!value) return '-';
   const option = getParamOption(paramId);
@@ -496,7 +496,7 @@ export function formatGovernanceAmount(value?: string | number | null): string {
 export function formatGovernanceVotesDisplay(
   display?: string | null,
   raw?: string | number | null,
-  lang: 'zh' | 'en' = 'zh',
+  lang: 'zh' | 'en' = 'en',
 ): string {
   const trimmed = display?.trim();
   if (trimmed) return trimmed;
@@ -510,7 +510,7 @@ export function formatGovernanceVotesDisplay(
 export function formatVotingPowerDisplay(
   display?: string | null,
   raw?: string | number | null,
-  lang: 'zh' | 'en' = 'zh',
+  lang: 'zh' | 'en' = 'en',
 ): string {
   const trimmed = display?.trim();
   if (trimmed) return trimmed;

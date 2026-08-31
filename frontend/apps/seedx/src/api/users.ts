@@ -13,6 +13,7 @@ export async function fetchUserPoints(address: string) {
   const res = await request<UserPointsSummary>({
     url: `/api/users/${address}/points`,
     method: 'get',
+    withCredentials: true,
   });
   return res.data;
 }

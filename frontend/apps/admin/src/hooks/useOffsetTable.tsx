@@ -109,7 +109,12 @@ function formatColumns(columns: TableColumnProps[]) {
 export const useOffsetTable = (options: {
   defaultSearchParams?: Record<string, unknown>;
   columns: TableColumnProps[];
-  api: (params: Record<string, unknown>) => Promise<{ items: unknown[]; total: number }>;
+  api: (params: Record<string, unknown>) => Promise<{
+    items: unknown[];
+    total: number;
+    page?: number;
+    pageSize?: number;
+  }>;
   formatter?: (item: unknown) => unknown;
   rowKey?: string;
   defaultPageSize?: number;
@@ -144,15 +149,16 @@ export const useOffsetTable = (options: {
     loading.value = true;
 
     try {
-      const offset = (pagination.value.current - 1) * pagination.value.pageSize;
       const res = await api({
         ...searchParams.value,
-        limit: pagination.value.pageSize,
-        offset,
+        page: pagination.value.current,
+        pageSize: pagination.value.pageSize,
       });
 
       dataSource.value = (res.items || []).map(formatter);
       pagination.value.total = res.total || 0;
+      if (res.page) pagination.value.current = res.page;
+      if (res.pageSize) pagination.value.pageSize = res.pageSize;
     } finally {
       loading.value = false;
     }

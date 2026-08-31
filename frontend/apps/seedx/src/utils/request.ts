@@ -70,6 +70,9 @@ request.interceptors.request.use(
       config.headers['X-SeedX-Client'] = 'web';
     }
 
+    // 浏览器会话是 HttpOnly Cookie；跨域/代理场景必须 credentials include，否则隐私字段会被清空。
+    config.withCredentials = true;
+
     return config;
   },
   (err) => Promise.reject(err),

@@ -7,19 +7,19 @@ import 'dayjs/locale/en';
 
 import { storage } from '@/utils/storage';
 
-import zhCN from './zh-CN';
+import enUS from './en-US';
 
 enum Locale {
   zhCN = 'zh-CN',
   enUS = 'en-US',
 }
 
-const DEFAULT_LANG = Locale.zhCN;
+const DEFAULT_LANG = Locale.enUS;
 
 // https://github.com/lokalise/i18n-ally/tree/main/locales
 export const SUPPORTED_LOCALES = [
-  { name: '🇨🇳 简体中文', value: Locale.zhCN },
   { name: '🇺🇸 English', value: Locale.enUS },
+  { name: '🇨🇳 简体中文', value: Locale.zhCN },
   // { name: '🇨🇳 繁體中文', value: 'zh-TW' },
   // { name: '🇯🇵 日本語', value: 'ja' },
   // { name: '🇰🇷 한국어', value: 'ko' },
@@ -35,9 +35,10 @@ export const SUPPORTED_LOCALES = [
 ];
 
 function getLocale() {
-  const userLocale = SUPPORTED_LOCALES.find((locale) => locale.value.includes(navigator.language));
+  const savedLocale = storage.get('locale');
+  const supported = SUPPORTED_LOCALES.some((locale) => locale.value === savedLocale);
 
-  return storage.get('locale') || userLocale?.value || DEFAULT_LANG;
+  return supported ? savedLocale : DEFAULT_LANG;
 }
 export function getAntdLocale() {
   const locale = getLocale();
@@ -90,7 +91,7 @@ export const i18n = createI18n({
   locale: getLocale(),
   fallbackLocale: DEFAULT_LANG,
   messages: {
-    'zh-CN': { ...zhCN },
+    'en-US': { ...enUS },
   },
 });
 

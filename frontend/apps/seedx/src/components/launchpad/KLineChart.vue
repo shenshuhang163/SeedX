@@ -36,6 +36,7 @@ import {
   toTradeCandlestickPoint,
   toVolumePoint,
 } from '@/utils/kline';
+import { normalizeStablePrice } from '@/utils/projectMapper';
 
 type Timeframe = Extract<KlineInterval, '1m' | '5m' | '1h' | '1d' | '1w' | '1mo'>;
 type ChartType = 'candle' | 'line';
@@ -56,7 +57,7 @@ const props = defineProps<{
 
 const { t } = useI18n();
 const { theme } = useLaunchpadTheme();
-const { stableTokenSymbol } = storeToRefs(useLaunchpadStore());
+const { publicConfig, stableTokenSymbol } = storeToRefs(useLaunchpadStore());
 
 const timeframe = ref<Timeframe>('1d');
 const chartType = ref<ChartType>('candle');
@@ -85,10 +86,18 @@ let wsIntentionalClose = false;
 const timeframes: Timeframe[] = ['1m', '5m', '1h', '1d', '1w', '1mo'];
 const MAX_BAR_SPACING = 20;
 
-const headerPrice = computed(() => {
-  const fromSummary = Number(summary.value?.currentPrice);
-  return Number.isFinite(fromSummary) && fromSummary > 0 ? fromSummary : props.project.currentPrice;
-});
+function resolveSummaryPrice(raw: string | undefined, fallback: number) {
+  const value = normalizeStablePrice(raw, {
+    stableDecimals: publicConfig.value?.stableTokenDecimals ?? 6,
+    referencePrice: fallback,
+  });
+  if (value == null || value <= 0) return fallback;
+  return value;
+}
+
+const headerPrice = computed(() =>
+  resolveSummaryPrice(summary.value?.currentPrice, props.project.currentPrice),
+);
 
 const headerFloor = computed(() => {
   const fromSummary = Number(summary.value?.floorPrice);

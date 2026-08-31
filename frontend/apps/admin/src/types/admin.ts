@@ -249,6 +249,11 @@ export interface ProjectMarketCatalogData {
   total: number;
   limit: number;
   offset: number;
+  page?: number;
+  pageSize?: number;
+  totalPages?: number;
+  hasPreviousPage?: boolean;
+  hasNextPage?: boolean;
   generatedAt: string;
 }
 
@@ -595,6 +600,11 @@ export interface AdminProjectPointMultiplierListResponse {
   total: number;
   limit: number;
   offset: number;
+  page?: number;
+  pageSize?: number;
+  totalPages?: number;
+  hasPreviousPage?: boolean;
+  hasNextPage?: boolean;
   defaultMultiplier: string;
 }
 

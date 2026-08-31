@@ -16,7 +16,7 @@ import type {
   UpsertGraylistPayload,
   UpsertRoleBindingPayload,
 } from '../types/admin';
-import type { ListQuery, PaginatedData } from '../types/api';
+import type { ListQuery, PaginatedData, TimeRangeQuery } from '../types/api';
 import { request } from '../utils';
 
 export async function fetchConfigs() {
@@ -61,12 +61,17 @@ export async function fetchMultisigTxParams(payload: MultisigTxParamsPayload) {
   return res.data;
 }
 
-export async function fetchPlatformRevenueClaimables(params?: { limit?: number; offset?: number }) {
+export async function fetchPlatformRevenueClaimables(params?: { page?: number; pageSize?: number }) {
   const res = await request<{
     items: import('../types/admin').PlatformRevenueProjectItem[];
     total: number;
     limit: number;
     offset: number;
+    page?: number;
+    pageSize?: number;
+    totalPages?: number;
+    hasPreviousPage?: boolean;
+    hasNextPage?: boolean;
   }>({
     url: '/api/admin/multisig/platform-revenue',
     method: 'get',
@@ -171,7 +176,7 @@ export async function fetchOperationLedger(params?: {
   projectAddress?: string;
   source?: string;
   action?: string;
-} & ListQuery) {
+} & ListQuery & TimeRangeQuery) {
   const res = await request<PaginatedData<OperationLedgerItem>>({
     url: '/api/admin/operation-ledger',
     method: 'get',
@@ -184,7 +189,7 @@ export async function fetchFeeIncomeLedger(params?: {
   projectAddress?: string;
   recipientAddress?: string;
   incomeType?: string;
-} & ListQuery) {
+} & ListQuery & TimeRangeQuery) {
   const res = await request<PaginatedData<FeeIncomeLedgerItem>>({
     url: '/api/admin/fee-income-ledger',
     method: 'get',

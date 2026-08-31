@@ -89,6 +89,7 @@ export interface Project {
   totalPledgeDebtStable?: string;
   reserveCash?: string;
   altTokenAddress?: string;
+  altTokenSymbol?: string;
   altTokenPerNode?: string;
   altTokenDecimals?: number;
 }

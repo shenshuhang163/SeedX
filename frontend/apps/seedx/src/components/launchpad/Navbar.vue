@@ -228,7 +228,10 @@
                   >
                     <Sparkles class="h-4 w-4 shrink-0" />
                     <span class="shrink-0">{{ t('launchpad.wallet.points') }}</span>
-                    <span class="ml-auto min-w-0 truncate text-right text-sm">
+                    <span
+                      class="ml-auto min-w-0 truncate text-right text-sm"
+                      :title="effectivePointsExact"
+                    >
                       <Loader2 v-if="memberInfoLoading" class="inline h-4 w-4 animate-spin" />
                       <template v-else>{{ effectivePointsDisplay }}</template>
                     </span>
@@ -356,7 +359,7 @@ import { useLaunchpadTheme } from '@/composables/useLaunchpadTheme';
 import { useClipboard } from '@/hooks';
 import { changeLocale } from '@/locales';
 import { useLaunchpadStore } from '@/stores/launchpad';
-import { formatPoints, levelName } from '@/utils/points';
+import { formatPoints, levelName, normalizePointString } from '@/utils/points';
 import { captureReferralFromLocation } from '@/utils/referral';
 
 const { t, locale } = useI18n();
@@ -383,6 +386,11 @@ const effectivePointsDisplay = computed(() => {
   const points = store.userPoints;
   if (!points) return emptyValueLabel;
   return formatPoints(points.personalEffectivePoints ?? points.totalPoints);
+});
+const effectivePointsExact = computed(() => {
+  const points = store.userPoints;
+  if (!points) return '';
+  return normalizePointString(points.personalEffectivePoints ?? points.totalPoints);
 });
 const inviteCodeValue = computed(
   () => store.memberProfile?.inviteCode || store.userPoints?.inviteCode || '',

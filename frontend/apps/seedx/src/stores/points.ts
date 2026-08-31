@@ -16,6 +16,7 @@ import type {
   FetchPointLedgerParams,
   FetchTeamContributionsParams,
   FetchTeamMembersParams,
+  PaginatedResponse,
   PointLedgerItem,
   PointLevelHistoryItem,
   PointRules,
@@ -24,18 +25,43 @@ import type {
   UserPointsSummary,
 } from '@/types/api';
 
+import { normalizePageMeta } from '@/utils/pagination';
+
 export const PAGE_SIZE = 20;
 
 interface PagedState<T> {
   items: T[];
   total: number;
-  limit: number;
-  offset: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  hasPreviousPage: boolean;
+  hasNextPage: boolean;
   loading: boolean;
 }
 
 function createPagedState<T>(): PagedState<T> {
-  return { items: [], total: 0, limit: PAGE_SIZE, offset: 0, loading: false };
+  return {
+    items: [],
+    total: 0,
+    page: 1,
+    pageSize: PAGE_SIZE,
+    totalPages: 0,
+    hasPreviousPage: false,
+    hasNextPage: false,
+    loading: false,
+  };
+}
+
+function applyPage<T>(state: PagedState<T>, res: PaginatedResponse<T>, page: number) {
+  const meta = normalizePageMeta(res, page, state.pageSize);
+  state.items = res.items || [];
+  state.total = meta.total;
+  state.page = meta.page;
+  state.pageSize = meta.pageSize;
+  state.totalPages = meta.totalPages;
+  state.hasPreviousPage = meta.hasPreviousPage;
+  state.hasNextPage = meta.hasNextPage;
 }
 
 export const usePointsStore = defineStore('points', {
@@ -67,7 +93,7 @@ export const usePointsStore = defineStore('points', {
 
   actions: {
     currentAddress() {
-      return useLaunchpadStore().walletAddress;
+      return useLaunchpadStore().siweWalletAddress;
     },
 
     async fetchRules(force = false) {
@@ -114,7 +140,7 @@ export const usePointsStore = defineStore('points', {
       }
     },
 
-    async fetchLedgerPage(offset = 0, filters?: FetchPointLedgerParams) {
+    async fetchLedgerPage(page = 1, filters?: FetchPointLedgerParams) {
       const address = this.currentAddress();
       if (!address) return;
 
@@ -124,54 +150,48 @@ export const usePointsStore = defineStore('points', {
       try {
         const res = await fetchPointLedger(address, {
           ...this.ledgerFilters,
-          limit: this.ledger.limit,
-          offset,
+          page,
+          pageSize: this.ledger.pageSize,
         });
-        this.ledger.items = res.items || [];
-        this.ledger.total = res.total || 0;
-        this.ledger.offset = offset;
+        applyPage(this.ledger, res, page);
       } finally {
         this.ledger.loading = false;
       }
     },
 
-    async fetchLevelHistoryPage(offset = 0) {
+    async fetchLevelHistoryPage(page = 1) {
       const address = this.currentAddress();
       if (!address) return;
 
       this.levelHistory.loading = true;
       try {
         const res = await fetchPointLevelHistory(address, {
-          limit: this.levelHistory.limit,
-          offset,
+          page,
+          pageSize: this.levelHistory.pageSize,
         });
-        this.levelHistory.items = res.items || [];
-        this.levelHistory.total = res.total || 0;
-        this.levelHistory.offset = offset;
+        applyPage(this.levelHistory, res, page);
       } finally {
         this.levelHistory.loading = false;
       }
     },
 
-    async fetchReferralsPage(offset = 0) {
+    async fetchReferralsPage(page = 1) {
       const address = this.currentAddress();
       if (!address) return;
 
       this.referrals.loading = true;
       try {
         const res = await fetchDirectReferrals(address, {
-          limit: this.referrals.limit,
-          offset,
+          page,
+          pageSize: this.referrals.pageSize,
         });
-        this.referrals.items = res.items || [];
-        this.referrals.total = res.total || 0;
-        this.referrals.offset = offset;
+        applyPage(this.referrals, res, page);
       } finally {
         this.referrals.loading = false;
       }
     },
 
-    async fetchTeamMembersPage(offset = 0, filters?: FetchTeamMembersParams) {
+    async fetchTeamMembersPage(page = 1, filters?: FetchTeamMembersParams) {
       const address = this.currentAddress();
       if (!address) return;
 
@@ -181,18 +201,16 @@ export const usePointsStore = defineStore('points', {
       try {
         const res = await fetchTeamMembers(address, {
           ...this.teamMemberFilters,
-          limit: this.teamMembers.limit,
-          offset,
+          page,
+          pageSize: this.teamMembers.pageSize,
         });
-        this.teamMembers.items = res.items || [];
-        this.teamMembers.total = res.total || 0;
-        this.teamMembers.offset = offset;
+        applyPage(this.teamMembers, res, page);
       } finally {
         this.teamMembers.loading = false;
       }
     },
 
-    async fetchContributionsPage(offset = 0, filters?: FetchTeamContributionsParams) {
+    async fetchContributionsPage(page = 1, filters?: FetchTeamContributionsParams) {
       const address = this.currentAddress();
       if (!address) return;
 
@@ -202,12 +220,10 @@ export const usePointsStore = defineStore('points', {
       try {
         const res = await fetchTeamContributions(address, {
           ...this.contributionFilters,
-          limit: this.contributions.limit,
-          offset,
+          page,
+          pageSize: this.contributions.pageSize,
         });
-        this.contributions.items = res.items || [];
-        this.contributions.total = res.total || 0;
-        this.contributions.offset = offset;
+        applyPage(this.contributions, res, page);
       } finally {
         this.contributions.loading = false;
       }

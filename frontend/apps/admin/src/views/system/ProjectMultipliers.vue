@@ -151,8 +151,8 @@ const { tableProps, searchParams, handleSearch, handleReset, fetchList } = useOf
         state?: string;
         scaleTier?: string;
         configuredOnly?: boolean;
-        limit?: number;
-        offset?: number;
+        page?: number;
+        pageSize?: number;
       },
     );
     defaultMultiplier.value = res.defaultMultiplier || '1';

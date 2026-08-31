@@ -4,6 +4,7 @@ import type {
   CreateProjectTxParams,
   FetchKlinesParams,
   FetchPledgeHistoryParams,
+  FetchProjectHistoryParams,
   KlineQueryResponse,
   PaginatedResponse,
   PledgeHistoryItem,
@@ -11,19 +12,22 @@ import type {
   ProjectCurveResponse,
   ProjectDetail,
   ProjectGovernance,
+  ProjectGovernanceListResponse,
   ProjectListItem,
   ProjectPoolResponse,
   ProjectPreviewPayload,
   ProjectPreviewResult,
   ProjectRuntime,
+  RuntimeEvent,
   TxParamsPayload,
+  UserPosition,
 } from '@/types/api';
 
 export interface FetchProjectsParams {
   keyword?: string;
   status?: string;
-  limit?: number;
-  offset?: number;
+  page?: number;
+  pageSize?: number;
 }
 
 export async function fetchProjects(params: FetchProjectsParams = {}) {
@@ -48,6 +52,22 @@ export async function fetchProjectRuntime(address: string, userAddress?: string)
     url: `/api/projects/${address}/runtime`,
     method: 'get',
     params: userAddress ? { userAddress } : undefined,
+    withCredentials: true,
+  });
+  return res.data;
+}
+
+export async function fetchUserPosition(
+  projectAddress: string,
+  walletAddress: string,
+  options?: { showError?: boolean },
+) {
+  const res = await request<UserPosition>({
+    url: `/api/projects/${projectAddress}/user-position`,
+    method: 'get',
+    params: { address: walletAddress },
+    withCredentials: true,
+    showError: options?.showError,
   });
   return res.data;
 }
@@ -125,7 +145,20 @@ export async function fetchPledgeHistory(
     method: 'get',
     params,
   });
-  return res.data.items || [];
+  return res.data;
+}
+
+/** 完整项目原始事件账本；筛选须走 query.type 等服务端条件，禁止先取一页再本地过滤 */
+export async function fetchProjectHistory(
+  projectAddress: string,
+  params: FetchProjectHistoryParams = {},
+) {
+  const res = await request<PaginatedResponse<RuntimeEvent>>({
+    url: `/api/projects/${projectAddress}/history`,
+    method: 'get',
+    params,
+  });
+  return res.data;
 }
 
 export async function fetchProjectGovernanceSummary(
@@ -136,6 +169,18 @@ export async function fetchProjectGovernanceSummary(
     url: `/api/projects/${projectAddress}/governance/summary`,
     method: 'get',
     params: userAddress ? { userAddress } : undefined,
+  });
+  return res.data;
+}
+
+export async function fetchProjectGovernance(
+  projectAddress: string,
+  params: { page?: number; pageSize?: number } = {},
+) {
+  const res = await request<ProjectGovernanceListResponse>({
+    url: `/api/projects/${projectAddress}/governance`,
+    method: 'get',
+    params,
   });
   return res.data;
 }

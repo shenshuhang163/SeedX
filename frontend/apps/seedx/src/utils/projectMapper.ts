@@ -82,7 +82,7 @@ function toNumber(value?: string | number | null, fallback = 0) {
   return Number.isFinite(num) ? num : fallback;
 }
 
-export function formatRelativeTime(isoDate: string, lang: 'zh' | 'en' = 'zh') {
+export function formatRelativeTime(isoDate: string, lang: 'zh' | 'en' = 'en') {
   const date = new Date(isoDate);
   if (Number.isNaN(date.getTime())) return '';
 
@@ -350,16 +350,29 @@ function resolveMetricPrice(
   fallback = 0,
 ) {
   const metricValue = metrics?.[field];
-  if (metricValue) return toNumber(metricValue, fallback);
 
   if (field === 'currentPrice') {
-    return toNumber(
+    const marketPrice =
+      metrics?.marketPrice || ('marketPrice' in item ? item.marketPrice : undefined);
+    const currentPrice =
+      metricValue ||
       ('currentPrice' in item ? item.currentPrice : undefined) ||
-      ('curveCurrentPrice' in item ? item.curveCurrentPrice : undefined),
-      fallback,
-    );
+      ('curveCurrentPrice' in item ? item.curveCurrentPrice : undefined);
+    const lifecycleState = String(
+      ('onChainState' in item ? item.onChainState?.projectState : undefined) || item.state || '',
+    ).toLowerCase();
+    const marketPriceSource =
+      metrics?.marketPriceSource ||
+      ('marketPriceSource' in item ? item.marketPriceSource : undefined);
+    const shouldPreferMarket =
+      lifecycleState === 'graduated' && marketPriceSource === 'uniswap_v4_slot0';
+
+    if (shouldPreferMarket && marketPrice) return toNumber(marketPrice, fallback);
+    if (currentPrice) return toNumber(currentPrice, fallback);
+    return toNumber(marketPrice, fallback);
   }
 
+  if (metricValue) return toNumber(metricValue, fallback);
   return toNumber('floorPrice' in item ? item.floorPrice : undefined, fallback);
 }
 
@@ -642,6 +655,7 @@ export function mapProjectDetail(
         : undefined,
     totalPledgeDebtStable: onChainState?.totalPledgeDebtStable || undefined,
     altTokenAddress: detail.altTokenAddress || undefined,
+    altTokenSymbol: detail.altTokenSymbol || undefined,
     altTokenPerNode: detail.altTokenPerNode || undefined,
     altTokenDecimals: detail.altTokenDecimals,
   };
@@ -653,8 +667,14 @@ const EVENT_LABELS: Record<string, string> = {
   TradingStarted: 'Trading Started',
   Buy: 'Curve Buy',
   Sell: 'Curve Sell',
+  FloorRatchet: 'Floor Ratchet',
+  FloorRatchetSkipped: 'Floor Ratchet Skipped',
+  FloorPoolReconciled: 'Floor Pool Reconciled',
+  RatchetThresholdUpdated: 'Ratchet Threshold Updated',
   PledgeCreated: 'Pledge Created',
   Unpledged: 'Unpledged',
+  FeePolicyUpdated: 'Fee Policy Updated',
+  TaxPolicyUpdated: 'Tax Policy Updated',
   GraduationAnnounced: 'Graduation Announced',
   GraduationExecuted: 'Pool Graduation',
   LPFeeDistributed: 'LP Fee Distributed',
@@ -670,8 +690,14 @@ const EVENT_ICONS: Record<string, string> = {
   TradingStarted: 'TrendingUp',
   Buy: 'TrendingUp',
   Sell: 'TrendingDown',
+  FloorRatchet: 'TrendingUp',
+  FloorRatchetSkipped: 'Activity',
+  FloorPoolReconciled: 'RefreshCw',
+  RatchetThresholdUpdated: 'Settings',
   PledgeCreated: 'Lock',
   Unpledged: 'Unlock',
+  FeePolicyUpdated: 'Settings',
+  TaxPolicyUpdated: 'Settings',
   GraduationAnnounced: 'Megaphone',
   GraduationExecuted: 'Award',
   LPFeeDistributed: 'Coins',
@@ -704,6 +730,45 @@ export function formatTradeUnitPrice(value: number | null, stableSymbol: string)
   if (value == null || !Number.isFinite(value) || value <= 0) return '-';
   if (value < 0.000001) return `${value.toExponential(2)} ${stableSymbol}`;
   return `${value.toFixed(6)} ${stableSymbol}`;
+}
+
+/**
+ * 稳定币计价价格：接口可能返回人类可读小数（如 "0.001001"），
+ * 也可能返回链上最小单位整数（如 "1001" = 0.001001，stableDecimals=6）。
+ */
+export function normalizeStablePrice(
+  value?: string | number | null,
+  options?: { stableDecimals?: number; referencePrice?: number | null },
+): number | null {
+  if (value === undefined || value === null || value === '') return null;
+  const raw = String(value).trim();
+  if (!raw) return null;
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return null;
+
+  const decimals = options?.stableDecimals ?? 6;
+  const scale = 10 ** decimals;
+  const reference = options?.referencePrice;
+  if (reference != null && reference > 0) {
+    const ratio = num / reference;
+    if (Math.abs(ratio - scale) / scale < 1e-8) return num / scale;
+  }
+
+  // 已含小数或科学计数 → 视为可读价
+  if (/[eE.]/.test(raw)) return num;
+  // 纯整数字符串按稳定币最小单位缩放（毕业价常见 1000/1001/1775）
+  if (/^\d+$/.test(raw)) return num / scale;
+  return num;
+}
+
+export function formatStablePriceDisplay(
+  value?: string | number | null,
+  stableSymbol = '',
+  options?: { stableDecimals?: number; referencePrice?: number | null },
+): string {
+  const normalized = normalizeStablePrice(value, options);
+  if (normalized == null) return '-';
+  return formatTradeUnitPrice(normalized, stableSymbol);
 }
 
 /** Node_Token_Unit = floor(nodePrice / F_open)；禁止用 maxSupply / 节点数反推 */
@@ -791,10 +856,7 @@ export function resolveBuyTokenRange(
   return { min, max: null };
 }
 
-const PLEDGE_REASON_MESSAGES: Record<
-  string,
-  { zh: string; en: string }
-> = {
+const PLEDGE_REASON_MESSAGES: Record<string, { zh: string; en: string }> = {
   PROJECT_STATE_TRADING: {
     zh: '项目须处于交易中状态，节点售罄后才可质押买入。',
     en: 'Project must be in trading state before pledge buy.',
@@ -851,7 +913,9 @@ export function mapPledgeReasonCode(
   if (!mapped) return null;
   const base = mapped[lang];
   if (boundBuyToken && boundBuyToken !== '0') {
-    return lang === 'zh' ? `${base}（边界约 ${boundBuyToken}）` : `${base} (bound ≈ ${boundBuyToken})`;
+    return lang === 'zh'
+      ? `${base}（边界约 ${boundBuyToken}）`
+      : `${base} (bound ≈ ${boundBuyToken})`;
   }
   return base;
 }
@@ -873,7 +937,12 @@ function extractPledgeErrorData(error: unknown): {
       : undefined;
 
   return {
-    code: typeof err.code === 'number' ? err.code : typeof responseData?.code === 'number' ? responseData.code : undefined,
+    code:
+      typeof err.code === 'number'
+        ? err.code
+        : typeof responseData?.code === 'number'
+          ? responseData.code
+          : undefined,
     message: String(err.message || responseData?.message || ''),
     reasonCode: dataObj?.reasonCode != null ? String(dataObj.reasonCode) : undefined,
     direction: dataObj?.direction != null ? String(dataObj.direction) : undefined,
@@ -893,10 +962,7 @@ export function resolvePledgePreviewError(error: unknown, lang: 'zh' | 'en'): st
       : 'Pledge/buy parameters violate contract constraints. Adjust using the valid range.';
   }
 
-  return (
-    extracted.message ||
-    (lang === 'zh' ? '质押报价失败' : 'Pledge quote failed')
-  );
+  return extracted.message || (lang === 'zh' ? '质押报价失败' : 'Pledge quote failed');
 }
 
 function buildEventMessage(event: RuntimeEvent) {
@@ -942,25 +1008,29 @@ export function mapRuntimeEvents(events: RuntimeEvent[], projectId: string): Tim
 export function mapGraduationAnnouncements(
   announcements: GraduationAnnouncement[],
   projectId: string,
+  options?: { stableDecimals?: number; referencePrice?: number | null },
 ): TimelineEvent[] {
-  return announcements.map((announcement) => ({
-    id: `graduation-announcement-${announcement.id}-${announcement.announceTxHash}`,
-    projId: projectId,
-    type: 'GraduationAnnounced',
-    name: EVENT_LABELS.GraduationAnnounced,
-    msg:
-      announcement.status === 'executed'
-        ? announcement.rCashMigrated
-          ? `Graduation executed; migrated ${announcement.rCashMigrated} reserve cash.`
-          : 'Graduation announcement executed.'
-        : 'Graduation announced; waiting for notice period before execution.',
-    time: announcement.announceTime || announcement.createdAt,
-    icon: EVENT_ICONS.GraduationAnnounced,
-    txHash: announcement.executeTxHash || announcement.announceTxHash,
-    actorAddress: '',
-    amountStable: announcement.rCashMigrated || undefined,
-    price: announcement.graduationPrice || undefined,
-  }));
+  return announcements.map((announcement) => {
+    const price = normalizeStablePrice(announcement.graduationPrice, options);
+    return {
+      id: `graduation-announcement-${announcement.id}-${announcement.announceTxHash}`,
+      projId: projectId,
+      type: 'GraduationAnnounced' as const,
+      name: EVENT_LABELS.GraduationAnnounced,
+      msg:
+        announcement.status === 'executed'
+          ? announcement.rCashMigrated
+            ? `Graduation executed; migrated ${announcement.rCashMigrated} reserve cash.`
+            : 'Graduation announcement executed.'
+          : 'Graduation announced; waiting for notice period before execution.',
+      time: announcement.announceTime || announcement.createdAt,
+      icon: EVENT_ICONS.GraduationAnnounced,
+      txHash: announcement.executeTxHash || announcement.announceTxHash,
+      actorAddress: '',
+      amountStable: announcement.rCashMigrated || undefined,
+      price: price != null ? String(price) : announcement.graduationPrice || undefined,
+    };
+  });
 }
 
 function resolveUserVoteSupport(
@@ -1006,8 +1076,7 @@ export function mapGovernanceProposal(
   const hasValueChange =
     !!(normalized.newValueDisplay || normalized.newValue) && formattedNewValue !== '-';
 
-  const voteEndTime =
-    normalized.voteEndTime != null ? Number(normalized.voteEndTime) : undefined;
+  const voteEndTime = normalized.voteEndTime != null ? Number(normalized.voteEndTime) : undefined;
   const voteStartTime =
     normalized.voteStartTime != null ? Number(normalized.voteStartTime) : undefined;
   const queuedTime = normalized.queuedTime != null ? Number(normalized.queuedTime) : undefined;
@@ -1037,11 +1106,7 @@ export function mapGovernanceProposal(
     votesForDisplay: normalized.forVotesDisplay,
     votesAgainstDisplay: normalized.againstVotesDisplay,
     // 0714：以 voteEndTime 作为投票截止；兼容旧 endTime 字段
-    endTime:
-      formatUnixSeconds(voteEndTime) ||
-      normalized.endTime ||
-      normalized.executedAt ||
-      '',
+    endTime: formatUnixSeconds(voteEndTime) || normalized.endTime || normalized.executedAt || '',
     voteStartTime,
     voteEndTime,
     queuedTime,

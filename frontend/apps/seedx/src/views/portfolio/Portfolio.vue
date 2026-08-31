@@ -17,7 +17,9 @@
       />
       <div class="relative grid items-start gap-8 md:grid-cols-[1fr_1.2fr_auto]">
         <div>
-          <div class="font-mono text-[12px] text-[#667066]">{{ t('launchpad.portfolio.connectedWallet') }}</div>
+          <div class="font-mono text-[12px] text-[#667066]">
+            {{ t('launchpad.portfolio.connectedWallet') }}
+          </div>
           <div class="mt-3 font-mono text-sm text-[#f5f7f2]">{{ store.formattedWallet }}</div>
           <!-- <div class="mt-2 font-mono text-[12px] text-[#667066]">{{ t('launchpad.portfolio.mainnetVerified') }}</div> -->
         </div>
@@ -30,15 +32,17 @@
               })
             }}
           </div>
-          <div class="mt-2 font-mono text-[12px] text-[#74f3a0] !hidden">
+          <div class="mt-2 font-mono text-[12px] text-[#74f3a0]">
             {{ t('launchpad.portfolio.claimable', { amount: `$${calcClaimable.toFixed(2)}` }) }}
           </div>
         </div>
-        <div class="font-mono text-[12px] text-[#b8ff47]">{{ t('launchpad.portfolio.liveOnChain') }}</div>
+        <div class="font-mono text-[12px] text-[#b8ff47]">
+          {{ t('launchpad.portfolio.liveOnChain') }}
+        </div>
       </div>
     </section>
 
-    <div class="flex justify-end gap-2">
+    <!-- <div class="flex justify-end gap-2">
       <button
         type="button"
         class="flex cursor-pointer items-center gap-1 rounded-[1px] px-5 py-3 font-mono text-xs transition-all duration-300"
@@ -59,7 +63,7 @@
         <Fuel class="h-3.5 w-3.5" />
         <span>{{ t('launchpad.portfolio.claimGas') }}</span>
       </button>
-    </div>
+    </div> -->
 
     <div
       class="flex flex-wrap gap-2 rounded-2xl border p-2"
@@ -122,7 +126,7 @@
           <div v-if="nodeCards.length" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div
               v-for="node in nodeCards"
-              :key="node.title"
+              :key="node.projectAddress"
               class="flex items-center gap-4 rounded-xl border p-4 transition-all duration-300"
               :class="
                 theme.isLight ? 'border-slate-200 bg-slate-100/60' : 'border-white/5 bg-[#070A08]'
@@ -134,7 +138,7 @@
               >
                 <Key class="h-5 w-5" :class="node.iconColor" />
               </div>
-              <div>
+              <div class="min-w-0 flex-1">
                 <div
                   class="font-mono text-xs font-bold uppercase transition-colors"
                   :class="theme.isLight ? 'text-slate-900' : 'text-white'"
@@ -145,6 +149,41 @@
                 <div class="font-mono text-[12px] font-semibold text-emerald-500">
                   {{ node.status }}
                 </div>
+                <div
+                  v-if="node.hasAltAsset"
+                  class="mt-2 space-y-0.5 border-t pt-2 font-mono text-[11px]"
+                  :class="
+                    theme.isLight
+                      ? 'border-slate-200 text-slate-500'
+                      : 'border-white/10 text-slate-400'
+                  "
+                >
+                  <div>
+                    {{ t('launchpad.portfolio.altLocked') }}:
+                    <span :class="theme.isLight ? 'text-slate-700' : 'text-slate-200'">
+                      {{ formatPortfolioAmount(node.altLocked) }} {{ node.altSymbol }}
+                    </span>
+                  </div>
+                  <div>
+                    {{ t('launchpad.portfolio.altClaimed') }}:
+                    <span :class="theme.isLight ? 'text-slate-700' : 'text-slate-200'">
+                      {{ formatPortfolioAmount(node.altClaimed) }} {{ node.altSymbol }}
+                    </span>
+                  </div>
+                  <div>
+                    {{ t('launchpad.portfolio.altClaimable') }}:
+                    <span class="font-semibold text-amber-500">
+                      {{ formatPortfolioAmount(node.altClaimable) }} {{ node.altSymbol }}
+                    </span>
+                  </div>
+                </div>
+                <RouterLink
+                  v-if="node.hasClaimable"
+                  class="mt-3 inline-flex rounded border border-[#b8ff47]/40 px-3 py-1.5 font-mono text-[11px] font-semibold text-[#b8ff47] transition-colors hover:bg-[#b8ff47]/10"
+                  :to="{ path: `/project/${node.projectAddress}`, query: { tab: 'earnings' } }"
+                >
+                  {{ t('launchpad.portfolio.viewEarnings') }}
+                </RouterLink>
               </div>
             </div>
           </div>
@@ -282,11 +321,7 @@ watch(activeTab, async (tab) => {
 async function loadPortfolioData() {
   if (!store.walletConnected) return;
 
-  await Promise.all([
-    store.fetchPortfolio(),
-    store.fetchProjects(),
-    store.fetchUserTransactions(),
-  ]);
+  await Promise.all([store.fetchPortfolio(), store.fetchProjects(), store.fetchUserTransactions()]);
 
   if (activeTab.value === 'pledge') {
     await loadPledgeHistory();
@@ -319,16 +354,60 @@ const calcClaimable = computed(() => {
   return fees + taxes;
 });
 
+function formatPortfolioAmount(value: number) {
+  if (!Number.isFinite(value)) return '0';
+  return value.toLocaleString(undefined, { maximumFractionDigits: 6 });
+}
+
+/** 活跃节点数用 votingPower；GMT3 领完但 GMT1 尚未领完时仍保留仓位卡片。 */
+function resolveActiveNodeSlots(position: { votingPower?: string; unreleasedNodeToken?: string }) {
+  const votingPower = Number(position.votingPower);
+  if (Number.isFinite(votingPower) && votingPower >= 0) {
+    return Math.floor(votingPower);
+  }
+  return 0;
+}
+
 const nodeCards = computed(() =>
   (portfolio.value?.positions || [])
-    .filter((position) => Number(position.nodeCount || 0) > 0)
-    .map((position) => ({
-      title: position.tokenSymbol || position.projectAddress.slice(0, 8),
-      slots: t('launchpad.portfolio.activeNodeSlots', { count: position.nodeCount }),
-      status: t('launchpad.portfolio.nodeHoldingsActive'),
-      iconBg: 'bg-amber-500/10',
-      iconColor: 'text-amber-500',
-    })),
+    .filter((position) => {
+      const hasNodeToken = Number(position.unreleasedNodeToken || 0) > 0;
+      const hasUnclaimedAlt =
+        Number(position.claimableAltToken || 0) > 0 ||
+        Number(position.altTokenLocked || 0) > Number(position.altTokenClaimed || 0);
+      const hasClaimable =
+        Number(position.claimableFeeStable || 0) > 0 ||
+        Number(position.claimableTaxStable || 0) > 0 ||
+        Number(position.claimableUnlockedToken || 0) > 0 ||
+        Number(position.claimableAltToken || 0) > 0;
+      return hasNodeToken || hasUnclaimedAlt || hasClaimable;
+    })
+    .map((position) => {
+      const altLocked = Number(position.altTokenLocked || 0);
+      const altClaimed = Number(position.altTokenClaimed || 0);
+      const altClaimable = Number(position.claimableAltToken || 0);
+
+      return {
+        projectAddress: position.projectAddress,
+        title: position.tokenSymbol || position.projectAddress.slice(0, 8),
+        slots: t('launchpad.portfolio.activeNodeSlots', {
+          count: resolveActiveNodeSlots(position),
+        }),
+        status: t('launchpad.portfolio.nodeHoldingsActive'),
+        altLocked,
+        altClaimed,
+        altClaimable,
+        altSymbol: position.altTokenSymbol || t('launchpad.portfolio.attachedAsset'),
+        hasAltAsset: altLocked > 0 || altClaimed > 0 || altClaimable > 0,
+        hasClaimable:
+          Number(position.claimableFeeStable || 0) > 0 ||
+          Number(position.claimableTaxStable || 0) > 0 ||
+          Number(position.claimableUnlockedToken || 0) > 0 ||
+          altClaimable > 0,
+        iconBg: 'bg-amber-500/10',
+        iconColor: 'text-amber-500',
+      };
+    }),
 );
 
 const pledgePositions = computed(() =>

@@ -379,7 +379,7 @@ async function loadProjectFeeContext(projectId: string) {
     const address = projectId.toLowerCase();
     const [detail, runtime] = await Promise.all([
       fetchProjectDetail(address),
-      fetchProjectRuntime(address, store.walletAddress || undefined),
+      fetchProjectRuntime(address, store.siweWalletAddress || undefined),
     ]);
     projectFeeContext.value = { detail, fees: runtime.fees };
     if (runtime.governance) {

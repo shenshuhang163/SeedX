@@ -5,19 +5,13 @@ import { formatRelativeTime } from '@/utils/projectMapper';
 const TRADE_TX_TYPES = new Set([
   'buy',
   'sell',
-  'node_buy',
+  'nodebuy',
   'nodesubscribed',
-  'subscribe_node',
-  'curve_buy',
-  'curve_sell',
+  'subscribenode',
+  'curvebuy',
+  'curvesell',
 ]);
-const PLEDGE_TX_TYPES = new Set([
-  'pledge',
-  'unpledge',
-  'pledge_buy',
-  'pledgecreated',
-  'unpledged',
-]);
+const PLEDGE_TX_TYPES = new Set(['pledge', 'unpledge', 'pledge_buy', 'pledgecreated', 'unpledged']);
 
 function normalizeTxTypeKey(txType: string) {
   return txType.toLowerCase().replace(/[_\s-]/g, '');
@@ -83,7 +77,7 @@ export function formatPledgeHistorySummary(
   item: PledgeHistoryItem,
   tokenSymbol: string,
   stableSymbol: string,
-  lang: 'zh' | 'en' = 'zh',
+  lang: 'zh' | 'en' = 'en',
 ): string {
   const symbol = tokenSymbol || 'TOKEN';
   const stable = stableSymbol || 'USDT';
@@ -133,7 +127,7 @@ function formatUserPledgeTransactionSummary(
 export function mapUserTransactionItem(
   item: UserTransactionItem,
   userAddress: string,
-  lang: 'zh' | 'en' = 'zh',
+  lang: 'zh' | 'en' = 'en',
   stableSymbol = 'USDT',
 ): TxHistory {
   const type = normalizeTxType(item.txType);
@@ -170,7 +164,7 @@ export function mapUserTransactionItem(
 export function mapPledgeHistoryItem(
   item: PledgeHistoryItem,
   tokenSymbol: string,
-  lang: 'zh' | 'en' = 'zh',
+  lang: 'zh' | 'en' = 'en',
   stableSymbol = 'USDT',
 ): TxHistory {
   const type = normalizeTxType(item.eventType);
@@ -188,8 +182,7 @@ export function mapPledgeHistoryItem(
     timestamp: item.blockTime,
     txHash: item.txHash,
     summary:
-      item.summary?.trim() ||
-      formatPledgeHistorySummary(item, tokenSymbol, stableSymbol, lang),
+      item.summary?.trim() || formatPledgeHistorySummary(item, tokenSymbol, stableSymbol, lang),
     timeLabel: formatRelativeTime(item.blockTime, lang),
   };
 }

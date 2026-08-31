@@ -20,7 +20,9 @@
     </header>
 
     <section class="bridge-card">
-      <div class="!hidden flex items-start justify-between gap-4 border-b border-[var(--bridge-line)] pb-5">
+      <div
+        class="!hidden flex items-start justify-between gap-4 border-b border-[var(--bridge-line)] pb-5"
+      >
         <div>
           <!-- <div class="bridge-section-index">{{ t('launchpad.bridge.sectionRoute') }}</div> -->
           <h2 class="mt-2 text-lg font-medium">
@@ -33,7 +35,7 @@
         </div> -->
       </div>
 
-      <p class="mt-5 text-sm leading-6 text-[var(--bridge-muted)] hidden">
+      <p class="mt-5 hidden text-sm leading-6 text-[var(--bridge-muted)]">
         {{ t('launchpad.bridge.routeHint') }}
       </p>
 
@@ -50,7 +52,7 @@
       </div>
 
       <template v-else>
-        <div
+        <!-- <div
           class="mt-5 border p-3 font-mono text-xs"
           :class="
             isMainnetMode
@@ -63,18 +65,15 @@
               ? t('launchpad.bridge.mainnetWarning')
               : t('launchpad.bridge.testnetWarning')
           }}
-        </div>
+        </div> -->
 
         <a-form layout="vertical" class="mt-6">
-          <a-form-item
-            class="!my-5"
-            :label="t('launchpad.bridge.directionRoute')"
-          >
+          <a-form-item class="!my-5" :label="t('launchpad.bridge.directionRoute')">
             <a-select
-              v-model:value="selectedRouteKey"
+              v-model:value="selectedPairKey"
               class="bridge-input"
               :disabled="configLoading || executing"
-              :options="routeOptions"
+              :options="pairOptions"
             />
           </a-form-item>
 
@@ -86,7 +85,20 @@
             </div>
             <div class="bridge-route-line">
               <span />
-              <ArrowRightLeft class="h-4 w-4" />
+              <button
+                type="button"
+                class="bridge-route-swap"
+                :disabled="!reversedRouteKey || executing"
+                :title="
+                  reversedRouteKey
+                    ? t('launchpad.bridge.swapDirection')
+                    : t('launchpad.bridge.swapUnavailable')
+                "
+                :aria-label="t('launchpad.bridge.swapDirection')"
+                @click="swapDirection"
+              >
+                <ArrowRightLeft class="h-4 w-4" />
+              </button>
               <span />
             </div>
             <div class="text-right">
@@ -108,7 +120,7 @@
               inputmode="decimal"
               :disabled="executing || !selectedRoute"
               :placeholder="selectedRoute?.originDecimals === 18 ? '0.001' : '100.00'"
-              @input="clearQuote"
+              @input="handleAmountInput"
             />
           </a-form-item>
 
@@ -142,16 +154,16 @@
       </template>
     </section>
 
-    <section
-      v-if="quote && quotedRoute"
-      class="bridge-card bridge-quote space-y-5"
-    >
+    <section v-if="quote && quotedRoute" class="bridge-card bridge-quote space-y-5">
       <div class="flex items-center justify-between border-b border-[var(--bridge-line)] pb-4">
         <div>
           <div class="bridge-section-index">{{ t('launchpad.bridge.sectionQuote') }}</div>
           <h2 class="mt-2 text-lg font-medium">{{ t('launchpad.bridge.quoteDetails') }}</h2>
         </div>
-        <span class="bridge-live-badge"><CircleDot class="h-3 w-3" /> {{ t('launchpad.bridge.liveBadge') }}</span>
+        <span class="bridge-live-badge">
+          <CircleDot class="h-3 w-3" />
+          {{ t('launchpad.bridge.liveBadge') }}
+        </span>
       </div>
 
       <div class="bridge-quote-grid">
@@ -203,16 +215,13 @@
       </a-button>
     </section>
 
-    <section
-      v-if="statusText || activeOrderId"
-      class="bridge-card text-sm"
-    >
+    <section v-if="statusText || activeOrderId" class="bridge-card text-sm">
       <div class="bridge-section-index">{{ t('launchpad.bridge.sectionStatus') }}</div>
       <div class="mt-3 flex items-center gap-2 font-semibold">
         <span class="bridge-status-dot" />
         {{ statusText }}
       </div>
-      <div v-if="activeOrderId" class="mt-2 font-mono text-xs break-all text-slate-500">
+      <!-- <div v-if="activeOrderId" class="mt-2 font-mono text-xs break-all text-slate-500">
         {{ t('launchpad.bridge.order') }}: {{ activeOrderId }}
       </div>
       <div
@@ -221,14 +230,16 @@
         class="mt-2 font-mono text-xs break-all text-slate-500"
       >
         {{ hash }}
-      </div>
-      <p v-if="bridgeSubmitted" class="mt-3 text-xs text-slate-500">
+      </div> -->
+      <!-- <p v-if="bridgeSubmitted" class="mt-3 text-xs text-slate-500">
         {{
           activeRouteIsMainnet
             ? t('launchpad.bridge.mainnetVerifyHint')
-            : t('launchpad.bridge.testnetSuccessHint')
+            : isMainnetMode
+              ? t('launchpad.bridge.mainnetDestHint')
+              : t('launchpad.bridge.testnetSuccessHint')
         }}
-      </p>
+      </p> -->
     </section>
   </div>
 </template>
@@ -236,14 +247,15 @@
 <script setup lang="ts">
 import {
   assertRelayQuoteSafe,
+  assertSufficientOriginTokenBalance,
   executeRelayQuote,
   formatTokenUnits,
-  getRobinhoodUsdGBalance,
+  getRobinhoodDestinationBalance,
+  InsufficientOriginBalanceError,
   parseTokenUnits,
   type RelayQuote,
   type RelayQuoteExpectation,
   ROBINHOOD_BRIDGE_CHAIN_ID,
-  ROBINHOOD_USDG_ADDRESS,
 } from '@packages/web3';
 import { message } from 'ant-design-vue';
 import { ArrowRightLeft, CircleDot, Loader2, ShieldCheck } from 'lucide-vue-next';
@@ -264,38 +276,6 @@ import { useLaunchpadTheme } from '@/composables/useLaunchpadTheme';
 import { useLaunchpadStore } from '@/stores/launchpad';
 
 const RECENT_ORDER_STORAGE_KEY = 'seedx:bridge:recent-order:v1';
-const BSC_CHAIN_ID = 56;
-const BSC_USDT_ADDRESS = '0x55d398326f99059fF775485246999027B3197955';
-
-/** UI 占位路线：仅展示选择与预览，不走真实报价 / 兑换接口 */
-const MOCK_BRIDGE_ROUTES: BridgeRoute[] = [
-  {
-    originChainId: ROBINHOOD_BRIDGE_CHAIN_ID,
-    originChainName: 'Robinhood',
-    originCurrency: ROBINHOOD_USDG_ADDRESS,
-    originSymbol: 'USDG',
-    originDecimals: 6,
-    destinationChainId: BSC_CHAIN_ID,
-    destinationChainName: 'BSC',
-    destinationCurrency: BSC_USDT_ADDRESS,
-    destinationSymbol: 'USDT',
-    destinationDecimals: 18,
-  },
-  {
-    originChainId: BSC_CHAIN_ID,
-    originChainName: 'BSC',
-    originCurrency: BSC_USDT_ADDRESS,
-    originSymbol: 'USDT',
-    originDecimals: 18,
-    destinationChainId: ROBINHOOD_BRIDGE_CHAIN_ID,
-    destinationChainName: 'Robinhood',
-    destinationCurrency: ROBINHOOD_USDG_ADDRESS,
-    destinationSymbol: 'USDG',
-    destinationDecimals: 6,
-  },
-];
-
-const MOCK_ROUTE_KEYS = new Set(MOCK_BRIDGE_ROUTES.map((route) => bridgeRouteKey(route)));
 
 interface StoredBridgeOrder {
   version: 1;
@@ -333,43 +313,80 @@ const restoredOrderId = ref('');
 let pollingController: AbortController | null = null;
 let quoteRequestVersion = 0;
 
-const routes = computed(() => [
-  ...MOCK_BRIDGE_ROUTES,
-  ...(bridgeConfig.value?.routes || []).filter(
-    (route) => !MOCK_ROUTE_KEYS.has(bridgeRouteKey(route)),
-  ),
-]);
-const routeOptions = computed(() =>
-  routes.value.map((route) => ({
-    label: routeLabel(route),
-    value: bridgeRouteKey(route),
+const routes = computed(() => bridgeConfig.value?.routes || []);
+/** 同一币对的正反两条路线折叠成一个选项，方向交由双箭头切换。 */
+const routePairs = computed(() => {
+  const pairs = new Map<string, BridgeRoute>();
+  for (const route of routes.value) {
+    const key = routePairKey(route);
+    if (!pairs.has(key)) pairs.set(key, route);
+  }
+  return pairs;
+});
+const pairOptions = computed(() =>
+  [...routePairs.value].map(([key, route]) => ({
+    label: pairLabel(route),
+    value: key,
   })),
 );
 const selectedRoute = computed(
   () => routes.value.find((route) => bridgeRouteKey(route) === selectedRouteKey.value) || null,
 );
+const selectedPairKey = computed({
+  get: () => (selectedRoute.value ? routePairKey(selectedRoute.value) : ''),
+  set: (key: string) => {
+    const route = routes.value.find((candidate) => routePairKey(candidate) === key);
+    if (!route) return;
+    resetOrderTracking();
+    selectedRouteKey.value = bridgeRouteKey(route);
+  },
+});
+const reversedRouteKey = computed(() => {
+  const route = selectedRoute.value;
+  if (!route) return '';
+  const reversed = routes.value.find(
+    (candidate) =>
+      candidate.originChainId === route.destinationChainId &&
+      candidate.destinationChainId === route.originChainId &&
+      candidate.originCurrency.toLowerCase() === route.destinationCurrency.toLowerCase() &&
+      candidate.destinationCurrency.toLowerCase() === route.originCurrency.toLowerCase(),
+  );
+  return reversed ? bridgeRouteKey(reversed) : '';
+});
 const isMainnetMode = computed(() => {
   const mode = bridgeConfig.value?.mode.toLowerCase() || '';
   return mode === 'mainnet' || mode === 'production' || mode === 'prod';
 });
 const activeRouteIsMainnet = computed(() => isRobinhoodMainnetRoute(activeRoute.value));
 const disabledReason = computed(
-  () =>
-    bridgeConfig.value?.disabledReason ||
-    store.publicConfig?.bridgeDisabledReason ||
-    '',
+  () => bridgeConfig.value?.disabledReason || store.publicConfig?.bridgeDisabledReason || '',
 );
 
 function isRobinhoodMainnetRoute(route: BridgeRoute | null) {
-  return (
-    !!route &&
-    route.destinationChainId === ROBINHOOD_BRIDGE_CHAIN_ID &&
-    route.destinationCurrency.toLowerCase() === ROBINHOOD_USDG_ADDRESS.toLowerCase()
-  );
+  return !!route && route.destinationChainId === ROBINHOOD_BRIDGE_CHAIN_ID;
 }
 
-function routeLabel(route: BridgeRoute) {
-  return `${route.originChainName} ${route.originSymbol} → ${route.destinationChainName} ${route.destinationSymbol}`;
+function routePairKey(route: BridgeRoute) {
+  return [
+    `${route.originChainId}:${route.originCurrency.toLowerCase()}`,
+    `${route.destinationChainId}:${route.destinationCurrency.toLowerCase()}`,
+  ]
+    .sort()
+    .join('<->');
+}
+
+function pairLabel(route: BridgeRoute) {
+  return `${route.originChainName} ${route.originSymbol} ⇄ ${route.destinationChainName} ${route.destinationSymbol}`;
+}
+
+function swapDirection() {
+  if (executing.value) return;
+  if (!reversedRouteKey.value) {
+    message.warning(t('launchpad.bridge.swapUnavailable'));
+    return;
+  }
+  resetOrderTracking();
+  selectedRouteKey.value = reversedRouteKey.value;
 }
 
 function clearQuote() {
@@ -380,6 +397,25 @@ function clearQuote() {
   quotedWallet.value = '';
   quoteOrderId.value = '';
   executionStarted.value = false;
+}
+
+/** 用户开始新一轮操作时丢弃上一笔的状态展示与轮询，执行中的交易不受影响。 */
+function resetOrderTracking() {
+  if (executing.value) return;
+  pollingController?.abort();
+  pollingController = null;
+  activeOrderId.value = '';
+  activeRoute.value = null;
+  statusText.value = '';
+  progressText.value = '';
+  txHashes.value = [];
+  bridgeSubmitted.value = false;
+  executionStarted.value = false;
+}
+
+function handleAmountInput() {
+  clearQuote();
+  resetOrderTracking();
 }
 
 function expectationFor(
@@ -444,7 +480,23 @@ function readRecentOrder() {
   }
 }
 
+function clearRecentOrder() {
+  try {
+    localStorage.removeItem(RECENT_ORDER_STORAGE_KEY);
+  } catch {
+    // 存储不可用时无需处理，恢复逻辑本身也会跳过非法记录。
+  }
+}
+
+function isTerminalOrderStatus(status: StoredBridgeOrder['status']) {
+  return status === 'success' || status === 'refunded' || status === 'failed';
+}
+
 function persistRecentOrder(status: StoredBridgeOrder['status']) {
+  if (isTerminalOrderStatus(status)) {
+    clearRecentOrder();
+    return;
+  }
   const route = activeRoute.value || quotedRoute.value;
   const orderId = activeOrderId.value || quoteOrderId.value;
   const wallet = quotedWallet.value || store.walletAddress;
@@ -472,14 +524,19 @@ function statusLabel(status: NormalizedBridgeStatus) {
 async function finishSuccessfulOrder(route: BridgeRoute, wallet: string) {
   if (isRobinhoodMainnetRoute(route)) {
     try {
-      const balance = await getRobinhoodUsdGBalance(wallet);
-      statusText.value = t('launchpad.bridge.successMainnetBalance', { balance });
+      const balance = await getRobinhoodDestinationBalance(wallet, route.destinationCurrency);
+      statusText.value = t('launchpad.bridge.successMainnetBalance', {
+        symbol: route.destinationSymbol,
+        balance,
+      });
     } catch {
       statusText.value = t('launchpad.bridge.balanceCheckFailed');
     }
     return;
   }
-  statusText.value = t('launchpad.bridge.successTestnet', { chain: route.destinationChainName });
+  statusText.value = isMainnetMode.value
+    ? t('launchpad.bridge.successCompleted', { chain: route.destinationChainName })
+    : t('launchpad.bridge.successTestnet', { chain: route.destinationChainName });
 }
 
 async function monitorOrder(orderId: string, route: BridgeRoute, wallet: string) {
@@ -511,21 +568,24 @@ async function monitorOrder(orderId: string, route: BridgeRoute, wallet: string)
   }
 }
 
-function isMockRoute(route: BridgeRoute | null) {
-  return !!route && MOCK_ROUTE_KEYS.has(bridgeRouteKey(route));
-}
-
 async function loadQuote() {
   const route = selectedRoute.value;
   if (!route || !bridgeConfig.value?.enabled) return;
-  // 占位路线：点按钮无反应，不请求报价接口
-  if (isMockRoute(route)) return;
-  pollingController?.abort();
+  resetOrderTracking();
   const requestVersion = ++quoteRequestVersion;
   quoteLoading.value = true;
   try {
     const wallet = store.walletAddress;
     const originAmount = parseTokenUnits(amount.value, route.originDecimals);
+    await assertSufficientOriginTokenBalance({
+      wallet,
+      chainId: route.originChainId,
+      currency: route.originCurrency,
+      amount: originAmount,
+      decimals: route.originDecimals,
+      symbol: route.originSymbol,
+      chainName: route.originChainName,
+    });
     const response = await fetchBridgeQuote({
       recipient: wallet,
       originChainId: route.originChainId,
@@ -559,7 +619,22 @@ async function loadQuote() {
     txHashes.value = [];
     persistRecentOrder('quoted');
   } catch (error: any) {
-    message.error(error?.message || t('launchpad.bridge.quoteFailed'));
+    const insufficient =
+      error instanceof InsufficientOriginBalanceError ||
+      error?.name === 'InsufficientOriginBalanceError'
+        ? t('launchpad.bridge.insufficientOriginBalance', {
+            chain: error.chainName,
+            symbol: error.symbol,
+            required: error.required,
+            available: error.available,
+          })
+        : '';
+    message.error(
+      insufficient ||
+        error?.response?.data?.message ||
+        error?.message ||
+        t('launchpad.bridge.quoteFailed'),
+    );
   } finally {
     quoteLoading.value = false;
   }
@@ -622,6 +697,10 @@ async function tryRestoreRecentOrder() {
   ) {
     return;
   }
+  if (isTerminalOrderStatus(stored.status)) {
+    clearRecentOrder();
+    return;
+  }
   const route = routes.value.find((candidate) => bridgeRouteKey(candidate) === stored.routeKey);
   if (!route) return;
 
@@ -633,12 +712,10 @@ async function tryRestoreRecentOrder() {
   txHashes.value = (stored.txHashes || []).filter((hash) => /^0x[a-fA-F0-9]{64}$/.test(hash));
   bridgeSubmitted.value = txHashes.value.length > 0;
   if (stored.status === 'quoted' && txHashes.value.length === 0) {
-    statusText.value = t('launchpad.bridge.restoreQuoteInvalid');
-    try {
-      localStorage.removeItem(RECENT_ORDER_STORAGE_KEY);
-    } catch {
-      // 存储不可用不影响重新报价。
-    }
+    activeOrderId.value = '';
+    activeRoute.value = null;
+    bridgeSubmitted.value = false;
+    clearRecentOrder();
     return;
   }
   statusText.value = t('launchpad.bridge.restoringOrder');
@@ -661,14 +738,11 @@ async function loadBridgeConfig() {
       selectedRouteKey.value = '';
       return;
     }
-    const mergedRoutes = [
-      ...MOCK_BRIDGE_ROUTES,
-      ...(config.routes || []).filter((route) => !MOCK_ROUTE_KEYS.has(bridgeRouteKey(route))),
-    ];
-    if (!mergedRoutes.length) {
+    const availableRoutes = config.routes || [];
+    if (!availableRoutes.length) {
       throw new Error(t('launchpad.bridge.noRoutes'));
     }
-    selectedRouteKey.value = bridgeRouteKey(mergedRoutes[0]);
+    selectedRouteKey.value = bridgeRouteKey(availableRoutes[0]);
     void tryRestoreRecentOrder();
   } catch (error: any) {
     bridgeConfig.value = {
@@ -890,6 +964,34 @@ onBeforeUnmount(() => pollingController?.abort());
   height: 1px;
   flex: 1;
   background: var(--bridge-line-strong);
+}
+
+.bridge-route-swap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid color-mix(in srgb, var(--bridge-accent) 35%, transparent);
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--bridge-accent) 8%, transparent);
+  color: var(--bridge-accent);
+  cursor: pointer;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease,
+    transform 160ms ease;
+}
+
+.bridge-route-swap:hover:not(:disabled) {
+  border-color: var(--bridge-accent);
+  background: color-mix(in srgb, var(--bridge-accent) 16%, transparent);
+  transform: rotate(180deg);
+}
+
+.bridge-route-swap:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
 .bridge-quote-grid {

@@ -10,7 +10,7 @@
           {{ t('launchpad.points.summary.effectivePoints') }}
         </div>
         <div class="mt-3 flex flex-wrap items-center gap-3">
-          <span class="font-mono text-3xl text-[#f5f7f2]">
+          <span class="font-mono text-3xl text-[#f5f7f2]" :title="normalizePointString(effectivePoints)">
             {{ formatPoints(effectivePoints) }}
           </span>
           <span
@@ -68,6 +68,7 @@
           <div
             class="font-mono text-lg font-bold"
             :class="theme.isLight ? 'text-slate-900' : 'text-white'"
+            :title="item.title"
           >
             {{ item.value }}
           </div>
@@ -96,7 +97,7 @@ import { useI18n } from 'vue-i18n';
 import { useLaunchpadLocalize } from '@/composables/useLaunchpadLocalize';
 import { useLaunchpadTheme } from '@/composables/useLaunchpadTheme';
 import type { PointLevelRule, UserPointsSummary } from '@/types/api';
-import { formatPoints, levelBadgeClass, levelName, levelProgressPercent } from '@/utils/points';
+import { formatPoints, levelBadgeClass, levelName, levelProgressPercent, normalizePointString } from '@/utils/points';
 
 const props = defineProps<{
   summary: UserPointsSummary | null;
@@ -125,12 +126,16 @@ const componentCards = computed(() => {
       label: t('launchpad.points.summary.basePoints'),
       hint: t('launchpad.points.summary.basePointsHint'),
       value: formatPoints(props.summary?.basePointsTotal),
+      title: normalizePointString(props.summary?.basePointsTotal),
       icon: Coins,
     },
     {
       label: t('launchpad.points.summary.referralReward'),
       hint: t('launchpad.points.summary.referralRewardHint'),
       value: formatPoints(
+        props.summary?.directReferralRewardTotal ?? props.summary?.referralRewardTotal,
+      ),
+      title: normalizePointString(
         props.summary?.directReferralRewardTotal ?? props.summary?.referralRewardTotal,
       ),
       icon: Gift,
@@ -141,6 +146,7 @@ const componentCards = computed(() => {
       label: t('launchpad.points.summary.teamReward'),
       hint: t('launchpad.points.summary.teamRewardHint'),
       value: formatPoints(props.summary?.teamOperationRewardTotal),
+      title: normalizePointString(props.summary?.teamOperationRewardTotal),
       icon: Users,
     });
   }
@@ -158,7 +164,7 @@ const miniStats = computed(() => {
     {
       label: t('launchpad.points.summary.downlinePoints'),
       value: formatPoints(props.summary?.downlinePoints),
-      title: '',
+      title: normalizePointString(props.summary?.downlinePoints),
     },
     {
       label: t('launchpad.points.summary.teamRole'),

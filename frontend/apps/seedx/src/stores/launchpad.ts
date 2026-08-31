@@ -9,6 +9,7 @@ import {
   executeTxFlow,
   EXPECTED_PROTOCOL_VERSION,
   EXPECTED_SOURCE_BUNDLE_HASH,
+  getActiveAccount,
   getChainId,
   getTokenBalance,
   getUsdtBalance,
@@ -33,6 +34,7 @@ import {
   fetchPledgeHistory,
   fetchProjectCurve,
   fetchProjectDetail,
+  fetchProjectGovernance,
   fetchProjectGovernanceSummary,
   fetchProjectPool,
   fetchProjectRuntime,
@@ -41,6 +43,7 @@ import {
   fetchTxStatus,
   fetchUserPoints,
   fetchUserPortfolio,
+  fetchUserPosition,
   fetchUserTransactions,
   logoutAuth,
   previewBuy,
@@ -82,10 +85,8 @@ import type {
   WalletBalance,
 } from '@/types/launchpad';
 import { isProductionCurveReady } from '@/utils/curve';
-import {
-  formatGovernancePassThreshold,
-  validateGovernanceProposalInput,
-} from '@/utils/governance';
+import { formatGovernancePassThreshold, validateGovernanceProposalInput } from '@/utils/governance';
+import { collectAllPages } from '@/utils/pagination';
 import {
   mapGovernanceProposal,
   mapGraduationAnnouncements,
@@ -102,6 +103,7 @@ import {
 } from '@/utils/referral';
 
 const UNFINISHED_PROPOSAL_STATUSES = new Set(['active', 'pending_tally', 'passed']);
+let emptyAccountsVerificationTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const useLaunchpadStore = defineStore('launchpad', {
   state: () => ({
@@ -149,8 +151,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
       ),
     proposalEligibleProjects: (state) =>
       state.projects.filter(
-        (project) =>
-          project.lifecycleState === 'trading' || project.lifecycleState === 'graduated',
+        (project) => project.lifecycleState === 'trading' || project.lifecycleState === 'graduated',
       ),
     governanceStats: (state) => {
       const summaries = Object.values(state.governanceByProject);
@@ -176,8 +177,10 @@ export const useLaunchpadStore = defineStore('launchpad', {
       projectId ? state.poolByProject[projectId.toLowerCase()] : undefined,
     getPositionByProject: (state) => (projectId?: string | null) =>
       projectId ? (state.positionByProject[projectId.toLowerCase()] ?? null) : null,
-    walletConnected: (state) =>
-      state.sessionAuthenticated && !!state.walletAddress,
+    walletConnected: (state) => state.sessionAuthenticated && !!state.walletAddress,
+    /** SIWE Cookie 会话钱包；runtime / user-position 的 query 地址必须与此完全一致才会返回积分和推荐人 */
+    siweWalletAddress: (state) =>
+      state.sessionAuthenticated && state.walletAddress ? state.walletAddress : '',
     activeCreatorAddress: (state) => state.walletAddress || '',
     formattedWallet: (state) => formatAddress(state.walletAddress),
     unreadMessageCount: (state) => state.messages.filter((m) => m.unread).length,
@@ -248,13 +251,34 @@ export const useLaunchpadStore = defineStore('launchpad', {
       onWalletChange(({ accounts, chainId, reason }) => {
         const next = accounts[0]?.toLowerCase() || '';
         const current = this.walletAddress.toLowerCase();
-        if (reason === 'accountsChanged' || reason === 'disconnect') {
-          if (!next || next !== current) {
-            void this.clearLocalSession(reason);
-            if (next) {
-              message.warning('钱包账户已切换，请重新连接并签名登录');
-            }
+        if (reason === 'accountsChanged') {
+          if (emptyAccountsVerificationTimer) {
+            clearTimeout(emptyAccountsVerificationTimer);
+            emptyAccountsVerificationTimer = null;
           }
+          if (next && next !== current) {
+            void this.clearLocalSession(reason);
+            message.warning('钱包账户已切换，请重新连接并签名登录');
+          } else if (!next && current) {
+            // 部分钱包在签名或提交交易后会短暂发出空账户，复核后再清会话。
+            emptyAccountsVerificationTimer = setTimeout(() => {
+              emptyAccountsVerificationTimer = null;
+              void getActiveAccount()
+                .then((active) => {
+                  if (!active || active.toLowerCase() !== this.walletAddress.toLowerCase()) {
+                    return this.clearLocalSession(reason);
+                  }
+                })
+                .catch(() => this.clearLocalSession(reason));
+            }, 1500);
+          }
+        }
+        if (reason === 'disconnect') {
+          if (emptyAccountsVerificationTimer) {
+            clearTimeout(emptyAccountsVerificationTimer);
+            emptyAccountsVerificationTimer = null;
+          }
+          void this.clearLocalSession(reason);
         }
         if (reason === 'chainChanged') {
           // 跨链桥需在源链与 Robinhood 间切换；SIWE 按钱包地址，不清会话。
@@ -312,9 +336,14 @@ export const useLaunchpadStore = defineStore('launchpad', {
       } else if (!config.dependencyIntegrity.verified) {
         mismatches.push('合约依赖完整性校验未通过');
       }
+      if (config.callerPolicy?.chainCallerTypeRestriction) {
+        mismatches.push('当前协议配置仍限制调用者账户类型，与 caller-neutral 发布基线不一致');
+      }
       if (config.chainId === 46630 && config.graduationEnabled) {
         mismatches.push('Robinhood 测试网不得启用毕业功能');
       }
+      // releaseLive=true 与 graduationsComplete=false 不冲突：前者表示版本已上线，
+      // 后者仅表示发布包毕业验收尚未最终签收，不得据此拦截协议。
       const enabledTiers = (config.scaleTiers || []).filter((tier) => tier.enabled);
       if (enabledTiers.length && !enabledTiers.some((tier) => isProductionCurveReady(tier))) {
         mismatches.push(
@@ -332,8 +361,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
     assertWritableProtocol() {
       if (this.protocolMismatch) {
         throw new Error(
-          this.protocolMismatchReason ||
-          '协议版本或合约地址与当前前端不兼容，请刷新页面或联系平台',
+          this.protocolMismatchReason || '协议版本或合约地址与当前前端不兼容，请刷新页面或联系平台',
         );
       }
     },
@@ -341,7 +369,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
     async fetchProjects() {
       this.loadingProjects = true;
       try {
-        const { items } = await fetchProjects();
+        const items = await collectAllPages((page, pageSize) => fetchProjects({ page, pageSize }));
         this.projects = items.map((item) => mapProjectListItem(item));
       } finally {
         this.loadingProjects = false;
@@ -352,7 +380,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
       const address = projectId.toLowerCase();
       const [detail, runtime, curve] = await Promise.all([
         fetchProjectDetail(address),
-        fetchProjectRuntime(address, this.walletAddress || undefined),
+        fetchProjectRuntime(address, this.siweWalletAddress || undefined),
         fetchProjectCurve(address).catch(() => null),
       ]);
 
@@ -371,7 +399,10 @@ export const useLaunchpadStore = defineStore('launchpad', {
         mapRuntimeEvents(runtimeEvents, address).forEach((event) => {
           eventMap.set(`${event.type}-${event.txHash}-${event.time}`, event);
         });
-        mapGraduationAnnouncements(graduationAnnouncements, address).forEach((event) => {
+        mapGraduationAnnouncements(graduationAnnouncements, address, {
+          stableDecimals: this.publicConfig?.stableTokenDecimals ?? 6,
+          referencePrice: mapped.currentPrice,
+        }).forEach((event) => {
           eventMap.set(`${event.type}-${event.txHash}-${event.time}`, event);
         });
         const events = [...eventMap.values()];
@@ -392,6 +423,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
         this.applyGovernanceSummary(address, runtime.governance, mapped);
       }
 
+      // runtime 与 user-position 共用同一隐私策略：points/referrerAddress 仅在 Cookie 会话钱包与 userAddress 完全一致时返回；空字符串是脱敏结果，不是索引延迟。
       this.positionByProject[address] = runtime.userPosition ?? null;
       if (runtime.userPosition?.tokenBalance != null && runtime.userPosition.tokenBalance !== '') {
         const tokenBal = Number(runtime.userPosition.tokenBalance);
@@ -404,6 +436,32 @@ export const useLaunchpadStore = defineStore('launchpad', {
       }
 
       return { detail, runtime };
+    },
+
+    async refreshUserPosition(projectAddress: string, options?: { showError?: boolean }) {
+      const wallet = this.siweWalletAddress;
+      if (!wallet) return null;
+
+      const address = projectAddress.toLowerCase();
+      const position = await fetchUserPosition(address, wallet, options);
+      const next: UserPosition = {
+        ...(this.positionByProject[address] || {}),
+        ...position,
+        projectAddress: address,
+      };
+      this.positionByProject[address] = next;
+
+      if (next.tokenBalance != null && next.tokenBalance !== '') {
+        const tokenBal = Number(next.tokenBalance);
+        if (Number.isFinite(tokenBal)) {
+          this.walletBalance = {
+            ...this.walletBalance,
+            avm: tokenBal,
+          };
+        }
+      }
+
+      return next;
     },
 
     applyProjectPool(projectAddress: string, pool: ProjectPoolResponse, project?: Project) {
@@ -435,17 +493,19 @@ export const useLaunchpadStore = defineStore('launchpad', {
               ? Number(pool.graduationExecuteAt)
               : current.graduationExecuteAt,
           graduationNotice:
-            pool.graduationNotice != null ? Number(pool.graduationNotice) : current.graduationNotice,
+            pool.graduationNotice != null
+              ? Number(pool.graduationNotice)
+              : current.graduationNotice,
           graduatedPoolId: pool.graduatedPoolId || current.graduatedPoolId,
           graduationAdapter: pool.graduationAdapter || current.graduationAdapter,
           graduationHookOrLock: pool.graduationHookOrLock || current.graduationHookOrLock,
           graduatedAt: pool.graduatedAt != null ? Number(pool.graduatedAt) : current.graduatedAt,
           lpSplits: hasLpSplits
             ? {
-              nodes: Math.round((nodeBps / lpTotal) * 100),
-              creator: Math.round((creatorBps / lpTotal) * 100),
-              platform: Math.round((platformBps / lpTotal) * 100),
-            }
+                nodes: Math.round((nodeBps / lpTotal) * 100),
+                creator: Math.round((creatorBps / lpTotal) * 100),
+                platform: Math.round((platformBps / lpTotal) * 100),
+              }
             : current.lpSplits,
         });
       }
@@ -459,7 +519,10 @@ export const useLaunchpadStore = defineStore('launchpad', {
       mapRuntimeEvents(pool.recentPoolEvents || [], address).forEach((event) => {
         eventMap.set(`${event.type}-${event.txHash}-${event.time}`, event);
       });
-      mapGraduationAnnouncements(pool.recentAnnouncements || [], address).forEach((event) => {
+      mapGraduationAnnouncements(pool.recentAnnouncements || [], address, {
+        stableDecimals: this.publicConfig?.stableTokenDecimals ?? 6,
+        referencePrice: this.projects.find((item) => item.id === address)?.currentPrice,
+      }).forEach((event) => {
         eventMap.set(`${event.type}-${event.txHash}-${event.time}`, event);
       });
       if (eventMap.size) {
@@ -478,11 +541,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
       return pool;
     },
 
-    applyGovernanceSummary(
-      projectAddress: string,
-      summary: ProjectGovernance,
-      project?: Project,
-    ) {
+    applyGovernanceSummary(projectAddress: string, summary: ProjectGovernance, project?: Project) {
       const address = projectAddress.toLowerCase();
       this.governanceByProject[address] = {
         ...summary,
@@ -490,8 +549,8 @@ export const useLaunchpadStore = defineStore('launchpad', {
         proposals: summary.proposals ?? [],
       };
 
-      const mappedProject =
-        project || this.projects.find((item) => item.id === address) || {
+      const mappedProject = project ||
+        this.projects.find((item) => item.id === address) || {
           id: address,
           symbol: summary.projectAddress?.slice(0, 6).toUpperCase() || 'TOKEN',
         };
@@ -505,13 +564,16 @@ export const useLaunchpadStore = defineStore('launchpad', {
 
     async loadGovernanceSummary(projectAddress: string) {
       const address = projectAddress.toLowerCase();
-      const summary = await fetchProjectGovernanceSummary(
-        address,
-        this.walletAddress || undefined,
-      );
+      const [summary, proposals] = await Promise.all([
+        fetchProjectGovernanceSummary(address, this.walletAddress || undefined),
+        collectAllPages(
+          (page, pageSize) => fetchProjectGovernance(address, { page, pageSize }),
+          100,
+        ),
+      ]);
       const project = this.projects.find((item) => item.id === address);
-      this.applyGovernanceSummary(address, summary, project);
-      return summary;
+      this.applyGovernanceSummary(address, { ...summary, proposals }, project);
+      return { ...summary, proposals };
     },
 
     async loadAllGovernance() {
@@ -565,11 +627,21 @@ export const useLaunchpadStore = defineStore('launchpad', {
 
       try {
         const balance = await getTokenBalance(projectAddress, this.walletAddress);
+        const tokenBal = Number(balance);
         this.walletBalance = {
           ...this.walletBalance,
-          avm: Number(balance),
+          avm: tokenBal,
         };
-        return Number(balance);
+        // 同步仓位缓存，避免 UI 优先读 projectPosition.tokenBalance 时仍显示旧值
+        const address = projectAddress.toLowerCase();
+        const existing = this.positionByProject[address];
+        if (existing && Number.isFinite(tokenBal)) {
+          this.positionByProject[address] = {
+            ...existing,
+            tokenBalance: String(tokenBal),
+          };
+        }
+        return tokenBal;
       } catch (error) {
         console.error('Failed to refresh token balance', error);
         return 0;
@@ -595,7 +667,8 @@ export const useLaunchpadStore = defineStore('launchpad', {
     },
 
     async fetchMemberInfo() {
-      if (!this.walletAddress) {
+      const wallet = this.siweWalletAddress;
+      if (!wallet) {
         this.memberProfile = null;
         this.userPoints = null;
         return;
@@ -605,7 +678,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
       try {
         const [member, points] = await Promise.all([
           fetchMemberMe(),
-          fetchUserPoints(this.walletAddress),
+          fetchUserPoints(wallet),
         ]);
         this.memberProfile = member;
         this.userPoints = points;
@@ -645,7 +718,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
       await this.fetchMemberInfo();
     },
 
-    async fetchUserTransactions(limit = 50) {
+    async fetchUserTransactions(pageSize = 100) {
       if (!this.walletAddress) {
         this.userTransactions = [];
         return [];
@@ -653,15 +726,17 @@ export const useLaunchpadStore = defineStore('launchpad', {
 
       this.userTransactionsLoading = true;
       try {
-        const result = await fetchUserTransactions(this.walletAddress, { limit, offset: 0 });
-        this.userTransactions = result.items || [];
+        this.userTransactions = await collectAllPages(
+          (page, size) => fetchUserTransactions(this.walletAddress, { page, pageSize: size }),
+          pageSize,
+        );
         return this.userTransactions;
       } finally {
         this.userTransactionsLoading = false;
       }
     },
 
-    async fetchPledgeHistoryForWallet(limit = 20) {
+    async fetchPledgeHistoryForWallet(pageSize = 100) {
       if (!this.walletAddress) return [];
 
       const pledgedProjects =
@@ -676,10 +751,15 @@ export const useLaunchpadStore = defineStore('launchpad', {
       const results = await Promise.all(
         targets.map(async (position) => {
           try {
-            const items = await fetchPledgeHistory(position.projectAddress, {
-              address: this.walletAddress,
-              limit,
-            });
+            const items = await collectAllPages(
+              (page, size) =>
+                fetchPledgeHistory(position.projectAddress, {
+                  address: this.walletAddress,
+                  page,
+                  pageSize: size,
+                }),
+              pageSize,
+            );
             return items.map((item) => ({
               item,
               tokenSymbol: position.tokenSymbol || position.projectAddress.slice(0, 8),
@@ -711,6 +791,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
         });
         const chainId = await getChainId();
 
+        // Cookie 会话身份以登录接口返回的 address 为准，后续 user-position 必须原样传递
         this.sessionAuthenticated = true;
         this.authToken = loginData.token || '';
         this.walletAddress = loginData.address || normalizedAddress;
@@ -812,7 +893,9 @@ export const useLaunchpadStore = defineStore('launchpad', {
 
           return {
             txHash,
-            projectAddress: (createdEvent?.projectAddress || txStatus.projectAddress)?.toLowerCase(),
+            projectAddress: (
+              createdEvent?.projectAddress || txStatus.projectAddress
+            )?.toLowerCase(),
             maxCreationFee: txParams.maxCreationFee,
             expectedTierVersion: txParams.expectedTierVersion,
             deadline: txParams.deadline,
@@ -854,12 +937,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
       userAddress?: string,
       options?: { showError?: boolean },
     ): Promise<QuoteSellResult> {
-      return previewSell(
-        projectAddress,
-        userAddress || this.walletAddress,
-        tokenIn,
-        options,
-      );
+      return previewSell(projectAddress, userAddress || this.walletAddress, tokenIn, options);
     },
 
     async quoteSellByCash(
@@ -868,12 +946,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
       userAddress?: string,
       options?: { showError?: boolean },
     ): Promise<QuoteSellByCashResult> {
-      return previewSellByCash(
-        projectAddress,
-        userAddress || this.walletAddress,
-        cashOut,
-        options,
-      );
+      return previewSellByCash(projectAddress, userAddress || this.walletAddress, cashOut, options);
     },
 
     async quoteUnpledge(
@@ -881,11 +954,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
       tokenAmount: string,
       userAddress?: string,
     ): Promise<QuoteUnpledgeResult> {
-      return previewUnpledge(
-        projectAddress,
-        userAddress || this.walletAddress,
-        tokenAmount,
-      );
+      return previewUnpledge(projectAddress, userAddress || this.walletAddress, tokenAmount);
     },
 
     async executeProjectAction(
@@ -943,22 +1012,29 @@ export const useLaunchpadStore = defineStore('launchpad', {
           message.warning('交易已上链，索引同步中，请稍后刷新');
         }
 
-        await Promise.all([
+        const refreshTasks: Promise<unknown>[] = [
           this.loadProjectDetail(projectAddress),
           this.fetchPortfolio(),
           this.refreshWalletBalances(),
-        ]);
+        ];
+
+        if (
+          action === 'subscribe_node' ||
+          action === 'claim_unlocked' ||
+          action === 'claim_alt_token' ||
+          action === 'claim_fees' ||
+          action === 'claim_taxes' ||
+          action === 'lock_node'
+        ) {
+          refreshTasks.push(this.refreshUserPosition(projectAddress, { showError: false }));
+        }
 
         if (
           action === 'trigger_graduation' ||
           action === 'execute_graduation' ||
           action === 'collect_and_distribute'
         ) {
-          try {
-            await this.loadProjectPool(projectAddress);
-          } catch (error) {
-            console.error('Failed to refresh project pool after graduation action', error);
-          }
+          refreshTasks.push(this.loadProjectPool(projectAddress));
         }
 
         if (
@@ -973,11 +1049,26 @@ export const useLaunchpadStore = defineStore('launchpad', {
           action === 'claim_taxes' ||
           action === 'lock_node'
         ) {
-          await this.refreshTokenBalance(projectAddress);
+          refreshTasks.push(this.refreshTokenBalance(projectAddress));
         }
 
-        if (action === 'pledge_buy' || action === 'unpledge') {
-          await this.fetchUserTransactions();
+        if (
+          action === 'subscribe_node' ||
+          action === 'buy' ||
+          action === 'sell' ||
+          action === 'pledge_buy' ||
+          action === 'unpledge'
+        ) {
+          refreshTasks.push(this.fetchUserTransactions());
+        }
+
+        const refreshResults = await Promise.allSettled(refreshTasks);
+        const refreshErrors = refreshResults
+          .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+          .map((result) => result.reason);
+        if (refreshErrors.length) {
+          console.warn('Transaction succeeded but post-transaction refresh failed', refreshErrors);
+          message.warning('交易已成功，但部分数据刷新失败，请稍后手动刷新');
         }
 
         return txHash;
@@ -1017,7 +1108,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
 
       const [detail, runtime, curve] = await Promise.all([
         fetchProjectDetail(address),
-        fetchProjectRuntime(address, this.walletAddress || undefined),
+        fetchProjectRuntime(address, this.siweWalletAddress || undefined),
         fetchProjectCurve(address).catch(() => null),
       ]);
 
@@ -1037,10 +1128,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
         throw new Error('只有交易中或已毕业的项目可发起治理提案');
       }
 
-      if (
-        mappedProject.lifecycleState === 'trading' &&
-        (paramId === 10 || paramId === 11)
-      ) {
+      if (mappedProject.lifecycleState === 'trading' && (paramId === 10 || paramId === 11)) {
         throw new Error('参数 10/11 仅毕业后可提案');
       }
 
@@ -1061,12 +1149,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
         throw new Error('该参数已有未结束提案，请等待前一个提案结束后再创建');
       }
 
-      const validation = validateGovernanceProposalInput(
-        paramId,
-        newValue,
-        detail,
-        runtime.fees,
-      );
+      const validation = validateGovernanceProposalInput(paramId, newValue, detail, runtime.fees);
       if (!validation.ok) {
         throw new Error(validation.messageZh || '提案参数无效');
       }

@@ -9,6 +9,11 @@ export interface PaginatedResponse<T> {
   total: number;
   limit: number;
   offset: number;
+  page?: number;
+  pageSize?: number;
+  totalPages?: number;
+  hasPreviousPage?: boolean;
+  hasNextPage?: boolean;
 }
 
 export interface PublicConfigScaleTier {
@@ -83,6 +88,11 @@ export interface AdapterDependencyIntegritySnapshot {
 export interface DependencyIntegritySnapshot {
   verified: boolean;
   snapshotBlock: number;
+  platformCodeHash: string;
+  platformRuntimeCodeHash: string;
+  hookAddress: string;
+  hookCodeHash: string;
+  hookRuntimeCodeHash: string;
   curveRegistry: string;
   trustedGraduationAdapter: string;
   trustedGraduationAdapterCodeHash: string;
@@ -90,8 +100,23 @@ export interface DependencyIntegritySnapshot {
   adapterDependencies: AdapterDependencyIntegritySnapshot;
 }
 
+export interface CallerPolicyConfig {
+  /** 链上是否按 EOA、EIP-7702 或合约账户类型限制调用者；当前发布应为 false */
+  chainCallerTypeRestriction: boolean;
+  acceptedCallers: Array<'eoa' | 'eip7702' | 'contract' | string>;
+  /** 当前链上身份与记账归属口径为精确 msg.sender */
+  identityBasis: string;
+  /** Safe/ERC-1271 等应用层会话签名支持状态 */
+  contractSignatureSupport: string;
+}
+
 export interface PublicConfig {
   protocolVersion: string;
+  releaseType: string;
+  deploymentComplete: boolean;
+  graduationsComplete: boolean;
+  releaseLive: boolean;
+  releaseNote: string;
   chainId: number;
   chainName: string;
   rpcUrl: string;
@@ -123,6 +148,7 @@ export interface PublicConfig {
   deploymentStartBlock: number;
   scaleTiers: PublicConfigScaleTier[];
   dependencyIntegrity?: DependencyIntegritySnapshot;
+  callerPolicy?: CallerPolicyConfig;
   walletConnect?: {
     projectId: string;
     relayUrl: string;
@@ -222,6 +248,9 @@ export interface ProjectListItem {
   state: ProjectState;
   currentPrice?: string;
   marketPrice?: string;
+  marketPriceSource?: string;
+  marketPriceLive?: boolean;
+  marketPriceSnapshotBlock?: number;
   floorPrice?: string;
   currentSupply?: string;
   lockedSupply?: string;
@@ -253,6 +282,9 @@ export interface ProjectMetrics {
   projectAddress: string;
   currentPrice: string;
   marketPrice?: string;
+  marketPriceSource?: string;
+  marketPriceLive?: boolean;
+  marketPriceSnapshotBlock?: number;
   floorPrice: string;
   supplyTotal: string;
   supplyUserTotal: string;
@@ -297,6 +329,10 @@ export interface OnChainProjectState {
   altTokenPerNode?: string;
   altTokenPerNodeWei?: string;
   currentPrice?: string;
+  marketPrice?: string;
+  marketPriceSource?: string;
+  marketPriceLive?: boolean;
+  marketPriceSnapshotBlock?: number;
   floorPrice?: string;
   supplyTotal?: string;
   supplyUserTotal?: string;
@@ -373,6 +409,7 @@ export interface ProjectDetail {
   description?: string;
   platformPayoutAddr?: string;
   altTokenAddress?: string;
+  altTokenSymbol?: string;
   altTokenPerNode?: string;
   altTokenDecimals?: number;
   nodeCount: number;
@@ -506,6 +543,15 @@ export interface ProjectGovernance {
   totalVotingPowerDisplay?: string;
   nextProposalId?: number;
   proposals: GovernanceProposalItem[] | null;
+}
+
+export interface ProjectGovernanceListResponse extends PaginatedResponse<GovernanceProposalItem> {
+  projectAddress: string;
+  proposalCount: number;
+  nodeTokenUnit?: string;
+  allowedParamIds?: number[];
+  recommendedParamIds?: number[];
+  unavailableParamIds?: number[];
 }
 
 export interface GovernanceVoteItem {
@@ -719,6 +765,8 @@ export interface ApiTxApproval {
 
 export interface TxPreflight {
   readyToSubmit?: boolean;
+  /** 仅用于展示；caller-neutral 合约不应据此阻止交易 */
+  walletType?: 'unknown' | 'eoa' | 'eip7702' | 'contract' | string;
   approvalsComplete?: boolean;
   simulationStatus?: string;
   reasonCode?: string;
@@ -1122,8 +1170,8 @@ export interface FetchPointLedgerParams {
   txHash?: string;
   startTime?: string;
   endTime?: string;
-  limit?: number;
-  offset?: number;
+  page?: number;
+  pageSize?: number;
 }
 
 export interface FetchTeamMembersParams {
@@ -1132,8 +1180,8 @@ export interface FetchTeamMembersParams {
   depth?: number;
   minBasePoints?: string;
   maxBasePoints?: string;
-  limit?: number;
-  offset?: number;
+  page?: number;
+  pageSize?: number;
 }
 
 export interface FetchTeamContributionsParams {
@@ -1141,13 +1189,13 @@ export interface FetchTeamContributionsParams {
   projectAddress?: string;
   startTime?: string;
   endTime?: string;
-  limit?: number;
-  offset?: number;
+  page?: number;
+  pageSize?: number;
 }
 
 export interface FetchPaginationParams {
-  limit?: number;
-  offset?: number;
+  page?: number;
+  pageSize?: number;
 }
 
 export interface BindReferrerPayload {
@@ -1195,7 +1243,9 @@ export interface UserPosition {
   costBasisStable: string;
   nodeTokenAmount?: string;
   nodeLockedTotal?: string;
+  /** 合约节点仓位中尚未领取的数量（含已释放未领），不可用来推导释放进度或标成「未释放」 */
   unreleasedNodeToken?: string;
+  /** 节点释放进度百分比 0-100，前端直接展示，勿自行计算 */
   nodeReleaseProgressPct?: string;
   /** 节点锁仓开始时间，RFC3339 */
   nodeStartedAt?: string;
@@ -1216,9 +1266,12 @@ export interface UserPosition {
   claimableAltToken?: string;
   altTokenLocked?: string;
   altTokenClaimed?: string;
+  altTokenSymbol?: string;
   nodeCostBasisTotal?: string;
   nodeCostBasisClaimed?: string;
+  /** 链下积分；仅当前 Cookie 会话钱包与查询地址一致时有值，否则为空字符串，不可当作索引延迟 */
   points?: string;
+  /** 已绑定直属推荐人；隐私策略与 points 相同，空字符串表示未授权或未绑定，不是索引延迟 */
   referrerAddress?: string;
 }
 
@@ -1235,20 +1288,24 @@ export interface UserTransactionItem {
   summary: string;
 }
 
-export interface UserTransactionHistoryResponse {
-  items: UserTransactionItem[];
-  total: number;
-  limit: number;
-  offset: number;
+export type UserTransactionHistoryResponse = PaginatedResponse<UserTransactionItem>;
+
+export type ListSortOrder = 'asc' | 'desc';
+
+export interface ListTimeQuery {
+  from?: string;
+  to?: string;
+  sortOrder?: ListSortOrder;
 }
 
-export interface FetchUserTransactionsParams {
+export interface FetchUserTransactionsParams extends ListTimeQuery {
   projectAddress?: string;
   txType?: string;
+  counterparty?: string;
   startBlock?: number;
   endBlock?: number;
-  limit?: number;
-  offset?: number;
+  page?: number;
+  pageSize?: number;
 }
 
 export interface PledgeHistoryItem {
@@ -1266,12 +1323,20 @@ export interface PledgeHistoryItem {
   summary: string;
 }
 
-export interface FetchPledgeHistoryParams {
+export interface FetchPledgeHistoryParams extends ListTimeQuery {
   address?: string;
   eventType?: string;
   startBlock?: number;
   endBlock?: number;
-  limit?: number;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface FetchProjectHistoryParams extends ListTimeQuery {
+  type?: string;
+  actorAddress?: string;
+  page?: number;
+  pageSize?: number;
 }
 
 export type KlineInterval = '1m' | '5m' | '15m' | '1h' | '4h' | '1d' | '1w' | '1mo';

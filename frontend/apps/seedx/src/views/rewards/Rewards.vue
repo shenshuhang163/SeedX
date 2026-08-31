@@ -169,11 +169,14 @@
         <PointsLedgerList
           :items="ledger.items"
           :total="ledger.total"
-          :limit="ledger.limit"
-          :offset="ledger.offset"
+          :page="ledger.page"
+          :page-size="ledger.pageSize"
+          :total-pages="ledger.totalPages"
+          :has-previous-page="ledger.hasPreviousPage"
+          :has-next-page="ledger.hasNextPage"
           :loading="ledger.loading"
           :empty-text="t('launchpad.points.ledger.empty')"
-          @page="(offset) => pointsStore.fetchLedgerPage(offset)"
+          @page="(page) => pointsStore.fetchLedgerPage(page)"
         />
       </section>
 
@@ -195,11 +198,14 @@
         <DirectReferralList
           :items="referrals.items"
           :total="referrals.total"
-          :limit="referrals.limit"
-          :offset="referrals.offset"
+          :page="referrals.page"
+          :page-size="referrals.pageSize"
+          :total-pages="referrals.totalPages"
+          :has-previous-page="referrals.hasPreviousPage"
+          :has-next-page="referrals.hasNextPage"
           :loading="referrals.loading"
           :empty-text="t('launchpad.points.referrals.empty')"
-          @page="(offset) => pointsStore.fetchReferralsPage(offset)"
+          @page="(page) => pointsStore.fetchReferralsPage(page)"
         />
       </section>
 
@@ -230,12 +236,15 @@
           <TeamMemberList
             :items="teamMembers.items"
             :total="teamMembers.total"
-            :limit="teamMembers.limit"
-            :offset="teamMembers.offset"
+            :page="teamMembers.page"
+            :page-size="teamMembers.pageSize"
+            :total-pages="teamMembers.totalPages"
+            :has-previous-page="teamMembers.hasPreviousPage"
+            :has-next-page="teamMembers.hasNextPage"
             :loading="teamMembers.loading"
             :empty-text="t('launchpad.points.team.empty')"
-            @page="(offset) => pointsStore.fetchTeamMembersPage(offset)"
-            @search="(filters) => pointsStore.fetchTeamMembersPage(0, filters)"
+            @page="(page) => pointsStore.fetchTeamMembersPage(page)"
+            @search="(filters) => pointsStore.fetchTeamMembersPage(1, filters)"
           />
         </section>
       </template>
@@ -316,12 +325,15 @@
         <PointsLedgerList
           :items="contributions.items"
           :total="contributions.total"
-          :limit="contributions.limit"
-          :offset="contributions.offset"
+          :page="contributions.page"
+          :page-size="contributions.pageSize"
+          :total-pages="contributions.totalPages"
+          :has-previous-page="contributions.hasPreviousPage"
+          :has-next-page="contributions.hasNextPage"
           :loading="contributions.loading"
           :empty-text="t('launchpad.points.contributions.empty')"
           show-source-user
-          @page="(offset) => pointsStore.fetchContributionsPage(offset)"
+          @page="(page) => pointsStore.fetchContributionsPage(page)"
         />
       </section>
 
@@ -345,11 +357,14 @@
         <PointsLevelHistoryList
           :items="levelHistory.items"
           :total="levelHistory.total"
-          :limit="levelHistory.limit"
-          :offset="levelHistory.offset"
+          :page="levelHistory.page"
+          :page-size="levelHistory.pageSize"
+          :total-pages="levelHistory.totalPages"
+          :has-previous-page="levelHistory.hasPreviousPage"
+          :has-next-page="levelHistory.hasNextPage"
           :loading="levelHistory.loading"
           :empty-text="t('launchpad.points.levelHistory.empty')"
-          @page="(offset) => pointsStore.fetchLevelHistoryPage(offset)"
+          @page="(page) => pointsStore.fetchLevelHistoryPage(page)"
         />
       </section>
     </div>
@@ -499,11 +514,11 @@ async function loadTab(tab: RewardsTab) {
   }
 
   try {
-    if (tab === 'ledger') await pointsStore.fetchLedgerPage(0);
-    else if (tab === 'referrals') await pointsStore.fetchReferralsPage(0);
-    else if (tab === 'team') await pointsStore.fetchTeamMembersPage(0);
-    else if (tab === 'contributions') await pointsStore.fetchContributionsPage(0);
-    else if (tab === 'levels') await pointsStore.fetchLevelHistoryPage(0);
+    if (tab === 'ledger') await pointsStore.fetchLedgerPage(1);
+    else if (tab === 'referrals') await pointsStore.fetchReferralsPage(1);
+    else if (tab === 'team') await pointsStore.fetchTeamMembersPage(1);
+    else if (tab === 'contributions') await pointsStore.fetchContributionsPage(1);
+    else if (tab === 'levels') await pointsStore.fetchLevelHistoryPage(1);
     loadedTabs.add(tab);
   } catch {
     // 请求拦截器已提示错误
@@ -511,7 +526,7 @@ async function loadTab(tab: RewardsTab) {
 }
 
 async function applyLedgerFilters() {
-  await pointsStore.fetchLedgerPage(0, {
+  await pointsStore.fetchLedgerPage(1, {
     sourceType: ledgerForm.sourceType || undefined,
     projectAddress: ledgerForm.projectAddress.trim() || undefined,
     txHash: ledgerForm.txHash.trim() || undefined,
@@ -523,11 +538,11 @@ async function resetLedgerFilters() {
   ledgerForm.sourceType = '';
   ledgerForm.projectAddress = '';
   ledgerForm.txHash = '';
-  await pointsStore.fetchLedgerPage(0, {});
+  await pointsStore.fetchLedgerPage(1, {});
 }
 
 async function applyContributionFilters() {
-  await pointsStore.fetchContributionsPage(0, {
+  await pointsStore.fetchContributionsPage(1, {
     sourceUserAddress: contributionForm.sourceUserAddress.trim() || undefined,
     projectAddress: contributionForm.projectAddress.trim() || undefined,
   });
@@ -537,7 +552,7 @@ async function applyContributionFilters() {
 async function resetContributionFilters() {
   contributionForm.sourceUserAddress = '';
   contributionForm.projectAddress = '';
-  await pointsStore.fetchContributionsPage(0, {});
+  await pointsStore.fetchContributionsPage(1, {});
 }
 
 async function handleReferrerBound() {

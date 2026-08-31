@@ -303,16 +303,13 @@
               <div class="font-medium text-slate-200">
                 {{ t('launchpad.create.derivedRaise') }}
               </div>
-              <div class="mt-1 font-mono text-amber-300">
+              <div class="mt-2 font-mono text-amber-300">
                 {{ nodeRaiseTargetLabel }} {{ store.stableTokenSymbol }}
               </div>
-              <div class="mt-1 text-slate-500">
+              <!-- <div class="mt-1 text-slate-500">
                 {{ t('launchpad.create.nodeRaiseExactHint') }}
-              </div>
-              <div
-                v-if="!nodeRaiseExact"
-                class="mt-1 text-red-300"
-              >
+              </div> -->
+              <div v-if="!nodeRaiseExact" class="mt-1 text-red-300">
                 {{
                   t('launchpad.create.messages.nodeRaiseMismatch', {
                     product: tierNodeFund,
@@ -496,14 +493,14 @@
             </p> -->
           </div>
 
-          <div
+          <!-- <div
             class="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3"
           >
             <div class="font-sans text-sm text-slate-300">
               {{ t('launchpad.create.altTokenTitle') }}
             </div>
             <a-switch v-model:checked="form.altTokenEnabled" />
-          </div>
+          </div> -->
           <div v-if="form.altTokenEnabled" class="grid grid-cols-1 gap-4 md:grid-cols-2">
             <a-form-item class="mb-0 md:col-span-2" :label="t('launchpad.create.altAddress')">
               <a-input
@@ -865,8 +862,7 @@ const nodeRaiseExact = computed(() => {
   try {
     const decimals = store.publicConfig?.stableTokenDecimals ?? 6;
     const product =
-      BigInt(Math.trunc(tierNodeCount.value)) *
-      toStableMinUnits(tierNodePrice.value, decimals);
+      BigInt(Math.trunc(tierNodeCount.value)) * toStableMinUnits(tierNodePrice.value, decimals);
     const target = toStableMinUnits(nodeRaiseTargetHuman.value, decimals);
     return product === target;
   } catch {
@@ -911,27 +907,25 @@ const form = reactive({
   altTokenPerNode: 0,
 });
 
-const feeSplitTotalPct = computed(
-  () =>
-    Number(
-      (
-        tierFeeFloorPct.value +
-        Number(form.feeNodePct || 0) +
-        Number(form.feeIssuerPct || 0) +
-        tierFeePlatformPct.value
-      ).toFixed(2),
-    ),
+const feeSplitTotalPct = computed(() =>
+  Number(
+    (
+      tierFeeFloorPct.value +
+      Number(form.feeNodePct || 0) +
+      Number(form.feeIssuerPct || 0) +
+      tierFeePlatformPct.value
+    ).toFixed(2),
+  ),
 );
-const taxSplitTotalPct = computed(
-  () =>
-    Number(
-      (
-        tierTaxFloorPct.value +
-        Number(form.taxNodePct || 0) +
-        Number(form.taxIssuerPct || 0) +
-        tierTaxPlatformPct.value
-      ).toFixed(2),
-    ),
+const taxSplitTotalPct = computed(() =>
+  Number(
+    (
+      tierTaxFloorPct.value +
+      Number(form.taxNodePct || 0) +
+      Number(form.taxIssuerPct || 0) +
+      tierTaxPlatformPct.value
+    ).toFixed(2),
+  ),
 );
 const feeSplitExact = computed(() => feeSplitTotalPct.value === 100);
 const taxSplitExact = computed(() => taxSplitTotalPct.value === 100);
@@ -1049,7 +1043,10 @@ const symbolValidationHelp = computed(() => {
 const symbolValidationStatus = computed(() => (symbolValidationHelp.value ? 'error' : undefined));
 
 const canSubmitCreate = computed(
-  () => walletConnected.value && enabledTiers.value.length > 0 && isProductionCurveReady(selectedTier.value),
+  () =>
+    walletConnected.value &&
+    enabledTiers.value.length > 0 &&
+    isProductionCurveReady(selectedTier.value),
 );
 
 function buildProjectDescription() {
@@ -1396,16 +1393,16 @@ function confirmCreateGuards(
         projection?.openingTotalSupply
           ? `${t('launchpad.create.confirm.openingSupply')}: ${projection.openingTotalSupply}`
           : '',
-        projection?.shoulderTotalSupply || projection?.twoXTotalSupply
-          ? `${t('launchpad.create.confirm.shoulderAnchor')}: ${
-              projection.shoulderTotalSupply || projection.twoXTotalSupply
-            } / +${projection.shoulderAdditionalStable || projection.twoXAdditionalStable || '0'} ${stable}`
-          : '',
-        projection?.referenceTotalSupply || projection?.tenXTotalSupply
-          ? `${t('launchpad.create.confirm.referenceAnchor')}: ${
-              projection.referenceTotalSupply || projection.tenXTotalSupply
-            } / +${projection.referenceAdditionalStable || projection.tenXAdditionalStable || '0'} ${stable}`
-          : '',
+        // projection?.shoulderTotalSupply || projection?.twoXTotalSupply
+        //   ? `${t('launchpad.create.confirm.shoulderAnchor')}: ${
+        //       projection.shoulderTotalSupply || projection.twoXTotalSupply
+        //     } / +${projection.shoulderAdditionalStable || projection.twoXAdditionalStable || '0'} ${stable}`
+        //   : '',
+        // projection?.referenceTotalSupply || projection?.tenXTotalSupply
+        //   ? `${t('launchpad.create.confirm.referenceAnchor')}: ${
+        //       projection.referenceTotalSupply || projection.tenXTotalSupply
+        //     } / +${projection.referenceAdditionalStable || projection.tenXAdditionalStable || '0'} ${stable}`
+        //   : '',
       ].filter(Boolean)
     : [];
 
