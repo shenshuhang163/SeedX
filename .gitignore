@@ -20,5 +20,13 @@ deployments/sepolia-fork.json
 deployments/sepolia-fork-progress.json
 deployments/sepolia-v2-progress.json
 deployments/sepolia-v2-fork-progress.json
+deployments/robinhood-mainnet-progress.json
+deployments/robinhood-mainnet-plan.json
+deployments/robinhood-mainnet-fork-progress.json
+deployments/robinhood-mainnet-fork.json
+deployments/robinhood-mainnet-fork-report.json
+deployments/robinhood-mainnet-source-verification-plan.json
+deployments/robinhood-mainnet-source-verification-report.json
+deployments/robinhood-mainnet-verifier-*.json
 handoff/builds/
 handoff/packages/

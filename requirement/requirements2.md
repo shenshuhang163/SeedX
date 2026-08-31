@@ -2,6 +2,8 @@
 
 > Caller-neutral revision: **2026-08-30 VERIFIED LIVE**. 前后端应使用 Ethereum Sepolia protocol `seedx_sepolia_20260830_ba689b51`、起始区块 `11596234`、source bundle `0xba689b51bb3ba62733b01c8a1c84012f810da325d42b822709e5b681b35754b7`、curve commitments `paramsHash=0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a` / `pointsHash=0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62` 对应的 manifest、integration config 与 ABI。三类 actor、六个入口的 18 笔业务交易已链上验证；合约层兼容不等于当前 SeedX 应用已支持 Safe，具体边界见 `docs/SeedX_Caller_Neutral_Contract_Release_20260830.md`。
 
+> Robinhood 主网生产决议：**2026-08-31 CONFIRMED**。目标链为 Robinhood Chain Mainnet（Chain ID `4663`），计价资产为官方 6-decimal USDG，毕业场所为 Uniswap v4，只启用 `robinhood-uniswap-v4-production` 单一综合 Tier。创建费由 Platform 直接转给 PlatformMultisig 当前 `revenueRecipient`，不是先留在 Multisig。本文后续 BSC/USDC/三档/Pancake 或“创建费转入 Multisig”的旧句如与本决议冲突，以本决议和主网确认书为准。
+
 ## Introduction
 
 本需求定义**基于 BSC 的 Token 发射平台（Launchpad Platform）**，作为调用样板 Token 模板（参见 `bsc-ana-token-template`）生成单个 Token 项目实例的运营层。
@@ -53,7 +55,7 @@
 1. WHEN 用户填写项目创建页面，THE Platform SHALL 展示只读 `tierEconomicPolicy(scaleTier)` 与 `tierDistributionPolicy(scaleTier)`；未显式配置时分别为 3%/5%/20% 和 `floor/node/issuer/platform=6000/2000/1000/1000`。创建者不得编辑 fee/tax 的 floor 与 platform 初值，但 SHALL 可分别编辑 fee 与 tax 的 node/issuer 组合；每组必须合计 `3000 bps`，传 `0/0` 则使用当前 Tier 默认 node/issuer。fee 组合还必须通过毕业 LP 安全预检（归一化 creator+platform 至少 10%）；tax 组合只校验 3000 合计。附带锁仓 `alt_token_address/alt_token_per_node`、节点参数与风险预览继续保留。
 2. WHEN 用户提交创建请求，THE Platform SHALL 校验：(a) 调用地址可支付 100 USDC，交易执行者可支付 Gas 费用；(b) Token 符号在全平台未被任何已创建且未废弃的项目占用。合约层 SHALL 不依据 `msg.sender` 的代码长度、`tx.origin` 或账户类型拒绝创建。
 3. IF 创建请求任一校验失败，THEN THE Platform SHALL 拒绝提交并返回指示具体失败原因的错误，且不部署任何合约、不扣除任何 USDC。
-4. WHEN 创建请求通过校验，THE Platform SHALL 发起一笔原子交易：(a) 从用户钱包转 100 USDC 到 Platform_Multisig；(b) 调用 Token 模板的 `createProject()` 接口（该接口内部部署 Token 项目合约实例并将 issuer 地址永久固化为 `msg.sender`，参见 token-template Requirement 1）；(c) 触发 Token 项目合约进入 `node_sale` 状态。
+4. WHEN 创建请求通过校验，THE Platform SHALL 发起一笔原子交易：(a) 从用户钱包转当前创建费到 Platform_Multisig 当前 `revenueRecipient`；(b) 调用 Token 模板的 `createProject()` 接口（该接口内部部署 Token 项目合约实例并将 issuer 地址永久固化为 `msg.sender`，参见 token-template Requirement 1）；(c) 触发 Token 项目合约进入 `node_sale` 状态。
 5. IF 上述原子交易任一子步骤失败，THEN THE Platform SHALL 全额回滚交易（USDC 不扣除、合约不部署），并返回指示具体失败子步骤的错误。
 6. THE Platform SHALL 在项目创建成功后向 `Project_Status_Feed` 推送一条 `ProjectCreated` 消息，事件负载包含项目合约地址、Token 名称、Token 符号、Scale_Tier、Issuer 地址。
 7. THE Project_Creation_Fee 初始值为 100 USDC，由 Platform_Multisig 通过多签流程调整（发起 → 收集签名 → 阈值满足后生效）；调整后的新费用对后续所有项目创建立即生效，已创建的项目不受影响。

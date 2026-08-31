@@ -2,6 +2,8 @@
 
 > Caller-neutral revision: **2026-08-30 VERIFIED LIVE**. Ethereum Sepolia protocol `seedx_sepolia_20260830_ba689b51`，deployment start block `11596234`，source bundle `0xba689b51bb3ba62733b01c8a1c84012f810da325d42b822709e5b681b35754b7`，curve commitments `paramsHash=0x102335be17b7d858ac7ba948e81751a9060c45666768f490fc6d1b8ec298504a` / `pointsHash=0x74299c5917e64e1058f84b98cc21ab423159cb0b6744df58b3bfdf654e989c62`。权威 manifest 的 caller-compatibility 记录已验证三类 actor、六个入口共 18 笔业务交易；当前交接口径见 `docs/SeedX_Caller_Neutral_Contract_Release_20260830.md`。
 
+> Robinhood 主网生产决议：**2026-08-31 CONFIRMED**。本次生产部署目标为 Robinhood Chain Mainnet（Chain ID `4663`），项目 Token 使用 ERC-20 语义，计价资产为官方 6-decimal USDG，毕业场所为 Uniswap v4，只启用 `robinhood-uniswap-v4-production` 单一综合 Tier。本文后续出现的 BSC、BEP-20、Pancake Infinity、USDC 和 `standard/growth/large` 属于历史/通用表述；如与本决议冲突，以本决议和 `docs/SeedX_Robinhood_Mainnet_Predeployment_Confirmation_20260831.md` 为准。
+
 ## Introduction
 
 本需求定义一套**基于 BSC（BNB Smart Chain）的样板 Token 模板（Template）**，借鉴 ANA/Nirvana 协议的 AVM（Assured Value Machine）设计，作为发射平台调用以生成单个 Token 项目实例的合约模板。模板吸收两个核心亮点：

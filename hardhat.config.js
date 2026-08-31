@@ -10,8 +10,12 @@ const robinhoodRpc = process.env.ROBINHOOD_RPC || "https://rpc.mainnet.chain.rob
 const robinhoodTestnetRpc = process.env.ROBINHOOD_TESTNET_RPC || "https://rpc.testnet.chain.robinhood.com";
 const sepoliaRpc = process.env.SEPOLIA_RPC || "https://ethereum-sepolia-rpc.publicnode.com";
 const sepoliaForkRpc = process.env.SEPOLIA_FORK_RPC;
+const robinhoodMainnetForkRpc = process.env.ROBINHOOD_MAINNET_FORK_RPC;
 const deployerPrivateKey = process.env.DEPLOYER_PRIVATE_KEY;
-const explorerApiKey = process.env.ETHERSCAN_API_KEY || process.env.BSCSCAN_API_KEY || "";
+
+if (sepoliaForkRpc && robinhoodMainnetForkRpc) {
+  throw new Error("SEPOLIA_FORK_RPC and ROBINHOOD_MAINNET_FORK_RPC cannot both be set");
+}
 
 /** @type import('hardhat/config').HardhatUserConfig */
 module.exports = {
@@ -33,7 +37,22 @@ module.exports = {
     artifacts: "./artifacts"
   },
   networks: {
-    hardhat: sepoliaForkRpc
+    hardhat: robinhoodMainnetForkRpc
+      ? {
+          chainId: 4663,
+          forking: {
+            url: robinhoodMainnetForkRpc
+          },
+          chains: {
+            4663: {
+              // Robinhood is an Arbitrum Nitro chain. Hardhat ignores an activation at block 0.
+              hardforkHistory: {
+                shanghai: 1
+              }
+            }
+          }
+        }
+      : sepoliaForkRpc
       ? {
           chainId: 31337,
           forking: {
@@ -65,6 +84,20 @@ module.exports = {
     }
   },
   etherscan: {
-    apiKey: explorerApiKey
+    apiKey: {
+      bscTestnet: process.env.BSCSCAN_API_KEY || "",
+      sepolia: process.env.ETHERSCAN_API_KEY || "",
+      robinhood: process.env.ROBINHOOD_EXPLORER_API_KEY || "blockscout"
+    },
+    customChains: [
+      {
+        network: "robinhood",
+        chainId: 4663,
+        urls: {
+          apiURL: "https://robinhoodchain.blockscout.com/api",
+          browserURL: "https://robinhoodchain.blockscout.com"
+        }
+      }
+    ]
   }
 };

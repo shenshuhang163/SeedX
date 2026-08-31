@@ -8,6 +8,11 @@ const projectDebugPath = path.join(root, "artifacts/contracts/project/SeedXProje
 const platformArtifactPath = path.join(root, "artifacts/contracts/platform/SeedXPlatform.sol/SeedXPlatform.json");
 const multisigArtifactPath = path.join(root, "artifacts/contracts/platform/PlatformMultisig.sol/PlatformMultisig.json");
 const multisigAbiPath = path.join(root, "abi/PlatformMultisig.json");
+const backendMultisigAbiPath = path.join(root, "backend/chainabi/abi/multisig.json");
+const frontendMultisigAbiPath = path.join(
+  root,
+  "frontend/packages/web3/src/abi/platformMultisig.json"
+);
 const registryArtifactPath = path.join(root, "artifacts/contracts/curve/CurveTableRegistry.sol/CurveTableRegistry.json");
 const chunkedCurveArtifactPath = path.join(
   root,
@@ -30,6 +35,19 @@ function fail(message) {
   throw new Error(message);
 }
 
+function readExportedAbi(filePath) {
+  const exported = JSON.parse(fs.readFileSync(filePath, "utf8"));
+  const abi = Array.isArray(exported) ? exported : exported.abi;
+  if (!Array.isArray(abi)) fail(`${path.relative(root, filePath)} does not contain an ABI array`);
+  return abi;
+}
+
+function assertAbiMatchesArtifact(filePath, exportedAbi, artifactAbi) {
+  if (JSON.stringify(exportedAbi) !== JSON.stringify(artifactAbi)) {
+    fail(`${path.relative(root, filePath)} does not match the compiled PlatformMultisig artifact`);
+  }
+}
+
 function main() {
   const debug = JSON.parse(fs.readFileSync(projectDebugPath, "utf8"));
   const buildInfo = JSON.parse(fs.readFileSync(path.resolve(path.dirname(projectDebugPath), debug.buildInfo), "utf8"));
@@ -40,9 +58,12 @@ function main() {
   const project = JSON.parse(fs.readFileSync(projectArtifactPath, "utf8"));
   const platform = JSON.parse(fs.readFileSync(platformArtifactPath, "utf8"));
   const multisig = JSON.parse(fs.readFileSync(multisigArtifactPath, "utf8"));
-  const exportedMultisigAbi = JSON.parse(fs.readFileSync(multisigAbiPath, "utf8"));
-  if (JSON.stringify(exportedMultisigAbi) !== JSON.stringify(multisig.abi)) {
-    fail("abi/PlatformMultisig.json does not match the compiled artifact");
+  for (const exportedPath of [
+    multisigAbiPath,
+    backendMultisigAbiPath,
+    frontendMultisigAbiPath
+  ]) {
+    assertAbiMatchesArtifact(exportedPath, readExportedAbi(exportedPath), multisig.abi);
   }
   const registry = JSON.parse(fs.readFileSync(registryArtifactPath, "utf8"));
   const chunkedCurve = JSON.parse(fs.readFileSync(chunkedCurveArtifactPath, "utf8"));
@@ -161,6 +182,21 @@ function main() {
   );
   const updateRevenueRecipientAbi = multisig.abi.find(
     (item) => item.type === "function" && item.name === "updateRevenueRecipient"
+  );
+  const executePlatformRevenueClaimAbi = multisig.abi.find(
+    (item) => item.type === "function" && item.name === "executePlatformRevenueClaim"
+  );
+  const getSignersAbi = multisig.abi.find(
+    (item) => item.type === "function" && item.name === "getSigners"
+  );
+  const thresholdAbi = multisig.abi.find(
+    (item) => item.type === "function" && item.name === "threshold"
+  );
+  const configVersionAbi = multisig.abi.find(
+    (item) => item.type === "function" && item.name === "configVersion"
+  );
+  const revenueRecipientUpdatedAbi = multisig.abi.find(
+    (item) => item.type === "event" && item.name === "RevenueRecipientUpdated"
   );
   const revenueForwardedAbi = multisig.abi.find(
     (item) => item.type === "event" && item.name === "PlatformRevenueForwarded"
@@ -539,14 +575,41 @@ function main() {
   if (
     revenueRecipientAbi?.outputs[0]?.type !== "address" ||
     updateRevenueRecipientAbi?.inputs[0]?.type !== "address" ||
-    revenueForwardedAbi?.inputs
+    executePlatformRevenueClaimAbi?.inputs
       ?.map((input) => `${input.name}:${input.type}`)
-      .join(",") !== "project:address,token:address,recipient:address,revenueType:uint8,amount:uint256" ||
+      .join(",") !== "project:address,claimSelector:bytes4" ||
+    executePlatformRevenueClaimAbi?.outputs
+      ?.map((output) => `${output.name}:${output.type}`)
+      .join(",") !== "success:bool,result:bytes" ||
+    getSignersAbi?.outputs[0]?.type !== "address[]" ||
+    thresholdAbi?.outputs[0]?.type !== "uint256" ||
+    configVersionAbi?.outputs[0]?.type !== "uint256" ||
+    revenueRecipientUpdatedAbi?.inputs
+      ?.map((input) => `${input.name}:${input.type}:${input.indexed}`)
+      .join(",") !== "previousRecipient:address:true,newRecipient:address:true" ||
+    revenueForwardedAbi?.inputs
+      ?.map((input) => `${input.name}:${input.type}:${input.indexed}`)
+      .join(",") !==
+      "project:address:true,token:address:true,recipient:address:true,revenueType:uint8:false,amount:uint256:false" ||
     multisigConstructorAbi?.inputs
       ?.map((input) => `${input.name}:${input.type}`)
       .join(",") !== "initialSigners:address[],initialThreshold:uint256,initialRevenueRecipient:address"
   ) {
     fail("PlatformMultisig ABI is missing mutable recipient routing");
+  }
+  const multisigInterface = new Interface(multisig.abi);
+  for (const [signature, expectedSelector] of [
+    ["submit(address,uint256,bytes)", "0x14de327f"],
+    ["approve(uint256)", "0xb759f954"],
+    ["execute(uint256)", "0xfe0d94c1"],
+    ["executePlatformRevenueClaim(address,bytes4)", "0x8eca1017"],
+    ["batchClaimPlatformRevenue((address,bool,bool)[])", "0x23cb1b1f"],
+    ["revenueRecipient()", "0x3b26314d"],
+    ["updateRevenueRecipient(address)", "0x5a52684f"]
+  ]) {
+    if (multisigInterface.getFunction(signature)?.selector !== expectedSelector) {
+      fail(`PlatformMultisig ${signature} selector changed from ${expectedSelector}`);
+    }
   }
   if (!registryCheckAbi || registryCheckAbi.inputs.length !== 3 || !productionFactoryAbi) {
     fail("CurveTableRegistry ABI is missing trusted factory checks");

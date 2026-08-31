@@ -14,6 +14,11 @@
           "internalType": "uint256",
           "name": "initialThreshold",
           "type": "uint256"
+        },
+        {
+          "internalType": "address",
+          "name": "initialRevenueRecipient",
+          "type": "address"
         }
       ],
       "stateMutability": "nonpayable",
@@ -58,6 +63,21 @@
     },
     {
       "inputs": [],
+      "name": "InvalidRevenueRecipient",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidRevenueSelector",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "InvalidRevenueToken",
+      "type": "error"
+    },
+    {
+      "inputs": [],
       "name": "InvalidSignerSet",
       "type": "error"
     },
@@ -74,6 +94,22 @@
     {
       "inputs": [],
       "name": "OnlySelf",
+      "type": "error"
+    },
+    {
+      "inputs": [],
+      "name": "RevenueTransferMismatch",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "token",
+          "type": "address"
+        }
+      ],
+      "name": "SafeERC20FailedOperation",
       "type": "error"
     },
     {
@@ -175,6 +211,62 @@
         }
       ],
       "name": "PlatformRevenueClaimProcessed",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "project",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "token",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "recipient",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint8",
+          "name": "revenueType",
+          "type": "uint8"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "amount",
+          "type": "uint256"
+        }
+      ],
+      "name": "PlatformRevenueForwarded",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "previousRecipient",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "newRecipient",
+          "type": "address"
+        }
+      ],
+      "name": "RevenueRecipientUpdated",
       "type": "event"
     },
     {
@@ -459,6 +551,35 @@
       "type": "function"
     },
     {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "project",
+          "type": "address"
+        },
+        {
+          "internalType": "bytes4",
+          "name": "claimSelector",
+          "type": "bytes4"
+        }
+      ],
+      "name": "executePlatformRevenueClaim",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "success",
+          "type": "bool"
+        },
+        {
+          "internalType": "bytes",
+          "name": "result",
+          "type": "bytes"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
       "inputs": [],
       "name": "getSigners",
       "outputs": [
@@ -519,6 +640,19 @@
       "name": "replaceSigner",
       "outputs": [],
       "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "revenueRecipient",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
       "type": "function"
     },
     {
@@ -623,6 +757,19 @@
         }
       ],
       "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "newRecipient",
+          "type": "address"
+        }
+      ],
+      "name": "updateRevenueRecipient",
+      "outputs": [],
+      "stateMutability": "nonpayable",
       "type": "function"
     },
     {
