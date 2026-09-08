@@ -55,10 +55,100 @@ export interface DiagnosticsData {
   latestRpcHealth: Record<string, unknown>;
 }
 
+export interface MultisigPolicy {
+  contractAddress: string;
+  revenueRecipient: string;
+  signers: string[];
+  threshold: number;
+  configVersion: number;
+}
+
+export interface PlatformRevenueSummary {
+  creationFeeStable: string;
+  forwardedFeeStable: string;
+  forwardedTaxStable: string;
+  forwardedRevenueStable: string;
+  totalPlatformIncomeStable: string;
+  stableTokenAddress: string;
+  stableTokenSymbol: string;
+  stableTokenDecimals: number;
+}
+
+export interface MultisigTransactionItem {
+  id: number;
+  target: string;
+  value: string;
+  calldata: string;
+  approvalCount: number;
+  configVersion: number;
+  createdAt: number | string;
+  executed: boolean;
+  stale: boolean;
+  approvedBy: string[];
+}
+
 export interface MultisigData {
-  policy: Record<string, unknown>;
-  transactions: Record<string, unknown>[];
+  policy: MultisigPolicy;
+  revenue: PlatformRevenueSummary;
+  items: MultisigTransactionItem[];
+  total: number;
+  limit: number;
+  offset: number;
   snapshotBlock: number;
+  page?: number;
+  pageSize?: number;
+  totalPages?: number;
+  hasPreviousPage?: boolean;
+  hasNextPage?: boolean;
+}
+
+export interface LPFeeCollectPreview {
+  canCollect: boolean;
+  stableFees: string;
+  stableFeesWei: string;
+  tokenFees: string;
+  tokenFeesWei: string;
+  stableTokenAddress: string;
+  stableTokenSymbol: string;
+  stableTokenDecimals: number;
+  projectTokenAddress: string;
+  projectTokenSymbol: string;
+  projectTokenDecimals: number;
+  snapshotBlock: number;
+  dataSource: string;
+  unavailableReason?: string;
+}
+
+export interface LPRevenueCollectionItem {
+  projectAddress: string;
+  tokenName: string;
+  tokenSymbol: string;
+  projectState: string;
+  collectPreview?: LPFeeCollectPreview;
+}
+
+export interface PlatformRevenueHistoryItem {
+  id: number;
+  recordType: string;
+  multisigAddress: string;
+  claimIndex?: number;
+  projectAddress: string;
+  tokenAddress: string;
+  recipientAddress: string;
+  revenueType: string;
+  revenueTypeCode?: number;
+  amountStable: string;
+  amountRaw: string;
+  success?: boolean | null;
+  resultData?: string;
+  requestedClaims?: number;
+  successfulClaims?: number;
+  failedClaims?: number;
+  txHash: string;
+  logIndex?: number;
+  blockNumber?: number;
+  blockTime: string;
+  createdAt: string;
 }
 
 export interface MultisigTxParamsPayload {

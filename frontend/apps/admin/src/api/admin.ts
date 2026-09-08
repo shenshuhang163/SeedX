@@ -1,3 +1,5 @@
+import type { TxParamsPayload } from '@packages/web3';
+
 import type {
   AdminActionAuditLogItem,
   AdminRoleBindingItem,
@@ -6,11 +8,14 @@ import type {
   DiagnosticsData,
   FeeIncomeLedgerItem,
   GraylistItem,
+  LPRevenueCollectionItem,
   MultisigData,
   MultisigTxParamsData,
   MultisigTxParamsPayload,
   OperationLedgerItem,
   PlatformConfigItem,
+  PlatformRevenueHistoryItem,
+  PlatformRevenueProjectItem,
   PublishAnnouncementPayload,
   UpsertConfigPayload,
   UpsertGraylistPayload,
@@ -44,10 +49,11 @@ export async function fetchDiagnostics() {
   return res.data;
 }
 
-export async function fetchMultisig() {
+export async function fetchMultisig(params?: ListQuery) {
   const res = await request<MultisigData>({
     url: '/api/admin/multisig',
     method: 'get',
+    params,
   });
   return res.data;
 }
@@ -61,21 +67,53 @@ export async function fetchMultisigTxParams(payload: MultisigTxParamsPayload) {
   return res.data;
 }
 
-export async function fetchPlatformRevenueClaimables(params?: { page?: number; pageSize?: number }) {
-  const res = await request<{
-    items: import('../types/admin').PlatformRevenueProjectItem[];
-    total: number;
-    limit: number;
-    offset: number;
-    page?: number;
-    pageSize?: number;
-    totalPages?: number;
-    hasPreviousPage?: boolean;
-    hasNextPage?: boolean;
-  }>({
+export async function fetchPlatformRevenueClaimables(params?: ListQuery) {
+  const res = await request<PaginatedData<PlatformRevenueProjectItem>>({
     url: '/api/admin/multisig/platform-revenue',
     method: 'get',
     params,
+  });
+  return res.data;
+}
+
+export async function fetchLpRevenue(params?: { keyword?: string } & ListQuery) {
+  const res = await request<PaginatedData<LPRevenueCollectionItem>>({
+    url: '/api/admin/multisig/lp-revenue',
+    method: 'get',
+    params,
+  });
+  return res.data;
+}
+
+export async function fetchPlatformRevenueHistory(
+  params?: {
+    recordType?: string;
+    projectAddress?: string;
+    revenueType?: string;
+    success?: string;
+    recipientAddress?: string;
+    txHash?: string;
+  } & ListQuery &
+    TimeRangeQuery,
+) {
+  const res = await request<PaginatedData<PlatformRevenueHistoryItem>>({
+    url: '/api/admin/multisig/platform-revenue/history',
+    method: 'get',
+    params,
+    showError: false
+  });
+  return res.data;
+}
+
+export async function fetchProjectActionTxParams(
+  projectAddress: string,
+  action: string,
+  params: Record<string, string | number | boolean> = {},
+) {
+  const res = await request<TxParamsPayload>({
+    url: `/api/projects/${encodeURIComponent(projectAddress)}/action-tx-params`,
+    method: 'post',
+    data: { action, ...params },
   });
   return res.data;
 }

@@ -915,6 +915,10 @@ export default {
       securityCenter: '安全中心',
       copyright: '© 2026 SEEDX PROTOCOL · ALL RIGHTS RESERVED',
       builtOn: 'BUILT ON AVM · VERIFIED ON-CHAIN',
+      telegram: 'Telegram',
+      twitter: 'X',
+      whitepaper: '白皮书',
+      email: "Support{'@'}seedx.cc",
     },
     governance: {
       title: '社区治理',

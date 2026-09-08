@@ -29,9 +29,19 @@
             <img src="/logo.png" alt="SeedX" class="h-8 w-8" />
             <span class="font-['Space_Grotesk'] text-xl font-semibold">SeedX</span>
           </router-link>
-          <!-- <p class="mt-5 max-w-sm text-xs leading-6 text-[#667066]">
-            {{ t('launchpad.footer.tagline') }}
-          </p> -->
+          <div class="mt-5 flex flex-nowrap items-center gap-4">
+            <a
+              v-for="item in socialLinks"
+              :key="item.labelKey"
+              :href="item.href"
+              :target="item.external ? '_blank' : undefined"
+              :rel="item.external ? 'noopener noreferrer' : undefined"
+              class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#b8ff47]/40 bg-[#b8ff47]/10 text-[#b8ff47] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#b8ff47] hover:bg-[#b8ff47] hover:text-[#070a08] hover:shadow-[0_8px_20px_rgba(184,255,71,0.25)]"
+              :aria-label="t(item.labelKey)"
+            >
+              <component :is="item.icon" class="h-4 w-4" />
+            </a>
+          </div>
         </div>
         <div class="space-y-3 text-[13px]">
           <router-link
@@ -80,13 +90,54 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { BookOpen, Mail } from 'lucide-vue-next';
+import { type FunctionalComponent, h, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import MessageWidget from '@/components/launchpad/MessageWidget.vue';
 import Navbar from '@/components/launchpad/Navbar.vue';
 import { useLaunchpadTheme } from '@/composables/useLaunchpadTheme';
 import { useLaunchpadStore } from '@/stores/launchpad';
+
+const TelegramIcon: FunctionalComponent = () =>
+  h('svg', { viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true' }, [
+    h('path', {
+      d: 'M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z',
+    }),
+  ]);
+
+const XIcon: FunctionalComponent = () =>
+  h('svg', { viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true' }, [
+    h('path', {
+      d: 'M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.727-8.835L1.254 2.25H8.08l4.253 5.622L18.244 2.25zm-1.161 17.52h1.833L7.084 4.126H5.117z',
+    }),
+  ]);
+
+const socialLinks = [
+  {
+    href: 'https://t.me/SeedXHQ',
+    icon: TelegramIcon,
+    labelKey: 'launchpad.footer.telegram',
+    external: true,
+  },
+  {
+    href: 'https://x.com/SeedXHQ',
+    icon: XIcon,
+    labelKey: 'launchpad.footer.twitter',
+    external: true,
+  },
+  {
+    href: 'https://docs.seedx.cc/',
+    icon: BookOpen,
+    labelKey: 'launchpad.footer.whitepaper',
+    external: true,
+  },
+  {
+    href: 'mailto:Support@seedx.cc',
+    icon: Mail,
+    labelKey: 'launchpad.footer.email',
+    external: false,
+  },
+];
 
 const { t } = useI18n();
 const { theme } = useLaunchpadTheme();

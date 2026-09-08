@@ -936,6 +936,10 @@ export default {
       securityCenter: 'Security center',
       copyright: '© 2026 SEEDX PROTOCOL · ALL RIGHTS RESERVED',
       builtOn: 'BUILT ON AVM · VERIFIED ON-CHAIN',
+      telegram: 'Telegram',
+      twitter: 'X',
+      whitepaper: 'Whitepaper',
+      email: "Support{'@'}seedx.cc",
     },
     governance: {
       title: 'Community Governance',

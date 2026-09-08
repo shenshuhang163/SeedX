@@ -197,12 +197,12 @@ export const routes = [
           //   meta: { title: '灰名单' },
           //   component: () => import('../views/system/Graylist.vue'),
           // },
-          // {
-          //   path: '/system/multisig',
-          //   name: 'systemMultisig',
-          //   meta: { title: '多签管理' },
-          //   component: () => import('../views/system/Multisig.vue'),
-          // },
+          {
+            path: '/system/multisig',
+            name: 'systemMultisig',
+            meta: { title: '平台收益多签' },
+            component: () => import('../views/system/Multisig.vue'),
+          },
           {
             path: '/system/rbac',
             name: 'systemRbac',

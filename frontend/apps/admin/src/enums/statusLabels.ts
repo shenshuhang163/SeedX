@@ -21,6 +21,7 @@ export type StatusCategory =
   | 'adminActionType'
   | 'graduationStatus'
   | 'effectiveSource'
+  | 'revenueRecordType'
   | 'generic';
 
 export interface StatusMeta {
@@ -374,6 +375,14 @@ const INCOME_TYPE_MAP: StatusMap = {
   trading_fee: { label: '交易手续费', color: 'green' },
   node_subscription: { label: '节点认购', color: 'cyan' },
   project_creation_fee: { label: '项目创建费', color: 'purple' },
+  fees: { label: '手续费', color: 'green' },
+  taxes: { label: '盈利税', color: 'orange' },
+};
+
+const REVENUE_RECORD_TYPE_MAP: StatusMap = {
+  claim: { label: '单项领取', color: 'blue' },
+  batch: { label: '批次汇总', color: 'purple' },
+  forward: { label: '实际到账', color: 'green' },
 };
 
 const LEDGER_SOURCE_MAP: StatusMap = {
@@ -521,6 +530,7 @@ const CATEGORY_MAPS: Record<StatusCategory, StatusMap> = {
   adminActionType: ADMIN_ACTION_TYPE_MAP,
   graduationStatus: GRADUATION_STATUS_MAP,
   effectiveSource: EFFECTIVE_SOURCE_MAP,
+  revenueRecordType: REVENUE_RECORD_TYPE_MAP,
   generic: {},
 };
 
@@ -547,6 +557,7 @@ const GLOBAL_STATUS_MAP: StatusMap = {
   ...ADMIN_ACTION_TYPE_MAP,
   ...GRADUATION_STATUS_MAP,
   ...EFFECTIVE_SOURCE_MAP,
+  ...REVENUE_RECORD_TYPE_MAP,
 };
 
 function normalizeTxTypeKey(value: unknown): string {
