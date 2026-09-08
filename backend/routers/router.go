@@ -54,6 +54,8 @@ func Init() {
 	web.Router("/api/admin/multisig", &controllers.AdminController{}, "get:Multisig")
 	web.Router("/api/admin/multisig/tx-params", &controllers.AdminController{}, "post:MultisigTxParams")
 	web.Router("/api/admin/multisig/platform-revenue", &controllers.AdminController{}, "get:PlatformRevenueClaimables")
+	web.Router("/api/admin/multisig/lp-revenue", &controllers.AdminController{}, "get:LPRevenueCollections")
+	web.Router("/api/admin/multisig/platform-revenue/history", &controllers.AdminController{}, "get:PlatformRevenueHistory")
 	web.Router("/api/admin/platform-announcements", &controllers.AdminController{}, "post:PublishPlatformAnnouncement")
 	web.Router("/api/admin/platform-announcements/authorization-message", &controllers.AdminController{}, "post:PlatformAnnouncementAuthorization")
 	web.Router("/api/admin/graylist", &controllers.AdminController{}, "get:Graylist;post:UpsertGraylist")

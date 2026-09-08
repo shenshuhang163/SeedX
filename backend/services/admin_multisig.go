@@ -37,7 +37,7 @@ func (s *AdminService) GetMultisigOverview(limit int, offset int) (*models.Admin
 	if err != nil {
 		return nil, err
 	}
-	methods := []string{"getSigners", "threshold", "configVersion"}
+	methods := []string{"getSigners", "threshold", "configVersion", "revenueRecipient"}
 	target := common.HexToAddress(contract)
 	calls := make([]chain.ContractCall, len(methods))
 	for index, method := range methods {
@@ -68,6 +68,10 @@ func (s *AdminService) GetMultisigOverview(limit int, offset int) (*models.Admin
 	if err != nil {
 		return nil, err
 	}
+	revenueRecipientValues, err := ab.Unpack("revenueRecipient", results[3].Data)
+	if err != nil {
+		return nil, err
+	}
 	signerAddresses, _ := signerValues[0].([]common.Address)
 	signers := make([]string, 0, len(signerAddresses))
 	for _, signer := range signerAddresses {
@@ -75,17 +79,41 @@ func (s *AdminService) GetMultisigOverview(limit int, offset int) (*models.Admin
 	}
 	threshold := thresholdValues[0].(*big.Int).Uint64()
 	configVersion := configVersionValues[0].(*big.Int).Uint64()
+	revenueRecipient, ok := revenueRecipientValues[0].(common.Address)
+	if !ok || revenueRecipient == (common.Address{}) {
+		return nil, errors.New("multisig revenueRecipient is invalid")
+	}
 	limit, offset = normalizePage(limit, offset, 30, 200)
 	page := models.NewPagedResponse([]models.MultisigTransactionItem{}, 0, limit, offset)
 	repo := s.repo()
+	revenue := models.PlatformRevenueSummary{
+		CreationFeeStable: "0", ForwardedFeeStable: "0", ForwardedTaxStable: "0",
+		ForwardedRevenueStable: "0", TotalPlatformIncomeStable: "0",
+		StableTokenAddress: chainStableToken(), StableTokenSymbol: protocolStableSymbol(), StableTokenDecimals: uint8(protocolStableDecimals()),
+	}
 	if repo.IsAvailable() {
 		page, err = repo.ListMultisigTransactions(contract, limit, offset)
 		if err != nil {
 			return nil, err
 		}
+		feeRaw, taxRaw, creationFee, totalsErr := repo.PlatformRevenueTotals(contract)
+		if totalsErr != nil {
+			return nil, totalsErr
+		}
+		feeValue, feeOK := new(big.Int).SetString(feeRaw, 10)
+		taxValue, taxOK := new(big.Int).SetString(taxRaw, 10)
+		if !feeOK || !taxOK {
+			return nil, errors.New("indexed platform revenue totals are invalid")
+		}
+		revenue.CreationFeeStable = creationFee
+		revenue.ForwardedFeeStable = formatDecimalUnits(feeValue, protocolStableDecimals())
+		revenue.ForwardedTaxStable = formatDecimalUnits(taxValue, protocolStableDecimals())
+		revenue.ForwardedRevenueStable = decimalAdd(revenue.ForwardedFeeStable, revenue.ForwardedTaxStable)
+		revenue.TotalPlatformIncomeStable = decimalAdd(revenue.CreationFeeStable, revenue.ForwardedRevenueStable)
 	}
 	return &models.AdminMultisigResponse{
-		Policy:         models.MultisigPolicy{ContractAddress: contract, Signers: signers, Threshold: threshold, ConfigVersion: configVersion},
+		Policy:         models.MultisigPolicy{ContractAddress: contract, RevenueRecipient: strings.ToLower(revenueRecipient.Hex()), Signers: signers, Threshold: threshold, ConfigVersion: configVersion},
+		Revenue:        revenue,
 		Items:          page.Items,
 		Total:          page.Total,
 		Limit:          page.Limit,
@@ -93,6 +121,69 @@ func (s *AdminService) GetMultisigOverview(limit int, offset int) (*models.Admin
 		PaginationMeta: models.NewPaginationMeta(page.Total, page.Limit, page.Offset),
 		SnapshotBlock:  block,
 	}, nil
+}
+
+func (s *AdminService) GetLPRevenueCollections(keyword string, limit, offset int) (*models.PagedResponse[models.LPRevenueCollectionItem], error) {
+	limit, offset = normalizePage(limit, offset, 20, 50)
+	page, err := repositories.NewProjectRepository(app.Store()).ListProjectsPage(keyword, "graduated", limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	projectService := NewProjectService()
+	items := make([]models.LPRevenueCollectionItem, 0, len(page.Items))
+	for _, project := range page.Items {
+		preview, previewErr := projectService.PreviewLPFeeCollection(project.ProjectAddress)
+		if previewErr != nil {
+			preview = &models.LPFeeCollectPreview{
+				CanCollect: false, ProjectTokenAddress: project.ProjectAddress, ProjectTokenSymbol: project.TokenSymbol,
+				StableTokenAddress: chainStableToken(), StableTokenSymbol: protocolStableSymbol(), StableTokenDecimals: uint8(protocolStableDecimals()),
+				DataSource: "chain_error", UnavailableReason: previewErr.Error(),
+			}
+		}
+		items = append(items, models.LPRevenueCollectionItem{
+			ProjectAddress: project.ProjectAddress, TokenName: project.TokenName, TokenSymbol: project.TokenSymbol,
+			ProjectState: project.State, CollectPreview: preview,
+		})
+	}
+	return models.NewPagedResponse(items, page.Total, limit, offset), nil
+}
+
+func (s *AdminService) GetPlatformRevenueHistory(query models.PlatformRevenueHistoryQuery) (*models.PagedResponse[models.PlatformRevenueHistoryItem], error) {
+	overview, err := s.GetMultisigOverview(1, 0)
+	if err != nil {
+		return nil, err
+	}
+	query.MultisigAddress = overview.Policy.ContractAddress
+	if query.ProjectAddress != "" && !common.IsHexAddress(query.ProjectAddress) {
+		return nil, errors.New("projectAddress must be a valid EVM address")
+	}
+	if query.RecipientAddress != "" && !common.IsHexAddress(query.RecipientAddress) {
+		return nil, errors.New("recipientAddress must be a valid EVM address")
+	}
+	if query.TxHash != "" && (len(strings.TrimSpace(query.TxHash)) != 66 || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(query.TxHash)), "0x")) {
+		return nil, errors.New("txHash must be a 32-byte hex transaction hash")
+	}
+	page, err := s.repo().ListPlatformRevenueHistory(query)
+	if err != nil {
+		return nil, err
+	}
+	for index := range page.Items {
+		item := &page.Items[index]
+		switch item.RevenueTypeCode {
+		case 1:
+			item.RevenueType = "fees"
+		case 2:
+			item.RevenueType = "taxes"
+		}
+		if item.RecordType == "forward" {
+			value, ok := new(big.Int).SetString(defaultString(item.AmountRaw, "0"), 10)
+			if !ok {
+				return nil, errors.New("indexed platform revenue amount is invalid")
+			}
+			item.AmountStable = formatDecimalUnits(value, protocolStableDecimals())
+		}
+	}
+	return page, nil
 }
 
 func (s *AdminService) BuildMultisigTxParams(userAddress string, req models.MultisigTxParamsRequest) (*models.MultisigTxParamsResponse, error) {

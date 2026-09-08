@@ -88,6 +88,164 @@ func (r *AdminRepository) ListMultisigTransactions(contractAddress string, limit
 	return models.NewPagedResponse(items, total, limit, offset), nil
 }
 
+func (r *AdminRepository) PlatformRevenueTotals(multisigAddress string) (string, string, string, error) {
+	if !r.IsAvailable() {
+		return "", "", "", errors.New("mysql store unavailable")
+	}
+	multisigAddress = strings.ToLower(strings.TrimSpace(multisigAddress))
+	var feeRaw, taxRaw sql.NullString
+	if err := r.store.DB().QueryRow(`
+		SELECT
+			CAST(COALESCE(SUM(CASE WHEN revenue_type = 1 THEN CAST(amount_raw AS DECIMAL(65,0)) ELSE 0 END), 0) AS CHAR),
+			CAST(COALESCE(SUM(CASE WHEN revenue_type = 2 THEN CAST(amount_raw AS DECIMAL(65,0)) ELSE 0 END), 0) AS CHAR)
+		FROM platform_revenue_forwards
+		WHERE multisig_address = ?
+	`, multisigAddress).Scan(&feeRaw, &taxRaw); err != nil {
+		return "", "", "", err
+	}
+	var creationFee sql.NullString
+	if err := r.store.DB().QueryRow(`
+		SELECT CAST(COALESCE(SUM(amount), 0) AS CHAR)
+		FROM treasury_income_records
+		WHERE source = 'project_creation_fee'
+	`).Scan(&creationFee); err != nil {
+		return "", "", "", err
+	}
+	return defaultStringRepo(feeRaw.String, "0"), defaultStringRepo(taxRaw.String, "0"), defaultStringRepo(creationFee.String, "0"), nil
+}
+
+func (r *AdminRepository) ListPlatformRevenueHistory(query models.PlatformRevenueHistoryQuery) (*models.PagedResponse[models.PlatformRevenueHistoryItem], error) {
+	if !r.IsAvailable() {
+		return nil, errors.New("mysql store unavailable")
+	}
+	limit, offset := query.Limit, query.Offset
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	recordTypes := query.RecordTypes
+	if len(recordTypes) == 0 {
+		recordTypes = []string{"claim", "batch", "forward"}
+	}
+	selects := make([]string, 0, len(recordTypes))
+	args := make([]any, 0)
+	for _, recordType := range recordTypes {
+		where := []string{"multisig_address = ?"}
+		branchArgs := []any{strings.ToLower(strings.TrimSpace(query.MultisigAddress))}
+		if query.StartTime != "" {
+			where = append(where, "block_time >= ?")
+			branchArgs = append(branchArgs, query.StartTime)
+		}
+		if query.EndTime != "" {
+			where = append(where, "block_time <= ?")
+			branchArgs = append(branchArgs, query.EndTime)
+		}
+		if query.TxHash != "" {
+			where = append(where, "tx_hash = ?")
+			branchArgs = append(branchArgs, strings.ToLower(strings.TrimSpace(query.TxHash)))
+		}
+		switch recordType {
+		case "claim":
+			if query.RecipientAddress != "" {
+				continue
+			}
+			if query.ProjectAddress != "" {
+				where = append(where, "project_address = ?")
+				branchArgs = append(branchArgs, strings.ToLower(strings.TrimSpace(query.ProjectAddress)))
+			}
+			if len(query.RevenueTypes) > 0 {
+				placeholders := make([]string, len(query.RevenueTypes))
+				for index, value := range query.RevenueTypes {
+					placeholders[index] = "?"
+					branchArgs = append(branchArgs, value)
+				}
+				where = append(where, "revenue_type IN ("+strings.Join(placeholders, ",")+")")
+			}
+			if query.Success != nil {
+				where = append(where, "success = ?")
+				branchArgs = append(branchArgs, *query.Success)
+			}
+			selects = append(selects, `SELECT id, 'claim' AS record_type, multisig_address, claim_index, project_address, '' AS token_address, '' AS recipient_address, revenue_type, '' AS amount_raw, success, result_data, 0 AS requested_claims, 0 AS successful_claims, 0 AS failed_claims, tx_hash, log_index, block_number, block_time, created_at FROM platform_revenue_claim_items WHERE `+strings.Join(where, " AND "))
+		case "batch":
+			if query.ProjectAddress != "" || len(query.RevenueTypes) > 0 || query.Success != nil || query.RecipientAddress != "" {
+				continue
+			}
+			selects = append(selects, `SELECT id, 'batch' AS record_type, multisig_address, 0 AS claim_index, '' AS project_address, '' AS token_address, '' AS recipient_address, 0 AS revenue_type, '' AS amount_raw, NULL AS success, '' AS result_data, requested_claims, successful_claims, failed_claims, tx_hash, log_index, block_number, block_time, created_at FROM platform_revenue_claim_batches WHERE `+strings.Join(where, " AND "))
+		case "forward":
+			if query.Success != nil {
+				continue
+			}
+			if query.ProjectAddress != "" {
+				where = append(where, "project_address = ?")
+				branchArgs = append(branchArgs, strings.ToLower(strings.TrimSpace(query.ProjectAddress)))
+			}
+			if query.RecipientAddress != "" {
+				where = append(where, "recipient_address = ?")
+				branchArgs = append(branchArgs, strings.ToLower(strings.TrimSpace(query.RecipientAddress)))
+			}
+			if len(query.RevenueTypes) > 0 {
+				placeholders := make([]string, len(query.RevenueTypes))
+				for index, value := range query.RevenueTypes {
+					placeholders[index] = "?"
+					branchArgs = append(branchArgs, value)
+				}
+				where = append(where, "revenue_type IN ("+strings.Join(placeholders, ",")+")")
+			}
+			selects = append(selects, `SELECT id, 'forward' AS record_type, multisig_address, 0 AS claim_index, project_address, token_address, recipient_address, revenue_type, amount_raw, NULL AS success, '' AS result_data, 0 AS requested_claims, 0 AS successful_claims, 0 AS failed_claims, tx_hash, log_index, block_number, block_time, created_at FROM platform_revenue_forwards WHERE `+strings.Join(where, " AND "))
+		default:
+			return nil, errors.New("invalid platform revenue record type")
+		}
+		args = append(args, branchArgs...)
+	}
+	if len(selects) == 0 {
+		return models.NewPagedResponse([]models.PlatformRevenueHistoryItem{}, 0, limit, offset), nil
+	}
+	unionSQL := strings.Join(selects, " UNION ALL ")
+	var total uint64
+	if err := r.store.DB().QueryRow("SELECT COUNT(1) FROM ("+unionSQL+") revenue_history", args...).Scan(&total); err != nil {
+		return nil, err
+	}
+	order := "DESC"
+	if strings.EqualFold(strings.TrimSpace(query.SortOrder), "asc") {
+		order = "ASC"
+	}
+	pageArgs := append(append([]any{}, args...), limit, offset)
+	rows, err := r.store.DB().Query("SELECT * FROM ("+unionSQL+") revenue_history ORDER BY block_number "+order+", log_index "+order+", id "+order+" LIMIT ? OFFSET ?", pageArgs...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]models.PlatformRevenueHistoryItem, 0, limit)
+	for rows.Next() {
+		var item models.PlatformRevenueHistoryItem
+		var success sql.NullBool
+		var blockTime, createdAt sql.NullTime
+		if err := rows.Scan(&item.ID, &item.RecordType, &item.MultisigAddress, &item.ClaimIndex, &item.ProjectAddress,
+			&item.TokenAddress, &item.RecipientAddress, &item.RevenueTypeCode, &item.AmountRaw, &success,
+			&item.ResultData, &item.RequestedClaims, &item.SuccessfulClaims, &item.FailedClaims, &item.TxHash,
+			&item.LogIndex, &item.BlockNumber, &blockTime, &createdAt); err != nil {
+			return nil, err
+		}
+		if success.Valid {
+			value := success.Bool
+			item.Success = &value
+		}
+		if blockTime.Valid {
+			item.BlockTime = blockTime.Time.Format(timeLayout)
+		}
+		if createdAt.Valid {
+			item.CreatedAt = createdAt.Time.Format(timeLayout)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return models.NewPagedResponse(items, total, limit, offset), nil
+}
+
 func (r *AdminRepository) ListPlatformConfigs() ([]models.PlatformConfigItem, error) {
 	if !r.IsAvailable() {
 		return nil, errors.New("mysql store unavailable")

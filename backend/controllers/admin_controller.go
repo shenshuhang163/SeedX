@@ -1,6 +1,10 @@
 package controllers
 
 import (
+	"errors"
+	"strconv"
+	"strings"
+
 	"seedx-launchpad/backend/models"
 	"seedx-launchpad/backend/services"
 )
@@ -218,6 +222,102 @@ func (c *AdminController) PlatformRevenueClaimables() {
 		return
 	}
 	c.JSONOK(resp)
+}
+
+func (c *AdminController) LPRevenueCollections() {
+	if _, ok := c.RequireAdminPermission("treasury.read"); !ok {
+		return
+	}
+	limit := parseListLimitMax(c.GetString("limit"), c.GetString("pageSize"), 20, 50)
+	resp, err := c.adminService.GetLPRevenueCollections(c.GetString("keyword"), limit, parsePageOffset(c.GetString("page"), c.GetString("offset"), limit))
+	if err != nil {
+		c.JSONError(60023, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func (c *AdminController) PlatformRevenueHistory() {
+	if _, ok := c.RequireAdminPermission("treasury.read"); !ok {
+		return
+	}
+	recordTypeValues := c.Ctx.Request.URL.Query()["recordType"]
+	if len(recordTypeValues) == 0 {
+		recordTypeValues = []string{c.GetString("recordType")}
+	}
+	recordTypes, err := parsePlatformRevenueRecordTypes(recordTypeValues)
+	if err != nil {
+		c.JSONError(60024, err.Error())
+		return
+	}
+	revenueTypeValues := c.Ctx.Request.URL.Query()["revenueType"]
+	if len(revenueTypeValues) == 0 {
+		revenueTypeValues = []string{c.GetString("revenueType")}
+	}
+	revenueTypes, err := parsePlatformRevenueTypes(revenueTypeValues)
+	if err != nil {
+		c.JSONError(60024, err.Error())
+		return
+	}
+	var success *bool
+	if raw := strings.TrimSpace(c.GetString("success")); raw != "" && !strings.EqualFold(raw, "all") {
+		value, parseErr := strconv.ParseBool(raw)
+		if parseErr != nil {
+			c.JSONError(60024, "success must be true, false, all, or empty")
+			return
+		}
+		success = &value
+	}
+	startTime, endTime, err := parseRFC3339TimeRange(c.GetString("from"), c.GetString("to"))
+	if err != nil {
+		c.JSONError(60024, err.Error())
+		return
+	}
+	limit := parseListLimitMax(c.GetString("limit"), c.GetString("pageSize"), 50, 200)
+	resp, err := c.adminService.GetPlatformRevenueHistory(models.PlatformRevenueHistoryQuery{
+		RecordTypes: recordTypes, ProjectAddress: c.GetString("projectAddress"), RevenueTypes: revenueTypes,
+		Success: success, RecipientAddress: c.GetString("recipientAddress"), TxHash: c.GetString("txHash"),
+		StartTime: startTime, EndTime: endTime, SortOrder: normalizeTimeSortOrder(c.GetString("sortOrder")),
+		Limit: limit, Offset: parsePageOffset(c.GetString("page"), c.GetString("offset"), limit),
+	})
+	if err != nil {
+		c.JSONError(60024, err.Error())
+		return
+	}
+	c.JSONOK(resp)
+}
+
+func parsePlatformRevenueRecordTypes(raw []string) ([]string, error) {
+	values, err := models.ParseLedgerTypes(raw, "recordType")
+	if err != nil {
+		return nil, err
+	}
+	allowed := map[string]bool{"claim": true, "batch": true, "forward": true}
+	for _, value := range values {
+		if !allowed[value] {
+			return nil, errors.New("recordType must contain only claim, batch, forward, or all")
+		}
+	}
+	return values, nil
+}
+
+func parsePlatformRevenueTypes(raw []string) ([]uint8, error) {
+	values, err := models.ParseLedgerTypes(raw, "revenueType")
+	if err != nil {
+		return nil, err
+	}
+	result := make([]uint8, 0, len(values))
+	for _, value := range values {
+		switch value {
+		case "fees":
+			result = append(result, 1)
+		case "taxes":
+			result = append(result, 2)
+		default:
+			return nil, errors.New("revenueType must contain only fees, taxes, or all")
+		}
+	}
+	return result, nil
 }
 
 func (c *AdminController) Diagnostics() {

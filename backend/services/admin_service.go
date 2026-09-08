@@ -212,6 +212,12 @@ func adminEnumDefinitions() []models.AdminEnumDefinition {
 		{Key: "treasuryIncomeSource", LabelZh: "平台收入来源", Strict: true, Description: "收入记录 source/sourceCode 字典；当前合约仅定义代码 0。", Options: dictionary(
 			"project_creation_fee", "项目创建费", "0", "项目创建费（链上代码）",
 		)},
+		{Key: "platformRevenueRecordType", LabelZh: "平台收入记录类型", Strict: true, Description: "平台收入执行历史 recordType 字典。", Options: dictionary(
+			"claim", "单项领取结果", "batch", "批量领取汇总", "forward", "实际到账转账",
+		)},
+		{Key: "platformRevenueType", LabelZh: "平台收入类型", Strict: true, Description: "平台收入 claim/forward 的 revenueType 字典。", Options: dictionary(
+			"fees", "平台手续费", "taxes", "平台盈利税",
+		)},
 		{Key: "projectState", LabelZh: "项目链上状态", Strict: true, Description: "由项目合约状态机决定，后台只能读取，不能直接修改。", Options: []models.AdminEnumOption{
 			option("node_sale", "节点认购中", "项目处于首轮且唯一一轮节点认购阶段。", "允许节点认购；尚不能进行曲线买卖。", false),
 			option("launch_failed", "发射失败", "认购截止后未满足合约发射条件。", "停止认购和交易，只允许符合条件的退款操作。", true),

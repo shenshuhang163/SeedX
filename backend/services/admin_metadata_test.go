@@ -34,15 +34,17 @@ func TestAdminMetadataPublishesStrictChineseEnums(t *testing.T) {
 	foundProjectState := false
 	foundTargetStatus := false
 	requiredDictionaries := map[string]int{
-		"userTransactionType":     14,
-		"projectHistoryEventType": 44,
-		"operationLedgerAction":   59,
-		"feeIncomeType":           16,
-		"operationActorRole":      2,
-		"recordSource":            2,
-		"operationStatus":         3,
-		"historyPriceSource":      2,
-		"treasuryIncomeSource":    2,
+		"userTransactionType":       14,
+		"projectHistoryEventType":   44,
+		"operationLedgerAction":     59,
+		"feeIncomeType":             16,
+		"operationActorRole":        2,
+		"recordSource":              2,
+		"operationStatus":           3,
+		"historyPriceSource":        2,
+		"treasuryIncomeSource":      2,
+		"platformRevenueRecordType": 3,
+		"platformRevenueType":       2,
 	}
 	for _, enum := range metadata.Enums {
 		switch enum.Key {
