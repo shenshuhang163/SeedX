@@ -224,10 +224,9 @@ contract PancakeInfinityCLGraduationAdapter is IGraduationAdapter {
             uint160 sqrtUpper = InfinityCLMath.sqrtRatioAtTick(tickUpper);
             liquidity = InfinityCLMath.liquidityForAmount0(sqrtLower, sqrtUpper, stableAmount);
             stableUsed = InfinityCLMath.amount0ForLiquidityRoundingUp(sqrtLower, sqrtUpper, liquidity);
-            if (
-                liquidity < type(uint128).max
-                    && InfinityCLMath.amount0ForLiquidityRoundingUp(sqrtLower, sqrtUpper, liquidity + 1) <= stableAmount
-            ) revert NonMaximalLiquidity();
+            // The standard amount0 formula is conservative because it floors an intermediate
+            // product. Any resulting remainder is accounted as stableDust; maximal integer
+            // liquidity is not a safety condition and must not make graduation fail.
         } else {
             tickLower = InfinityCLMath.minUsableTick(tickSpacing);
             tickUpper = InfinityCLMath.floorToSpacing(currentTick, tickSpacing);

@@ -166,11 +166,11 @@ describe("SeedXProjectRules boundaries", function () {
       false, supply, supply, 0, 0, units("50"), 0, WAD / 2n, units("60"), curveAddress
     )).to.be.revertedWithCustomError(rules, "InvariantViolation").withArgs(3);
 
-    // 隔离不变式 7：71 枚质押币释放的 71 U 记为应收，故记账地板池 = 29 现金 + 71 应收 = 100，
-    // 恰好覆盖全部 100 枚，不变式 2/3/4 均成立，只剩 71% 质押率越过 70% 上限。
+    // 卖出会降低总供应量，使质押率被动超过 70%。这不是新增质押，不应阻断交易。
+    // 29 现金 + 71 应收仍恰好覆盖 100 的地板和曲线负债，因此核心偿付不变式应当通过。
     await expect(rules.checkCoreInvariant(
       false, supply, units("29"), 0, units("71"), units("29"), units("71"), WAD, units("29"), curveAddress
-    )).to.be.revertedWithCustomError(rules, "InvariantViolation").withArgs(7);
+    )).to.not.be.reverted;
   });
 
   it("leaves inverse output unrestricted by a supply-percentage cap", async function () {

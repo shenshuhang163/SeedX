@@ -100,7 +100,7 @@ async function assertPledgeInvariants(project, floor) {
   ]);
   expect(pool + debt, "不变式2: Floor_Pool + debt >= F x S_total").to.be.gte(floor * supply / WAD);
   expect(pool, "不变式4: Floor_Pool <= R_cash").to.be.lte(reserve);
-  expect(pledged * 100n, "不变式7: S_pledged <= 70%").to.be.lte(supply * 70n);
+  expect(pledged, "新增质押准入: S_pledged <= 70%").to.be.lte(supply * 70n / 100n);
 }
 
 describe("SeedXProject pledge-buy", function () {
@@ -415,7 +415,7 @@ describe("SeedXProject pledge-buy", function () {
     expect(diff * 100n / expected).to.be.lt(1n);
   });
 
-  stressIt("allows exactly 70 percent pledged supply and atomically rejects one unit above", async function () {
+  stressIt("caps new pledges at 70 percent without blocking sells that passively raise the ratio", async function () {
     this.timeout(120_000);
     const { project, usdt, user, donor } = await deployTradingFixture();
     await project.connect(user).buy(units("10000"), 0);
@@ -438,6 +438,9 @@ describe("SeedXProject pledge-buy", function () {
 
     await project.connect(user).pledgeBuy(boundaryPledge, boundaryBuy, ethers.MaxUint256);
     expect(await project.supplyPledged() * 100n).to.equal(await project.totalSupply() * 70n);
+
+    await expect(project.connect(user).sell(units("1"), 0)).to.emit(project, "Sell");
+    expect(await project.supplyPledged() * 100n).to.be.gt(await project.totalSupply() * 70n);
 
     await project.connect(user).transfer(donor.address, 1n);
     await project.connect(donor).transfer(user.address, 1n);

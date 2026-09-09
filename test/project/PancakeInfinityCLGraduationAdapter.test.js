@@ -6,7 +6,7 @@ function units(value) {
 }
 
 describe("PancakeInfinityCLGraduationAdapter", function () {
-  async function deployFixture(stableIsCurrency0, initializeTick = 0) {
+  async function deployFixture(stableIsCurrency0, initializeTick = 0, tickSpacing = 50) {
     const [feePayer, outsider] = await ethers.getSigners();
     const Token = await ethers.getContractFactory("MockUSDT");
     const Project = await ethers.getContractFactory("MockGraduationProject");
@@ -38,7 +38,7 @@ describe("PancakeInfinityCLGraduationAdapter", function () {
       await poolManager.getAddress(),
       await permit2.getAddress(),
       2500,
-      50
+      tickSpacing
     );
     await stable.mint(await project.getAddress(), units("1000"));
     await project.callTarget(
@@ -160,7 +160,7 @@ describe("PancakeInfinityCLGraduationAdapter", function () {
   });
 
   for (const stableIsCurrency0 of [false, true]) {
-    it(`deploys maximal liquidity for the audit rounding input (${stableIsCurrency0 ? "stable0" : "stable1"})`, async function () {
+    it(`accounts standard-formula liquidity for the audit rounding input (${stableIsCurrency0 ? "stable0" : "stable1"})`, async function () {
       const initializeTick = stableIsCurrency0 ? -14801 : 14800;
       const { stable, token, project, adapter } = await deployFixture(stableIsCurrency0, initializeTick);
       const stableAmount = units("1");
@@ -199,4 +199,37 @@ describe("PancakeInfinityCLGraduationAdapter", function () {
       expect(await stable.balanceOf(await adapter.getAddress())).to.equal(0n);
     });
   }
+
+  it("does not block stable0 graduation when amount0 has an equal-cost liquidity plateau", async function () {
+    const { stable, token, project, positionManager, adapter } = await deployFixture(true, 0, 60);
+    const stableAmount = 1_414_231_624_255_605_306_763_340n;
+    const conservativeLiquidity = 1_418_480_476_781_595_747_093_016n;
+    await stable.mint(await project.getAddress(), stableAmount);
+
+    const tx = await project.callTarget(
+      await adapter.getAddress(),
+      adapter.interface.encodeFunctionData("graduate", [
+        await project.getAddress(),
+        await token.getAddress(),
+        await stable.getAddress(),
+        stableAmount,
+        units("1")
+      ])
+    );
+    const receipt = await tx.wait();
+    const event = receipt.logs
+      .map((log) => {
+        try {
+          return adapter.interface.parseLog(log);
+        } catch {
+          return null;
+        }
+      })
+      .find((parsed) => parsed?.name === "InfinityGraduated");
+    const position = await adapter.positions(event.args.poolId);
+
+    expect(await positionManager.getPositionLiquidity(position.tokenId)).to.equal(conservativeLiquidity);
+    expect(event.args.stableUsed).to.equal(stableAmount);
+    expect(position.stableDust).to.equal(0n);
+  });
 });

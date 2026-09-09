@@ -71,7 +71,7 @@ describe("InfinityCLMath", function () {
     }
   });
 
-  it("matches independent liquidity formulas and deploys maximal integer liquidity", async function () {
+  it("matches independent liquidity formulas and deterministic maximality samples", async function () {
     const harness = await deployHarness();
     const tickPairs = [[-887250, 0], [-50000, 50000], [0, 887250]];
     const amounts = [1n, 10n ** 6n, ethers.parseUnits("1", 18), ethers.parseUnits("1000000", 18)];
@@ -110,6 +110,18 @@ describe("InfinityCLMath", function () {
         }
       }
     }
+  });
+
+  it("documents the conservative amount0 result when adjacent liquidity costs are equal", async function () {
+    const harness = await deployHarness();
+    const sqrtA = await harness.sqrtRatioAtTick(60);
+    const sqrtB = await harness.sqrtRatioAtTick(887220);
+    const amount0 = 1_414_231_624_255_605_306_763_340n;
+    const liquidity = await harness.liquidityForAmount0(sqrtA, sqrtB, amount0);
+
+    expect(liquidity).to.equal(1_418_480_476_781_595_747_093_016n);
+    expect(await harness.amount0ForLiquidityRoundingUp(sqrtA, sqrtB, liquidity)).to.equal(amount0);
+    expect(await harness.amount0ForLiquidityRoundingUp(sqrtA, sqrtB, liquidity + 1n)).to.equal(amount0);
   });
 
   it("rejects zero or unrepresentable liquidity", async function () {

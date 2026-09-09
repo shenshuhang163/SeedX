@@ -488,7 +488,7 @@ contract SeedXProject is SeedXERC20 {
         supplyUserTotal += buyToken;
         _mintWithCostBasis(msg.sender, buyToken, userPay - fee);
 
-        if (supplyPledged * 100 > totalSupply() * 70) revert InvalidPledgeAmount();
+        if (supplyPledged > totalSupply().mulDiv(70, 100)) revert InvalidPledgeAmount();
 
         _syncPrice();
         _ratchet();

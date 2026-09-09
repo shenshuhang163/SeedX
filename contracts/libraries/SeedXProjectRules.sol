@@ -400,7 +400,6 @@ library SeedXProjectRules {
         if (reserveCash < liability && totalPledgeDebt < liability - reserveCash) {
             revert InvariantViolation(3);
         }
-        if (supplyPledged > tokenSupply.mulDiv(70, 100)) revert InvariantViolation(7);
     }
 
     function validateGovernanceParam(

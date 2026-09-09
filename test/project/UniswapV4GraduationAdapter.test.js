@@ -16,9 +16,9 @@ async function mineAfter(seconds) {
   await network.provider.send("evm_mine");
 }
 
-async function deployAdapter(stableIsCurrency0) {
+async function deployAdapter(stableIsCurrency0, stableContract = "MockSixDecimalToken", initializeTick = 0) {
   const Project = await ethers.getContractFactory("MockGraduationProject");
-  const Stable = await ethers.getContractFactory("MockSixDecimalToken");
+  const Stable = await ethers.getContractFactory(stableContract);
   let project;
   let stable;
   for (let i = 0; i < 32; i++) {
@@ -36,6 +36,7 @@ async function deployAdapter(stableIsCurrency0) {
   const permit2 = await Permit2.deploy();
   const PoolManager = await ethers.getContractFactory("MockUniswapV4PoolManager");
   const poolManager = await PoolManager.deploy();
+  await poolManager.setNextInitializeTick(initializeTick);
   const PositionManager = await ethers.getContractFactory("MockUniswapV4PositionManager");
   const positionManager = await PositionManager.deploy(
     await poolManager.getAddress(),
@@ -147,10 +148,7 @@ describe("UniswapV4GraduationAdapter", function () {
   it("graduates a real SeedXProject using 6-decimal USDG accounting", async function () {
     const [issuer, platform, feePayer, caller] = await ethers.getSigners();
     const { project } = await deploySeedXProject();
-    const { stable, positionManager, adapter } = await deployAdapter(
-      false,
-      await project.getAddress()
-    );
+    const { stable, positionManager, adapter } = await deployAdapter(false);
 
     const CurveTable = await ethers.getContractFactory("CurveTable");
     const curveParamsHash = ethers.id("robinhood-usdg-uniswap-v4");
@@ -226,5 +224,42 @@ describe("UniswapV4GraduationAdapter", function () {
     expect(await stable.balanceOf(await project.getAddress())).to.be.lte(1n);
     expect(await positionManager.ownerOf(position.tokenId)).to.equal(await adapter.getAddress());
     expect(migratedCash - position.stableDust).to.be.gt(0n);
+  });
+
+  it("does not block stable0 graduation when amount0 has an equal-cost liquidity plateau", async function () {
+    const { project, stable, positionManager, adapter } = await deployAdapter(true, "MockUSDT", 0);
+    const stableAmount = 1_414_231_624_255_605_306_763_340n;
+    const conservativeLiquidity = 1_418_480_476_781_595_747_093_016n;
+    await stable.mint(await project.getAddress(), stableAmount);
+    await project.callTarget(
+      await stable.getAddress(),
+      stable.interface.encodeFunctionData("approve", [await adapter.getAddress(), ethers.MaxUint256])
+    );
+
+    const tx = await project.callTarget(
+      await adapter.getAddress(),
+      adapter.interface.encodeFunctionData("graduate", [
+        await project.getAddress(),
+        await project.getAddress(),
+        await stable.getAddress(),
+        stableAmount,
+        tokenUnits("1")
+      ])
+    );
+    const receipt = await tx.wait();
+    const event = receipt.logs
+      .map((log) => {
+        try {
+          return adapter.interface.parseLog(log);
+        } catch {
+          return null;
+        }
+      })
+      .find((parsed) => parsed?.name === "UniswapV4Graduated");
+    const position = await adapter.positions(event.args.poolId);
+
+    expect(await positionManager.getPositionLiquidity(position.tokenId)).to.equal(conservativeLiquidity);
+    expect(event.args.stableUsed).to.equal(stableAmount);
+    expect(position.stableDust).to.equal(0n);
   });
 });
