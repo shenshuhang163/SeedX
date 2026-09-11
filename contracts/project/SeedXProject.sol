@@ -174,6 +174,7 @@ contract SeedXProject is SeedXERC20 {
     event ProposalExecuted(uint256 indexed proposalId, uint8 paramId, uint256 newValue, uint256 executedAt);
     event FeePolicyUpdated(uint256 buyFeeRate, uint256 sellFeeRate, uint256 profitTaxRate, uint256 floorBps, uint256 nodeBps, uint256 issuerBps, uint256 platformBps);
     event GraduationAnnounced(address indexed caller, uint256 announceTime, uint256 executableAt, uint256 volume30d, uint256 turnoverRate);
+    event GraduationCancelled(address indexed caller);
     event GraduationExecuted(bytes32 indexed poolId, uint256 graduationPrice, uint256 migratedCash, uint256 pledgedBurned);
     event ExternalPoolMigrationCreated(bytes32 indexed poolId, address indexed adapter, address hookOrLock, uint256 stableAmount, uint256 tokenAmount);
     event LPFeeDistributed(uint256 burnedTokens, uint256 distributedUsdt, uint256 nodePart, uint256 creatorPart, uint256 platformPart);
@@ -488,7 +489,12 @@ contract SeedXProject is SeedXERC20 {
         supplyUserTotal += buyToken;
         _mintWithCostBasis(msg.sender, buyToken, userPay - fee);
 
-        if (supplyPledged > totalSupply().mulDiv(70, 100)) revert InvalidPledgeAmount();
+        uint256 finalSupply = totalSupply();
+        uint256 maxPledged;
+        unchecked {
+            maxPledged = finalSupply / 10 * 7 + finalSupply % 10 * 7 / 10;
+        }
+        if (supplyPledged > maxPledged) revert InvalidPledgeAmount();
 
         _syncPrice();
         _ratchet();
@@ -771,6 +777,15 @@ contract SeedXProject is SeedXERC20 {
         projectState = ProjectState.Graduating;
         graduationAnnounceTime = block.timestamp;
         emit GraduationAnnounced(msg.sender, block.timestamp, block.timestamp + graduationNotice, volume30d, turnoverRate);
+    }
+
+    function cancelGraduation() external {
+        if (msg.sender != issuer) revert Unauthorized();
+        if (projectState != ProjectState.Graduating) revert InvalidState();
+
+        graduationAnnounceTime = 0;
+        projectState = ProjectState.Trading;
+        emit GraduationCancelled(msg.sender);
     }
 
     function executeGraduation() external {

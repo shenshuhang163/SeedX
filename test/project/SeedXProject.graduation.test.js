@@ -135,6 +135,38 @@ describe("SeedXProject graduation", function () {
     expect(pool.stableAmount).to.equal(migratedCash);
   });
 
+  it("lets only the issuer cancel an announced graduation and resume trading", async function () {
+    const { project, issuer, caller, feePayer } = await deployGraduationFixture();
+
+    await network.provider.send("evm_increaseTime", [180 * DAY + 1]);
+    await network.provider.send("evm_mine");
+    await project.connect(issuer).triggerGraduation();
+
+    await expect(project.connect(caller).cancelGraduation())
+      .to.be.revertedWithCustomError(project, "Unauthorized");
+    expect(await project.projectState()).to.equal(3n);
+
+    await expect(project.connect(issuer).cancelGraduation())
+      .to.emit(project, "GraduationCancelled")
+      .withArgs(issuer.address);
+    expect(await project.projectState()).to.equal(2n);
+    expect(await project.graduationAnnounceTime()).to.equal(0n);
+
+    await expect(project.connect(feePayer).buy(units("1"), 0))
+      .to.emit(project, "Buy");
+    await expect(project.executeGraduation())
+      .to.be.revertedWithCustomError(project, "InvalidState");
+    await expect(project.connect(issuer).triggerGraduation())
+      .to.emit(project, "GraduationAnnounced");
+  });
+
+  it("rejects cancellation outside the Graduating state", async function () {
+    const { project, issuer } = await deployGraduationFixture();
+
+    await expect(project.connect(issuer).cancelGraduation())
+      .to.be.revertedWithCustomError(project, "InvalidState");
+  });
+
   it("atomically rejects adapters that do not consume exact cash or return a valid pool", async function () {
     const { project, usdt, adapter, issuer, feePayer } = await deployGraduationFixture();
     await project.connect(feePayer).buy(units("100"), 0);
