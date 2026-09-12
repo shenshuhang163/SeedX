@@ -140,6 +140,7 @@ type SeedXDeployment struct {
 			GraduationMinTradingDuration uint64 `json:"graduationMinTradingDuration"`
 			GraduationNotice             uint64 `json:"graduationNotice"`
 			GraduationVolumeWindow       uint64 `json:"graduationVolumeWindow"`
+			GraduationTurnoverBps        uint64 `json:"graduationTurnoverThresholdBps"`
 		} `json:"timeConfig"`
 	} `json:"params"`
 	DependencyIntegrity struct {

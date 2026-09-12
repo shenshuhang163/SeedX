@@ -512,6 +512,11 @@
           },
           {
             "internalType": "uint256",
+            "name": "graduationTurnoverThresholdBps",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
             "name": "altTokenPerNode",
             "type": "uint256"
           },

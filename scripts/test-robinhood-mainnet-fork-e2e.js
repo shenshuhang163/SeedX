@@ -708,7 +708,11 @@ async function main() {
     );
     const announced = parseEvent(graduationTrigger.receipt, project, "GraduationAnnounced");
     requireEqual(await project.projectState(), 3n, "Graduating state");
-    requireTrue(announced.args.turnoverRate < 1_000n, "graduation turnover threshold");
+    requireTrue(
+      announced.args.turnoverRate <
+        BigInt(MAINNET_CONFIG.tier.timing.graduationTurnoverThresholdBps),
+      "graduation turnover threshold"
+    );
     await jumpTo(
       evidence,
       "Graduation 7-day notice",

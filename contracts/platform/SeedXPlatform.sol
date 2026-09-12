@@ -48,6 +48,7 @@ contract SeedXPlatform {
         uint256 graduationMinTradingDuration;
         uint256 graduationNotice;
         uint256 graduationVolumeWindow;
+        uint256 graduationTurnoverThresholdBps;
         bytes32 curveParamsHash;
         bytes32 curvePointsHash;
         bool enabled;
@@ -126,6 +127,7 @@ contract SeedXPlatform {
         uint256 graduationMinTradingDuration,
         uint256 graduationNotice,
         uint256 graduationVolumeWindow,
+        uint256 graduationTurnoverThresholdBps,
         bytes32 curveParamsHash,
         bytes32 curvePointsHash,
         bool enabled
@@ -263,6 +265,7 @@ contract SeedXPlatform {
         uint256 graduationMinTradingDuration,
         uint256 graduationNotice,
         uint256 graduationVolumeWindow,
+        uint256 graduationTurnoverThresholdBps,
         bytes32 curveParamsHash,
         bytes32 curvePointsHash,
         bool enabled
@@ -289,6 +292,8 @@ contract SeedXPlatform {
                 graduationMinTradingDuration == 0 ||
                 graduationNotice == 0 ||
                 graduationVolumeWindow == 0 ||
+                graduationTurnoverThresholdBps == 0 ||
+                graduationTurnoverThresholdBps > BPS_DENOMINATOR ||
                 curveParamsHash == bytes32(0) ||
                 curvePointsHash == bytes32(0) ||
                 curveTable.code.length == 0 ||
@@ -329,6 +334,7 @@ contract SeedXPlatform {
             graduationMinTradingDuration: graduationMinTradingDuration,
             graduationNotice: graduationNotice,
             graduationVolumeWindow: graduationVolumeWindow,
+            graduationTurnoverThresholdBps: graduationTurnoverThresholdBps,
             curveParamsHash: curveParamsHash,
             curvePointsHash: curvePointsHash,
             enabled: enabled
@@ -355,6 +361,7 @@ contract SeedXPlatform {
             graduationMinTradingDuration,
             graduationNotice,
             graduationVolumeWindow,
+            graduationTurnoverThresholdBps,
             curveParamsHash,
             curvePointsHash,
             enabled
@@ -507,6 +514,7 @@ contract SeedXPlatform {
             graduationMinTradingDuration: tier.graduationMinTradingDuration,
             graduationNotice: tier.graduationNotice,
             graduationVolumeWindow: tier.graduationVolumeWindow,
+            graduationTurnoverThresholdBps: tier.graduationTurnoverThresholdBps,
             altTokenPerNode: params.altTokenPerNode,
             buyFeeRate: policy.buyFeeRate,
             sellFeeRate: policy.sellFeeRate,

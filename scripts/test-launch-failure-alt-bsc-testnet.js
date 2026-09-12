@@ -309,6 +309,7 @@ async function main() {
       1,
       1,
       1,
+      1_000,
       verified.productionTier.curveParamsHash,
       verified.productionTier.curvePointsHash,
       true,
@@ -472,7 +473,8 @@ async function main() {
       governanceTimelock: 1,
       graduationMinTradingDuration: 1,
       graduationNotice: 1,
-      graduationVolumeWindow: 1
+      graduationVolumeWindow: 1,
+      graduationTurnoverThresholdBps: 1_000
     },
     projectParams: createParams,
     expectedRefund: {

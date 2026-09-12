@@ -277,7 +277,8 @@ async function main() {
     governanceTimelock: 60,
     graduationMinTradingDuration: 10 * 60,
     graduationNotice: 5 * 60,
-    graduationVolumeWindow: 30 * 60
+    graduationVolumeWindow: 30 * 60,
+    graduationTurnoverThresholdBps: 1_000
   };
   const productionCurveDeployment = await deployChunkedProductionCurve(
     owner,
@@ -319,6 +320,7 @@ async function main() {
         timeConfig.graduationMinTradingDuration,
         timeConfig.graduationNotice,
         timeConfig.graduationVolumeWindow,
+        timeConfig.graduationTurnoverThresholdBps,
         paramsHash,
         pointsHash,
         true,

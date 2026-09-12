@@ -599,7 +599,8 @@ async function verifyPlatform(provider, manifest, runtimes, curve, blockTag) {
     "governanceTimelock",
     "graduationMinTradingDuration",
     "graduationNotice",
-    "graduationVolumeWindow"
+    "graduationVolumeWindow",
+    "graduationTurnoverThresholdBps"
   ]) {
     assertBigInt(tier[key], expectedTier[key], `Platform.scaleTier.${key}`);
   }

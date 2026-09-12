@@ -230,7 +230,8 @@ describe("Robinhood mainnet deployment tooling", function () {
       governanceTimelock: 86_400,
       graduationMinTradingDuration: 15_552_000,
       graduationNotice: 604_800,
-      graduationVolumeWindow: 2_592_000
+      graduationVolumeWindow: 2_592_000,
+      graduationTurnoverThresholdBps: 1_000
     });
     expect(MAINNET_CONFIG.tier.economicPolicy).to.deep.equal({
       buyFeeRate: 30_000,
@@ -302,6 +303,7 @@ describe("Robinhood mainnet deployment tooling", function () {
     expect(decoded.governanceTimelock).to.equal(86_400n);
     expect(decoded.graduationMinTradingDuration).to.equal(15_552_000n);
     expect(decoded.graduationNotice).to.equal(604_800n);
+    expect(decoded.graduationTurnoverThresholdBps).to.equal(1_000n);
     expect(decoded.enabled).to.equal(true);
   });
 

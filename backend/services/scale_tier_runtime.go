@@ -170,10 +170,11 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 	graduationMinTradingDuration, ok15 := values[14].(*big.Int)
 	graduationNotice, ok16 := values[15].(*big.Int)
 	graduationVolumeWindow, ok17 := values[16].(*big.Int)
-	curveHash, ok18 := values[17].([32]byte)
-	curvePointsHash, ok19 := values[18].([32]byte)
-	enabled, ok20 := values[19].(bool)
-	if !(okVersion && version > 0 && okCodeHash && curveCodeHash != ([32]byte{}) && ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 && ok8 && ok9 && ok10 && ok11 && ok12 && ok13 && ok14 && ok15 && ok16 && ok17 && ok18 && ok19 && ok20) || !enabled {
+	graduationTurnoverThresholdBps, ok18 := values[17].(*big.Int)
+	curveHash, ok19 := values[18].([32]byte)
+	curvePointsHash, ok20 := values[19].([32]byte)
+	enabled, ok21 := values[20].(bool)
+	if !(okVersion && version > 0 && okCodeHash && curveCodeHash != ([32]byte{}) && ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 && ok8 && ok9 && ok10 && ok11 && ok12 && ok13 && ok14 && ok15 && ok16 && ok17 && ok18 && ok19 && ok20 && ok21) || !enabled {
 		return scaleTierConfig{}, false
 	}
 
@@ -309,6 +310,7 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 		GraduationMinTradingDuration: graduationMinTradingDuration.Uint64(),
 		GraduationNotice:             graduationNotice.Uint64(),
 		GraduationVolumeWindow:       graduationVolumeWindow.Uint64(),
+		GraduationTurnoverBps:        graduationTurnoverThresholdBps.Uint64(),
 		CurveParamsHash:              common.BytesToHash(curveHash[:]).Hex(),
 		CurvePointsHash:              common.BytesToHash(curvePointsHash[:]).Hex(),
 		CurveCodeHash:                strings.ToLower(frozenCodeHash),

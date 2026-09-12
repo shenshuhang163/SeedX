@@ -757,6 +757,7 @@ CREATE TABLE `scale_tier_configs` (
   `graduation_min_trading_duration` bigint unsigned NOT NULL DEFAULT '0',
   `graduation_notice` bigint unsigned NOT NULL DEFAULT '0',
   `graduation_volume_window` bigint unsigned NOT NULL DEFAULT '0',
+  `graduation_turnover_threshold_bps` int unsigned NOT NULL DEFAULT '1000',
   `curve_params_hash` char(66) COLLATE utf8mb4_unicode_ci NOT NULL,
   `curve_points_hash` char(66) COLLATE utf8mb4_unicode_ci NOT NULL,
   `enabled` tinyint(1) NOT NULL DEFAULT '1',
@@ -1006,5 +1007,4 @@ CREATE TABLE `worker_status` (
   UNIQUE KEY `uk_worker_status_name_chain_contract` (`worker_name`,`chain_id`,`contract_address`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 SET FOREIGN_KEY_CHECKS=1;
-
 

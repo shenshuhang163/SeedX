@@ -47,8 +47,7 @@ var (
 var immutableProjectViewMethods = []string{
 	"issuer", "platformPayout", "stableToken", "curveTable", "altToken", "altTokenPerNode", "curveParamsHash",
 	"minSingleBuy", "nodeTarget", "nodeSaleDeadline", "nodeCount", "nodePrice", "nodeTokenUnit", "maxNodesPerAddress",
-	"graduationAdapter", "governanceVotingPeriod", "governanceTimelock", "graduationMinTradingDuration", "graduationNotice", "graduationVolumeWindow",
-	"vestingConfig",
+	"graduationAdapter", "governanceVotingPeriod", "governanceTimelock", "graduationConfig", "vestingConfig",
 }
 
 var dynamicProjectViewMethods = []string{
@@ -257,6 +256,16 @@ func (r *RPCProjectChainReader) readProjectStateAtBlock(projectAddress string, b
 		nodeVestingCliffDuration = valueAsBigInt(values[0]).Uint64()
 		nodeVestingTotalDuration = valueAsBigInt(values[1]).Uint64()
 	}
+	graduationMinTradingDuration := uint64(0)
+	graduationNotice := uint64(0)
+	graduationVolumeWindow := uint64(0)
+	graduationTurnoverThresholdBps := uint64(0)
+	if values := views["graduationConfig"]; len(values) == 4 {
+		graduationMinTradingDuration = valueAsBigInt(values[0]).Uint64()
+		graduationNotice = valueAsBigInt(values[1]).Uint64()
+		graduationVolumeWindow = valueAsBigInt(values[2]).Uint64()
+		graduationTurnoverThresholdBps = valueAsBigInt(values[3]).Uint64()
+	}
 	result := &models.OnChainProjectState{
 		ProjectAddress: projectAddress, ChainID: r.chainID, BlockNumber: blockNumber,
 		Issuer: strings.ToLower(addressValue("issuer").Hex()), PlatformPayout: strings.ToLower(addressValue("platformPayout").Hex()),
@@ -286,9 +295,11 @@ func (r *RPCProjectChainReader) readProjectStateAtBlock(projectAddress string, b
 		GraduationHookOrLock:      strings.ToLower(addressValue("graduationHookOrLock").Hex()),
 		VotingPeriodDuration:      bigValue("governanceVotingPeriod").Uint64(),
 		TimelockDelayDuration:     bigValue("governanceTimelock").Uint64(),
-		GraduationTradingDuration: bigValue("graduationMinTradingDuration").Uint64(),
-		GraduationAnnounceDelay:   bigValue("graduationNotice").Uint64(), GraduationVolumeWindow: bigValue("graduationVolumeWindow").Uint64(),
-		FeeFloorBps: strconv.FormatUint(feeFloorBps, 10), FeeNodeBps: strconv.FormatUint(feeNodeBps, 10),
+		GraduationTradingDuration: graduationMinTradingDuration,
+		GraduationAnnounceDelay:   graduationNotice,
+		GraduationVolumeWindow:    graduationVolumeWindow,
+		GraduationTurnoverBps:     graduationTurnoverThresholdBps,
+		FeeFloorBps:               strconv.FormatUint(feeFloorBps, 10), FeeNodeBps: strconv.FormatUint(feeNodeBps, 10),
 		FeeIssuerBps: strconv.FormatUint(feeIssuerBps, 10), FeePlatformBps: strconv.FormatUint(feePlatformBps, 10),
 		TaxFloorBps: strconv.FormatUint(taxFloorBps, 10), TaxNodeBps: strconv.FormatUint(taxNodeBps, 10),
 		TaxIssuerBps: strconv.FormatUint(taxIssuerBps, 10), TaxPlatformBps: strconv.FormatUint(taxPlatformBps, 10),

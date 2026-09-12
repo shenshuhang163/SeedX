@@ -71,7 +71,8 @@
                                       "governanceTimelock":  60,
                                       "graduationMinTradingDuration":  315360000,
                                       "graduationNotice":  604800,
-                                      "graduationVolumeWindow":  2592000
+                                      "graduationVolumeWindow":  2592000,
+                                      "graduationTurnoverThresholdBps":  1000
                                   },
                    "graduationVenue":  1,
                    "poolFee":  3000,

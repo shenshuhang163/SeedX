@@ -155,6 +155,7 @@ async function deployPlatformFixture(overrides = {}) {
     180 * DAY,
     7 * DAY,
     30 * DAY,
+    1_000,
     curveParamsHash,
     curvePointsHash,
     true
@@ -298,9 +299,11 @@ describe("SeedXPlatform", function () {
     expect(tier.nodeVestingTotalDuration).to.equal(365 * DAY);
     expect(await project.governanceVotingPeriod()).to.equal(7 * DAY);
     expect(await project.governanceTimelock()).to.equal(DAY);
-    expect(await project.graduationMinTradingDuration()).to.equal(180 * DAY);
-    expect(await project.graduationNotice()).to.equal(7 * DAY);
-    expect(await project.graduationVolumeWindow()).to.equal(30 * DAY);
+    const graduationConfig = await project.graduationConfig();
+    expect(graduationConfig.minTradingDuration).to.equal(180 * DAY);
+    expect(graduationConfig.notice).to.equal(7 * DAY);
+    expect(graduationConfig.volumeWindow).to.equal(30 * DAY);
+    expect(graduationConfig.turnoverThresholdBps).to.equal(1_000n);
     expect(await project.curveParamsHash()).to.equal(curveParamsHash);
     expect(await project.buyFeeRate()).to.equal(30_000n);
     expect(await project.sellFeeRate()).to.equal(50_000n);
@@ -422,6 +425,7 @@ describe("SeedXPlatform", function () {
       180 * DAY,
       7 * DAY,
       30 * DAY,
+      1_000,
       curveParamsHash,
       await curve.pointsHash(),
       true
@@ -509,6 +513,7 @@ describe("SeedXPlatform", function () {
       0,
       0,
       0,
+      0,
       ethers.ZeroHash,
       ethers.ZeroHash,
       false
@@ -550,6 +555,56 @@ describe("SeedXPlatform", function () {
 
     await expect(platform.connect(issuer).createProject(projectParams({ scaleTier })))
       .to.be.revertedWithCustomError(platform, "ScaleTierChanged");
+  });
+
+  it("freezes the current graduation timing and turnover policy into each new project", async function () {
+    const { platform, platformAdmin, issuer, scaleTier } = await deployPlatformFixture();
+
+    await platform.connect(issuer).createProject(projectParams({ scaleTier }));
+    const firstAddress = await platform.projectBySymbol(ethers.keccak256(ethers.toUtf8Bytes("SDX")));
+    const firstProject = await ethers.getContractAt("SeedXProject", firstAddress);
+
+    const tier = await platform.scaleTiers(scaleTier);
+    await platform.connect(platformAdmin).setScaleTier(
+      scaleTier,
+      tier.curveTable,
+      tier.graduationAdapter,
+      tier.fOpen,
+      tier.minNodeCount,
+      tier.defaultNodeCount,
+      tier.maxNodeCount,
+      tier.minNodePrice,
+      tier.defaultNodePrice,
+      tier.maxNodePrice,
+      tier.nodeSaleDuration,
+      tier.nodeVestingCliffDuration,
+      tier.nodeVestingTotalDuration,
+      tier.governanceVotingPeriod,
+      tier.governanceTimelock,
+      120 * DAY,
+      tier.graduationNotice,
+      21 * DAY,
+      1_500,
+      tier.curveParamsHash,
+      tier.curvePointsHash,
+      true
+    );
+
+    await platform.connect(issuer).createProject(projectParams({
+      tokenName: "SeedX Demo Two",
+      tokenSymbol: "SDY",
+      scaleTier,
+      expectedTierVersion: 2
+    }));
+    const secondAddress = await platform.projectBySymbol(ethers.keccak256(ethers.toUtf8Bytes("SDY")));
+    const secondProject = await ethers.getContractAt("SeedXProject", secondAddress);
+
+    expect(await firstProject.graduationConfig()).to.deep.equal([
+      180n * BigInt(DAY), 7n * BigInt(DAY), 30n * BigInt(DAY), 1_000n
+    ]);
+    expect(await secondProject.graduationConfig()).to.deep.equal([
+      120n * BigInt(DAY), 7n * BigInt(DAY), 21n * BigInt(DAY), 1_500n
+    ]);
   });
 
   it("snapshots updated tier economics into new projects without changing existing projects", async function () {
@@ -880,6 +935,7 @@ describe("SeedXPlatform", function () {
       180 * DAY,
       7 * DAY,
       30 * DAY,
+      1_000,
       curveParamsHash,
       curvePointsHash,
       true
@@ -904,6 +960,7 @@ describe("SeedXPlatform", function () {
       180 * DAY,
       7 * DAY,
       30 * DAY,
+      1_000,
       curveParamsHash,
       curvePointsHash,
       true
@@ -957,6 +1014,7 @@ describe("SeedXPlatform", function () {
       180 * DAY,
       7 * DAY,
       30 * DAY,
+      1_000,
       curveParamsHash,
       curvePointsHash,
       true
@@ -985,6 +1043,7 @@ describe("SeedXPlatform", function () {
       180 * DAY,
       7 * DAY,
       30 * DAY,
+      1_000,
       curveParamsHash,
       ethers.id("wrong-points"),
       true

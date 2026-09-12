@@ -2335,7 +2335,8 @@ async function main() {
     governanceTimelock: 60,
     graduationMinTradingDuration: 1,
     graduationNotice: 1,
-    graduationVolumeWindow: 30
+    graduationVolumeWindow: 30,
+    graduationTurnoverThresholdBps: 1_000
   };
   const configureTier = await waitFor(
     "Configure Sepolia V2 production scale tier",
@@ -2360,6 +2361,7 @@ async function main() {
         timeConfig.graduationMinTradingDuration,
         timeConfig.graduationNotice,
         timeConfig.graduationVolumeWindow,
+        timeConfig.graduationTurnoverThresholdBps,
         curveParamsHash,
         curvePointsHash,
         true

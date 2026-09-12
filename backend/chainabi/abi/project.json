@@ -558,6 +558,19 @@
     "inputs": [
       {
         "indexed": true,
+        "internalType": "address",
+        "name": "caller",
+        "type": "address"
+      }
+    ],
+    "name": "GraduationCancelled",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
         "internalType": "bytes32",
         "name": "poolId",
         "type": "bytes32"
@@ -1348,6 +1361,13 @@
   },
   {
     "inputs": [],
+    "name": "cancelGraduation",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "claimAltToken",
     "outputs": [],
     "stateMutability": "nonpayable",
@@ -1737,51 +1757,40 @@
   },
   {
     "inputs": [],
+    "name": "graduationConfig",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "minTradingDuration",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "notice",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "volumeWindow",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "turnoverThresholdBps",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "graduationHookOrLock",
     "outputs": [
       {
         "internalType": "address",
         "name": "",
         "type": "address"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "graduationMinTradingDuration",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "graduationNotice",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "graduationVolumeWindow",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "",
-        "type": "uint256"
       }
     ],
     "stateMutability": "view",
@@ -1889,6 +1898,11 @@
           {
             "internalType": "uint256",
             "name": "graduationVolumeWindow",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "graduationTurnoverThresholdBps",
             "type": "uint256"
           },
           {

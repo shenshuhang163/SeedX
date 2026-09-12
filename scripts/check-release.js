@@ -322,6 +322,7 @@ function main() {
     ["graduationMinTradingDuration", "uint256"],
     ["graduationNotice", "uint256"],
     ["graduationVolumeWindow", "uint256"],
+    ["graduationTurnoverThresholdBps", "uint256"],
     ["curveParamsHash", "bytes32"],
     ["curvePointsHash", "bytes32"],
     ["enabled", "bool"]

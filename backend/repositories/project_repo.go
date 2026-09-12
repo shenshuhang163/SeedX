@@ -1527,7 +1527,7 @@ func (r *ProjectRepository) getScaleTierSnapshot(scaleTier string) models.ScaleT
 		       min_node_count, default_node_count, max_node_count,
 		       min_node_price, default_node_price, max_node_price, node_sale_duration,
 		       node_vesting_cliff_duration, node_vesting_total_duration,
-		       governance_voting_period, governance_timelock, graduation_min_trading_duration, graduation_notice, graduation_volume_window,
+		       governance_voting_period, governance_timelock, graduation_min_trading_duration, graduation_notice, graduation_volume_window, graduation_turnover_threshold_bps,
 		       curve_params_hash, curve_points_hash, curve_code_hash, curve_runtime_code_hash,
 		       curve_factory_created, curve_registered, curve_production_table, dependency_integrity_verified, integrity_snapshot_block, enabled
 		FROM scale_tier_configs
@@ -1555,6 +1555,7 @@ func (r *ProjectRepository) getScaleTierSnapshot(scaleTier string) models.ScaleT
 		&snapshot.GraduationMinTradingDuration,
 		&snapshot.GraduationNotice,
 		&snapshot.GraduationVolumeWindow,
+		&snapshot.GraduationTurnoverBps,
 		&snapshot.CurveParamsHash,
 		&snapshot.CurvePointsHash,
 		&snapshot.CurveCodeHash,

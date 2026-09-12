@@ -172,6 +172,7 @@ func matchesCanonicalMainnetDeployment(deployment *models.SeedXDeployment) bool 
 		deployment.Params.TimeConfig.GraduationMinTradingDuration == 15_552_000 &&
 		deployment.Params.TimeConfig.GraduationNotice == 604_800 &&
 		deployment.Params.TimeConfig.GraduationVolumeWindow == 2_592_000 &&
+		deployment.Params.TimeConfig.GraduationTurnoverBps == 1_000 &&
 		len(deployment.Projects) == 0 && deployment.LatestProject == "" &&
 		deployment.Params.CurveModel == "seedx-derived-endpoint-normalized-tanh-v2" && deployment.Params.CurvePointCount == 513 &&
 		deployment.Params.CurveProductionTable && deployment.Params.CurveShoulderIntervals == 510 &&
@@ -216,7 +217,8 @@ func scaleTierSnapshot(tier scaleTierConfig) models.ScaleTierSnapshot {
 		NodeVestingCliffDuration: tier.NodeVestingCliffDuration, NodeVestingTotalDuration: tier.NodeVestingTotalDuration,
 		GovernanceVotingPeriod: tier.GovernanceVotingPeriod, GovernanceTimelock: tier.GovernanceTimelock,
 		GraduationMinTradingDuration: tier.GraduationMinTradingDuration, GraduationNotice: tier.GraduationNotice,
-		GraduationVolumeWindow: tier.GraduationVolumeWindow, CurveParamsHash: tier.CurveParamsHash, CurvePointsHash: tier.CurvePointsHash, Enabled: tier.Enabled,
+		GraduationVolumeWindow: tier.GraduationVolumeWindow, GraduationTurnoverBps: tier.GraduationTurnoverBps,
+		CurveParamsHash: tier.CurveParamsHash, CurvePointsHash: tier.CurvePointsHash, Enabled: tier.Enabled,
 		CurveCodeHash: tier.CurveCodeHash, CurveRuntimeCodeHash: tier.CurveRuntimeCodeHash, CurveFactoryCreated: tier.CurveFactoryCreated,
 		CurveRegistered: tier.CurveRegistered, CurveProductionTable: tier.CurveProductionTable, DependencyIntegrityVerified: tier.DependencyIntegrityVerified,
 		CurveFinalized: tier.CurveFinalized, CurveModel: tier.CurveModel, CurvePointCount: tier.CurvePointCount,

@@ -379,6 +379,12 @@
       },
       {
         "indexed": false,
+        "internalType": "uint256",
+        "name": "graduationTurnoverThresholdBps",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
         "internalType": "bytes32",
         "name": "curveParamsHash",
         "type": "bytes32"
@@ -1044,6 +1050,11 @@
         "type": "uint256"
       },
       {
+        "internalType": "uint256",
+        "name": "graduationTurnoverThresholdBps",
+        "type": "uint256"
+      },
+      {
         "internalType": "bytes32",
         "name": "curveParamsHash",
         "type": "bytes32"
@@ -1152,6 +1163,11 @@
       {
         "internalType": "uint256",
         "name": "graduationVolumeWindow",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "graduationTurnoverThresholdBps",
         "type": "uint256"
       },
       {

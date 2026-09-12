@@ -168,6 +168,7 @@ async function deployRewardFixture(options = {}) {
     graduationMinTradingDuration: 1,
     graduationNotice: 1,
     graduationVolumeWindow: 30,
+    graduationTurnoverThresholdBps: 1_000,
     altTokenPerNode: 0,
     buyFeeRate: 20_000,
     sellFeeRate: 20_000,

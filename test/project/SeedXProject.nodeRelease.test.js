@@ -59,6 +59,7 @@ async function deployNodeFixture(configOverrides = {}, subscriptionWalletCount =
     graduationMinTradingDuration: 180 * DAY,
     graduationNotice: 7 * DAY,
     graduationVolumeWindow: 30 * DAY,
+    graduationTurnoverThresholdBps: 1_000,
     altTokenPerNode: units("10"),
     buyFeeRate: 20_000,
     sellFeeRate: 20_000,

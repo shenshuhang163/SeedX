@@ -122,6 +122,7 @@ async function deployAccountingFixture(configOverrides = {}) {
     graduationMinTradingDuration: 180 * DAY,
     graduationNotice: 7 * DAY,
     graduationVolumeWindow: 30 * DAY,
+    graduationTurnoverThresholdBps: 1_000,
     altTokenPerNode: 0,
     buyFeeRate: 20_000,
     sellFeeRate: 20_000,

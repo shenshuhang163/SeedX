@@ -99,6 +99,7 @@ type ScaleTierSnapshot struct {
 	GraduationMinTradingDuration uint64 `json:"graduationMinTradingDuration"`
 	GraduationNotice             uint64 `json:"graduationNotice"`
 	GraduationVolumeWindow       uint64 `json:"graduationVolumeWindow"`
+	GraduationTurnoverBps        uint64 `json:"graduationTurnoverThresholdBps"`
 	CurveParamsHash              string `json:"curveParamsHash"`
 	CurvePointsHash              string `json:"curvePointsHash"`
 	CurveCodeHash                string `json:"curveCodeHash"`
@@ -831,6 +832,7 @@ type OnChainProjectState struct {
 	GraduationTradingDuration  uint64 `json:"graduationTradingDuration"`
 	GraduationAnnounceDelay    uint64 `json:"graduationAnnounceDelay"`
 	GraduationVolumeWindow     uint64 `json:"graduationVolumeWindow"`
+	GraduationTurnoverBps      uint64 `json:"graduationTurnoverThresholdBps"`
 	VotingPeriodDuration       uint64 `json:"votingPeriodDuration"`
 	TimelockDelayDuration      uint64 `json:"timelockDelayDuration"`
 	FeeFloorBps                string `json:"feeFloorBps"`

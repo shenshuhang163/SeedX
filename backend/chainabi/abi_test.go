@@ -72,13 +72,13 @@ func TestSeedX20260822ABIShape(t *testing.T) {
 	if !ok {
 		t.Fatal("scaleTiers getter missing")
 	}
-	if len(scaleTiers.Outputs) != 20 {
-		t.Fatalf("scaleTiers outputs=%d want=20", len(scaleTiers.Outputs))
+	if len(scaleTiers.Outputs) != 21 {
+		t.Fatalf("scaleTiers outputs=%d want=21", len(scaleTiers.Outputs))
 	}
 	if scaleTiers.Outputs[9].Name != "nodeSaleDuration" {
 		t.Fatalf("scaleTiers nodeSaleDuration is out of order")
 	}
-	if scaleTiers.Outputs[10].Name != "nodeVestingCliffDuration" || scaleTiers.Outputs[11].Name != "nodeVestingTotalDuration" || scaleTiers.Outputs[18].Name != "curvePointsHash" {
+	if scaleTiers.Outputs[10].Name != "nodeVestingCliffDuration" || scaleTiers.Outputs[11].Name != "nodeVestingTotalDuration" || scaleTiers.Outputs[17].Name != "graduationTurnoverThresholdBps" || scaleTiers.Outputs[19].Name != "curvePointsHash" {
 		t.Fatalf("scaleTiers vesting/integrity fields are out of order")
 	}
 
@@ -111,6 +111,10 @@ func TestSeedX20260822ABIShape(t *testing.T) {
 	}
 	if outputs := project.Methods["vestingConfig"].Outputs; len(outputs) != 2 {
 		t.Fatal("vestingConfig getter missing")
+	}
+	graduationConfig, ok := project.Methods["graduationConfig"]
+	if !ok || len(graduationConfig.Outputs) != 4 || graduationConfig.Outputs[3].Name != "turnoverThresholdBps" {
+		t.Fatal("graduationConfig aggregate getter missing")
 	}
 	for _, removed := range []string{"maxSingleBuy", "maxSingleTradeBps", "maxNodePurchaseBps", "tradeAndVestingConfig"} {
 		if _, ok := project.Methods[removed]; ok {

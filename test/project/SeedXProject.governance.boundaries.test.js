@@ -53,6 +53,7 @@ async function deployGovernanceFixture() {
     graduationMinTradingDuration: GRADUATION_DELAY,
     graduationNotice: GRADUATION_DELAY,
     graduationVolumeWindow: 30,
+    graduationTurnoverThresholdBps: 1_000,
     altTokenPerNode: 0,
     buyFeeRate: 20_000,
     sellFeeRate: 20_000,

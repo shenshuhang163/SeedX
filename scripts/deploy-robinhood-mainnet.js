@@ -1717,6 +1717,7 @@ function tierCalldata(platform, curveAddress, adapterAddress, curve) {
       timing.graduationMinTradingDuration,
       timing.graduationNotice,
       timing.graduationVolumeWindow,
+      timing.graduationTurnoverThresholdBps,
       curve.paramsHash,
       curve.pointsHash,
       true
@@ -1891,6 +1892,8 @@ async function verifyFinalState({ plan, curve, dependencySnapshot, sourceBundleH
     tier.graduationNotice !== BigInt(MAINNET_CONFIG.tier.timing.graduationNotice) ||
     tier.graduationVolumeWindow !==
       BigInt(MAINNET_CONFIG.tier.timing.graduationVolumeWindow) ||
+    tier.graduationTurnoverThresholdBps !==
+      BigInt(MAINNET_CONFIG.tier.timing.graduationTurnoverThresholdBps) ||
     tier.curveParamsHash !== curve.paramsHash ||
     tier.curvePointsHash !== curve.pointsHash ||
     economic.buyFeeRate !== BigInt(MAINNET_CONFIG.tier.economicPolicy.buyFeeRate) ||

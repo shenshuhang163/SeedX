@@ -33,6 +33,7 @@ library SeedXProjectRules {
         uint256 graduationMinTradingDuration;
         uint256 graduationNotice;
         uint256 graduationVolumeWindow;
+        uint256 graduationTurnoverThresholdBps;
         uint256 altTokenPerNode;
         uint256 buyFeeRate;
         uint256 sellFeeRate;
@@ -88,6 +89,8 @@ library SeedXProjectRules {
                 || config.governanceVotingPeriod == 0 || config.governanceTimelock == 0
                 || config.graduationMinTradingDuration == 0 || config.graduationNotice == 0
                 || config.graduationVolumeWindow == 0
+                || config.graduationTurnoverThresholdBps == 0
+                || config.graduationTurnoverThresholdBps > BPS_DENOMINATOR
                 || config.buyFeeRate < 100
                 || config.buyFeeRate > 50_000 || config.buyFeeRate % 100 != 0 || config.sellFeeRate < 100
                 || config.sellFeeRate > 50_000 || config.sellFeeRate % 100 != 0

@@ -108,7 +108,8 @@
       "governanceTimelock": 60,
       "graduationMinTradingDuration": 600,
       "graduationNotice": 300,
-      "graduationVolumeWindow": 1800
+      "graduationVolumeWindow": 1800,
+      "graduationTurnoverThresholdBps": 1000
     },
     "infinityPoolFee": 2500,
     "infinityTickSpacing": 50,

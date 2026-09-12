@@ -39,6 +39,7 @@ export interface PublicConfigScaleTier {
   graduationMinTradingDuration: number;
   graduationNotice: number;
   graduationVolumeWindow?: number;
+  graduationTurnoverThresholdBps?: number;
   curveParamsHash: string;
   curvePointsHash?: string;
   curveCodeHash?: string;
@@ -178,6 +179,7 @@ export interface ScaleTierSnapshot {
   graduationMinTradingDuration?: number;
   graduationNotice?: number;
   graduationVolumeWindow?: number;
+  graduationTurnoverThresholdBps?: number;
   curveParamsHash?: string;
   curvePointsHash?: string;
   curveCodeHash?: string;
@@ -379,6 +381,7 @@ export interface OnChainProjectState {
   graduationTradingDuration?: number;
   graduationAnnounceDelay?: number;
   graduationVolumeWindow?: number;
+  graduationTurnoverThresholdBps?: number;
   votingPeriodDuration?: number;
   timelockDelayDuration?: number;
   nodeVotingEpoch?: number;

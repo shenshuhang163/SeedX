@@ -156,7 +156,8 @@ const MAINNET_CONFIG = Object.freeze({
       governanceTimelock: 24 * 60 * 60,
       graduationMinTradingDuration: 180 * 24 * 60 * 60,
       graduationNotice: 7 * 24 * 60 * 60,
-      graduationVolumeWindow: 30 * 24 * 60 * 60
+      graduationVolumeWindow: 30 * 24 * 60 * 60,
+      graduationTurnoverThresholdBps: 1_000
     }),
     economicPolicy: Object.freeze({
       buyFeeRate: 30_000,
@@ -203,7 +204,7 @@ const STABLE_INTERFACE = new ethers.Interface([
   "function balanceOf(address account) view returns (uint256)"
 ]);
 const PLATFORM_INTERFACE = new ethers.Interface([
-  "function setScaleTier(bytes32 scaleTier,address curveTable,address graduationAdapter,uint256 fOpen,uint256 minNodeCount,uint256 defaultNodeCount,uint256 maxNodeCount,uint256 minNodePrice,uint256 defaultNodePrice,uint256 maxNodePrice,uint256 nodeSaleDuration,uint256 nodeVestingCliffDuration,uint256 nodeVestingTotalDuration,uint256 governanceVotingPeriod,uint256 governanceTimelock,uint256 graduationMinTradingDuration,uint256 graduationNotice,uint256 graduationVolumeWindow,bytes32 curveParamsHash,bytes32 curvePointsHash,bool enabled)",
+  "function setScaleTier(bytes32 scaleTier,address curveTable,address graduationAdapter,uint256 fOpen,uint256 minNodeCount,uint256 defaultNodeCount,uint256 maxNodeCount,uint256 minNodePrice,uint256 defaultNodePrice,uint256 maxNodePrice,uint256 nodeSaleDuration,uint256 nodeVestingCliffDuration,uint256 nodeVestingTotalDuration,uint256 governanceVotingPeriod,uint256 governanceTimelock,uint256 graduationMinTradingDuration,uint256 graduationNotice,uint256 graduationVolumeWindow,uint256 graduationTurnoverThresholdBps,bytes32 curveParamsHash,bytes32 curvePointsHash,bool enabled)",
   "function setTierEconomicPolicy(bytes32 scaleTier,uint256 buyFeeRate,uint256 sellFeeRate,uint256 profitTaxRate)",
   "function setTierDistributionPolicy(bytes32 scaleTier,uint16 floorBps,uint16 nodeBps,uint16 issuerBps,uint16 platformBps)"
 ]);
@@ -506,6 +507,7 @@ function expectedMultisigCalls(manifest) {
         timing.graduationMinTradingDuration,
         timing.graduationNotice,
         timing.graduationVolumeWindow,
+        timing.graduationTurnoverThresholdBps,
         curve.paramsHash,
         curve.pointsHash,
         true

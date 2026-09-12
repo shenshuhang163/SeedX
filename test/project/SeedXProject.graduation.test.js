@@ -49,6 +49,7 @@ async function deployGraduationFixture(
     graduationMinTradingDuration: 180 * DAY,
     graduationNotice: 7 * DAY,
     graduationVolumeWindow: 30 * DAY,
+    graduationTurnoverThresholdBps: 1_000,
     altTokenPerNode: 0,
     buyFeeRate: 20_000,
     sellFeeRate: 20_000,
@@ -328,6 +329,22 @@ describe("SeedXProject graduation", function () {
     expect(await accrueVolume(3326)).to.equal(1_000n);
     await expect(project.triggerGraduation()).to.be.revertedWithCustomError(project, "GraduationNotReady");
     expect(await project.projectState()).to.equal(2n);
+  });
+
+  it("uses the turnover threshold configured before project creation", async function () {
+    this.timeout(process.env.SOLIDITY_COVERAGE ? 180_000 : 40_000);
+    const flatPrices = [units("0.001"), units("0.001"), units("0.001"), units("0.001")];
+    const { project, feePayer: buyer } = await deployGraduationFixture(
+      { graduationMinTradingDuration: 1, graduationTurnoverThresholdBps: 1_001 },
+      flatPrices
+    );
+    for (let i = 0; i < 11; i++) {
+      await project.connect(buyer).buy(units("100"), 0);
+    }
+    await project.connect(buyer).buy(units("2226"), 0);
+    const totalValue = await project.totalSupply() * await project.currentPrice() / units("1");
+    expect(await project.volume30d() * 10_000n / totalValue).to.equal(1_000n);
+    await expect(project.triggerGraduation()).to.emit(project, "GraduationAnnounced");
   });
 
   it("collects and distributes post-graduation stable fees", async function () {

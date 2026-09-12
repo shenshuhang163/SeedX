@@ -1782,6 +1782,7 @@ type scaleTierConfig struct {
 	GraduationMinTradingDuration uint64
 	GraduationNotice             uint64
 	GraduationVolumeWindow       uint64
+	GraduationTurnoverBps        uint64
 	CurveParamsHash              string
 	CurvePointsHash              string
 	CurveCodeHash                string

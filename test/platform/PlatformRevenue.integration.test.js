@@ -42,6 +42,7 @@ describe("PlatformMultisig platform revenue integration", function () {
       graduationMinTradingDuration: 180 * DAY,
       graduationNotice: 7 * DAY,
       graduationVolumeWindow: 30 * DAY,
+      graduationTurnoverThresholdBps: 1_000,
       altTokenPerNode: 0,
       buyFeeRate: 30_000,
       sellFeeRate: 50_000,

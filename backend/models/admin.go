@@ -244,6 +244,7 @@ type ScaleTierTxParamsRequest struct {
 	GraduationMinTradingDuration uint64 `json:"graduationMinTradingDuration"`
 	GraduationNotice             uint64 `json:"graduationNotice"`
 	GraduationVolumeWindow       uint64 `json:"graduationVolumeWindow"`
+	GraduationTurnoverBps        uint64 `json:"graduationTurnoverThresholdBps"`
 	CurveParamsHash              string `json:"curveParamsHash"`
 	CurvePointsHash              string `json:"curvePointsHash"`
 	Enabled                      bool   `json:"enabled"`

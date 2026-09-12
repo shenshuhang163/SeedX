@@ -110,9 +110,10 @@ contract SeedXProject is SeedXERC20 {
     uint256 public graduationAnnounceTime;
     uint256 public governanceVotingPeriod;
     uint256 public governanceTimelock;
-    uint256 public graduationMinTradingDuration;
-    uint256 public graduationNotice;
-    uint256 public graduationVolumeWindow;
+    uint256 private graduationMinTradingDuration;
+    uint256 private graduationNotice;
+    uint256 private graduationVolumeWindow;
+    uint256 private graduationTurnoverThresholdBps;
     bytes32 public graduatedPoolId;
     address public graduationHookOrLock;
     uint16 private lpFeeNodeBps;
@@ -247,6 +248,7 @@ contract SeedXProject is SeedXERC20 {
         graduationMinTradingDuration = config.graduationMinTradingDuration;
         graduationNotice = config.graduationNotice;
         graduationVolumeWindow = config.graduationVolumeWindow;
+        graduationTurnoverThresholdBps = config.graduationTurnoverThresholdBps;
         altTokenPerNode = config.altTokenPerNode;
         buyFeeRate = config.buyFeeRate;
         sellFeeRate = config.sellFeeRate;
@@ -558,6 +560,24 @@ contract SeedXProject is SeedXERC20 {
         return (_nodeVestingCliffDuration, _nodeVestingTotalDuration);
     }
 
+    function graduationConfig()
+        external
+        view
+        returns (
+            uint256 minTradingDuration,
+            uint256 notice,
+            uint256 volumeWindow,
+            uint256 turnoverThresholdBps
+        )
+    {
+        return (
+            graduationMinTradingDuration,
+            graduationNotice,
+            graduationVolumeWindow,
+            graduationTurnoverThresholdBps
+        );
+    }
+
     function taxPolicy()
         external
         view
@@ -770,7 +790,7 @@ contract SeedXProject is SeedXERC20 {
             graduationVolumeWindow, _volumeBucketIds, _volumeBuckets
         );
         uint256 turnoverRate = totalValue == 0 ? 0 : volume30d * BPS_DENOMINATOR / totalValue;
-        if (turnoverRate >= 1_000) revert GraduationNotReady();
+        if (turnoverRate >= graduationTurnoverThresholdBps) revert GraduationNotReady();
 
         (lpFeeNodeBps, lpFeeCreatorBps, lpFeePlatformBps) =
             SeedXProjectRules.deriveLpFeeSplit(feeNodeBps, feeIssuerBps, feePlatformBps);

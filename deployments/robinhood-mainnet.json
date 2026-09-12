@@ -124,7 +124,8 @@
       "governanceTimelock": 86400,
       "graduationMinTradingDuration": 15552000,
       "graduationNotice": 604800,
-      "graduationVolumeWindow": 2592000
+      "graduationVolumeWindow": 2592000,
+      "graduationTurnoverThresholdBps": 1000
     }
   },
   "dependencyIntegrity": {

@@ -66,6 +66,7 @@ async function main() {
   const projectStableBefore = await stable.balanceOf(projectAddress);
 
   const block = await provider.getBlock("latest");
+  const graduationConfig = await project.graduationConfig();
   const [
     state,
     tradingStartedAt,
@@ -78,8 +79,8 @@ async function main() {
   ] = await Promise.all([
     project.projectState(),
     project.tradingStartedAt(),
-    project.graduationMinTradingDuration(),
-    project.graduationNotice(),
+    graduationConfig.minTradingDuration,
+    graduationConfig.notice,
     project.graduationAnnounceTime(),
     project.graduationAdapter(),
     project.reserveCash(),

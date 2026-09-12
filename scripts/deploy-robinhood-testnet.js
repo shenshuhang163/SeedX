@@ -372,7 +372,8 @@ async function main() {
     governanceTimelock: 60,
     graduationMinTradingDuration: 10 * 365 * 24 * 60 * 60,
     graduationNotice: 7 * 24 * 60 * 60,
-    graduationVolumeWindow: 30 * 24 * 60 * 60
+    graduationVolumeWindow: 30 * 24 * 60 * 60,
+    graduationTurnoverThresholdBps: 1_000
   };
   const configureTier = await waitFor(
     "Configure Robinhood testnet scale tier",
@@ -395,6 +396,7 @@ async function main() {
       timeConfig.graduationMinTradingDuration,
       timeConfig.graduationNotice,
       timeConfig.graduationVolumeWindow,
+      timeConfig.graduationTurnoverThresholdBps,
       curveParamsHash,
       curvePointsHash,
       true

@@ -2443,14 +2443,14 @@ func (r *IndexerRepository) upsertScaleTierFromEvent(event models.IndexedChainEv
 			min_node_price, default_node_price, max_node_price, node_sale_duration,
 			node_vesting_cliff_duration, node_vesting_total_duration,
 			governance_voting_period, governance_timelock, graduation_min_trading_duration,
-			graduation_notice, graduation_volume_window, curve_params_hash, curve_points_hash,
+			graduation_notice, graduation_volume_window, graduation_turnover_threshold_bps, curve_params_hash, curve_points_hash,
 			curve_code_hash, curve_runtime_code_hash, curve_factory_created, curve_registered, curve_production_table,
 			dependency_integrity_verified, integrity_snapshot_block, enabled,
 			version, effective_block, tx_hash, log_index, effective_at, created_by
 		) VALUES (
 			?, ?, ?, ?, ?,
 			?, ?, ?, ?, ?, ?, ?, ?, ?,
-			?, ?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?, ?,
 			'chain-indexer'
@@ -2463,6 +2463,7 @@ func (r *IndexerRepository) upsertScaleTierFromEvent(event models.IndexedChainEv
 			node_vesting_cliff_duration = VALUES(node_vesting_cliff_duration), node_vesting_total_duration = VALUES(node_vesting_total_duration),
 			governance_voting_period = VALUES(governance_voting_period), governance_timelock = VALUES(governance_timelock),
 			graduation_min_trading_duration = VALUES(graduation_min_trading_duration), graduation_notice = VALUES(graduation_notice), graduation_volume_window = VALUES(graduation_volume_window),
+			graduation_turnover_threshold_bps = VALUES(graduation_turnover_threshold_bps),
 			curve_params_hash = VALUES(curve_params_hash), curve_points_hash = VALUES(curve_points_hash),
 			curve_code_hash = VALUES(curve_code_hash), curve_runtime_code_hash = VALUES(curve_runtime_code_hash),
 			curve_factory_created = VALUES(curve_factory_created), curve_registered = VALUES(curve_registered), curve_production_table = VALUES(curve_production_table),
@@ -2475,7 +2476,7 @@ func (r *IndexerRepository) upsertScaleTierFromEvent(event models.IndexedChainEv
 		stringFromPayload(event.RawJSON, "nodeSaleDuration"),
 		stringFromPayload(event.RawJSON, "nodeVestingCliffDuration"), stringFromPayload(event.RawJSON, "nodeVestingTotalDuration"),
 		stringFromPayload(event.RawJSON, "governanceVotingPeriod"), stringFromPayload(event.RawJSON, "governanceTimelock"), stringFromPayload(event.RawJSON, "graduationMinTradingDuration"),
-		stringFromPayload(event.RawJSON, "graduationNotice"), stringFromPayload(event.RawJSON, "graduationVolumeWindow"), strings.ToLower(stringFromPayload(event.RawJSON, "curveParamsHash")), strings.ToLower(stringFromPayload(event.RawJSON, "curvePointsHash")),
+		stringFromPayload(event.RawJSON, "graduationNotice"), stringFromPayload(event.RawJSON, "graduationVolumeWindow"), stringFromPayload(event.RawJSON, "graduationTurnoverThresholdBps"), strings.ToLower(stringFromPayload(event.RawJSON, "curveParamsHash")), strings.ToLower(stringFromPayload(event.RawJSON, "curvePointsHash")),
 		strings.ToLower(stringFromPayload(event.RawJSON, "curveCodeHash")), strings.ToLower(stringFromPayload(event.RawJSON, "curveRuntimeCodeHash")),
 		boolFromPayload(event.RawJSON, "curveFactoryCreated"), boolFromPayload(event.RawJSON, "curveRegistered"), boolFromPayload(event.RawJSON, "curveProductionTable"),
 		boolFromPayload(event.RawJSON, "dependencyIntegrityVerified"), event.BlockNumber, boolFromPayload(event.RawJSON, "enabled"),
@@ -2585,7 +2586,7 @@ func (r *IndexerRepository) insertTierEconomicPolicyAudit(event models.IndexedCh
 			distribution_floor_bps, distribution_node_bps, distribution_issuer_bps, distribution_platform_bps,
 			node_sale_duration, node_vesting_cliff_duration, node_vesting_total_duration,
 			governance_voting_period, governance_timelock, graduation_min_trading_duration,
-			graduation_notice, graduation_volume_window, curve_params_hash, curve_points_hash,
+			graduation_notice, graduation_volume_window, graduation_turnover_threshold_bps, curve_params_hash, curve_points_hash,
 			curve_code_hash, curve_runtime_code_hash, curve_factory_created, curve_registered,
 			curve_production_table, dependency_integrity_verified, integrity_snapshot_block,
 			enabled, version, effective_block, tx_hash, log_index, effective_at, created_by
@@ -2597,7 +2598,7 @@ func (r *IndexerRepository) insertTierEconomicPolicyAudit(event models.IndexedCh
 			distribution_floor_bps, distribution_node_bps, distribution_issuer_bps, distribution_platform_bps,
 			node_sale_duration, node_vesting_cliff_duration, node_vesting_total_duration,
 			governance_voting_period, governance_timelock, graduation_min_trading_duration,
-			graduation_notice, graduation_volume_window, curve_params_hash, curve_points_hash,
+			graduation_notice, graduation_volume_window, graduation_turnover_threshold_bps, curve_params_hash, curve_points_hash,
 			curve_code_hash, curve_runtime_code_hash, curve_factory_created, curve_registered,
 			curve_production_table, dependency_integrity_verified, integrity_snapshot_block,
 			enabled, ?, ?, ?, ?, ?, 'chain-indexer'
@@ -2670,7 +2671,7 @@ func (r *IndexerRepository) insertTierDistributionPolicyAudit(event models.Index
 			distribution_floor_bps, distribution_node_bps, distribution_issuer_bps, distribution_platform_bps,
 			node_sale_duration, node_vesting_cliff_duration, node_vesting_total_duration,
 			governance_voting_period, governance_timelock, graduation_min_trading_duration,
-			graduation_notice, graduation_volume_window, curve_params_hash, curve_points_hash,
+			graduation_notice, graduation_volume_window, graduation_turnover_threshold_bps, curve_params_hash, curve_points_hash,
 			curve_code_hash, curve_runtime_code_hash, curve_factory_created, curve_registered,
 			curve_production_table, dependency_integrity_verified, integrity_snapshot_block,
 			enabled, version, effective_block, tx_hash, log_index, effective_at, created_by
@@ -2680,7 +2681,7 @@ func (r *IndexerRepository) insertTierDistributionPolicyAudit(event models.Index
 			buy_fee_rate_ppm, sell_fee_rate_ppm, profit_tax_rate_ppm, ?, ?, ?, ?,
 			node_sale_duration, node_vesting_cliff_duration, node_vesting_total_duration,
 			governance_voting_period, governance_timelock, graduation_min_trading_duration,
-			graduation_notice, graduation_volume_window, curve_params_hash, curve_points_hash,
+			graduation_notice, graduation_volume_window, graduation_turnover_threshold_bps, curve_params_hash, curve_points_hash,
 			curve_code_hash, curve_runtime_code_hash, curve_factory_created, curve_registered,
 			curve_production_table, dependency_integrity_verified, integrity_snapshot_block,
 			enabled, ?, ?, ?, ?, ?, 'chain-indexer'

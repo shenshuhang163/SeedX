@@ -50,6 +50,7 @@ describe("SeedXProject node sale", function () {
       graduationMinTradingDuration: overrides.graduationMinTradingDuration ?? 180 * DAY,
       graduationNotice: overrides.graduationNotice ?? 7 * DAY,
       graduationVolumeWindow: overrides.graduationVolumeWindow ?? 30 * DAY,
+      graduationTurnoverThresholdBps: overrides.graduationTurnoverThresholdBps ?? 1_000,
       altTokenPerNode: overrides.altToken === false ? 0 : units("10"),
       buyFeeRate: 20_000,
       sellFeeRate: 20_000,

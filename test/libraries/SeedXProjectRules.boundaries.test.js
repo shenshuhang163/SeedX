@@ -54,6 +54,7 @@ describe("SeedXProjectRules boundaries", function () {
       graduationMinTradingDuration: 180 * 24 * 60 * 60,
       graduationNotice: 7 * 24 * 60 * 60,
       graduationVolumeWindow: 30 * 24 * 60 * 60,
+      graduationTurnoverThresholdBps: 1_000,
       altTokenPerNode: 0,
       buyFeeRate: 20_000,
       sellFeeRate: 20_000,
@@ -203,6 +204,10 @@ describe("SeedXProjectRules boundaries", function () {
     await expect(validate({ maxNodesPerAddress: 0 }))
       .to.be.revertedWithCustomError(fixture.rules, "InvalidConfig");
     await expect(validate({ maxNodesPerAddress: 101 }))
+      .to.be.revertedWithCustomError(fixture.rules, "InvalidConfig");
+    await expect(validate({ graduationTurnoverThresholdBps: 0 }))
+      .to.be.revertedWithCustomError(fixture.rules, "InvalidConfig");
+    await expect(validate({ graduationTurnoverThresholdBps: 10_001 }))
       .to.be.revertedWithCustomError(fixture.rules, "InvalidConfig");
 
     const FiveDecimal = await ethers.getContractFactory("MockFiveDecimalToken");

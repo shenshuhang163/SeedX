@@ -102,6 +102,7 @@ function validTierConfig(fixture, overrides = {}) {
     graduationMinTradingDuration: 180 * DAY,
     graduationNotice: 7 * DAY,
     graduationVolumeWindow: 30 * DAY,
+    graduationTurnoverThresholdBps: 1_000,
     curveParamsHash: fixture.curveParamsHash,
     curvePointsHash: fixture.curvePointsHash,
     enabled: true,
@@ -128,6 +129,7 @@ function disabledTierConfig() {
     graduationMinTradingDuration: 0,
     graduationNotice: 0,
     graduationVolumeWindow: 0,
+    graduationTurnoverThresholdBps: 0,
     curveParamsHash: ethers.ZeroHash,
     curvePointsHash: ethers.ZeroHash,
     enabled: false
@@ -154,6 +156,7 @@ function tierArguments(scaleTier, config) {
     config.graduationMinTradingDuration,
     config.graduationNotice,
     config.graduationVolumeWindow,
+    config.graduationTurnoverThresholdBps,
     config.curveParamsHash,
     config.curvePointsHash,
     config.enabled
@@ -480,6 +483,8 @@ describe("SeedXPlatform boundary coverage", function () {
         ["zero graduation min trading duration", { graduationMinTradingDuration: 0 }],
         ["zero graduation notice", { graduationNotice: 0 }],
         ["zero graduation volume window", { graduationVolumeWindow: 0 }],
+        ["zero graduation turnover threshold", { graduationTurnoverThresholdBps: 0 }],
+        ["graduation turnover threshold above 100%", { graduationTurnoverThresholdBps: 10_001 }],
         ["zero curve params hash", { curveParamsHash: ethers.ZeroHash }],
         ["zero curve points hash", { curvePointsHash: ethers.ZeroHash }],
         ["curve table EOA", { curveTable: fixture.other.address }],
@@ -509,7 +514,8 @@ describe("SeedXPlatform boundary coverage", function () {
         governanceTimelock: 1,
         graduationMinTradingDuration: 1,
         graduationNotice: 1,
-        graduationVolumeWindow: 1
+        graduationVolumeWindow: 1,
+        graduationTurnoverThresholdBps: 1
       };
       const upperBounds = {
         minNodeCount: 200,
@@ -534,6 +540,7 @@ describe("SeedXPlatform boundary coverage", function () {
       expect(lower.nodeVestingCliffDuration).to.equal(1n);
       expect(lower.nodeVestingTotalDuration).to.equal(2n);
       expect(lower.graduationVolumeWindow).to.equal(1n);
+      expect(lower.graduationTurnoverThresholdBps).to.equal(1n);
 
       const upper = await fixture.platform.scaleTiers(upperTier);
       expect(upper.defaultNodeCount).to.equal(upper.maxNodeCount);
@@ -752,7 +759,7 @@ describe("SeedXPlatform boundary coverage", function () {
   describe("setTierEconomicPolicy", function () {
     it("keeps setScaleTier unchanged and uses an independent policy setter", async function () {
       const fixture = await loadFixture(deployFundedPlatformFixture);
-      expect(fixture.platform.interface.getFunction("setScaleTier").inputs).to.have.length(21);
+      expect(fixture.platform.interface.getFunction("setScaleTier").inputs).to.have.length(22);
       expect(fixture.platform.interface.getFunction("setTierEconomicPolicy").inputs).to.have.length(4);
     });
 

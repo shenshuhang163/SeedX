@@ -23,8 +23,10 @@ func (s *AdminService) BuildScaleTierTxParams(userAddress string, req models.Sca
 		return nil, err
 	}
 	userAddress = strings.ToLower(strings.TrimSpace(userAddress))
-	expectedCaller := strings.ToLower(deployment.Roles.PlatformAdmin)
-	if !strings.EqualFold(userAddress, expectedCaller) {
+	platformAdmin := strings.ToLower(deployment.Roles.PlatformAdmin)
+	multisigAddress := strings.ToLower(deployment.Contracts.PlatformMultisig)
+	usesMultisig := common.IsHexAddress(multisigAddress) && strings.EqualFold(platformAdmin, multisigAddress)
+	if !usesMultisig && !strings.EqualFold(userAddress, platformAdmin) {
 		return nil, errors.New("authenticated wallet is not platformAdmin")
 	}
 	if !regexp.MustCompile(`^0x[0-9a-fA-F]{64}$`).MatchString(req.ScaleTier) || common.HexToHash(req.ScaleTier) == (common.Hash{}) || !common.IsHexAddress(req.CurveTableAddress) || !common.IsHexAddress(req.GraduationAdapter) {
@@ -92,6 +94,7 @@ func (s *AdminService) BuildScaleTierTxParams(userAddress string, req models.Sca
 			nodeRaiseTarget.Sign() <= 0 || new(big.Int).Mod(nodeRaiseTarget, defaultCount).Sign() != 0 || defaultPrice.Cmp(new(big.Int).Div(nodeRaiseTarget, defaultCount)) != 0 ||
 			req.NodeSaleDuration == 0 || req.NodeVestingCliffDuration == 0 ||
 			req.NodeVestingTotalDuration <= req.NodeVestingCliffDuration || req.GovernanceVotingPeriod == 0 || req.GovernanceTimelock == 0 || req.GraduationMinTradingDuration == 0 || req.GraduationNotice == 0 || req.GraduationVolumeWindow == 0 ||
+			req.GraduationTurnoverBps == 0 || req.GraduationTurnoverBps > 10_000 ||
 			curveHash == ([32]byte{}) || curvePointsHash == ([32]byte{}) {
 			return nil, errors.New("enabled scale tier parameters violate SeedXPlatform bounds")
 		}
@@ -104,22 +107,49 @@ func (s *AdminService) BuildScaleTierTxParams(userAddress string, req models.Sca
 		minCount, defaultCount, maxCount, minPrice, defaultPrice, maxPrice,
 		new(big.Int).SetUint64(req.NodeSaleDuration), new(big.Int).SetUint64(req.NodeVestingCliffDuration), new(big.Int).SetUint64(req.NodeVestingTotalDuration),
 		new(big.Int).SetUint64(req.GovernanceVotingPeriod), new(big.Int).SetUint64(req.GovernanceTimelock),
-		new(big.Int).SetUint64(req.GraduationMinTradingDuration), new(big.Int).SetUint64(req.GraduationNotice), new(big.Int).SetUint64(req.GraduationVolumeWindow), curveHash, curvePointsHash, req.Enabled)
+		new(big.Int).SetUint64(req.GraduationMinTradingDuration), new(big.Int).SetUint64(req.GraduationNotice), new(big.Int).SetUint64(req.GraduationVolumeWindow),
+		new(big.Int).SetUint64(req.GraduationTurnoverBps), curveHash, curvePointsHash, req.Enabled)
 	if err != nil {
 		return nil, err
 	}
-	target := strings.ToLower(deployment.Contracts.SeedXPlatform)
+	platformTarget := strings.ToLower(deployment.Contracts.SeedXPlatform)
+	target := platformTarget
+	method := "setScaleTier"
 	calldata := "0x" + common.Bytes2Hex(data)
+	expectedCaller := platformAdmin
+	nestedTarget := ""
+	nestedCalldata := ""
+	if usesMultisig {
+		multisigABI, multisigErr := chainabi.Multisig()
+		if multisigErr != nil {
+			return nil, multisigErr
+		}
+		outer, packErr := multisigABI.Pack("submit", common.HexToAddress(platformTarget), big.NewInt(0), data)
+		if packErr != nil {
+			return nil, packErr
+		}
+		target = multisigAddress
+		method = "submit"
+		calldata = "0x" + common.Bytes2Hex(outer)
+		expectedCaller = "platform multisig signer"
+		nestedTarget = platformTarget
+		nestedCalldata = "0x" + common.Bytes2Hex(data)
+	}
 	preflight, err := evaluateTxPreflight(userAddress, target, calldata, nil, nil)
 	if err != nil {
 		return nil, err
 	}
 	return &models.PlatformTxParamsResponse{
-		Target: target, Method: "setScaleTier", Value: "0", ChainID: chainID(), Calldata: calldata,
+		Target: target, Method: method, Value: "0", ChainID: chainID(), Calldata: calldata,
 		Args: map[string]string{"scaleTier": strings.ToLower(req.ScaleTier), "tierName": req.TierName,
 			"nodeSaleDuration": strconv.FormatUint(req.NodeSaleDuration, 10), "nodeVestingCliffDuration": strconv.FormatUint(req.NodeVestingCliffDuration, 10),
-			"nodeVestingTotalDuration": strconv.FormatUint(req.NodeVestingTotalDuration, 10), "enabled": strconv.FormatBool(req.Enabled)},
-		ExpectedCaller: expectedCaller, SnapshotBlock: currentRPCBlock(), Preflight: preflight,
+			"nodeVestingTotalDuration":       strconv.FormatUint(req.NodeVestingTotalDuration, 10),
+			"graduationMinTradingDuration":   strconv.FormatUint(req.GraduationMinTradingDuration, 10),
+			"graduationVolumeWindow":         strconv.FormatUint(req.GraduationVolumeWindow, 10),
+			"graduationTurnoverThresholdBps": strconv.FormatUint(req.GraduationTurnoverBps, 10),
+			"enabled":                        strconv.FormatBool(req.Enabled), "scope": "future_projects"},
+		ExpectedCaller: expectedCaller, NestedTarget: nestedTarget, NestedCalldata: nestedCalldata,
+		SnapshotBlock: currentRPCBlock(), Preflight: preflight,
 	}, nil
 }
 

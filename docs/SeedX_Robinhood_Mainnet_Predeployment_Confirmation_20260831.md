@@ -386,7 +386,7 @@ scaleTier = keccak256("robinhood-uniswap-v4-production")
 
 以上时间通过 `setScaleTier()` 配置，并在创建每个 Project 时快照。PlatformAdmin 后续修改 Tier 只影响新项目，不会改变已创建项目。
 
-毕业还要求最近配置窗口内的 `turnoverRate < 1000 bps`（10%）；该阈值是当前 Project 合约常量，不是 Owner/PlatformAdmin 可调参数。只有永久固化的 issuer 可以发起毕业公告，公告期满后任何地址都可以执行毕业。
+毕业还要求最近配置窗口内的换手率低于项目创建时固化的 `graduationTurnoverThresholdBps`。该阈值与最短交易周期、统计窗口一起由 PlatformAdmin 在创建项目前通过档位配置设定；项目创建后，本阶段三项参数均固化在项目合约中。只有永久固化的 issuer 可以发起毕业公告，公告期满后任何地址都可以执行毕业。
 
 ### 9.5 经济与分配参数
 
