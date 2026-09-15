@@ -69,7 +69,7 @@
                                       "nodeSaleDuration":  604800,
                                       "governanceVotingPeriod":  300,
                                       "governanceTimelock":  60,
-                                      "graduationMinTradingDuration":  315360000,
+                                      "graduationMinTradingDuration":  15552000,
                                       "graduationNotice":  604800,
                                       "graduationVolumeWindow":  2592000,
                                       "graduationTurnoverThresholdBps":  1000

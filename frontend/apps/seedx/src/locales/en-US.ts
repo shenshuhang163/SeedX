@@ -1072,6 +1072,7 @@ export default {
         },
         paramHint:
           'Current {current}; allowed range {min}–{max} (±{delta}, max 20%); min change {minChange}{nodeRemainder}',
+        durationParamHint: 'Current {current}; may be changed once to any value greater than 0 and below the current value',
         nodeRemainder: '; derived node share {node}',
         messages: {
           connectWallet: 'Please connect your wallet first.',

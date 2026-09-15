@@ -32,8 +32,8 @@ func TestValueAsBigIntSupportsAbiIntegerTypes(t *testing.T) {
 }
 
 func TestProjectStateViewPlanCachesOnlyImmutableFields(t *testing.T) {
-	if len(immutableProjectViewMethods) != 21 || len(dynamicProjectViewMethods) != 29 {
-		t.Fatalf("view plan immutable=%d dynamic=%d, want 21/29", len(immutableProjectViewMethods), len(dynamicProjectViewMethods))
+	if len(immutableProjectViewMethods) != 18 || len(dynamicProjectViewMethods) != 30 {
+		t.Fatalf("view plan immutable=%d dynamic=%d, want 18/30", len(immutableProjectViewMethods), len(dynamicProjectViewMethods))
 	}
 	seen := map[string]string{}
 	for _, method := range immutableProjectViewMethods {
@@ -45,7 +45,7 @@ func TestProjectStateViewPlanCachesOnlyImmutableFields(t *testing.T) {
 		}
 		seen[method] = "dynamic"
 	}
-	for _, method := range []string{"projectState", "buyFeeRate", "sellFeeRate", "profitTaxRate", "feeFloorBps", "feeNodeBps", "feeIssuerBps", "feePlatformBps", "taxPolicy", "floorAllocationBps", "ratchetThresholdBps", "nextProposalId", "presaleLockStart", "totalPledgeDebt"} {
+	for _, method := range []string{"projectState", "buyFeeRate", "sellFeeRate", "profitTaxRate", "feeFloorBps", "feeNodeBps", "feeIssuerBps", "feePlatformBps", "taxPolicy", "floorAllocationBps", "ratchetThresholdBps", "nextProposalId", "presaleLockStart", "totalPledgeDebt", "graduationConfig"} {
 		if seen[method] != "dynamic" {
 			t.Fatalf("governance/runtime field %s must not be cached as immutable", method)
 		}

@@ -1018,7 +1018,8 @@ contract SeedXProject is SeedXERC20 {
             taxPlatformBps,
             lpFeeCreatorBps,
             lpFeePlatformBps,
-            ratchetThresholdBps
+            ratchetThresholdBps,
+            graduationMinTradingDuration
         );
     }
 
@@ -1056,7 +1057,8 @@ contract SeedXProject is SeedXERC20 {
             ratchetThresholdBps = uint16(newValue);
             emit RatchetThresholdUpdated(oldThreshold, uint16(newValue));
         } else {
-            revert InvalidProposal();
+            // Validation immediately before this call restricts the remaining case to paramId 13.
+            graduationMinTradingDuration = newValue;
         }
     }
 

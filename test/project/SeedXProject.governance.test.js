@@ -78,7 +78,7 @@ async function deployGovernanceFixture(configOverrides = {}) {
   await usdt.mint(outsider.address, units("1000"));
   await usdt.connect(outsider).approve(await project.getAddress(), ethers.MaxUint256);
 
-  return { project, usdt, node, outsider, nodeWallets };
+  return { project, usdt, issuer, node, outsider, nodeWallets };
 }
 
 describe("SeedXProject governance", function () {
@@ -156,6 +156,39 @@ describe("SeedXProject governance", function () {
       .to.be.revertedWithCustomError(project, "AdjustmentTooLarge");
   });
 
+  it("allows trading-state governance to shorten graduation duration while turnover remains fixed", async function () {
+    const { project, issuer, node, nodeWallets } = await deployGovernanceFixture();
+    const nextDuration = 29 * DAY;
+
+    await project.connect(node).createProposal(13, nextDuration);
+    await expect(project.connect(node).createProposal(14, 1_200))
+      .to.be.revertedWithCustomError(project, "InvalidProposal");
+    await project.connect(node).vote(1, true);
+    for (const voter of nodeWallets.slice(1, 26)) {
+      await project.connect(voter).vote(1, true);
+    }
+    await network.provider.send("evm_increaseTime", [7 * DAY + 1]);
+    await network.provider.send("evm_mine");
+    await project.tallyVotes(1);
+    await network.provider.send("evm_increaseTime", [DAY + 1]);
+    await network.provider.send("evm_mine");
+
+    await expect(project.executeProposal(1))
+      .to.emit(project, "ProposalExecuted");
+
+    const graduationConfig = await project.graduationConfig();
+    expect(graduationConfig.minTradingDuration).to.equal(nextDuration);
+    expect(graduationConfig.turnoverThresholdBps).to.equal(1_000n);
+    expect(graduationConfig.volumeWindow).to.equal(30 * DAY);
+
+    const tradingStartedAt = await project.tradingStartedAt();
+    await network.provider.send("evm_setNextBlockTimestamp", [Number(tradingStartedAt) + nextDuration]);
+    await expect(project.connect(issuer).triggerGraduation())
+      .to.emit(project, "GraduationAnnounced");
+    const graduationBlock = await ethers.provider.getBlock("latest");
+    expect(BigInt(graduationBlock.timestamp)).to.be.lessThan(tradingStartedAt + BigInt(180 * DAY));
+  });
+
   it("rejects non-node proposal and overlarge parameter adjustment", async function () {
     const { project, outsider, node } = await deployGovernanceFixture();
 
@@ -167,7 +200,7 @@ describe("SeedXProject governance", function () {
     const { project, node } = await deployGovernanceFixture();
 
     for (const [paramId, value] of [
-      [1, 20_000], [2, 20_000], [3, 100_000], [0, 1], [13, 1], [255, 1]
+      [1, 20_000], [2, 20_000], [3, 100_000], [0, 1], [14, 1], [255, 1]
     ]) {
       await expect(project.connect(node).createProposal(paramId, value))
         .to.be.revertedWithCustomError(project, "InvalidProposal");

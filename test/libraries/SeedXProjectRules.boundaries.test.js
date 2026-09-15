@@ -209,6 +209,8 @@ describe("SeedXProjectRules boundaries", function () {
       .to.be.revertedWithCustomError(fixture.rules, "InvalidConfig");
     await expect(validate({ graduationTurnoverThresholdBps: 10_001 }))
       .to.be.revertedWithCustomError(fixture.rules, "InvalidConfig");
+    await expect(validate({ graduationMinTradingDuration: 180 * 24 * 60 * 60 + 1 }))
+      .to.be.revertedWithCustomError(fixture.rules, "InvalidConfig");
 
     const FiveDecimal = await ethers.getContractFactory("MockFiveDecimalToken");
     const fiveDecimal = await FiveDecimal.deploy();
@@ -228,7 +230,8 @@ describe("SeedXProjectRules boundaries", function () {
       taxPlatformBps: 1_000,
       lpFeeCreatorBps: 2_500,
       lpFeePlatformBps: 2_500,
-      ratchetThresholdBps: 200
+      ratchetThresholdBps: 200,
+      graduationMinTradingDuration: 180 * 24 * 60 * 60
     };
     const validate = (paramId, newValue, overrides = {}) => rules.validateGovernanceParam(
       paramId,
@@ -242,23 +245,25 @@ describe("SeedXProjectRules boundaries", function () {
       overrides.taxPlatformBps ?? current.taxPlatformBps,
       overrides.lpFeeCreatorBps ?? current.lpFeeCreatorBps,
       overrides.lpFeePlatformBps ?? current.lpFeePlatformBps,
-      overrides.ratchetThresholdBps ?? current.ratchetThresholdBps
+      overrides.ratchetThresholdBps ?? current.ratchetThresholdBps,
+      overrides.graduationMinTradingDuration ?? current.graduationMinTradingDuration
     );
 
     const valid = [
       [4, 5_600], [4, 6_400], [5, 800], [5, 1_200], [6, 800], [6, 1_200],
       [7, 5_600], [7, 6_400], [8, 800], [8, 1_200], [9, 800], [9, 1_200],
-      [12, 240]
+      [12, 240], [13, 29 * 24 * 60 * 60], [13, 1]
     ];
     for (const [paramId, value] of valid) await expect(validate(paramId, value)).to.not.be.reverted;
     await expect(validate(10, 3_000, { graduated: true })).to.not.be.reverted;
     await expect(validate(11, 3_000, { graduated: true })).to.not.be.reverted;
 
     const invalidProposal = [
-      [0, 1], [1, 20_000], [2, 20_000], [3, 100_000], [13, 1],
+      [0, 1], [1, 20_000], [2, 20_000], [3, 100_000], [15, 1],
       [4, 10_001], [5, 10_001], [6, 10_001],
       [7, 10_001], [8, 10_001], [9, 10_001], [12, 99], [12, 2_001],
-      [10, 2_600], [11, 2_600]
+      [10, 2_600], [11, 2_600], [13, 0], [13, 180 * 24 * 60 * 60],
+      [13, 180 * 24 * 60 * 60 + 1], [14, 1_000]
     ];
     for (const [paramId, value] of invalidProposal) {
       await expect(validate(paramId, value)).to.be.revertedWithCustomError(rules, "InvalidProposal");
@@ -272,6 +277,8 @@ describe("SeedXProjectRules boundaries", function () {
     await expect(validate(8, 1_201)).to.be.revertedWithCustomError(rules, "AdjustmentTooLarge");
     await expect(validate(9, 799)).to.be.revertedWithCustomError(rules, "AdjustmentTooLarge");
     await expect(validate(12, 241)).to.be.revertedWithCustomError(rules, "AdjustmentTooLarge");
+    await expect(validate(13, 29 * 24 * 60 * 60, { graduated: true }))
+      .to.be.revertedWithCustomError(rules, "InvalidProposal");
     await expect(validate(10, 3_100, { graduated: true }))
       .to.be.revertedWithCustomError(rules, "AdjustmentTooLarge");
     await expect(validate(10, 0, { graduated: true, lpFeeCreatorBps: 1, lpFeePlatformBps: 0 }))

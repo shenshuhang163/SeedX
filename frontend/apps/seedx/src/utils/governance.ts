@@ -6,7 +6,7 @@ export interface GovernanceParamOption {
   key: string;
   labelZh: string;
   labelEn: string;
-  unit: 'ppm' | 'bps';
+  unit: 'ppm' | 'bps' | 'seconds';
   minChangeUnit: number;
   hintZh: string;
   hintEn: string;
@@ -15,7 +15,7 @@ export interface GovernanceParamOption {
 
 const BPS_DENOMINATOR = 10_000;
 const LP_CREATOR_PLATFORM_MIN_BPS = 1_000;
-const TRADING_PARAM_IDS = [4, 5, 6, 7, 8, 9, 12];
+const TRADING_PARAM_IDS = [4, 5, 6, 7, 8, 9, 12, 13];
 const GRADUATED_PARAM_IDS = [4, 5, 6, 7, 8, 9, 10, 11, 12];
 
 const PARAM_HARD_CAPS: Record<number, number> = {
@@ -28,6 +28,7 @@ const PARAM_HARD_CAPS: Record<number, number> = {
   10: BPS_DENOMINATOR,
   11: BPS_DENOMINATOR,
   12: 2_000,
+  13: 180 * 86_400,
 };
 
 export interface GovernanceValidationResult {
@@ -146,6 +147,17 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
     hintEn: 'Percent, range 1.00%–20.00%, min step 0.01%',
     category: 'parameter',
   },
+  {
+    id: 13,
+    key: 'graduation_min_trading_duration',
+    labelZh: '毕业最短交易周期',
+    labelEn: 'Minimum Trading Duration',
+    unit: 'seconds',
+    minChangeUnit: 1,
+    hintZh: '以天填写；治理可一次修改为任何小于当前值且大于 0 的时间',
+    hintEn: 'Enter days; governance may set any duration greater than 0 and below the current value',
+    category: 'parameter',
+  },
 ];
 
 const ACTION_PARAM_MAP: Record<string, number> = {
@@ -158,6 +170,7 @@ const ACTION_PARAM_MAP: Record<string, number> = {
   lp_fee_creator_bps: 10,
   lp_fee_platform_bps: 11,
   ratchet_threshold_bps: 12,
+  graduation_min_trading_duration: 13,
   set_fee_floor_bps: 4,
   set_fee_issuer_bps: 5,
   set_fee_platform_bps: 6,
@@ -167,6 +180,7 @@ const ACTION_PARAM_MAP: Record<string, number> = {
   set_lp_fee_creator_bps: 10,
   set_lp_fee_platform_bps: 11,
   set_ratchet_threshold_bps: 12,
+  set_graduation_min_trading_duration: 13,
 };
 
 export function getParamOption(paramId?: number) {
@@ -175,7 +189,7 @@ export function getParamOption(paramId?: number) {
 }
 
 export function isGovernanceParamAllowed(paramId: number, lifecycleState?: string) {
-  if (paramId < 4 || paramId > 12) return false;
+  if (paramId < 4 || paramId > 13) return false;
   const state = String(lifecycleState || '').toLowerCase();
   if (state === 'graduated') return GRADUATED_PARAM_IDS.includes(paramId);
   if (state === 'trading' || !state) return TRADING_PARAM_IDS.includes(paramId);
@@ -243,6 +257,8 @@ export function getCurrentParamValue(
         toBps(detail.onChainState?.ratchetThresholdBps) ??
         toBps(detail.onChainState?.ratchetThreshold)
       );
+    case 13:
+      return toBps(detail.onChainState?.graduationTradingDuration);
     default:
       return undefined;
   }
@@ -258,23 +274,25 @@ export function getMinChangeUnit(paramId: number): number {
   return getParamOption(paramId)?.minChangeUnit ?? 1;
 }
 
-/** 链上原始值（ppm/bps）→ 百分比，保留 2 位小数 */
+/** 链上原始值 → 表单显示值；费率显示百分比，周期显示天数。 */
 export function paramRawToPct(paramId: number, raw: number): number {
   const option = getParamOption(paramId);
   if (!option || !Number.isFinite(raw)) return 0;
+  if (option.unit === 'seconds') return raw / 86_400;
   if (option.unit === 'ppm') return Number((raw / 10_000).toFixed(2));
   return Number((raw / 100).toFixed(2));
 }
 
-/** 百分比 → 链上原始值（ppm/bps） */
+/** 表单显示值 → 链上原始值；费率由百分比换算，周期由天数换算为秒。 */
 export function paramPctToRaw(paramId: number, pct: number): number {
   const option = getParamOption(paramId);
   if (!option || !Number.isFinite(pct)) return 0;
+  if (option.unit === 'seconds') return Math.round(Math.max(0, pct) * 86_400);
   if (option.unit === 'ppm') return Math.round(Math.max(0, pct) * 10_000);
   return Math.round(Math.max(0, pct) * 100);
 }
 
-/** 最小改动单位对应的百分比步长（均为 0.01%） */
+/** 最小改动单位对应的表单步长。 */
 export function getMinChangePct(paramId: number): number {
   return paramRawToPct(paramId, getMinChangeUnit(paramId));
 }
@@ -310,6 +328,10 @@ export function validateGovernanceParamValue(
     if (newValue < 100 || newValue > 2_000) {
       return fail('地板棘轮阈值须在 1.00%–20.00% 之间', 'Ratchet threshold must be 1.00%–20.00%');
     }
+  } else if (paramId === 13) {
+    if (!Number.isSafeInteger(newValue) || newValue <= 0 || newValue > 180 * 86_400) {
+      return fail('毕业最短交易周期必须大于 0 且不超过 180 天', 'Minimum trading duration must be greater than 0 and no more than 180 days');
+    }
   } else {
     return fail('无效参数 ID（费率 1-3 已禁用）', 'Invalid parameter id (params 1-3 are disabled)');
   }
@@ -325,14 +347,22 @@ export function validateGovernanceAdjustment(
   const paramCheck = validateGovernanceParamValue(paramId, newValue);
   if (!paramCheck.ok) return paramCheck;
 
+  if (paramId === 13 && newValue >= current) {
+    return fail('毕业最短交易周期只能缩短', 'Minimum trading duration can only be shortened');
+  }
+
+  if (paramId === 13) return { ok: true };
+
   const maxChange = getMaxAdjustmentDelta(paramId, current);
   const diff = Math.abs(newValue - current);
   if (diff > maxChange) {
+    const unitZh = paramId === 13 ? '天' : '%';
+    const unitEn = paramId === 13 ? ' days' : '%';
     const maxChangePct = paramRawToPct(paramId, maxChange).toFixed(2);
     const currentPct = paramRawToPct(paramId, current).toFixed(2);
     return fail(
-      `调整幅度不能超过 ${maxChangePct}%（当前值 ${currentPct}%，单次最多 ±20%）`,
-      `Adjustment exceeds ${maxChangePct}% (current ${currentPct}%, max ±20% per proposal)`,
+      `调整幅度不能超过 ${maxChangePct}${unitZh}（当前值 ${currentPct}${unitZh}，单次最多 ±20%）`,
+      `Adjustment exceeds ${maxChangePct}${unitEn} (current ${currentPct}${unitEn}, max ±20% per proposal)`,
     );
   }
 
@@ -417,7 +447,7 @@ export function parseActionToParamId(action?: string): number | undefined {
   if (paramMatch) return Number(paramMatch[1]);
 
   const numeric = Number(normalized);
-  if ([4, 5, 6, 7, 8, 9, 10, 11, 12].includes(numeric)) return numeric;
+  if ([4, 5, 6, 7, 8, 9, 10, 11, 12, 13].includes(numeric)) return numeric;
 
   return undefined;
 }
@@ -475,6 +505,9 @@ export function formatParamValue(
   const num = Number(value);
   if (!Number.isFinite(num)) return value;
 
+  if (option.unit === 'seconds') {
+    return `${paramRawToPct(option.id, num).toFixed(5)} ${_lang === 'zh' ? '天' : 'days'}`;
+  }
   return `${paramRawToPct(option.id, num).toFixed(2)}%`;
 }
 

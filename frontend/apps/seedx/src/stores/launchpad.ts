@@ -1132,8 +1132,12 @@ export const useLaunchpadStore = defineStore('launchpad', {
         throw new Error('参数 10/11 仅毕业后可提案');
       }
 
-      if (paramId < 4 || paramId > 12) {
-        throw new Error('治理仅开放 paramId 4-12；费率 1-3 已禁用');
+      if (mappedProject.lifecycleState === 'graduated' && paramId === 13) {
+        throw new Error('参数 13 仅交易中可提案');
+      }
+
+      if (paramId < 4 || paramId > 13) {
+        throw new Error('治理仅开放 paramId 4-13；费率 1-3 已禁用');
       }
 
       if (runtime.governance?.currentUserCanPropose === false) {

@@ -481,6 +481,7 @@ describe("SeedXPlatform boundary coverage", function () {
         ["zero governance voting period", { governanceVotingPeriod: 0 }],
         ["zero governance timelock", { governanceTimelock: 0 }],
         ["zero graduation min trading duration", { graduationMinTradingDuration: 0 }],
+        ["graduation min trading duration above 180 days", { graduationMinTradingDuration: 180 * DAY + 1 }],
         ["zero graduation notice", { graduationNotice: 0 }],
         ["zero graduation volume window", { graduationVolumeWindow: 0 }],
         ["zero graduation turnover threshold", { graduationTurnoverThresholdBps: 0 }],

@@ -345,7 +345,12 @@
         "internalType": "uint16",
         "name": "ratchetThresholdBps",
         "type": "uint16"
-      }
+      },
+    {
+      "internalType": "uint256",
+      "name": "graduationMinTradingDuration",
+      "type": "uint256"
+    }
     ],
     "name": "validateGovernanceParam",
     "outputs": [

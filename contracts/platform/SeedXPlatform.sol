@@ -28,6 +28,7 @@ contract SeedXPlatform {
     uint16 public constant FLEXIBLE_SPLIT_BPS = 3_000;
     uint16 public constant DEFAULT_NODE_BPS = 2_000;
     uint16 public constant DEFAULT_ISSUER_BPS = 1_000;
+    uint256 private constant MAX_GRADUATION_MIN_TRADING_DURATION = 180 days;
     uint256 private constant BPS_DENOMINATOR = 10_000;
 
     struct ScaleTierConfig {
@@ -290,6 +291,7 @@ contract SeedXPlatform {
                 governanceVotingPeriod == 0 ||
                 governanceTimelock == 0 ||
                 graduationMinTradingDuration == 0 ||
+                graduationMinTradingDuration > MAX_GRADUATION_MIN_TRADING_DURATION ||
                 graduationNotice == 0 ||
                 graduationVolumeWindow == 0 ||
                 graduationTurnoverThresholdBps == 0 ||

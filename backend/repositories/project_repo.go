@@ -1992,6 +1992,8 @@ func (r *ProjectRepository) BackfillGovernanceProposals() error {
 				column = "lp_fee_platform_bps"
 			case 12:
 				column = "ratchet_threshold_bps"
+			case 13:
+				column = "graduation_min_trading_duration"
 			}
 			if column != "" {
 				_ = r.store.DB().QueryRow(

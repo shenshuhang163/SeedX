@@ -1051,6 +1051,7 @@ export default {
         },
         paramHint:
           '当前值 {current}；单次可调范围 {min}–{max}（±{delta}，最多 20%）；最小改动 {minChange}{nodeRemainder}',
+        durationParamHint: '当前值 {current}；可一次修改为任何小于当前值且大于 0 的时间',
         nodeRemainder: '；派生节点份额 {node}',
         messages: {
           connectWallet: '请先连接钱包。',

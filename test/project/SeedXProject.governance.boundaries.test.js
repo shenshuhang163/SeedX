@@ -109,7 +109,7 @@ describe("SeedXProject governance boundaries", function () {
   it("keeps snapshotted rates immutable and rejects unsupported parameter ids", async function () {
     const { project, node } = await loadFixture(deployGovernanceFixture);
     for (const [paramId, value] of [
-      [1, 24_000], [2, 16_000], [3, 120_000], [0, 1], [13, 1], [255, 1]
+      [1, 24_000], [2, 16_000], [3, 120_000], [0, 1], [14, 1], [255, 1]
     ]) {
       await expect(project.connect(node).createProposal(paramId, value))
         .to.be.revertedWithCustomError(project, "InvalidProposal");
@@ -178,20 +178,23 @@ describe("SeedXProject governance boundaries", function () {
 
     for (const [paramId, value] of [
       [4, 5_600], [4, 6_400], [5, 800], [5, 1_200], [6, 800], [6, 1_200],
-      [7, 5_600], [7, 6_400], [8, 800], [8, 1_200], [9, 800], [9, 1_200], [12, 240]
+      [7, 5_600], [7, 6_400], [8, 800], [8, 1_200], [9, 800], [9, 1_200],
+      [12, 240], [13, 8], [13, 1]
     ]) {
       await createProposal(project, node, paramId, value);
     }
     for (const [paramId, value] of [
       [4, 10_001], [5, 10_001], [6, 10_001],
-      [7, 10_001], [8, 10_001], [9, 10_001], [12, 99], [12, 2_001]
+      [7, 10_001], [8, 10_001], [9, 10_001], [12, 99], [12, 2_001],
+      [13, 0], [13, 10], [13, 11], [14, 1_000]
     ]) {
       await expect(project.connect(node).createProposal(paramId, value))
         .to.be.revertedWithCustomError(project, "InvalidProposal");
     }
     for (const [paramId, value] of [
       [4, 5_599], [4, 6_401], [5, 799], [5, 1_201], [6, 799], [6, 1_201],
-      [7, 5_599], [7, 6_401], [8, 799], [8, 1_201], [9, 799], [9, 1_201], [12, 241]
+      [7, 5_599], [7, 6_401], [8, 799], [8, 1_201], [9, 799], [9, 1_201],
+      [12, 241]
     ]) {
       await expect(project.connect(node).createProposal(paramId, value))
         .to.be.revertedWithCustomError(project, "AdjustmentTooLarge");
@@ -205,6 +208,10 @@ describe("SeedXProject governance boundaries", function () {
   it("governs LP parameters 10/11 only after graduation and distributes the resulting 50/30/20 split", async function () {
     const fixture = await graduate(await loadFixture(deployGovernanceFixture));
     const { project, usdt, adapter, issuer, platform, node, feePayer } = fixture;
+    await expect(project.connect(node).createProposal(13, 8))
+      .to.be.revertedWithCustomError(project, "InvalidProposal");
+    await expect(project.connect(node).createProposal(14, 1_000))
+      .to.be.revertedWithCustomError(project, "InvalidProposal");
     const creatorId = await createProposal(project, node, 10, 3_000);
     const platformId = await createProposal(project, node, 11, 2_000);
     await passProposals(project, node, [creatorId, platformId]);

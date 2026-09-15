@@ -228,7 +228,7 @@ func scaleTierSnapshot(tier scaleTierConfig) models.ScaleTierSnapshot {
 		TaxFloorBps: tier.TaxFloorBps, TaxNodeBps: tier.TaxNodeBps, TaxIssuerBps: tier.TaxIssuerBps, TaxPlatformBps: tier.TaxPlatformBps,
 		EconomicRatesMutable: false, EconomicPolicyMutable: true, EconomicPolicyScope: "future_projects", FloorShareMutable: true, PlatformShareMutable: true,
 		DistributionPolicyMutable: true, DistributionPolicyScope: "future_projects",
-		AllowedGovernanceParamIDs: []int{4, 5, 6, 7, 8, 9, 10, 11, 12},
+		AllowedGovernanceParamIDs: []int{4, 5, 6, 7, 8, 9, 10, 11, 12, 13},
 		IntegritySnapshotBlock:    tier.IntegritySnapshotBlock,
 	}
 }

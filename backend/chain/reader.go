@@ -47,7 +47,7 @@ var (
 var immutableProjectViewMethods = []string{
 	"issuer", "platformPayout", "stableToken", "curveTable", "altToken", "altTokenPerNode", "curveParamsHash",
 	"minSingleBuy", "nodeTarget", "nodeSaleDeadline", "nodeCount", "nodePrice", "nodeTokenUnit", "maxNodesPerAddress",
-	"graduationAdapter", "governanceVotingPeriod", "governanceTimelock", "graduationConfig", "vestingConfig",
+	"graduationAdapter", "governanceVotingPeriod", "governanceTimelock", "vestingConfig",
 }
 
 var dynamicProjectViewMethods = []string{
@@ -55,6 +55,7 @@ var dynamicProjectViewMethods = []string{
 	"totalPledgeDebt", "floorPool", "reserveCash", "buyFeeRate", "sellFeeRate", "profitTaxRate", "tradingStartedAt", "presaleLockStart", "volume30d",
 	"graduationAnnounceTime", "graduatedPoolId", "graduationHookOrLock", "feeFloorBps", "feeNodeBps", "feeIssuerBps",
 	"feePlatformBps", "taxPolicy", "floorAllocationBps", "ratchetThresholdBps", "nextProposalId", "nodeSold", "nodeVotingEpoch",
+	"graduationConfig",
 }
 
 const erc20DecimalsABI = `[{"inputs":[],"name":"decimals","outputs":[{"internalType":"uint8","name":"","type":"uint8"}],"stateMutability":"view","type":"function"}]`

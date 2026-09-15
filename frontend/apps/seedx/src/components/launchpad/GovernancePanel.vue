@@ -68,9 +68,9 @@
           <a-input-number
             v-model:value="form.newValuePct"
             class="w-full"
-            :min="0"
-            :step="0.01"
-            :precision="2"
+            :min="selectedParam?.unit === 'seconds' ? 0.00001 : 0"
+            :step="selectedParam?.unit === 'seconds' ? 0.00001 : 0.01"
+            :precision="selectedParam?.unit === 'seconds' ? 5 : 2"
             :placeholder="selectedParam ? (isZh ? selectedParam.hintZh : selectedParam.hintEn) : ''"
           />
           <p v-if="paramAdjustmentHint" class="!mt-1 text-[12px] leading-relaxed text-slate-500">
@@ -458,6 +458,12 @@ const paramAdjustmentHint = computed(() => {
   if (current === undefined) return '';
 
   const currentPct = paramRawToPct(form.paramId, current);
+  if (form.paramId === 13) {
+    return t('launchpad.governance.panel.durationParamHint', {
+      current: `${currentPct.toFixed(5)}${isZh.value ? '天' : ' days'}`,
+    });
+  }
+
   const maxDelta = getMaxAdjustmentDelta(form.paramId, current);
   const minPct = paramRawToPct(form.paramId, Math.max(0, current - maxDelta));
   const maxPct = paramRawToPct(form.paramId, current + maxDelta);
@@ -474,13 +480,15 @@ const paramAdjustmentHint = computed(() => {
       : t('launchpad.governance.panel.nodeRemainder', {
           node: `${paramRawToPct(5, derivedNode).toFixed(2)}%`,
         });
+  const displayUnit =
+    selectedParam.value?.unit === 'seconds' ? (isZh.value ? '天' : ' days') : '%';
 
   return t('launchpad.governance.panel.paramHint', {
-    current: `${currentPct.toFixed(2)}%`,
-    min: `${minPct.toFixed(2)}%`,
-    max: `${maxPct.toFixed(2)}%`,
-    delta: `${deltaPct.toFixed(2)}%`,
-    minChange: `${minChange.toFixed(2)}%`,
+    current: `${currentPct.toFixed(2)}${displayUnit}`,
+    min: `${minPct.toFixed(2)}${displayUnit}`,
+    max: `${maxPct.toFixed(2)}${displayUnit}`,
+    delta: `${deltaPct.toFixed(2)}${displayUnit}`,
+    minChange: `${minChange.toFixed(2)}${displayUnit}`,
     nodeRemainder,
   });
 });

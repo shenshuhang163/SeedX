@@ -320,7 +320,7 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 			TaxFloorBps: tier.TaxFloorBps, TaxNodeBps: taxNodeBps, TaxIssuerBps: taxIssuerBps, TaxPlatformBps: tier.TaxPlatformBps,
 			EconomicRatesMutable: false, EconomicPolicyMutable: true, EconomicPolicyScope: "future_projects", FloorShareMutable: true, PlatformShareMutable: true,
 			DistributionPolicyMutable: true, DistributionPolicyScope: "future_projects",
-			AllowedGovernanceParamIDs: []int{4, 5, 6, 7, 8, 9, 10, 11, 12},
+			AllowedGovernanceParamIDs: []int{4, 5, 6, 7, 8, 9, 10, 11, 12, 13},
 			AltToken:                  altTokenSnapshot,
 		},
 		ScaleTierSnapshot: models.ScaleTierSnapshot{
@@ -340,7 +340,7 @@ func (s *ProjectService) Preview(req models.ProjectPreviewRequest) (*models.Proj
 			TaxFloorBps: tier.TaxFloorBps, TaxNodeBps: tier.TaxNodeBps, TaxIssuerBps: tier.TaxIssuerBps, TaxPlatformBps: tier.TaxPlatformBps,
 			EconomicRatesMutable: false, EconomicPolicyMutable: true, EconomicPolicyScope: "future_projects", FloorShareMutable: true, PlatformShareMutable: true,
 			DistributionPolicyMutable: true, DistributionPolicyScope: "future_projects",
-			AllowedGovernanceParamIDs:   []int{4, 5, 6, 7, 8, 9, 10, 11, 12},
+			AllowedGovernanceParamIDs:   []int{4, 5, 6, 7, 8, 9, 10, 11, 12, 13},
 			DependencyIntegrityVerified: tier.DependencyIntegrityVerified, IntegritySnapshotBlock: tier.IntegritySnapshotBlock, Enabled: tier.Enabled,
 		},
 		Projection: models.ProjectionSummary{
@@ -1246,6 +1246,14 @@ func validateGovernanceProposalValue(state models.OnChainProjectState, paramID u
 		if newValue.Cmp(big.NewInt(100)) < 0 || newValue.Cmp(big.NewInt(2_000)) > 0 {
 			return errors.New("ratchetThresholdBps must be between 100 and 2000")
 		}
+	case 13:
+		if newValue.Sign() == 0 {
+			return errors.New("graduation minimum trading duration must be greater than zero")
+		}
+		if newValue.Cmp(current) >= 0 {
+			return errors.New("graduation minimum trading duration can only be shortened")
+		}
+		return nil
 	}
 
 	return validateGovernanceAdjustment(current, newValue, hardCap)
@@ -1269,7 +1277,7 @@ func validateGovernanceAdjustment(current, newValue, hardCap *big.Int) error {
 func governanceParamIDsForState(state string) ([]uint8, []uint8) {
 	switch strings.ToLower(strings.TrimSpace(state)) {
 	case "trading":
-		allowed := []uint8{4, 5, 6, 7, 8, 9, 12}
+		allowed := []uint8{4, 5, 6, 7, 8, 9, 12, 13}
 		return allowed, append([]uint8{}, allowed...)
 	case "graduated":
 		return []uint8{4, 5, 6, 7, 8, 9, 10, 11, 12}, []uint8{10, 11}
@@ -1309,8 +1317,15 @@ func governanceParamCurrentAndCap(state models.OnChainProjectState, paramID uint
 		raw, capValue = state.LPFeePlatformBps, 10_000
 	case 12:
 		raw, capValue = state.RatchetThresholdBps, 2_000
+	case 13:
+		raw = strconv.FormatUint(state.GraduationTradingDuration, 10)
+		current, ok := new(big.Int).SetString(raw, 10)
+		if !ok || current.Sign() <= 0 {
+			return nil, nil, errors.New("current graduation trading duration is unavailable")
+		}
+		return current, big.NewInt(180 * 24 * 60 * 60), nil
 	default:
-		return nil, nil, errors.New("paramId must be between 4 and 12")
+		return nil, nil, errors.New("unsupported governance paramId")
 	}
 	current, ok := new(big.Int).SetString(strings.TrimSpace(raw), 10)
 	if !ok || current.Sign() < 0 {
@@ -1955,7 +1970,7 @@ func (s *ProjectService) getScaleTierSnapshot(scaleTier string) models.ScaleTier
 		TaxFloorBps: cfg.TaxFloorBps, TaxNodeBps: cfg.TaxNodeBps, TaxIssuerBps: cfg.TaxIssuerBps, TaxPlatformBps: cfg.TaxPlatformBps,
 		EconomicRatesMutable: false, EconomicPolicyMutable: true, EconomicPolicyScope: "future_projects", FloorShareMutable: true, PlatformShareMutable: true,
 		DistributionPolicyMutable: true, DistributionPolicyScope: "future_projects",
-		AllowedGovernanceParamIDs:   []int{4, 5, 6, 7, 8, 9, 10, 11, 12},
+		AllowedGovernanceParamIDs:   []int{4, 5, 6, 7, 8, 9, 10, 11, 12, 13},
 		DependencyIntegrityVerified: cfg.DependencyIntegrityVerified, IntegritySnapshotBlock: cfg.IntegritySnapshotBlock, Enabled: cfg.Enabled,
 	}
 }

@@ -216,12 +216,13 @@ func TestGovernanceProposalValueMatchesContractLimits(t *testing.T) {
 		FeeFloorBps: "6000", FeeNodeBps: "2000", FeeIssuerBps: "1000", FeePlatformBps: "1000",
 		TaxFloorBps: "6000", TaxNodeBps: "2000", TaxIssuerBps: "1000", TaxPlatformBps: "1000",
 		LPFeeNodeBps: "5000", LPFeeCreatorBps: "2500", LPFeePlatformBps: "2500",
-		RatchetThresholdBps: "200",
+		RatchetThresholdBps:       "200",
+		GraduationTradingDuration: 180 * 24 * 60 * 60, GraduationTurnoverBps: 1_000,
 	}
 	valid := []struct {
 		paramID uint8
 		value   string
-	}{{4, "6000"}, {5, "1200"}, {6, "1000"}, {7, "6000"}, {8, "1200"}, {9, "1000"}, {10, "3000"}, {11, "3000"}, {12, "240"}}
+	}{{4, "6000"}, {5, "1200"}, {6, "1000"}, {7, "6000"}, {8, "1200"}, {9, "1000"}, {10, "3000"}, {11, "3000"}, {12, "240"}, {13, "2505600"}, {13, "1"}}
 	for _, tc := range valid {
 		if err := validateGovernanceProposalValue(state, tc.paramID, tc.value); err != nil {
 			t.Fatalf("paramId=%d value=%s rejected: %v", tc.paramID, tc.value, err)
@@ -231,7 +232,7 @@ func TestGovernanceProposalValueMatchesContractLimits(t *testing.T) {
 	invalid := []struct {
 		paramID uint8
 		value   string
-	}{{1, "30000"}, {4, "5000"}, {5, "3001"}, {5, "1300"}, {6, "1300"}, {8, "1300"}, {9, "1300"}, {10, "8000"}, {11, "8000"}, {12, "99"}, {12, "2001"}, {12, "241"}}
+	}{{1, "30000"}, {4, "5000"}, {5, "3001"}, {5, "1300"}, {6, "1300"}, {8, "1300"}, {9, "1300"}, {10, "8000"}, {11, "8000"}, {12, "99"}, {12, "2001"}, {12, "241"}, {13, "0"}, {13, "15552000"}, {13, "15552001"}, {14, "1200"}}
 	for _, tc := range invalid {
 		if err := validateGovernanceProposalValue(state, tc.paramID, tc.value); err == nil {
 			t.Fatalf("paramId=%d value=%s unexpectedly accepted", tc.paramID, tc.value)
@@ -241,11 +242,11 @@ func TestGovernanceProposalValueMatchesContractLimits(t *testing.T) {
 
 func TestGovernanceParamIDsMatchContractStates(t *testing.T) {
 	trading, tradingRecommended := governanceParamIDsForState("Trading")
-	if len(trading) != 7 || !containsGovernanceParamID(trading, 4) || !containsGovernanceParamID(trading, 9) || !containsGovernanceParamID(trading, 12) || containsGovernanceParamID(trading, 10) || len(tradingRecommended) != 7 {
+	if len(trading) != 8 || !containsGovernanceParamID(trading, 4) || !containsGovernanceParamID(trading, 9) || !containsGovernanceParamID(trading, 12) || !containsGovernanceParamID(trading, 13) || containsGovernanceParamID(trading, 14) || containsGovernanceParamID(trading, 10) || len(tradingRecommended) != 8 {
 		t.Fatalf("unexpected Trading governance capabilities: allowed=%v recommended=%v", trading, tradingRecommended)
 	}
 	graduated, graduatedRecommended := governanceParamIDsForState("Graduated")
-	if len(graduated) != 9 || !containsGovernanceParamID(graduated, 4) || !containsGovernanceParamID(graduated, 9) || !containsGovernanceParamID(graduated, 10) || !containsGovernanceParamID(graduated, 11) || !containsGovernanceParamID(graduated, 12) {
+	if len(graduated) != 9 || !containsGovernanceParamID(graduated, 4) || !containsGovernanceParamID(graduated, 9) || !containsGovernanceParamID(graduated, 10) || !containsGovernanceParamID(graduated, 11) || !containsGovernanceParamID(graduated, 12) || containsGovernanceParamID(graduated, 13) || containsGovernanceParamID(graduated, 14) {
 		t.Fatalf("unexpected Graduated governance capabilities: %v", graduated)
 	}
 	if len(graduatedRecommended) != 2 || graduatedRecommended[0] != 10 || graduatedRecommended[1] != 11 {

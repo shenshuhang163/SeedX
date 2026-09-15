@@ -93,7 +93,7 @@ func (s *AdminService) BuildScaleTierTxParams(userAddress string, req models.Sca
 			minPrice.Cmp(new(big.Int).Mul(big.NewInt(100), new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(protocolStableDecimals())), nil))) < 0 || defaultPrice.Cmp(minPrice) < 0 || defaultPrice.Cmp(maxPrice) > 0 ||
 			nodeRaiseTarget.Sign() <= 0 || new(big.Int).Mod(nodeRaiseTarget, defaultCount).Sign() != 0 || defaultPrice.Cmp(new(big.Int).Div(nodeRaiseTarget, defaultCount)) != 0 ||
 			req.NodeSaleDuration == 0 || req.NodeVestingCliffDuration == 0 ||
-			req.NodeVestingTotalDuration <= req.NodeVestingCliffDuration || req.GovernanceVotingPeriod == 0 || req.GovernanceTimelock == 0 || req.GraduationMinTradingDuration == 0 || req.GraduationNotice == 0 || req.GraduationVolumeWindow == 0 ||
+			req.NodeVestingTotalDuration <= req.NodeVestingCliffDuration || req.GovernanceVotingPeriod == 0 || req.GovernanceTimelock == 0 || req.GraduationMinTradingDuration == 0 || req.GraduationMinTradingDuration > 180*24*60*60 || req.GraduationNotice == 0 || req.GraduationVolumeWindow == 0 ||
 			req.GraduationTurnoverBps == 0 || req.GraduationTurnoverBps > 10_000 ||
 			curveHash == ([32]byte{}) || curvePointsHash == ([32]byte{}) {
 			return nil, errors.New("enabled scale tier parameters violate SeedXPlatform bounds")

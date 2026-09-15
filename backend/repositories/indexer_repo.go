@@ -1669,6 +1669,8 @@ func governanceParamActionLabel(paramID uint64) string {
 		return "set_lp_fee_platform_bps"
 	case 12:
 		return "set_ratchet_threshold_bps"
+	case 13:
+		return "set_graduation_min_trading_duration"
 	default:
 		return "update_param"
 	}
@@ -1690,6 +1692,8 @@ func governanceParamMeta(paramID uint64) (string, string, string) {
 		return "lp_fee_platform_bps", "毕业后 LP 平台分配比例", "bps"
 	case 12:
 		return "ratchet_threshold_bps", "地板价调节阈值", "bps"
+	case 13:
+		return "graduation_min_trading_duration", "毕业最短交易周期", "seconds"
 	default:
 		return "unknown", "未知治理参数", ""
 	}
@@ -1711,6 +1715,13 @@ func governanceParamDisplay(paramID uint64, raw string) string {
 	switch paramID {
 	case 5, 8, 10, 11, 12:
 		return bpsToPercentDisplay(raw)
+	case 13:
+		seconds, ok := new(big.Rat).SetString(raw)
+		if !ok {
+			return raw
+		}
+		seconds.Quo(seconds, big.NewRat(86400, 1))
+		return seconds.FloatString(2) + " 天"
 	default:
 		return raw
 	}
@@ -1767,6 +1778,8 @@ func (r *IndexerRepository) currentGovernanceParamValue(projectAddress string, p
 		column = "lp_fee_platform_bps"
 	case 12:
 		column = "ratchet_threshold_bps"
+	case 13:
+		column = "graduation_min_trading_duration"
 	default:
 		return ""
 	}
@@ -2302,12 +2315,15 @@ func (r *IndexerRepository) SaveOnChainStateWithHistoryInterval(state models.OnC
 		    lp_fee_creator_bps = ?,
 		    lp_fee_platform_bps = ?,
 		    ratchet_threshold_bps = ?,
+		    graduation_min_trading_duration = ?,
+		    graduation_turnover_threshold_bps = ?,
 		    updated_at = CURRENT_TIMESTAMP(3)
 		WHERE project_address = ?
 	`, state.ProjectState, state.MaxNodesPerAddress, state.NodeVestingCliffDuration, state.NodeVestingTotalDuration,
 		state.BuyFeeRate, state.SellFeeRate, state.ProfitTaxRate,
 		state.FeeFloorBps, state.FeeNodeBps, state.FeeIssuerBps, state.FeePlatformBps,
-		state.LPFeeNodeBps, state.LPFeeCreatorBps, state.LPFeePlatformBps, state.RatchetThresholdBps, projectAddress)
+		state.LPFeeNodeBps, state.LPFeeCreatorBps, state.LPFeePlatformBps, state.RatchetThresholdBps,
+		state.GraduationTradingDuration, state.GraduationTurnoverBps, projectAddress)
 	return err
 }
 
@@ -2933,6 +2949,9 @@ func (r *IndexerRepository) applyExecutedGovernancePolicy(event models.IndexedCh
 		lpPlatform = value
 	case 12:
 		_, err := r.store.DB().Exec(`UPDATE projects SET ratchet_threshold_bps = ? WHERE project_address = ?`, value, project)
+		return err
+	case 13:
+		_, err := r.store.DB().Exec(`UPDATE projects SET graduation_min_trading_duration = ? WHERE project_address = ?`, value, project)
 		return err
 	default:
 		return nil

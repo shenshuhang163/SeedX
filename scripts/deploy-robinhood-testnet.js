@@ -370,7 +370,7 @@ async function main() {
     nodeVestingTotalDuration: 365 * 24 * 60 * 60,
     governanceVotingPeriod: 5 * 60,
     governanceTimelock: 60,
-    graduationMinTradingDuration: 10 * 365 * 24 * 60 * 60,
+    graduationMinTradingDuration: 180 * 24 * 60 * 60,
     graduationNotice: 7 * 24 * 60 * 60,
     graduationVolumeWindow: 30 * 24 * 60 * 60,
     graduationTurnoverThresholdBps: 1_000

@@ -119,7 +119,7 @@ func fetchScaleTierConfigFromChain(tierID string) (scaleTierConfig, bool) {
 		return scaleTierConfig{}, false
 	}
 	values, err := parsedABI.Unpack("scaleTiers", results[0].Data)
-	if err != nil || len(values) != 20 {
+	if err != nil || len(values) != 21 {
 		return scaleTierConfig{}, false
 	}
 	versionValues, err := parsedABI.Unpack("scaleTierVersion", results[1].Data)

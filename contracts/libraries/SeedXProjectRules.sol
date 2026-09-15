@@ -62,6 +62,7 @@ library SeedXProjectRules {
     }
 
     uint256 private constant BPS_DENOMINATOR = 10_000;
+    uint256 private constant MAX_GRADUATION_MIN_TRADING_DURATION = 180 days;
     /// @dev Ratchet step bounds, shared with SeedXProject so validation and defaults cannot drift.
     uint16 internal constant RATCHET_THRESHOLD_MIN_BPS = 100;   // 1%
     uint16 internal constant RATCHET_THRESHOLD_MAX_BPS = 2_000; // 20%
@@ -87,7 +88,9 @@ library SeedXProjectRules {
                 || config.nodeVestingCliffDuration == 0
                 || config.nodeVestingTotalDuration <= config.nodeVestingCliffDuration
                 || config.governanceVotingPeriod == 0 || config.governanceTimelock == 0
-                || config.graduationMinTradingDuration == 0 || config.graduationNotice == 0
+                || config.graduationMinTradingDuration == 0
+                || config.graduationMinTradingDuration > MAX_GRADUATION_MIN_TRADING_DURATION
+                || config.graduationNotice == 0
                 || config.graduationVolumeWindow == 0
                 || config.graduationTurnoverThresholdBps == 0
                 || config.graduationTurnoverThresholdBps > BPS_DENOMINATOR
@@ -417,7 +420,8 @@ library SeedXProjectRules {
         uint16 taxPlatformBps,
         uint16 lpFeeCreatorBps,
         uint16 lpFeePlatformBps,
-        uint16 ratchetThresholdBps
+        uint16 ratchetThresholdBps,
+        uint256 graduationMinTradingDuration
     ) external pure returns (uint64 split) {
         if ((paramId >= 4 && paramId <= 6) || (paramId >= 7 && paramId <= 9)) {
             bool taxPolicy = paramId >= 7;
@@ -473,6 +477,12 @@ library SeedXProjectRules {
             if (newValue < RATCHET_THRESHOLD_MIN_BPS || newValue > RATCHET_THRESHOLD_MAX_BPS) {
                 revert InvalidProposal();
             }
+        } else if (paramId == 13) {
+            if (
+                graduated || newValue == 0 || newValue >= graduationMinTradingDuration
+                    || newValue > MAX_GRADUATION_MIN_TRADING_DURATION
+            ) revert InvalidProposal();
+            return 0;
         } else {
             revert InvalidProposal();
         }
