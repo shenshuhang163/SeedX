@@ -141,6 +141,7 @@ export function useLaunchpadLocalize() {
             PledgeCreated: '质押进行中',
             Unpledged: '解除质押',
             GraduationAnnounced: '毕业公告发起',
+            GraduationCancelled: '毕业公告取消',
             GraduationExecuted: '池子毕业迁徙',
             LPFeeDistributed: 'LP 手续费分配',
             LaunchFailed: '发售失败',

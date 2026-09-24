@@ -81,6 +81,7 @@ export interface Project {
   graduationReserveThreshold?: string;
   graduationTradingDuration?: number;
   graduationAnnounceDelay?: number;
+  graduationTurnoverThresholdBps?: number;
   /** 曲线净资金地板分配 BPS；canonical V2 为 3482 */
   floorAllocationBps?: number;
   /** 地板棘轮阈值 BPS；默认 200 */

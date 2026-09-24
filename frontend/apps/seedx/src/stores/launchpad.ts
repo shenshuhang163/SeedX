@@ -676,10 +676,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
 
       this.memberInfoLoading = true;
       try {
-        const [member, points] = await Promise.all([
-          fetchMemberMe(),
-          fetchUserPoints(wallet),
-        ]);
+        const [member, points] = await Promise.all([fetchMemberMe(), fetchUserPoints(wallet)]);
         this.memberProfile = member;
         this.userPoints = points;
       } catch (error) {
@@ -969,6 +966,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
       this.assertWritableProtocol();
       if (
         (action === 'trigger_graduation' ||
+          action === 'cancel_graduation' ||
           action === 'execute_graduation' ||
           action === 'collect_and_distribute') &&
         !this.graduationEnabled
@@ -977,14 +975,18 @@ export const useLaunchpadStore = defineStore('launchpad', {
           this.publicConfig?.graduationDisabledReason || '当前网络未开放毕业及 LP 手续费领取',
         );
       }
-      if (action === 'trigger_graduation') {
+      if (action === 'trigger_graduation' || action === 'cancel_graduation') {
         const issuer = this.getProjectById(projectAddress)?.creatorAddress;
         if (
           issuer &&
           this.walletAddress &&
           issuer.toLowerCase() !== this.walletAddress.toLowerCase()
         ) {
-          throw new Error('仅项目发行方可以发起毕业公告');
+          throw new Error(
+            action === 'cancel_graduation'
+              ? '仅项目发行方可以取消毕业公告'
+              : '仅项目发行方可以发起毕业公告',
+          );
         }
       }
       this.actionLoading = true;
@@ -1031,6 +1033,7 @@ export const useLaunchpadStore = defineStore('launchpad', {
 
         if (
           action === 'trigger_graduation' ||
+          action === 'cancel_graduation' ||
           action === 'execute_graduation' ||
           action === 'collect_and_distribute'
         ) {
@@ -1130,10 +1133,6 @@ export const useLaunchpadStore = defineStore('launchpad', {
 
       if (mappedProject.lifecycleState === 'trading' && (paramId === 10 || paramId === 11)) {
         throw new Error('参数 10/11 仅毕业后可提案');
-      }
-
-      if (mappedProject.lifecycleState === 'graduated' && paramId === 13) {
-        throw new Error('参数 13 仅交易中可提案');
       }
 
       if (paramId < 4 || paramId > 13) {

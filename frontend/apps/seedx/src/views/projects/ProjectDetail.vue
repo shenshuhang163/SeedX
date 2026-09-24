@@ -1041,6 +1041,12 @@ const canTriggerGraduation = computed(
 const canExecuteGraduation = computed(
   () => graduationFeatureEnabled.value && graduationPhase.value === 'graduating',
 );
+const canCancelGraduation = computed(
+  () =>
+    graduationFeatureEnabled.value &&
+    graduationPhase.value === 'graduating' &&
+    isProjectIssuer.value,
+);
 const collectPreview = computed(() => projectPool.value?.collectPreview || null);
 const canCollectGraduationFees = computed(() => {
   if (!graduationFeatureEnabled.value) return false;
@@ -1183,7 +1189,11 @@ function formatAnnouncementGraduationPrice(raw?: string | null) {
 }
 
 async function handleGraduationAction(
-  action: 'trigger_graduation' | 'execute_graduation' | 'collect_and_distribute',
+  action:
+    | 'trigger_graduation'
+    | 'cancel_graduation'
+    | 'execute_graduation'
+    | 'collect_and_distribute',
 ) {
   const p = project.value;
   if (!p) return;
@@ -1193,7 +1203,10 @@ async function handleGraduationAction(
     return;
   }
 
-  if (action === 'trigger_graduation' && !isProjectIssuer.value) {
+  if (
+    (action === 'trigger_graduation' || action === 'cancel_graduation') &&
+    !isProjectIssuer.value
+  ) {
     message.warning(t('launchpad.detail.graduation.issuerOnly'));
     return;
   }
@@ -1236,6 +1249,7 @@ async function handleGraduationAction(
 
     const successMap = {
       trigger_graduation: t('launchpad.detail.graduation.messages.announceSuccess'),
+      cancel_graduation: t('launchpad.detail.graduation.messages.cancelSuccess'),
       execute_graduation: t('launchpad.detail.graduation.messages.executeSuccess'),
     };
     showSuccess(successMap[action]);
@@ -2369,14 +2383,10 @@ function eventTypeBadge(type: string) {
           >
             <div class="space-y-4 font-sans">
               <GraduatedSwapPanel
-                v-if="
-                  graduationPhase === 'graduated' && graduatedSwapPoolId && graduatedSwapHook
-                "
+                v-if="graduationPhase === 'graduated' && graduatedSwapPoolId && graduatedSwapHook"
                 :project-address="project.id"
                 :project-symbol="project.symbol"
-                :stable-address="
-                  store.publicConfig?.stableTokenAddress || web3Config.UsdtAddress
-                "
+                :stable-address="store.publicConfig?.stableTokenAddress || web3Config.UsdtAddress"
                 :stable-symbol="store.stableTokenSymbol"
                 :stable-decimals="
                   store.publicConfig?.stableTokenDecimals ?? web3Config.UsdtDecimals
@@ -3699,7 +3709,7 @@ function eventTypeBadge(type: string) {
                 </div> -->
               </div>
 
-              <div class="grid gap-2 sm:grid-cols-3">
+              <div class="grid gap-2 sm:grid-cols-4">
                 <button
                   type="button"
                   :disabled="graduationLoading || !walletConnected || !canTriggerGraduation"
@@ -3756,6 +3766,25 @@ function eventTypeBadge(type: string) {
                     class="h-3.5 w-3.5 animate-spin"
                   />
                   <span>{{ t('launchpad.detail.graduation.collect') }}</span>
+                </button>
+                <button
+                  type="button"
+                  :disabled="graduationLoading || !walletConnected || !canCancelGraduation"
+                  class="flex cursor-pointer items-center justify-center gap-1 rounded-xl border px-3 py-2.5 font-bold transition-all"
+                  :class="
+                    graduationLoading || !walletConnected || !canCancelGraduation
+                      ? 'cursor-not-allowed border-slate-400/15 bg-slate-400/10 text-slate-400 opacity-60'
+                      : theme.isLight
+                        ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                        : 'border-rose-400/20 bg-rose-400/10 text-rose-300 hover:bg-rose-400/20'
+                  "
+                  @click="handleGraduationAction('cancel_graduation')"
+                >
+                  <Loader2
+                    v-if="graduationLoading && canCancelGraduation"
+                    class="h-3.5 w-3.5 animate-spin"
+                  />
+                  <span>{{ t('launchpad.detail.graduation.cancel') }}</span>
                 </button>
               </div>
               <p v-if="graduationLoading" class="font-sans text-[12px] text-slate-500">

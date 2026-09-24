@@ -15,6 +15,7 @@ export interface GovernanceParamOption {
 
 const BPS_DENOMINATOR = 10_000;
 const LP_CREATOR_PLATFORM_MIN_BPS = 1_000;
+const MAX_GRADUATION_MIN_TRADING_DURATION_SECONDS = 180 * 24 * 60 * 60;
 const TRADING_PARAM_IDS = [4, 5, 6, 7, 8, 9, 12, 13];
 const GRADUATED_PARAM_IDS = [4, 5, 6, 7, 8, 9, 10, 11, 12];
 
@@ -28,7 +29,7 @@ const PARAM_HARD_CAPS: Record<number, number> = {
   10: BPS_DENOMINATOR,
   11: BPS_DENOMINATOR,
   12: 2_000,
-  13: 180 * 86_400,
+  13: MAX_GRADUATION_MIN_TRADING_DURATION_SECONDS,
 };
 
 export interface GovernanceValidationResult {
@@ -56,7 +57,8 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
     unit: 'bps',
     minChangeUnit: 1,
     hintZh: '节点份额 = 100% − 地板 − 发起人 − 平台；目标值与派生节点均受单次 20% 限制',
-    hintEn: 'Node share = 100% − floor − issuer − platform; both the target and derived node are capped at ±20%',
+    hintEn:
+      'Node share = 100% − floor − issuer − platform; both the target and derived node are capped at ±20%',
     category: 'fee_split',
   },
   {
@@ -89,7 +91,8 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
     unit: 'bps',
     minChangeUnit: 1,
     hintZh: '节点份额 = 100% − 地板 − 发起人 − 平台；目标值与派生节点均受单次 20% 限制',
-    hintEn: 'Node share = 100% − floor − issuer − platform; both the target and derived node are capped at ±20%',
+    hintEn:
+      'Node share = 100% − floor − issuer − platform; both the target and derived node are capped at ±20%',
     category: 'fee_split',
   },
   {
@@ -150,12 +153,13 @@ export const GOVERNANCE_PARAMS: GovernanceParamOption[] = [
   {
     id: 13,
     key: 'graduation_min_trading_duration',
-    labelZh: '毕业最短交易周期',
-    labelEn: 'Minimum Trading Duration',
+    labelZh: '毕业最短交易期',
+    labelEn: 'Graduation Min Trading Duration',
     unit: 'seconds',
     minChangeUnit: 1,
-    hintZh: '以天填写；治理可一次修改为任何小于当前值且大于 0 的时间',
-    hintEn: 'Enter days; governance may set any duration greater than 0 and below the current value',
+    hintZh: '单位秒；仅交易中可改，只能缩短为正数且不超过 180 天，不受单次 20% 限制',
+    hintEn:
+      'Seconds; Trading only. Must strictly shorten to a positive value no greater than 180 days and is not capped by 20%',
     category: 'parameter',
   },
 ];
@@ -203,17 +207,17 @@ export function getAllowedGovernanceParams(lifecycleState?: string) {
 function readFeeSplit(detail: ProjectDetail, fees?: ProjectFees, tax = false) {
   const chain = detail.onChainState;
   const floor = tax
-    ? toBps(fees?.taxFloorBps) ?? toBps(chain?.taxFloorBps)
-    : toBps(fees?.feeFloorBps) ?? toBps(chain?.feeFloorBps);
+    ? (toBps(fees?.taxFloorBps) ?? toBps(chain?.taxFloorBps))
+    : (toBps(fees?.feeFloorBps) ?? toBps(chain?.feeFloorBps));
   const issuer = tax
-    ? toBps(fees?.taxIssuerBps) ?? toBps(chain?.taxIssuerBps)
-    : toBps(fees?.feeIssuerBps) ?? toBps(chain?.feeIssuerBps);
+    ? (toBps(fees?.taxIssuerBps) ?? toBps(chain?.taxIssuerBps))
+    : (toBps(fees?.feeIssuerBps) ?? toBps(chain?.feeIssuerBps));
   const platform = tax
-    ? toBps(fees?.taxPlatformBps) ?? toBps(chain?.taxPlatformBps)
-    : toBps(fees?.feePlatformBps) ?? toBps(chain?.feePlatformBps);
+    ? (toBps(fees?.taxPlatformBps) ?? toBps(chain?.taxPlatformBps))
+    : (toBps(fees?.feePlatformBps) ?? toBps(chain?.feePlatformBps));
   const node = tax
-    ? toBps(fees?.taxNodeBps) ?? toBps(chain?.taxNodeBps)
-    : toBps(fees?.feeNodeBps) ?? toBps(chain?.feeNodeBps);
+    ? (toBps(fees?.taxNodeBps) ?? toBps(chain?.taxNodeBps))
+    : (toBps(fees?.feeNodeBps) ?? toBps(chain?.feeNodeBps));
   return {
     floor: floor ?? 0,
     issuer: issuer ?? 0,
@@ -265,6 +269,7 @@ export function getCurrentParamValue(
 }
 
 export function getMaxAdjustmentDelta(paramId: number, current = 0): number {
+  if (paramId === 13) return Math.max(0, current - 1);
   const hardCap = PARAM_HARD_CAPS[paramId];
   if (!hardCap) return 0;
   return current === 0 ? Math.floor(hardCap / 100) : Math.floor((current * 20) / 100);
@@ -274,25 +279,25 @@ export function getMinChangeUnit(paramId: number): number {
   return getParamOption(paramId)?.minChangeUnit ?? 1;
 }
 
-/** 链上原始值 → 表单显示值；费率显示百分比，周期显示天数。 */
+/** 链上原始值（ppm/bps）→ 百分比，保留 2 位小数 */
 export function paramRawToPct(paramId: number, raw: number): number {
   const option = getParamOption(paramId);
   if (!option || !Number.isFinite(raw)) return 0;
-  if (option.unit === 'seconds') return raw / 86_400;
+  if (option.unit === 'seconds') return Math.max(0, Math.floor(raw));
   if (option.unit === 'ppm') return Number((raw / 10_000).toFixed(2));
   return Number((raw / 100).toFixed(2));
 }
 
-/** 表单显示值 → 链上原始值；费率由百分比换算，周期由天数换算为秒。 */
+/** 百分比 → 链上原始值（ppm/bps） */
 export function paramPctToRaw(paramId: number, pct: number): number {
   const option = getParamOption(paramId);
   if (!option || !Number.isFinite(pct)) return 0;
-  if (option.unit === 'seconds') return Math.round(Math.max(0, pct) * 86_400);
+  if (option.unit === 'seconds') return Math.max(0, Math.floor(pct));
   if (option.unit === 'ppm') return Math.round(Math.max(0, pct) * 10_000);
   return Math.round(Math.max(0, pct) * 100);
 }
 
-/** 最小改动单位对应的表单步长。 */
+/** 最小改动单位对应的百分比步长（均为 0.01%） */
 export function getMinChangePct(paramId: number): number {
   return paramRawToPct(paramId, getMinChangeUnit(paramId));
 }
@@ -329,8 +334,15 @@ export function validateGovernanceParamValue(
       return fail('地板棘轮阈值须在 1.00%–20.00% 之间', 'Ratchet threshold must be 1.00%–20.00%');
     }
   } else if (paramId === 13) {
-    if (!Number.isSafeInteger(newValue) || newValue <= 0 || newValue > 180 * 86_400) {
-      return fail('毕业最短交易周期必须大于 0 且不超过 180 天', 'Minimum trading duration must be greater than 0 and no more than 180 days');
+    if (
+      !Number.isInteger(newValue) ||
+      newValue <= 0 ||
+      newValue > MAX_GRADUATION_MIN_TRADING_DURATION_SECONDS
+    ) {
+      return fail(
+        '毕业最短交易期须为 1 秒到 180 天之间的整数秒',
+        'Graduation min trading duration must be integer seconds between 1 second and 180 days',
+      );
     }
   } else {
     return fail('无效参数 ID（费率 1-3 已禁用）', 'Invalid parameter id (params 1-3 are disabled)');
@@ -347,22 +359,24 @@ export function validateGovernanceAdjustment(
   const paramCheck = validateGovernanceParamValue(paramId, newValue);
   if (!paramCheck.ok) return paramCheck;
 
-  if (paramId === 13 && newValue >= current) {
-    return fail('毕业最短交易周期只能缩短', 'Minimum trading duration can only be shortened');
+  if (paramId === 13) {
+    if (current <= 0 || newValue >= current) {
+      return fail(
+        '毕业最短交易期只能严格缩短，不能延长或保持不变',
+        'Graduation min trading duration must be strictly shortened',
+      );
+    }
+    return { ok: true };
   }
-
-  if (paramId === 13) return { ok: true };
 
   const maxChange = getMaxAdjustmentDelta(paramId, current);
   const diff = Math.abs(newValue - current);
   if (diff > maxChange) {
-    const unitZh = paramId === 13 ? '天' : '%';
-    const unitEn = paramId === 13 ? ' days' : '%';
     const maxChangePct = paramRawToPct(paramId, maxChange).toFixed(2);
     const currentPct = paramRawToPct(paramId, current).toFixed(2);
     return fail(
-      `调整幅度不能超过 ${maxChangePct}${unitZh}（当前值 ${currentPct}${unitZh}，单次最多 ±20%）`,
-      `Adjustment exceeds ${maxChangePct}${unitEn} (current ${currentPct}${unitEn}, max ±20% per proposal)`,
+      `调整幅度不能超过 ${maxChangePct}%（当前值 ${currentPct}%，单次最多 ±20%）`,
+      `Adjustment exceeds ${maxChangePct}% (current ${currentPct}%, max ±20% per proposal)`,
     );
   }
 
@@ -505,9 +519,7 @@ export function formatParamValue(
   const num = Number(value);
   if (!Number.isFinite(num)) return value;
 
-  if (option.unit === 'seconds') {
-    return `${paramRawToPct(option.id, num).toFixed(5)} ${_lang === 'zh' ? '天' : 'days'}`;
-  }
+  if (option.unit === 'seconds') return `${Math.floor(num).toLocaleString()}s`;
   return `${paramRawToPct(option.id, num).toFixed(2)}%`;
 }
 

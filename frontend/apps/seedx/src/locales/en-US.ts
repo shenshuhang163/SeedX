@@ -484,6 +484,7 @@ export default {
         tokenFees: 'Project token fees',
         announce: 'Announce',
         execute: 'Execute',
+        cancel: 'Cancel',
         collect: 'Collect',
         disabledDefault: 'Graduation and LP collection are unavailable on this network.',
         feeSplitTitle: 'External Pool Fee Split',
@@ -507,6 +508,8 @@ export default {
           noDistributeEvent:
             'Tx confirmed but LPFeeDistributed was not detected. Refresh pool status; do not treat as distributed.',
           announceSuccess: 'Graduation announcement submitted. Execute after the notice period.',
+          cancelSuccess:
+            'Graduation announcement cancelled. State and countdown will refresh after indexing.',
           executeSuccess: 'Graduation migration executed. External pool details will sync shortly.',
           actionFailed: 'Graduation action failed',
         },
@@ -1030,10 +1033,10 @@ export default {
       panel: {
         createTitle: 'Submit On-chain Proposal',
         createDesc:
-          'Only full node holders can propose. Trading unlocks params 4-9 and 12; graduated also unlocks 10/11. Each target and the derived node share are capped at ±20%. Params 1-3 remain disabled.',
+          'Only full node holders can propose. Trading unlocks params 4-9, 12, and 13; graduated unlocks 4-12. Param 13 is seconds and can only shorten the minimum trading duration. Params 1-3 remain disabled.',
         targetProject: 'Target Project',
         parameter: 'Parameter',
-        newValue: 'New Value (%)',
+        newValue: 'New Value',
         submitting: 'Submitting...',
         broadcast: 'Broadcast Proposal',
         notEligible:
@@ -1072,7 +1075,8 @@ export default {
         },
         paramHint:
           'Current {current}; allowed range {min}–{max} (±{delta}, max 20%); min change {minChange}{nodeRemainder}',
-        durationParamHint: 'Current {current}; may be changed once to any value greater than 0 and below the current value',
+        durationParamHint:
+          'Current {current}; must strictly shorten, allowed range {min}–{max}; min change {minChange}',
         nodeRemainder: '; derived node share {node}',
         messages: {
           connectWallet: 'Please connect your wallet first.',

@@ -472,6 +472,7 @@ export default {
         tokenFees: '待收取项目币',
         announce: '发起公告',
         execute: '执行毕业',
+        cancel: '取消公告',
         collect: '收取分配',
         disabledDefault: '当前网络使用测试用 Uniswap v4 依赖，毕业和 LP 手续费领取功能未开放。',
         feeSplitTitle: '毕业手续费分配计划',
@@ -494,6 +495,7 @@ export default {
           noDistributeEvent:
             '交易已上链，但未检测到 LPFeeDistributed 事件，请刷新池状态确认，勿重复提示已完成分配。',
           announceSuccess: '毕业公告已发起，公告等待期结束后可执行迁移。',
+          cancelSuccess: '毕业公告已取消，状态和倒计时将随索引同步刷新。',
           executeSuccess: '毕业迁移已执行，外部池信息将随索引同步更新。',
           actionFailed: '毕业操作失败',
         },
@@ -1009,10 +1011,10 @@ export default {
       panel: {
         createTitle: '提交链上治理提案',
         createDesc:
-          '仅完整节点持有人可发起提案。交易中开放 4-9 与 12，毕业后另开放 10/11。单次调整不超过当前值 20%，且派生节点份额同步受限。费率 1-3 已禁用。',
+          '仅完整节点持有人可发起提案。交易中开放 4-9、12、13，毕业后开放 4-12。参数 13 单位为秒且只能缩短最短交易期；费率 1-3 已禁用。',
         targetProject: '目标项目',
         parameter: '调整参数',
-        newValue: '新参数值 (%)',
+        newValue: '新参数值',
         submitting: '提交中...',
         broadcast: '广播提案',
         notEligible:
@@ -1051,7 +1053,8 @@ export default {
         },
         paramHint:
           '当前值 {current}；单次可调范围 {min}–{max}（±{delta}，最多 20%）；最小改动 {minChange}{nodeRemainder}',
-        durationParamHint: '当前值 {current}；可一次修改为任何小于当前值且大于 0 的时间',
+        durationParamHint:
+          '当前值 {current}；必须严格缩短，可提交范围 {min}–{max}；最小改动 {minChange}',
         nodeRemainder: '；派生节点份额 {node}',
         messages: {
           connectWallet: '请先连接钱包。',

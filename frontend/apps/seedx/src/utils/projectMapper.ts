@@ -644,6 +644,10 @@ export function mapProjectDetail(
     graduationReserveThreshold: onChainState?.graduationReserveThreshold || undefined,
     graduationTradingDuration: toUnixSeconds(onChainState?.graduationTradingDuration),
     graduationAnnounceDelay: toUnixSeconds(onChainState?.graduationAnnounceDelay),
+    graduationTurnoverThresholdBps:
+      onChainState?.graduationTurnoverThresholdBps != null
+        ? toNumber(onChainState.graduationTurnoverThresholdBps)
+        : undefined,
     reserveCash: onChainState?.reserveCash || metrics?.reserveCash,
     floorAllocationBps:
       onChainState?.floorAllocationBps != null && String(onChainState.floorAllocationBps) !== ''
@@ -676,6 +680,7 @@ const EVENT_LABELS: Record<string, string> = {
   FeePolicyUpdated: 'Fee Policy Updated',
   TaxPolicyUpdated: 'Tax Policy Updated',
   GraduationAnnounced: 'Graduation Announced',
+  GraduationCancelled: 'Graduation Cancelled',
   GraduationExecuted: 'Pool Graduation',
   LPFeeDistributed: 'LP Fee Distributed',
   LaunchFailed: 'Launch Failed',
@@ -699,6 +704,7 @@ const EVENT_ICONS: Record<string, string> = {
   FeePolicyUpdated: 'Settings',
   TaxPolicyUpdated: 'Settings',
   GraduationAnnounced: 'Megaphone',
+  GraduationCancelled: 'XCircle',
   GraduationExecuted: 'Award',
   LPFeeDistributed: 'Coins',
   LaunchFailed: 'AlertCircle',

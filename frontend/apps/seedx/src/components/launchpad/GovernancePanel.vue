@@ -38,7 +38,9 @@
 
       <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div v-if="!projectId" class="space-y-2">
-          <label class="text-xs text-slate-500">{{ t('launchpad.governance.panel.targetProject') }}</label>
+          <label class="text-xs text-slate-500">
+            {{ t('launchpad.governance.panel.targetProject') }}
+          </label>
           <a-select v-model:value="form.projectId" class="w-full">
             <a-select-option
               v-for="proj in addressProposalEligibleProjects"
@@ -51,7 +53,9 @@
         </div>
 
         <div class="space-y-2">
-          <label class="text-xs text-slate-500">{{ t('launchpad.governance.panel.parameter') }}</label>
+          <label class="text-xs text-slate-500">
+            {{ t('launchpad.governance.panel.parameter') }}
+          </label>
           <a-select v-model:value="form.paramId" class="w-full">
             <a-select-option
               v-for="param in availableParamOptions"
@@ -64,13 +68,15 @@
         </div>
 
         <div class="space-y-2 md:col-span-2">
-          <label class="text-xs text-slate-500 mr-2">{{ t('launchpad.governance.panel.newValue') }}</label>
+          <label class="mr-2 text-xs text-slate-500">
+            {{ t('launchpad.governance.panel.newValue') }}
+          </label>
           <a-input-number
             v-model:value="form.newValuePct"
             class="w-full"
-            :min="selectedParam?.unit === 'seconds' ? 0.00001 : 0"
-            :step="selectedParam?.unit === 'seconds' ? 0.00001 : 0.01"
-            :precision="selectedParam?.unit === 'seconds' ? 5 : 2"
+            :min="selectedParam?.unit === 'seconds' ? 1 : 0"
+            :step="selectedParam?.unit === 'seconds' ? 1 : 0.01"
+            :precision="selectedParam?.unit === 'seconds' ? 0 : 2"
             :placeholder="selectedParam ? (isZh ? selectedParam.hintZh : selectedParam.hintEn) : ''"
           />
           <p v-if="paramAdjustmentHint" class="!mt-1 text-[12px] leading-relaxed text-slate-500">
@@ -195,7 +201,9 @@
               />
             </div>
             <div class="flex justify-between text-[12px] text-slate-500">
-              <span>{{ t('launchpad.governance.panel.approval') }}: {{ votePct(prop).for.toFixed(1) }}%</span>
+              <span>
+                {{ t('launchpad.governance.panel.approval') }}: {{ votePct(prop).for.toFixed(1) }}%
+              </span>
               <span v-if="prop.endTime">
                 {{ t('launchpad.governance.panel.ends') }}{{ formatEndTime(prop.endTime) }}
               </span>
@@ -457,13 +465,8 @@ const paramAdjustmentHint = computed(() => {
   const current = currentParamValue.value;
   if (current === undefined) return '';
 
+  const isSeconds = selectedParam.value?.unit === 'seconds';
   const currentPct = paramRawToPct(form.paramId, current);
-  if (form.paramId === 13) {
-    return t('launchpad.governance.panel.durationParamHint', {
-      current: `${currentPct.toFixed(5)}${isZh.value ? '天' : ' days'}`,
-    });
-  }
-
   const maxDelta = getMaxAdjustmentDelta(form.paramId, current);
   const minPct = paramRawToPct(form.paramId, Math.max(0, current - maxDelta));
   const maxPct = paramRawToPct(form.paramId, current + maxDelta);
@@ -480,15 +483,22 @@ const paramAdjustmentHint = computed(() => {
       : t('launchpad.governance.panel.nodeRemainder', {
           node: `${paramRawToPct(5, derivedNode).toFixed(2)}%`,
         });
-  const displayUnit =
-    selectedParam.value?.unit === 'seconds' ? (isZh.value ? '天' : ' days') : '%';
+
+  if (isSeconds) {
+    return t('launchpad.governance.panel.durationParamHint', {
+      current: `${Math.floor(currentPct).toLocaleString()}s`,
+      min: `${Math.floor(minPct).toLocaleString()}s`,
+      max: `${Math.floor(maxPct).toLocaleString()}s`,
+      minChange: `${Math.floor(minChange).toLocaleString()}s`,
+    });
+  }
 
   return t('launchpad.governance.panel.paramHint', {
-    current: `${currentPct.toFixed(2)}${displayUnit}`,
-    min: `${minPct.toFixed(2)}${displayUnit}`,
-    max: `${maxPct.toFixed(2)}${displayUnit}`,
-    delta: `${deltaPct.toFixed(2)}${displayUnit}`,
-    minChange: `${minChange.toFixed(2)}${displayUnit}`,
+    current: `${currentPct.toFixed(2)}%`,
+    min: `${minPct.toFixed(2)}%`,
+    max: `${maxPct.toFixed(2)}%`,
+    delta: `${deltaPct.toFixed(2)}%`,
+    minChange: `${minChange.toFixed(2)}%`,
     nodeRemainder,
   });
 });
@@ -755,12 +765,7 @@ async function handleCreateProposal() {
 
   const { detail, fees } = projectFeeContext.value;
   if (detail) {
-    const validation = validateGovernanceProposalInput(
-      form.paramId,
-      rawValue,
-      detail,
-      fees,
-    );
+    const validation = validateGovernanceProposalInput(form.paramId, rawValue, detail, fees);
     if (!validation.ok) {
       message.warning(
         (isZh.value ? validation.messageZh : validation.messageEn) ||

@@ -849,6 +849,7 @@ export type ProjectAction =
   | 'tally_votes'
   | 'execute_proposal'
   | 'trigger_graduation'
+  | 'cancel_graduation'
   | 'execute_graduation'
   | 'collect_and_distribute';
 
